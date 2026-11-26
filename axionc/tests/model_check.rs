@@ -1,0 +1,168 @@
+//! `--certified` re-checks every function inside the Lean model's fragment with the compiler's copy
+//! of `AxionDrop.acceptsL` (model_trace.rs). Over the whole corpus that copy must agree with
+//! verify.rs — the same property `metatheory/model-trace.sh` checks with Lean itself, here without
+//! a Lean install so every `cargo test` runs it.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::process::Command;
+
+#[test]
+fn the_model_copy_agrees_with_the_verifier_over_the_corpus() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+    let mut files = Vec::new();
+    for dir in ["axionc/tests/fixtures", "examples", "examples/pass"] {
+        let Ok(rd) = std::fs::read_dir(format!("{root}/{dir}")) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "axi") {
+                files.push(p);
+            }
+        }
+    }
+    files.sort();
+    assert!(files.len() > 100, "corpus not found");
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().min(8));
+    let chunks: Vec<Vec<std::path::PathBuf>> = (0..threads)
+        .map(|t| files.iter().skip(t).step_by(threads).cloned().collect())
+        .collect();
+    let results: Vec<(usize, usize, Vec<String>)> = std::thread::scope(|s| {
+        let hs: Vec<_> = chunks
+            .iter()
+            .map(|chunk| s.spawn(move || scan(chunk)))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut in_model = 0;
+    let mut total = 0;
+    let mut bad = Vec::new();
+    for (i, t, b) in results {
+        in_model += i;
+        total += t;
+        bad.extend(b);
+    }
+    assert!(
+        bad.is_empty(),
+        "model copy vs verify.rs:\n{}",
+        bad.join("\n")
+    );
+    assert!(
+        in_model * 100 >= total * 85,
+        "model coverage fell to {in_model}/{total}"
+    );
+}
+
+/// `--emit model-trace` over some files: (in-model, total, disagreements).
+fn scan(files: &[std::path::PathBuf]) -> (usize, usize, Vec<String>) {
+    let (mut in_model, mut total) = (0usize, 0usize);
+    let mut bad = Vec::new();
+    for f in files {
+        let out = Command::new(env!("CARGO_BIN_EXE_axionc"))
+            .args(["--emit", "model-trace"])
+            .arg(f)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        for l in text.lines() {
+            if l.starts_with("-- DISAGREE") {
+                bad.push(format!("{}: {l}", f.display()));
+            }
+            if let Some(rest) = l.strip_prefix("-- model-trace coverage: ") {
+                let n: Vec<usize> = rest
+                    .split_whitespace()
+                    .filter_map(|w| w.parse().ok())
+                    .collect();
+                in_model += n[0];
+                total += n[1];
+            }
+        }
+    }
+    (in_model, total, bad)
+}
+
+/// `--certified` reports the model's re-check.
+#[test]
+fn certified_reports_the_model_recheck() {
+    let path = std::env::temp_dir().join("axion_model_certified.axi");
+    std::fs::write(
+        &path,
+        "data L = N | C Int L\n\
+         len :: L -> Int\n\
+         len xs = case xs of\n  N -> 0\n  C _ t -> 1 + len t\n\
+         main :: IO ()\n\
+         main = putStrLn (show (len (C 1 (C 2 N))))\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_axionc"))
+        .args(["--certified", "--release"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(err.contains("CERTIFIED"), "{err}");
+    assert!(
+        err.contains("re-checked by the Lean-proven model checker"),
+        "{err}"
+    );
+}
+
+/// The model trusts a call's result (lets a caller take its fields as owned) only when the callee
+/// provably cannot return a pointer into an argument the caller keeps. These callees can, in
+/// different ways — directly, through a `let`, through another function, on one branch — and the
+/// caller must stay outside the fragment rather than be judged safe by the model. The last one
+/// copies the borrowed field first, so its result is fresh and the caller is in the fragment.
+#[test]
+fn a_callee_returning_into_a_lent_argument_is_not_trusted() {
+    let cases: [(&str, &str, bool); 4] = [
+        (
+            "ident",
+            "idL :: List a -> List a\nidL xs = xs\n\
+             main :: IO ()\nmain =\n  let l = Cons \"a\" (Cons \"b\" Nil) in\n  \
+             case idL l of\n    Nil -> putStrLn \"none\"\n    Cons x _ -> putStrLn x\n",
+            false,
+        ),
+        (
+            "via_let",
+            "grab :: List a -> Maybe a\ngrab xs = case xs of\n  Nil -> Nothing\n  \
+             Cons y ys -> let z = y in Just z\n\
+             via :: List a -> Maybe a\nvia xs = grab xs\n\
+             main :: IO ()\nmain = case via (Cons \"a\" (Cons \"b\" Nil)) of\n  \
+             Nothing -> putStrLn \"none\"\n  Just x -> putStrLn x\n",
+            false,
+        ),
+        (
+            "one_branch",
+            "pick :: Bool -> List a -> Maybe a\npick b xs = if b then Nothing else case xs of\n  \
+             Nil -> Nothing\n  Cons y _ -> Just y\n\
+             main :: IO ()\nmain = case pick False (Cons \"a\" Nil) of\n  \
+             Nothing -> putStrLn \"none\"\n  Just x -> putStrLn x\n",
+            false,
+        ),
+        (
+            "copied",
+            "data Box = Box String\nunbox :: Box -> String\nunbox b = case b of\n  Box s -> s\n\
+             wrapB :: Box -> Maybe String\nwrapB b = Just (unbox b)\n\
+             main :: IO ()\nmain =\n  let b = Box \"hi\" in\n  case wrapB b of\n    \
+             Nothing -> putStrLn \"none\"\n    Just s -> putStrLn s\n",
+            true,
+        ),
+    ];
+    for (name, src, main_in) in cases {
+        let path = std::env::temp_dir().join(format!("axion_model_lent_{name}.axi"));
+        std::fs::write(&path, src).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_axionc"))
+            .args(["--emit", "model-trace"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(!text.contains("DISAGREE"), "{name}: {text}");
+        assert_eq!(
+            text.contains("-- fn `main`:"),
+            main_in,
+            "{name}: is `main` in the model's fragment?\n{text}"
+        );
+    }
+}

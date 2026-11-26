@@ -1196,10 +1196,31 @@ pub fn run_cli() -> ExitCode {
         // guarantee-bearing configuration — record it (to stderr, so a run's stdout stays
         // the program's own output).
         if certified {
+            // Second, independent check: every function inside the Lean model's fragment is
+            // re-checked by the model's own executable judgment (`AxionDrop.acceptsL`, proven
+            // sound in Lean), not by verify.rs. A disagreement means one of the two is wrong, so
+            // the build is not certified.
+            let mc = model_trace::model_check(&lowered);
+            if !mc.disagree.is_empty() {
+                eprintln!(
+                    "axionc: NOT CERTIFIED {path} — the Lean-proven model checker disagrees with \
+                     verify.rs on: {}. This is a compiler bug; please report it.",
+                    mc.disagree.join(", ")
+                );
+                return ExitCode::FAILURE;
+            }
             eprintln!(
                 "axionc: CERTIFIED {path} — reclamation verified sound by verify.rs: no \
                  double-free/use-after-free (AX0910), no leaks (AX0911), no unsound native \
                  aliasing (AX0912); no verification bypass in effect."
+            );
+            eprintln!(
+                "axionc: {} of {} functions re-checked by the Lean-proven model checker \
+                 (AxionDrop.acceptsL) and accepted; the other {} are outside its fragment and \
+                 rest on verify.rs alone.",
+                mc.in_model,
+                mc.total,
+                mc.total - mc.in_model
             );
             // contracts: which are proven, and which the program checks at run time
             let mut scratch = Diagnostics::new();

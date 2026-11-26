@@ -56,7 +56,14 @@ for f in "$repo"/axionc/tests/fixtures/*.axi "$repo"/examples/*.axi "$repo"/exam
   inm=$((inm + ${i:-0}))
   tot=$((tot + ${t:-0}))
   printf '%s\n' "$out" | grep '^example' >> "$gen" || true
+  # the compiler's Rust copy of `acceptsL` (what `--certified` runs) must agree too
+  printf '%s\n' "$out" | grep '^-- DISAGREE' | sed "s|^|$f: |" >> "$work/disagree" || true
 done
+if [ -s "$work/disagree" ]; then
+  echo "FAIL: the compiler's copy of the model checker disagrees with the verifier:" >&2
+  head "$work/disagree" >&2
+  exit 1
+fi
 
 n="$(grep -c '^example' "$gen" || true)"
 echo "model-trace: $inm in-model of $tot corpus functions; $n machine-checked bridge examples"
@@ -69,7 +76,7 @@ if [ -n "$errs" ]; then
 fi
 # Coverage floor: the in-model share may not shrink unnoticed (a translator change that drops
 # functions out of fragment fails here instead of passing with less proven).
-min_pct="${MODEL_TRACE_MIN_PCT:-85}"
+min_pct="${MODEL_TRACE_MIN_PCT:-87}"
 if [ "$tot" -gt 0 ] && [ $((inm * 100)) -lt $((tot * min_pct)) ]; then
   echo "FAIL: model coverage $inm/$tot is below the ${min_pct}% floor" >&2
   exit 1

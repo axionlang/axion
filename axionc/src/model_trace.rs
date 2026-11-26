@@ -58,6 +58,12 @@ fn is_generated(name: &str) -> bool {
 
 struct Tr<'a> {
     ba: &'a BorrowArgs,
+    /// functions whose results the model has shown carry no interior pointer into a borrowed
+    /// argument (`clean_callees`): a call to one is NOT alias-suspect.
+    clean: &'a HashSet<String>,
+    /// this function moves out (returns or embeds) a value that may alias a caller's argument —
+    /// so its own result may, and it is not clean.
+    leaks_suspect: bool,
     recinfo: &'a RecordInfo,
     /// heap variables currently tracked → their model cell id.
     ids: HashMap<String, u32>,
@@ -93,6 +99,23 @@ struct Tr<'a> {
     lent_params: HashSet<String>,
     /// each param's container key (`tuple2$String$Int`), as the verifier seeds it.
     keys: HashMap<String, String>,
+    /// `let x = field r` of a HEAP field: `x` is an interior pointer into `r`'s cell (the verifier's
+    /// `alias_target`). While `x` is only READ it is modeled as a second name for that cell: a read
+    /// of `x` is a `use` of the cell, so reading it after `r` is freed or moved out is rejected,
+    /// exactly as `verify.rs` rejects the dangling read. Dropping or moving `x` (the projection
+    /// transfer) is outside the fragment.
+    aliases: HashMap<String, u32>,
+    /// OWNED scrutinee var → the cells extracted from it in the current `case` arm, with their
+    /// field index. A DEEP drop of the scrutinee (`drop p : P skip{…}`) frees every one whose
+    /// slot is not skipped, as `verify.rs::do_drop` does (`children`); one already gone makes
+    /// that drop a double free, which the model then rejects too.
+    children: HashMap<String, Vec<(usize, u32)>>,
+    /// names that may point into memory a CALLER owns without being a tracked cell: the
+    /// untracked params (a generic `List a` the caller lends has no heap key) and every field
+    /// bound by a `case` on a lent or borrowed scrutinee (a polymorphic one is untracked). The
+    /// model cannot see them, so a value built from one is alias-suspect, and moving one out of
+    /// the function makes the function not clean (`grabHead xs = case xs of Cons y _ -> Just y`).
+    lent_derived: HashSet<String>,
 }
 
 /// The arms of a `let`-bound conditional each end in a result. A heap result is the cell `rid`
@@ -107,6 +130,21 @@ struct ResultSink {
 }
 
 impl Tr<'_> {
+    /// May this call's result hold an interior pointer into one of its arguments? A closure call
+    /// may; a direct call may unless the callee is clean.
+    fn call_suspect(&self, op: &Op) -> bool {
+        match op {
+            Op::CallDirect(f, ..) => !self.clean.contains(f),
+            Op::CallClosure(..) => true,
+            _ => false,
+        }
+    }
+
+    /// The model cell a variable reads: its own, or (a field alias) its owner's.
+    fn cell(&self, v: &str) -> Option<u32> {
+        self.ids.get(v).or_else(|| self.aliases.get(v)).copied()
+    }
+
     fn fresh(&mut self) -> u32 {
         let n = self.next;
         self.next += 1;
@@ -122,7 +160,12 @@ impl Tr<'_> {
         let produced = e.produces.is_some();
         let owned_alias = matches!(e.alias, Some(Atom::Var(v))
             if self.ids.get(v).is_some_and(|id| !self.borrowed.contains(id)));
-        let mut ops = self.tr_op(op, None)?;
+        // whatever suspect value flows into this leaf flows into the result cell, not out of the
+        // function: the cell becomes suspect instead (it escapes later only if the cell does).
+        let outer_leak = std::mem::take(&mut self.leaks_suspect);
+        let ops = self.tr_op(op, None);
+        let suspect = std::mem::replace(&mut self.leaks_suspect, outer_leak);
+        let mut ops = ops?;
         let sink = self.result.as_mut().ok_or("result outside a branch")?;
         if produced {
             // `tr_op` emitted `alloc k; moveOut k` for an escaping result: it is `rid` instead.
@@ -131,8 +174,9 @@ impl Tr<'_> {
                 _ => return Err("let-bound branch result"),
             }
             ops.push(MOp::Alloc(sink.rid));
-            sink.suspect |= matches!(op, Op::CallDirect(..) | Op::CallClosure(..));
+            sink.suspect |= suspect;
         } else if owned_alias {
+            sink.suspect |= suspect;
             ops.push(MOp::Alloc(sink.rid)); // after `tr_op`'s `moveOut` of the variable
         }
         sink.heap.push(produced || owned_alias);
@@ -194,12 +238,26 @@ impl Tr<'_> {
             Op::MakeClosure { captures, .. } => {
                 if captures
                     .iter()
-                    .any(|a| matches!(a, Atom::Var(v) if self.ids.contains_key(v)))
+                    .any(|a| matches!(a, Atom::Var(v) if self.cell(v).is_some()))
                 {
                     return Err("closure-borrow (alias)");
                 }
             }
-            Op::Field { .. } => return Err("field-alias (borrow)"),
+            Op::Field { name, rec } => {
+                let root = match rec {
+                    Atom::Var(r) => self.cell(r),
+                    _ => None,
+                };
+                if !self.recinfo.named_field_is_heap(name) {
+                    // a scalar field read copies a value: a read of the record, nothing more
+                    return Ok(root.map(MOp::Use).into_iter().collect());
+                }
+                let (Some(root), Some(x)) = (root, bind) else {
+                    return Err("field-alias (borrow)");
+                };
+                self.aliases.insert(x.to_string(), root);
+                return Ok(vec![MOp::Use(root)]);
+            }
             Op::UpdateRecord { .. } => return Err("record-update"),
             Op::ArrayNew { .. } => return Err("array"),
             Op::WithArena { .. }
@@ -237,20 +295,35 @@ impl Tr<'_> {
         // borrows (and an indirect call's closure) → `use` (heap operands only)
         for a in e.borrows.iter().chain(e.nonstrict.iter()) {
             if let Atom::Var(v) = a {
-                if let Some(&id) = self.ids.get(v) {
+                if let Some(id) = self.cell(v) {
                     ops.push(MOp::Use(id));
                 }
             }
         }
         // moves + alias → `moveOut` (ownership leaves this frame)
+        let mut moved_suspect = false;
         for a in e.moves.iter().chain(e.alias.iter()) {
             if let Atom::Var(v) = a {
+                if self.lent_derived.contains(v) {
+                    moved_suspect = true;
+                    match bind {
+                        Some(x) => {
+                            self.lent_derived.insert(x.to_string());
+                        }
+                        None => self.leaks_suspect = true,
+                    }
+                }
+                if self.aliases.contains_key(v) {
+                    return Err("field-alias (borrow)");
+                }
                 if let Some(&id) = self.ids.get(v) {
                     // Moving out a BORROWED param = returning/aliasing a borrow (AxionAlias's
                     // borrow-return class), which this owned-set fragment does not model.
                     if self.borrowed.contains(&id) {
                         return Err("borrowed-param escape (alias-return)");
                     }
+                    moved_suspect |= self.alias_suspect.contains(&id);
+                    self.leaks_suspect |= self.alias_suspect.contains(&id);
                     self.ids.remove(v);
                     ops.push(MOp::MoveOut(id));
                 }
@@ -265,13 +338,15 @@ impl Tr<'_> {
                     ops.push(MOp::Alloc(id));
                     // A call result may carry an interior alias of an arg — mark it so a later `case`
                     // on it does not mistake its extracted fields for owned (the owned-set model
-                    // cannot see interprocedural aliasing; the verifier's summaries can).
-                    if matches!(op, Op::CallDirect(..) | Op::CallClosure(..)) {
+                    // cannot see interprocedural aliasing; the verifier's summaries can). A value
+                    // built from a suspect one (`Con x`) holds the same possible alias.
+                    if moved_suspect || self.call_suspect(op) {
                         self.alias_suspect.insert(id);
                     }
                 }
                 None => {
                     // escaping result: allocate then transfer out (returned to caller).
+                    self.leaks_suspect |= moved_suspect || self.call_suspect(op);
                     let id = self.fresh();
                     ops.push(MOp::Alloc(id));
                     ops.push(MOp::MoveOut(id));
@@ -296,6 +371,7 @@ impl Tr<'_> {
                 if self.recinfo.field_is_heap(&con, fi) || dropped_within(x, k) {
                     let id = self.fresh();
                     self.ids.insert(x.clone(), id);
+                    self.children.entry(src.clone()).or_default().push((fi, id));
                     pre.push(MOp::Alloc(id));
                 }
                 let rest = self.tr_term(k)?;
@@ -310,10 +386,23 @@ impl Tr<'_> {
             Term::Let(x, rhs @ (Rhs::If(..) | Rhs::Case(..)), _, k) => {
                 self.tr_let_branch(x, rhs, k)
             }
-            Term::Drop(x, _, _, _, k) => {
+            Term::Drop(x, key, skip, _, k) => {
+                if self.aliases.contains_key(x) {
+                    return Err("field-alias (borrow)");
+                }
                 let id = self.ids.remove(x).ok_or("drop of untracked var")?;
+                let mut ops = vec![MOp::Drop(id)];
+                if key.is_some() {
+                    let kids = self.children.get(x).cloned().unwrap_or_default();
+                    for (fi, cid) in kids {
+                        if !skip.contains(&fi) {
+                            self.ids.retain(|_, c| *c != cid);
+                            ops.push(MOp::Drop(cid));
+                        }
+                    }
+                }
                 let rest = self.tr_term(k)?;
-                Ok(MExpr::Op(MOp::Drop(id), Box::new(rest)))
+                Ok(prepend(ops, rest))
             }
             Term::Ret(Rhs::Op(op), _) if self.result.is_some() => self.tr_result_leaf(op),
             Term::Ret(Rhs::Op(op), _) => {
@@ -404,6 +493,9 @@ impl Tr<'_> {
                         self.next = saved_next;
                     }
                     let mut pre = Vec::new();
+                    if let Atom::Var(sv) = scrut {
+                        self.children.remove(sv);
+                    }
                     match pat {
                         CPat::Int(_) | CPat::Wild => {}
                         CPat::Con(con, subs) => {
@@ -412,6 +504,7 @@ impl Tr<'_> {
                                     CPat::Var(v) => {
                                         let field_heap = self.recinfo.field_is_heap(con, fi);
                                         if scrut_borrowed {
+                                            self.lent_derived.insert(v.clone());
                                             // interior alias of a borrowed scrutinee → a B cell (high
                                             // id space; accumulated across arms into the final B). A
                                             // borrowed poly field stays untracked (AxionExtract
@@ -431,6 +524,12 @@ impl Tr<'_> {
                                             // untracked (leak-exempt), matching the verifier.
                                             let id = self.fresh();
                                             self.ids.insert(v.clone(), id);
+                                            if let Atom::Var(sv) = scrut {
+                                                self.children
+                                                    .entry(sv.clone())
+                                                    .or_default()
+                                                    .push((fi, id));
+                                            }
                                             pre.push(MOp::Alloc(id));
                                         }
                                     }
@@ -455,6 +554,7 @@ impl Tr<'_> {
                             for (fi, sub) in subs.iter().enumerate() {
                                 match sub {
                                     CPat::Var(v) => {
+                                        self.lent_derived.insert(v.clone());
                                         let track = field_keys.as_ref().is_none_or(|ks| {
                                             ks.get(fi).is_some_and(|el| {
                                                 self.recinfo.classify_tuple_elem(el).is_some()
@@ -574,7 +674,11 @@ fn prepend(ops: Vec<MOp>, tail: MExpr) -> MExpr {
 /// Owned (`%1`) heap params enter as pre-allocated live cells (they must be dropped or moved out by
 /// exit); BORROWED heap params enter in `B` (readable, never freed by this frame — `AxionDrop`'s
 /// borrowed-cell modelling, sound by `AxionDrop.sound`).
-fn tr_fn(f: &CoreFn, lowered: &Lowered) -> Result<(MExpr, Vec<u32>), &'static str> {
+fn tr_fn(
+    f: &CoreFn,
+    lowered: &Lowered,
+    clean: &HashSet<String>,
+) -> Result<(MExpr, Vec<u32>, bool), &'static str> {
     if is_generated(&f.name) {
         return Err("generated");
     }
@@ -582,6 +686,8 @@ fn tr_fn(f: &CoreFn, lowered: &Lowered) -> Result<(MExpr, Vec<u32>), &'static st
     let owned: HashSet<&String> = f.owned_params.iter().collect();
     let mut tr = Tr {
         ba: &lowered.borrow_args,
+        clean,
+        leaks_suspect: false,
         recinfo: &lowered.recinfo,
         ids: HashMap::new(),
         borrowed: HashSet::new(),
@@ -593,6 +699,9 @@ fn tr_fn(f: &CoreFn, lowered: &Lowered) -> Result<(MExpr, Vec<u32>), &'static st
         result: None,
         lent_params: HashSet::new(),
         keys: HashMap::new(),
+        aliases: HashMap::new(),
+        children: HashMap::new(),
+        lent_derived: HashSet::new(),
     };
     let mut param_ops = Vec::new();
     if pkeys.is_none() {
@@ -642,6 +751,7 @@ fn tr_fn(f: &CoreFn, lowered: &Lowered) -> Result<(MExpr, Vec<u32>), &'static st
     for p in &f.params {
         if !tr.ids.contains_key(p) && !owned.contains(p) && !dropped_within(p, &f.body) {
             tr.lent_params.insert(p.clone());
+            tr.lent_derived.insert(p.clone());
         }
     }
     let body = tr.tr_term(&f.body)?;
@@ -649,7 +759,43 @@ fn tr_fn(f: &CoreFn, lowered: &Lowered) -> Result<(MExpr, Vec<u32>), &'static st
     // (accumulated during translation) — all seed `AxionDrop.acceptsL [B]` as `borrowed`.
     let mut borrowed: Vec<u32> = tr.borrowed.iter().copied().collect();
     borrowed.sort_unstable();
-    Ok((prepend(param_ops, body), borrowed))
+    Ok((prepend(param_ops, body), borrowed, tr.leaks_suspect))
+}
+
+/// The functions whose result provably carries no interior pointer into an argument the caller
+/// keeps: those that are in the fragment, accepted by the model, and never move out a value that
+/// may alias (a suspect call result, or anything read out of a lent argument) — ASSUMING every
+/// function in the set has the property. In the fragment a borrowed cell can never be moved out,
+/// so such a function can only return fresh cells, cells it owned, or results of calls into the
+/// set.
+///
+/// It is the GREATEST such set (start from every function, remove any that fails under the
+/// current assumption, until nothing changes), so mutually recursive functions (`parseVal` ↔
+/// `parseArr`) can get in. That is sound by induction on the length of a run, not on the
+/// definitions: a call that returns finishes in fewer steps than its caller, so its result is
+/// alias-free by the induction hypothesis; a call that never returns has no result to alias.
+fn clean_callees(lowered: &Lowered) -> HashSet<String> {
+    let mut clean: HashSet<String> = lowered
+        .fns
+        .iter()
+        .filter(|f| !is_generated(&f.name))
+        .map(|f| f.name.clone())
+        .collect();
+    loop {
+        let out: Vec<String> = lowered
+            .fns
+            .iter()
+            .filter(|f| clean.contains(&f.name))
+            .filter(|f| !matches!(tr_fn(f, lowered, &clean), Ok((e, b, false)) if accepts(&b, &e)))
+            .map(|f| f.name.clone())
+            .collect();
+        if out.is_empty() {
+            return clean;
+        }
+        for f in out {
+            clean.remove(&f);
+        }
+    }
 }
 
 fn mop_lean(op: &MOp) -> String {
@@ -674,18 +820,116 @@ fn mexpr_lean(e: &MExpr) -> String {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The executable model checker, transcribed from `metatheory/AxionDrop.lean` (`stepChkL`, `chkL`,
+// `acceptsL`). Lean proves `acceptsL B e = true ↔ accepts B e` (`chk_correct`) and that `accepts`
+// is memory-safe and leak-free (`sound`). This is a line-for-line copy over the same finite
+// representation (owned-set as a list, `memb`/`rm`/`seteqL`), so `--certified` can re-check every
+// in-fragment function with the PROVEN judgment, independently of `verify.rs`. `model-trace.sh`
+// ties the copy to the Lean definition: on every corpus function Lean evaluates `acceptsL` and must
+// get the same verdict as this copy (a disagreement is printed as `-- DISAGREE` and fails it).
+// ---------------------------------------------------------------------------------------------
+
+fn memb(q: u32, l: &[u32]) -> bool {
+    l.contains(&q)
+}
+
+fn rm(q: u32, l: &[u32]) -> Vec<u32> {
+    l.iter().copied().filter(|&x| x != q).collect()
+}
+
+fn seteq(a: &[u32], b: &[u32]) -> bool {
+    a.iter().all(|&x| memb(x, b)) && b.iter().all(|&x| memb(x, a))
+}
+
+/// `stepChkL`.
+fn step_chk(b: &[u32], o: Vec<u32>, op: &MOp) -> Option<Vec<u32>> {
+    match *op {
+        MOp::Alloc(n) => {
+            if memb(n, &o) || memb(n, b) {
+                None
+            } else {
+                let mut o = o;
+                o.insert(0, n);
+                Some(o)
+            }
+        }
+        MOp::Use(n) => (memb(n, &o) || memb(n, b)).then_some(o),
+        MOp::Drop(n) | MOp::MoveOut(n) => memb(n, &o).then(|| rm(n, &o)),
+    }
+}
+
+/// `chkL`.
+fn chk(b: &[u32], o: Vec<u32>, e: &MExpr) -> Option<Vec<u32>> {
+    match e {
+        MExpr::Done => Some(o),
+        MExpr::Op(a, k) => chk(b, step_chk(b, o, a)?, k),
+        MExpr::Brn(t, f, k) => {
+            let ot = chk(b, o.clone(), t)?;
+            let of = chk(b, o, f)?;
+            if seteq(&ot, &of) {
+                chk(b, ot, k)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// `acceptsL`.
+fn accepts(b: &[u32], e: &MExpr) -> bool {
+    chk(b, Vec::new(), e).is_some_and(|o| o.is_empty())
+}
+
+/// The model's re-check of a whole program, for `--certified`.
+pub struct ModelCheck {
+    /// functions (excluding generated destructors/copiers) in the program.
+    pub total: usize,
+    /// functions inside the model's fragment, each re-checked by the model.
+    pub in_model: usize,
+    /// in-fragment functions on which the model's verdict differs from `verify.rs`'s.
+    pub disagree: Vec<String>,
+}
+
+/// Re-check every in-fragment function with the model and compare with the verifier's verdict.
+pub fn model_check(lowered: &Lowered) -> ModelCheck {
+    let reject = verifier_rejects(lowered);
+    let clean = clean_callees(lowered);
+    let mut mc = ModelCheck {
+        total: 0,
+        in_model: 0,
+        disagree: Vec::new(),
+    };
+    for f in &lowered.fns {
+        if is_generated(&f.name) {
+            continue;
+        }
+        mc.total += 1;
+        if let Ok((e, b, _)) = tr_fn(f, lowered, &clean) {
+            mc.in_model += 1;
+            if accepts(&b, &e) == reject.contains(&f.name) {
+                mc.disagree.push(f.name.clone());
+            }
+        }
+    }
+    mc
+}
+
+fn verifier_rejects(lowered: &Lowered) -> HashSet<String> {
+    crate::verify::verify(lowered)
+        .into_iter()
+        .filter(|f| f.cat.is_corruption() || crate::verify::leak_gates(f))
+        .map(|f| f.func)
+        .collect()
+}
+
 /// Emit the Lean bridge examples for every in-fragment function, plus a coverage summary. The
 /// output is appended (by `bridge.sh`) to a copy of `metatheory/AxionMove.lean` and type-checked:
 /// every `by rfl` that holds is one function on which the executable model verdict equals the real
 /// verifier's verdict.
 pub fn emit_model_trace(lowered: &Lowered) -> String {
-    let findings = crate::verify::verify(lowered);
-    let mut reject: HashSet<String> = HashSet::new();
-    for f in &findings {
-        if f.cat.is_corruption() || crate::verify::leak_gates(f) {
-            reject.insert(f.func.clone());
-        }
-    }
+    let reject = verifier_rejects(lowered);
+    let clean = clean_callees(lowered);
 
     let mut body = String::new();
     let mut reasons: HashMap<&'static str, usize> = HashMap::new();
@@ -697,10 +941,19 @@ pub fn emit_model_trace(lowered: &Lowered) -> String {
             continue;
         }
         total += 1;
-        match tr_fn(f, lowered) {
-            Ok((mexpr, borrowed)) => {
+        match tr_fn(f, lowered, &clean) {
+            Ok((mexpr, borrowed, _)) => {
                 inmodel += 1;
                 let accept = !reject.contains(&f.name);
+                if accepts(&borrowed, &mexpr) != accept {
+                    // the Rust copy of `acceptsL` and the verifier differ: Lean decides which one
+                    // is wrong, but either way the bridge must fail.
+                    body.push_str(&format!(
+                        "-- DISAGREE: `{}`: the Rust model copy says {}\n",
+                        f.name,
+                        if accept { "reject" } else { "accept" }
+                    ));
+                }
                 let blist = borrowed
                     .iter()
                     .map(|b| b.to_string())
@@ -729,6 +982,12 @@ pub fn emit_model_trace(lowered: &Lowered) -> String {
     out.push_str(&format!(
         "-- model-trace coverage: {inmodel} in-model of {total} corpus function(s)\n"
     ));
+    let mut cl: Vec<&String> = clean.iter().collect();
+    cl.sort();
+    out.push_str(&format!(
+        "-- results trusted alias-free (clean callees): {}\n",
+        cl.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+    ));
     if !reasons.is_empty() {
         let mut rs: Vec<_> = reasons.into_iter().collect();
         rs.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
@@ -739,4 +998,57 @@ pub fn emit_model_trace(lowered: &Lowered) -> String {
     }
     out.push_str(&body);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn op(o: MOp, k: MExpr) -> MExpr {
+        MExpr::Op(o, Box::new(k))
+    }
+    fn brn(t: MExpr, e: MExpr, k: MExpr) -> MExpr {
+        MExpr::Brn(Box::new(t), Box::new(e), Box::new(k))
+    }
+
+    /// The same verdicts `AxionDrop.lean` computes for these shapes (its `example`s).
+    #[test]
+    fn the_model_copy_decides_like_the_lean_checker() {
+        use MExpr::Done;
+        use MOp::*;
+        // alloc; drop — balanced
+        assert!(accepts(&[], &op(Alloc(0), op(Drop(0), Done))));
+        // alloc only — a leak
+        assert!(!accepts(&[], &op(Alloc(0), Done)));
+        // double free
+        assert!(!accepts(&[], &op(Alloc(0), op(Drop(0), op(Drop(0), Done)))));
+        // use after free
+        assert!(!accepts(&[], &op(Alloc(0), op(Drop(0), op(Use(0), Done)))));
+        // moved out: not a leak, but no longer usable
+        assert!(accepts(&[], &op(Alloc(0), op(MoveOut(0), Done))));
+        assert!(!accepts(
+            &[],
+            &op(Alloc(0), op(MoveOut(0), op(Use(0), Done)))
+        ));
+        // a borrowed cell: readable, never freed, never moved out
+        assert!(accepts(&[5], &op(Use(5), Done)));
+        assert!(!accepts(&[5], &op(Drop(5), Done)));
+        assert!(!accepts(&[5], &op(MoveOut(5), Done)));
+        assert!(!accepts(&[5], &op(Alloc(5), op(Drop(5), Done))));
+        // both arms free: balanced join
+        assert!(accepts(
+            &[],
+            &op(Alloc(0), brn(op(Drop(0), Done), op(MoveOut(0), Done), Done))
+        ));
+        // one arm frees, the other does not: unbalanced join
+        assert!(!accepts(
+            &[],
+            &op(Alloc(0), brn(op(Drop(0), Done), Done, Done))
+        ));
+        // the join's continuation runs from the merged state
+        assert!(accepts(
+            &[],
+            &op(Alloc(0), brn(Done, op(Use(0), Done), op(Drop(0), Done)))
+        ));
+    }
 }
