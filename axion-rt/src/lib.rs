@@ -162,12 +162,20 @@ unsafe fn blen(p: i64) -> i64 {
 #[inline]
 fn bounds_abort(kind: &str, idx: i64, n: i64) -> ! {
     eprintln!("axion: {kind} bounds — index {idx} out of range [0, {n})");
-    std::process::abort();
+    run_time_error_exit();
 }
 #[inline]
 fn len_mismatch(kind: &str, n: i64, m: i64) -> ! {
     eprintln!("axion: {kind} — length mismatch {n} vs {m}");
-    std::process::abort();
+    run_time_error_exit();
+}
+
+/// Stops the program after a run-time error (its message already printed): exit status 1, as the
+/// interpreter's. `_exit` runs no exit handlers — the program stopped mid-computation, so
+/// LeakSanitizer's exit-time check would only list what it still held. Stdout is flushed on every
+/// write (`write_out`), so no output is lost.
+fn run_time_error_exit() -> ! {
+    unsafe { libc::_exit(1) }
 }
 
 // Balanced-ternary decode LUT (§10.C): TRIT_LUT[byte][k] = weight (−1/0/+1) of the k-th packed trit.
@@ -327,7 +335,7 @@ pub unsafe extern "C" fn axion_array_range(arr: i64, idx: i64, n: i64) -> i64 {
 #[no_mangle]
 pub unsafe extern "C" fn axion_div_zero() -> ! {
     eprintln!("axion: division by zero");
-    std::process::abort();
+    run_time_error_exit();
 }
 /// Out-of-range lane index of a SIMD vector (`laneF64x4 v i`, `i` outside `[0, n)`). Never returns.
 #[no_mangle]
@@ -2144,12 +2152,13 @@ pub unsafe extern "C" fn axion_puts(s: i64) {
 pub unsafe extern "C" fn axion_put(s: i64) {
     write_out(str_bytes(s), false);
 }
-/// A contract checked at run time failed (`contractFailed`, axionc `contracts.rs`): print its
-/// message and abort, like a failed bounds check.
+/// A contract checked at run time failed (`contractFailed`, axionc `contracts.rs`), or a call
+/// matched no clause (the message says which): print the message and stop, like a failed bounds
+/// check.
 #[no_mangle]
 pub unsafe extern "C" fn axion_contract_fail(s: i64) -> i64 {
     write_err(str_bytes(s), true);
-    std::process::abort();
+    run_time_error_exit();
 }
 #[no_mangle]
 pub unsafe extern "C" fn axion_eput(s: i64) {
@@ -2245,7 +2254,7 @@ pub unsafe extern "C" fn axion_buf_ptr_n(buf: i64, min_len: i64) -> i64 {
             "axion: buffer too small for FFI — {n} bytes, need {min_len} (bufPtrN); \
              size the buffer with `newBuffer {min_len}`"
         );
-        std::process::abort();
+        run_time_error_exit();
     }
     buf + 8
 }

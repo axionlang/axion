@@ -1331,7 +1331,12 @@ pub fn run_cli() -> ExitCode {
     match result {
         Ok(Ok(())) => ExitCode::SUCCESS,
         Ok(Err(e)) => {
-            eprintln!("runtime error: {e}");
+            // the same line the native runtime prints (`axion: division by zero`, …)
+            if e.starts_with("axion: ") {
+                eprintln!("{e}");
+            } else {
+                eprintln!("axion: {e}");
+            }
             ExitCode::FAILURE
         }
         Err(_) => {
@@ -1953,6 +1958,15 @@ fn wrap_builtin_closure_args(module: &mut ast::Module) {
                 && n.chars().next().is_some_and(|c| c.is_alphabetic())
                 && !core::NOT_ETA.contains(&n.as_str())
         })
+        // a `foreign` import passed as a value (`apply cabs x`) is wrapped the same way: natively
+        // it has no closure of its own (it was "variable not bound")
+        .chain(
+            module
+                .foreigns
+                .iter()
+                .filter(|f| matches!(f.sig, ast::Type::Arrow { .. }) && !fn_names.contains(&f.name))
+                .map(|f| (f.name.clone(), f.sig.clone())),
+        )
         .collect();
     // the argument at spine position `i` (of `n`) of an application, mutably
     fn arg_mut(e: &mut ast::Expr, n: usize, i: usize) -> Option<&mut ast::Expr> {

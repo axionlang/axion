@@ -27,7 +27,7 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret case _p0 of
-    ret rtcall axion_contract_fail "runtime error: no clause of 'fromJust' matched the arguments"  ; Δ{}
+    ret rtcall axion_contract_fail "axion: no clause of 'fromJust' matched the arguments"  ; Δ{}
   ; Δ{_p0}
   ; Δ{_p0}
   ; Δ{}

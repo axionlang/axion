@@ -18,7 +18,7 @@
       ret 0  ; Δ{}
       ret 1  ; Δ{_p0}
       ret case _p0 of
-      ret rtcall axion_contract_fail "runtime error: no clause of 'fj' matched the arguments"  ; Δ{}
+      ret rtcall axion_contract_fail "axion: no clause of 'fj' matched the arguments"  ; Δ{}
     Nothing ->
     _ ->
     drop _p0 : Maybe$Int

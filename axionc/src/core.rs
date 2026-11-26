@@ -2499,6 +2499,14 @@ impl Lower<'_> {
                 }
                 ("lenArray", 1) => return self.rtcall("axion_array_len", &args, true, buf),
                 // a contract checked at run time failed (`contracts.rs`): print and abort
+                // fractional ownership (`split` into two read-only `%0.5` halves, `join` back):
+                // the interpreter only, for now — natively something must free the value whose
+                // halves are never joined, which needs its own design
+                ("split", 1) => {
+                    return Op::Unsupported(
+                        "fractional ownership (`split` into %0.5 halves)".into(),
+                    )
+                }
                 ("contractFailed", 1) => {
                     return self.rtcall("axion_contract_fail", &args, true, buf)
                 }
@@ -3243,13 +3251,13 @@ impl Lower<'_> {
         Atom::Var(c)
     }
 
-    /// A match that cannot fail silently: print the interpreter's run-time error and abort (as a
+    /// A match that cannot fail silently: print the interpreter's run-time error and stop (as a
     /// failed bounds check or contract does).
     fn match_fail(&mut self, msg: &str) -> Term {
         Term::Ret(
             Rhs::Op(Op::RtCall {
                 func: "axion_contract_fail".into(),
-                args: vec![Atom::Str(format!("runtime error: {msg}"))],
+                args: vec![Atom::Str(format!("axion: {msg}"))],
                 returns: true,
             }),
             NO_SPAN,

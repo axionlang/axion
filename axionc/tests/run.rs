@@ -6628,8 +6628,8 @@ fn refutable_and_constructor_clause_heads_compile_natively() {
 #[test]
 fn a_call_no_clause_matches_fails_natively_as_in_the_interpreter() {
     // a partial function called outside its clauses, a guard that does not hold, a literal
-    // chain with no catch-all: the interpreter's run-time error, natively too (then an abort,
-    // as for a failed bounds check), after the output printed so far
+    // chain with no catch-all: the same run-time error and exit status on every backend, after
+    // the output printed so far
     let dir = std::env::temp_dir().join(format!("axion_nomatch_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     for (tag, src, msg) in [
@@ -6637,19 +6637,19 @@ fn a_call_no_clause_matches_fails_natively_as_in_the_interpreter() {
             "head",
             "first :: List Int -> Int\nfirst (Cons x _) = x\n\nmain :: IO ()\nmain = do\n  \
              putStrLn (showInt (first [7, 8]))\n  putStrLn (showInt (first []))\n",
-            "runtime error: no clause of 'first' matched the arguments",
+            "axion: no clause of 'first' matched the arguments",
         ),
         (
             "guard",
             "sign :: Int -> Int\nsign n\n  | n > 0 = 1\n  | n < 0 = 0 - 1\n\nmain :: IO ()\n\
              main = do\n  putStrLn (showInt (sign 5))\n  putStrLn (showInt (sign 0))\n",
-            "runtime error: no guard was true",
+            "axion: no guard was true",
         ),
         (
             "literal",
             "name :: Int -> String\nname 0 = \"zero\"\nname 1 = \"one\"\n\nmain :: IO ()\n\
              main = do\n  putStrLn (name 1)\n  putStrLn (name 2)\n",
-            "runtime error: no clause of 'name' matched the arguments",
+            "axion: no clause of 'name' matched the arguments",
         ),
     ] {
         let p = dir.join(format!("{tag}.axi"));
@@ -6658,7 +6658,12 @@ fn a_call_no_clause_matches_fails_natively_as_in_the_interpreter() {
             let out = axionc().args(backend).arg(&p).output().unwrap();
             let stdout = String::from_utf8_lossy(&out.stdout);
             let stderr = String::from_utf8_lossy(&out.stderr);
-            assert!(!out.status.success(), "{tag} {backend:?}: {stdout}{stderr}");
+            // exit status 1 on every backend (natively no abort signal)
+            assert_eq!(
+                out.status.code(),
+                Some(1),
+                "{tag} {backend:?}: {stdout}{stderr}"
+            );
             assert!(stderr.contains(msg), "{tag} {backend:?}: {stderr}");
             assert_eq!(stdout.lines().count(), 1, "{tag} {backend:?}: {stdout}");
         }

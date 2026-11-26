@@ -201,7 +201,7 @@
           ret if _t2 then
           ret n$1002  ; Δ{}
           ret r  ; Δ{}
-          ret rtcall axion_contract_fail "runtime error: no clause of 'both' matched the arguments"  ; Δ{}
+          ret rtcall axion_contract_fail "axion: no clause of 'both' matched the arguments"  ; Δ{}
         (b, c) ->
         1 ->
         Circle r ->
@@ -247,10 +247,10 @@
         ret case _t6 of
         ret if _t0 then
         ret if _t11 then
-        ret rtcall axion_contract_fail "runtime error: no clause of 'classify' matched the arguments"  ; Δ{}
-        ret rtcall axion_contract_fail "runtime error: no clause of 'pick' matched the arguments"  ; Δ{}
-        ret rtcall axion_contract_fail "runtime error: no clause of 'second' matched the arguments"  ; Δ{}
-        ret rtcall axion_contract_fail "runtime error: no clause of 'zipLen' matched the arguments"  ; Δ{}
+        ret rtcall axion_contract_fail "axion: no clause of 'classify' matched the arguments"  ; Δ{}
+        ret rtcall axion_contract_fail "axion: no clause of 'pick' matched the arguments"  ; Δ{}
+        ret rtcall axion_contract_fail "axion: no clause of 'second' matched the arguments"  ; Δ{}
+        ret rtcall axion_contract_fail "axion: no clause of 'zipLen' matched the arguments"  ; Δ{}
         ret x  ; Δ{}
       Circle _ ->
       Circle r ->
@@ -331,7 +331,7 @@
       ret if _t5 then
       ret if _t8 then
       ret if _t8 then
-      ret rtcall axion_contract_fail "runtime error: no clause of 'go' matched the arguments"  ; Δ{}
+      ret rtcall axion_contract_fail "axion: no clause of 'go' matched the arguments"  ; Δ{}
     ($nf1, n$1002) ->
     (a, $nf1) ->
     0 ->
@@ -398,7 +398,7 @@
     ret if _t3 then
     ret if _t5 then
     ret if _t7 then
-    ret rtcall axion_contract_fail "runtime error: no clause of 'headOr' matched the arguments"  ; Δ{}
+    ret rtcall axion_contract_fail "axion: no clause of 'headOr' matched the arguments"  ; Δ{}
   ; Δ{l3}
   ; Δ{l3}
   ; Δ{l3}

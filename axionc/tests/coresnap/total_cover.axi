@@ -103,7 +103,7 @@
         ret 1  ; Δ{}
         ret 1  ; Δ{}
         ret case _p0 of
-        ret rtcall axion_contract_fail "runtime error: no clause of 'zipLen' matched the arguments"  ; Δ{}
+        ret rtcall axion_contract_fail "axion: no clause of 'zipLen' matched the arguments"  ; Δ{}
       Circle _ ->
       LNil ->
       Rect w h ->
