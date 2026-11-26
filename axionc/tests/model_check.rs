@@ -115,7 +115,7 @@ fn certified_reports_the_model_recheck() {
 /// copies the borrowed field first, so its result is fresh and the caller is in the fragment.
 #[test]
 fn a_callee_returning_into_a_lent_argument_is_not_trusted() {
-    let cases: [(&str, &str, bool); 4] = [
+    let cases: [(&str, &str, bool); 5] = [
         (
             "ident",
             "idL :: List a -> List a\nidL xs = xs\n\
@@ -148,6 +148,17 @@ fn a_callee_returning_into_a_lent_argument_is_not_trusted() {
              Nothing -> putStrLn \"none\"\n    Just s -> putStrLn s\n",
             true,
         ),
+        (
+            // a getter through a wrapper is a grab of the wrapper's param too; a function
+            // that grabs on one path and returns something else on another is not modeled
+            "grab_mixed",
+            "data R = R String Int\ngetName :: R -> String\ngetName r = case r of\n  R a _ -> a\n\
+             nm :: R -> String\nnm r = getName r\n\
+             pick :: Bool -> R -> String\npick b r = if b then getName r else \"x\"\n\
+             main :: IO ()\nmain =\n  let r = R \"abc\" 1 in\n  let n = nm r in\n  \
+             putStrLn n\n",
+            true,
+        ),
     ];
     for (name, src, main_in) in cases {
         let path = std::env::temp_dir().join(format!("axion_model_lent_{name}.axi"));
@@ -164,5 +175,12 @@ fn a_callee_returning_into_a_lent_argument_is_not_trusted() {
             main_in,
             "{name}: is `main` in the model's fragment?\n{text}"
         );
+        if name == "grab_mixed" {
+            assert!(
+                text.contains("out of fragment: `pick`: alias returned on some paths only"),
+                "{text}"
+            );
+            assert!(text.contains("clean callees): getName, main, nm"), "{text}");
+        }
     }
 }

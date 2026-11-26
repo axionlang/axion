@@ -116,6 +116,33 @@ struct Tr<'a> {
     /// model cannot see them, so a value built from one is alias-suspect, and moving one out of
     /// the function makes the function not clean (`grabHead xs = case xs of Cons y _ -> Just y`).
     lent_derived: HashSet<String>,
+    /// R-1 of the verifier: the parameter positions each function may return WHOLE.
+    ret_alias: &'a HashMap<String, HashSet<usize>>,
+    /// the variables the code after the op being translated still mentions; `None` = unknown
+    /// (every variable counts as still used).
+    after: Option<HashSet<String>>,
+    /// lent params this function may return whole (`append xs ys` returning `ys`). Callers hand
+    /// such an argument over when they never use it again (`verify.rs` R-1: the result then owns
+    /// it), so the model treats the param as OWNED: it must end up in the result on every path.
+    /// Dropping it would free a value the caller may still use, so that is out of fragment.
+    passed_through: HashSet<String>,
+    /// borrowed cell → the param it is (or lies inside): returning one WHOLE is a grab of that
+    /// param (`getName r = case r of R a _ -> a`), which callers read as an alias of their arg.
+    param_of: HashMap<u32, usize>,
+    /// each param's position.
+    param_index: HashMap<String, usize>,
+    /// the params whose interior this function returns whole (on some path).
+    grabs: HashSet<usize>,
+    /// the number of grabs made so far, and whether some return was NOT a grab (a fresh or
+    /// owned value, a literal, a scalar). A function that does both returns an alias on one
+    /// path and something else on another; callers can't treat that as either.
+    other_ret: bool,
+    grab_count: usize,
+    /// translating the leaf of a `let`-bound branch: its value goes into the branch's result
+    /// cell, not out of the function, so it is no return.
+    in_leaf: bool,
+    /// each clean function's grabs (`Ctx::grabs`).
+    grabs_of: &'a HashMap<String, HashSet<usize>>,
 }
 
 /// The arms of a `let`-bound conditional each end in a result. A heap result is the cell `rid`
@@ -138,6 +165,18 @@ impl Tr<'_> {
             Op::CallClosure(..) => true,
             _ => false,
         }
+    }
+
+    /// A new borrowed (B) cell for `name`, inside the param cell `parent` belongs to.
+    fn new_b(&mut self, name: &str, parent: Option<u32>) -> u32 {
+        let id = self.borrow_next;
+        self.borrow_next += 1;
+        self.ids.insert(name.to_string(), id);
+        self.borrowed.insert(id);
+        if let Some(i) = parent.and_then(|p| self.param_of.get(&p).copied()) {
+            self.param_of.insert(id, i);
+        }
+        id
     }
 
     /// The model cell a variable reads: its own, or (a field alias) its owner's.
@@ -163,7 +202,9 @@ impl Tr<'_> {
         // whatever suspect value flows into this leaf flows into the result cell, not out of the
         // function: the cell becomes suspect instead (it escapes later only if the cell does).
         let outer_leak = std::mem::take(&mut self.leaks_suspect);
+        self.in_leaf = true;
         let ops = self.tr_op(op, None);
+        self.in_leaf = false;
         let suspect = std::mem::replace(&mut self.leaks_suspect, outer_leak);
         let mut ops = ops?;
         let sink = self.result.as_mut().ok_or("result outside a branch")?;
@@ -291,6 +332,76 @@ impl Tr<'_> {
                 return Err("payload-extraction (key)");
             }
         }
+        // A call that may return one of its lent arguments WHOLE (`ret_alias`), as `verify.rs`
+        // reads it: an argument the code after the call never uses again is handed over (the
+        // result owns it from here: `moveOut`); one still used, or not this function's, makes the
+        // result a read-only alias of it.
+        let mut handed: Vec<(String, u32)> = Vec::new();
+        let mut alias_of: Option<u32> = None;
+        let mut handed_suspect = false;
+        if let Op::CallDirect(g, args, _) = op {
+            let lent = self.ba.get(g);
+            for &i in self.ret_alias.get(g).into_iter().flatten() {
+                if !lent.is_some_and(|s| s.contains(&i)) {
+                    continue; // a moved position: already a move
+                }
+                let Some(Atom::Var(v)) = args.get(i) else {
+                    continue;
+                };
+                let Some(id) = self.cell(v) else {
+                    handed_suspect |= self.lent_derived.contains(v);
+                    continue;
+                };
+                let live = self.aliases.contains_key(v)
+                    || self.borrowed.contains(&id)
+                    || self.after.as_ref().is_none_or(|a| a.contains(v));
+                if live {
+                    if alias_of.is_some_and(|a| a != id) {
+                        return Err("result may alias several arguments");
+                    }
+                    alias_of = Some(id);
+                } else if !handed.iter().any(|(w, _)| w == v) {
+                    handed.push((v.clone(), id));
+                }
+            }
+            // a clean callee that grabs: its result is an alias of the grabbed argument
+            if self.clean.contains(g) {
+                for &i in self.grabs_of.get(g).into_iter().flatten() {
+                    let Some(Atom::Var(v)) = args.get(i) else {
+                        return Err("grab of a literal");
+                    };
+                    match self.cell(v) {
+                        Some(id) => {
+                            if alias_of.is_some_and(|a| a != id) {
+                                return Err("result may alias several arguments");
+                            }
+                            alias_of = Some(id);
+                        }
+                        None if self.lent_derived.contains(v) => handed_suspect = true,
+                        None => return Err("grab of an untracked argument"),
+                    }
+                }
+            }
+            if alias_of.is_some() && !handed.is_empty() {
+                return Err("result may alias a live argument");
+            }
+            if let (Some(id), None) = (alias_of, bind) {
+                // handing on an alias as this function's own result: a grab, if it points into
+                // one of this function's params
+                match self.param_of.get(&id) {
+                    Some(&i) if !self.in_leaf && self.borrowed.contains(&id) => {
+                        self.grabs.insert(i);
+                        self.grab_count += 1;
+                    }
+                    _ => return Err("result may alias a live argument"),
+                }
+            }
+            // the hand-over is sound only if the callee really puts the argument into its
+            // result, which the model has shown only for a clean callee
+            if !handed.is_empty() && !self.clean.contains(g) {
+                return Err("argument handed to an unproven pass-through");
+            }
+        }
         let mut ops = Vec::new();
         // borrows (and an indirect call's closure) → `use` (heap operands only)
         for a in e.borrows.iter().chain(e.nonstrict.iter()) {
@@ -300,10 +411,39 @@ impl Tr<'_> {
                 }
             }
         }
+        for (v, id) in &handed {
+            handed_suspect |= self.alias_suspect.contains(id);
+            self.ids.remove(v);
+            ops.push(MOp::MoveOut(*id));
+        }
         // moves + alias → `moveOut` (ownership leaves this frame)
-        let mut moved_suspect = false;
+        let mut moved_suspect = handed_suspect;
+        if handed_suspect {
+            match bind {
+                Some(x) => {
+                    self.lent_derived.insert(x.to_string());
+                }
+                None => self.leaks_suspect = true,
+            }
+        }
         for a in e.moves.iter().chain(e.alias.iter()) {
             if let Atom::Var(v) = a {
+                // Returning WHOLE a borrowed cell that is (inside) a param: a grab. The value stays
+                // the caller's; reading it here is all this frame does, and callers bind the
+                // result as an alias of their argument.
+                if bind.is_none() && !self.in_leaf && matches!(op, Op::Atom(_)) {
+                    if let Some(i) = self
+                        .cell(v)
+                        .filter(|id| self.borrowed.contains(id))
+                        .and_then(|id| self.param_of.get(&id).copied())
+                    {
+                        let id = self.cell(v).unwrap_or_default();
+                        self.grabs.insert(i);
+                        self.grab_count += 1;
+                        ops.push(MOp::Use(id));
+                        continue;
+                    }
+                }
                 if self.lent_derived.contains(v) {
                     moved_suspect = true;
                     match bind {
@@ -322,12 +462,20 @@ impl Tr<'_> {
                     if self.borrowed.contains(&id) {
                         return Err("borrowed-param escape (alias-return)");
                     }
+
                     moved_suspect |= self.alias_suspect.contains(&id);
                     self.leaks_suspect |= self.alias_suspect.contains(&id);
                     self.ids.remove(v);
                     ops.push(MOp::MoveOut(id));
                 }
             }
+        }
+        // a result that is an alias of an argument (R-1 live arg, or a grab): no new cell
+        if let Some(root) = alias_of {
+            if let Some(x) = bind {
+                self.aliases.insert(x.to_string(), root);
+            }
+            return Ok(ops);
         }
         // produced heap result (a closure cell included: it is reclaimed like any allocation).
         if e.produces.is_some() {
@@ -347,6 +495,7 @@ impl Tr<'_> {
                 None => {
                     // escaping result: allocate then transfer out (returned to caller).
                     self.leaks_suspect |= moved_suspect || self.call_suspect(op);
+
                     let id = self.fresh();
                     ops.push(MOp::Alloc(id));
                     ops.push(MOp::MoveOut(id));
@@ -378,7 +527,23 @@ impl Tr<'_> {
                 Ok(prepend(pre, rest))
             }
             Term::Let(x, Rhs::Op(op), _, k) => {
-                let ops = self.tr_op(op, Some(x))?;
+                self.after = match op {
+                    Op::CallDirect(_, args, _) => Some(
+                        args.iter()
+                            .filter_map(|a| match a {
+                                Atom::Var(v) => Some(v.clone()),
+                                _ => None,
+                            })
+                            .filter(|v| {
+                                crate::core::term_mentions_any(k, &HashSet::from([v.clone()]))
+                            })
+                            .collect(),
+                    ),
+                    _ => None,
+                };
+                let ops = self.tr_op(op, Some(x));
+                self.after = None;
+                let ops = ops?;
                 let rest = self.tr_term(k)?;
                 Ok(prepend(ops, rest))
             }
@@ -389,6 +554,9 @@ impl Tr<'_> {
             Term::Drop(x, key, skip, _, k) => {
                 if self.aliases.contains_key(x) {
                     return Err("field-alias (borrow)");
+                }
+                if self.passed_through.contains(x) {
+                    return Err("drop of a passed-through param");
                 }
                 let id = self.ids.remove(x).ok_or("drop of untracked var")?;
                 let mut ops = vec![MOp::Drop(id)];
@@ -406,7 +574,14 @@ impl Tr<'_> {
             }
             Term::Ret(Rhs::Op(op), _) if self.result.is_some() => self.tr_result_leaf(op),
             Term::Ret(Rhs::Op(op), _) => {
-                let ops = self.tr_op(op, None)?;
+                self.after = Some(HashSet::new()); // nothing runs after a return
+                let before = self.grab_count;
+                let ops = self.tr_op(op, None);
+                self.after = None;
+                if self.grab_count == before {
+                    self.other_ret = true;
+                }
+                let ops = ops?;
                 Ok(prepend(ops, MExpr::Done))
             }
             Term::Ret(rhs, _) => self.tr_branch(rhs),
@@ -468,10 +643,10 @@ impl Tr<'_> {
                     Atom::Var(s) => match self.ids.get(s) {
                         Some(id) => *id,
                         None if self.lent_params.contains(s) => {
-                            let id = self.borrow_next;
-                            self.borrow_next += 1;
-                            self.ids.insert(s.clone(), id);
-                            self.borrowed.insert(id);
+                            let id = self.new_b(s, None);
+                            if let Some(&i) = self.param_index.get(s) {
+                                self.param_of.insert(id, i);
+                            }
                             id
                         }
                         None => return Err("case scrutinee not an owned heap value"),
@@ -510,10 +685,7 @@ impl Tr<'_> {
                                             // borrowed poly field stays untracked (AxionExtract
                                             // territory), as before.
                                             if field_heap {
-                                                let id = self.borrow_next;
-                                                self.borrow_next += 1;
-                                                self.ids.insert(v.clone(), id);
-                                                self.borrowed.insert(id);
+                                                self.new_b(v, Some(sid));
                                             }
                                         } else if field_heap || dropped_within(v, body) {
                                             // Owned child transferred out of the scrutinee: heap by
@@ -561,10 +733,7 @@ impl Tr<'_> {
                                             })
                                         });
                                         if track {
-                                            let id = self.borrow_next;
-                                            self.borrow_next += 1;
-                                            self.ids.insert(v.clone(), id);
-                                            self.borrowed.insert(id);
+                                            self.new_b(v, Some(sid));
                                         }
                                     }
                                     CPat::Wild => {}
@@ -677,8 +846,10 @@ fn prepend(ops: Vec<MOp>, tail: MExpr) -> MExpr {
 fn tr_fn(
     f: &CoreFn,
     lowered: &Lowered,
-    clean: &HashSet<String>,
-) -> Result<(MExpr, Vec<u32>, bool), &'static str> {
+    ctx: &Ctx,
+    pass_through: bool,
+) -> Result<Translated, &'static str> {
+    let clean = &ctx.clean;
     if is_generated(&f.name) {
         return Err("generated");
     }
@@ -702,8 +873,37 @@ fn tr_fn(
         aliases: HashMap::new(),
         children: HashMap::new(),
         lent_derived: HashSet::new(),
+        ret_alias: &ctx.ret_alias,
+        after: None,
+        passed_through: HashSet::new(),
+        param_of: HashMap::new(),
+        param_index: f
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.clone(), i))
+            .collect(),
+        grabs: HashSet::new(),
+        other_ret: false,
+        grab_count: 0,
+        in_leaf: false,
+        grabs_of: &ctx.grabs,
     };
     let mut param_ops = Vec::new();
+    // lent params this function may return whole: owned here (see `Tr::passed_through`)
+    if pass_through {
+        let lent = lowered.borrow_args.get(&f.name);
+        for &i in ctx.ret_alias.get(&f.name).into_iter().flatten() {
+            if let Some(p) = f.params.get(i) {
+                if lent.is_some_and(|s| s.contains(&i)) && !tr.ids.contains_key(p) {
+                    let id = tr.fresh();
+                    tr.ids.insert(p.clone(), id);
+                    tr.passed_through.insert(p.clone());
+                    param_ops.push(MOp::Alloc(id));
+                }
+            }
+        }
+    }
     if pkeys.is_none() {
         // No signature (a lifted lambda, a generated worker): the verifier then knows no param's
         // type, and seeds a param as an OWNED resource iff it is `%1` or freed in the body, and
@@ -712,7 +912,7 @@ fn tr_fn(
         let lent = lowered.borrow_args.get(&f.name);
         for (i, p) in f.params.iter().enumerate() {
             let owns = f.owned_params.contains(p) || dropped_within(p, &f.body);
-            if owns && !lent.is_some_and(|s| s.contains(&i)) {
+            if owns && !lent.is_some_and(|s| s.contains(&i)) && !tr.ids.contains_key(p) {
                 let id = tr.fresh();
                 tr.ids.insert(p.clone(), id);
                 param_ops.push(MOp::Alloc(id));
@@ -725,16 +925,35 @@ fn tr_fn(
                 tr.keys.insert(p.clone(), k.clone());
             }
         }
+        let lent_pos = lowered.borrow_args.get(&f.name);
+        let leaves = lowered.param_leaf.get(&f.name);
         for (i, p) in f.params.iter().enumerate() {
-            let is_heap = keys.get(i).is_some_and(|k| k.is_some());
-            if is_heap {
+            if tr.passed_through.contains(p) {
+                continue;
+            }
+            let key = keys.get(i).cloned().flatten();
+            let is_heap = key.is_some();
+            // The verifier's three parameter modes (`verify.rs::run_fn`): a param callers LEND
+            // (`borrow_args`) is borrowed; any other `%1` param, heap leaf (`String`, a closure)
+            // or keyed container is MOVED IN — this function's to free or hand on, like an owned
+            // one. (An unboxed enum is an immediate: nothing to own.)
+            let lent = lent_pos.is_some_and(|s| s.contains(&i));
+            let leaf = leaves.and_then(|l| l.get(i)).is_some_and(|l| l.is_some());
+            let imm = key.as_deref().is_some_and(|k| {
+                lowered
+                    .recinfo
+                    .is_enum_type(k.split('$').next().unwrap_or(k))
+            });
+            let moved_in = !lent && (leaf || (is_heap && (owned.contains(p) || !imm)));
+            if moved_in {
                 let id = tr.fresh();
                 tr.ids.insert(p.clone(), id);
-                if owned.contains(p) {
-                    param_ops.push(MOp::Alloc(id)); // owned: starts live, must be freed/moved out
-                } else {
-                    tr.borrowed.insert(id); // borrowed: caller-owned, use-only, not a leak
-                }
+                param_ops.push(MOp::Alloc(id)); // owned: starts live, must be freed/moved out
+            } else if is_heap {
+                let id = tr.fresh();
+                tr.ids.insert(p.clone(), id);
+                tr.borrowed.insert(id); // borrowed: caller-owned, use-only, not a leak
+                tr.param_of.insert(id, i);
             } else if dropped_within(p, &f.body) {
                 // A POLYMORPHIC param (static key erased to a type variable — `foldl`'s accumulator
                 // `b`) that the SPECIALIZED body consumes as a concrete heap resource (`drop z :
@@ -759,43 +978,117 @@ fn tr_fn(
     // (accumulated during translation) — all seed `AxionDrop.acceptsL [B]` as `borrowed`.
     let mut borrowed: Vec<u32> = tr.borrowed.iter().copied().collect();
     borrowed.sort_unstable();
-    Ok((prepend(param_ops, body), borrowed, tr.leaks_suspect))
+    if tr.other_ret && !tr.grabs.is_empty() {
+        // an alias of a param on one path and an owned value on another: the conditional
+        // param-return the verifier reports in this function (V-1)
+        return Err("alias returned on some paths only");
+    }
+    Ok(Translated {
+        e: prepend(param_ops, body),
+        b: borrowed,
+        leaks: tr.leaks_suspect,
+        grabs: tr.grabs,
+    })
+}
+
+/// One function in the model.
+struct Translated {
+    e: MExpr,
+    /// the borrowed cells (`acceptsL`'s `B`).
+    b: Vec<u32>,
+    /// it may hand the caller a value that aliases something the caller keeps (not clean).
+    leaks: bool,
+    /// the params whose interior it returns whole (on every path).
+    grabs: HashSet<usize>,
+}
+
+impl Translated {
+    /// Its result is fresh, owned, or (on every path) a pointer into the `grabs` params: what
+    /// callers rely on for a clean callee.
+    fn clean(&self) -> bool {
+        !self.leaks && accepts(&self.b, &self.e)
+    }
+}
+
+/// What translating one function needs to know about the others.
+struct Ctx {
+    /// functions whose results the model trusts to carry no interior pointer into an argument
+    /// the caller keeps (`clean_callees`).
+    clean: HashSet<String>,
+    /// the verifier's R-1 relation: the param positions each function may return whole.
+    ret_alias: HashMap<String, HashSet<usize>>,
+    /// for each clean function, the params whose interior its result points into (a getter's
+    /// field): callers bind such a result as an alias of their argument, never as owned.
+    grabs: HashMap<String, HashSet<usize>>,
 }
 
 /// The functions whose result provably carries no interior pointer into an argument the caller
-/// keeps: those that are in the fragment, accepted by the model, and never move out a value that
-/// may alias (a suspect call result, or anything read out of a lent argument) — ASSUMING every
-/// function in the set has the property. In the fragment a borrowed cell can never be moved out,
-/// so such a function can only return fresh cells, cells it owned, or results of calls into the
-/// set.
+/// keeps: those that are in the fragment, accepted by the model AND the verifier, and never move
+/// out a value that may alias (a suspect call result, or anything read out of a lent argument) —
+/// ASSUMING every function in the set has the property. In the fragment a borrowed cell can never
+/// be moved out, so such a function can only return fresh cells, cells it owned (a lent param it
+/// passes through is one: see `Tr::passed_through`), or results of calls into the set.
 ///
 /// It is the GREATEST such set (start from every function, remove any that fails under the
 /// current assumption, until nothing changes), so mutually recursive functions (`parseVal` ↔
 /// `parseArr`) can get in. That is sound by induction on the length of a run, not on the
 /// definitions: a call that returns finishes in fewer steps than its caller, so its result is
 /// alias-free by the induction hypothesis; a call that never returns has no result to alias.
-fn clean_callees(lowered: &Lowered) -> HashSet<String> {
-    let mut clean: HashSet<String> = lowered
-        .fns
-        .iter()
-        .filter(|f| !is_generated(&f.name))
-        .map(|f| f.name.clone())
-        .collect();
-    loop {
-        let out: Vec<String> = lowered
+fn context(lowered: &Lowered, reject: &HashSet<String>) -> Ctx {
+    let mut ctx = Ctx {
+        clean: lowered
             .fns
             .iter()
-            .filter(|f| clean.contains(&f.name))
-            .filter(|f| !matches!(tr_fn(f, lowered, &clean), Ok((e, b, false)) if accepts(&b, &e)))
+            .filter(|f| !is_generated(&f.name) && !reject.contains(&f.name))
             .map(|f| f.name.clone())
-            .collect();
-        if out.is_empty() {
-            return clean;
+            .collect(),
+        ret_alias: crate::verify::ret_alias_summary(&lowered.fns),
+        grabs: HashMap::new(),
+    };
+    // The clean set only shrinks and the grab sets only grow, so this ends; at the end every
+    // clean function's translation, under exactly these assumptions, has exactly these grabs.
+    loop {
+        let mut out = Vec::new();
+        let mut grew = Vec::new();
+        for f in lowered.fns.iter().filter(|f| ctx.clean.contains(&f.name)) {
+            match tr_fn(f, lowered, &ctx, true) {
+                Ok(t) if t.clean() => {
+                    let known = ctx.grabs.get(&f.name);
+                    if !t.grabs.iter().all(|i| known.is_some_and(|k| k.contains(i))) {
+                        grew.push((f.name.clone(), t.grabs));
+                    }
+                }
+                _ => out.push(f.name.clone()),
+            }
+        }
+        if out.is_empty() && grew.is_empty() {
+            return ctx;
         }
         for f in out {
-            clean.remove(&f);
+            ctx.clean.remove(&f);
+        }
+        for (f, g) in grew {
+            ctx.grabs.entry(f).or_default().extend(g);
         }
     }
+}
+
+/// The translation of `f` to check: with its passed-through params owned (what callers rely on)
+/// when the model's verdict on that matches the verifier's; otherwise the plain one, where such a
+/// param is borrowed and returning it is out of fragment. (A function that reads a passed-through
+/// param after handing it on, or drops it, is safe but not expressible as owned.)
+fn translate(
+    f: &CoreFn,
+    lowered: &Lowered,
+    ctx: &Ctx,
+    verifier_accepts: bool,
+) -> Result<(MExpr, Vec<u32>), &'static str> {
+    if let Ok(t) = tr_fn(f, lowered, ctx, true) {
+        if accepts(&t.b, &t.e) == verifier_accepts {
+            return Ok((t.e, t.b));
+        }
+    }
+    tr_fn(f, lowered, ctx, false).map(|t| (t.e, t.b))
 }
 
 fn mop_lean(op: &MOp) -> String {
@@ -894,7 +1187,7 @@ pub struct ModelCheck {
 /// Re-check every in-fragment function with the model and compare with the verifier's verdict.
 pub fn model_check(lowered: &Lowered) -> ModelCheck {
     let reject = verifier_rejects(lowered);
-    let clean = clean_callees(lowered);
+    let ctx = context(lowered, &reject);
     let mut mc = ModelCheck {
         total: 0,
         in_model: 0,
@@ -905,7 +1198,7 @@ pub fn model_check(lowered: &Lowered) -> ModelCheck {
             continue;
         }
         mc.total += 1;
-        if let Ok((e, b, _)) = tr_fn(f, lowered, &clean) {
+        if let Ok((e, b)) = translate(f, lowered, &ctx, !reject.contains(&f.name)) {
             mc.in_model += 1;
             if accepts(&b, &e) == reject.contains(&f.name) {
                 mc.disagree.push(f.name.clone());
@@ -929,7 +1222,7 @@ fn verifier_rejects(lowered: &Lowered) -> HashSet<String> {
 /// verifier's verdict.
 pub fn emit_model_trace(lowered: &Lowered) -> String {
     let reject = verifier_rejects(lowered);
-    let clean = clean_callees(lowered);
+    let ctx = context(lowered, &reject);
 
     let mut body = String::new();
     let mut reasons: HashMap<&'static str, usize> = HashMap::new();
@@ -941,8 +1234,8 @@ pub fn emit_model_trace(lowered: &Lowered) -> String {
             continue;
         }
         total += 1;
-        match tr_fn(f, lowered, &clean) {
-            Ok((mexpr, borrowed, _)) => {
+        match translate(f, lowered, &ctx, !reject.contains(&f.name)) {
+            Ok((mexpr, borrowed)) => {
                 inmodel += 1;
                 let accept = !reject.contains(&f.name);
                 if accepts(&borrowed, &mexpr) != accept {
@@ -982,7 +1275,7 @@ pub fn emit_model_trace(lowered: &Lowered) -> String {
     out.push_str(&format!(
         "-- model-trace coverage: {inmodel} in-model of {total} corpus function(s)\n"
     ));
-    let mut cl: Vec<&String> = clean.iter().collect();
+    let mut cl: Vec<&String> = ctx.clean.iter().collect();
     cl.sort();
     out.push_str(&format!(
         "-- results trusted alias-free (clean callees): {}\n",

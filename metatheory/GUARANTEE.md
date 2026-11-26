@@ -80,7 +80,7 @@ is sound: accepted ⟹ no double-free / UAF / bad-free / leak, on every path.
 | Backend lowering preserves **reclamation** (**BOTH** native backends, incl. destructor bodies) | — | **`codegen_tv.rs`**: emitted frees match the Core reclamation 1:1 — user-fn `Drop`s AND generated `axion_drop_*` destructor child-drops/shell frees. **LLVM** IR (`--emit codegen-tv`, `tests/codegen_tv.rs`) AND **Cranelift** CLIF (`--emit codegen-tv-clif`, `tests/codegen_tv_clif.rs`): each validates **2525 calls over 251 fixtures, 0 discrepancies**, and the two agree per-fixture | teeth unit-tests (LLVM + CLIF) catch dropped/duplicated/mis-keyed/destructor-shell frees | value-level *semantic* correctness of lowering, and destructor-generation-vs-type-layout (ASan/LSan-gated), still trusted |
 | Backend lowering preserves *semantics* (compute) | — | — | `runtime_backends_agree` (`run.rs:4458`), `props_mem.rs`, ASan/LSan, ~9000 fuzz | **all of `codegen.rs`, `llvm.rs`, `interp.rs`** |
 | Runtime reclamation primitives | key-matching *discipline* modeled in `AxionKey` | — | ASan/LSan (`sanitize.sh`), fuzz | **`axion-rt` (Rust; 0 LOC C)** |
-| Model faithfully abstracts `verify.rs` | — | — | **8 curated shapes** (`bridge.rs`) + **whole in-fragment corpus**: executable `AxionDrop.acceptsL` (proven == `accepts`) machine-checked to equal the verifier's verdict on **2824 of 3204 corpus functions (88.1%)** (`--emit model-trace`, `metatheory/model-trace.sh`); a certified build re-runs the same judgment on every in-fragment function of the program being built | functions outside the fragment: alias-returning functions and their callers, sessions, FFI, arrays, record updates, closures over heap values |
+| Model faithfully abstracts `verify.rs` | — | — | **8 curated shapes** (`bridge.rs`) + **whole in-fragment corpus**: executable `AxionDrop.acceptsL` (proven == `accepts`) machine-checked to equal the verifier's verdict on **2866 of 3204 corpus functions (89.5%)** (`--emit model-trace`, `metatheory/model-trace.sh`); a certified build re-runs the same judgment on every in-fragment function of the program being built | functions outside the fragment: sessions, `case` on results of unproven callees, FFI, arrays, record updates, owned tuples with unknown keys, closures over heap values |
 | `verify.rs` implementation itself is correct | — | — | its verdicts on fixtures/fuzz; bridge on 8 shapes | **the verifier's own Rust** |
 
 Lean side: built with stock Lean 4 (no Mathlib) via `nix shell nixpkgs#lean4`; `check.sh` asserts **no
@@ -288,15 +288,26 @@ The trusted base of §4 and the deferrals of §5 are the frontier. In descending
 - **M2 — whole-fragment bridge** (`--emit model-trace`): **DONE.** The executable `AxionDrop.acceptsL`
   (proven == `accepts` by `AxionDrop.chk_correct`, hence memory-safe + leak-free by `AxionDrop.sound`) is
   machine-checked (Lean `by rfl`) to equal `verify.rs`'s verdict on every function in the
-  `alloc/use/drop/moveOut/branch` fragment — **2824 of 3204 corpus functions (88.1%), zero disagreements**
+  `alloc/use/drop/moveOut/branch` fragment — **2866 of 3204 corpus functions (89.5%), zero disagreements**
   (`metatheory/model-trace.sh`, wired into `bridge.sh`; translator `axionc/src/model_trace.rs`). This
   replaces "proved a toy + spot-checked 8 cases" with corpus-wide agreement over the modeled fragment.
   The fragment includes read-only heap-field aliases (a read of `field r` is a read of `r`'s cell),
   deep drops that free a scrutinee's extracted children, and `case` on the result of a *clean* callee:
   the greatest set of functions that are in the fragment, accepted, and never move out a value that may
-  point into a lent argument (sound by induction on run length). Remaining widening: an alias-return
-  model (`append xs ys` returning `ys`, which the verifier tracks through summaries) — the largest
-  remaining class, with sessions (their own model, `AxionSession`).
+  point into a lent argument (sound by induction on run length).
+  **Alias returns**, without new Lean semantics — both reduce to the proven model:
+  * parameters get the verifier's three modes (`%1`, lent, moved in: a moved-in parameter is owned);
+  * a lent parameter a function may return whole (`append xs ys` returning `ys`, R-1) is owned in that
+    function, so the model proves it ends up in the result on every path; a caller that never uses the
+    argument again hands it over (`moveOut`), only to a callee the model has shown to be clean; one that
+    still uses it gets a read-only alias of it;
+  * a getter that returns a field of a borrowed parameter (`getName r = case r of R a _ -> a`) is a
+    *grab*: the model computes each function's grabs itself (with the clean set, as one fixpoint), and a
+    caller binds the result as a read-only alias of its argument — dropping it, or reading it after the
+    owner is freed, is rejected. A function that grabs on some paths and returns anything else on
+    others (the V-1 conditional param-return) stays out of the fragment.
+  Remaining widening: `case` on results of callees outside the fragment, and sessions (their own model,
+  `AxionSession`).
 - **Lean verdict as a second check in `--certified`: DONE.** The compiler carries a line-for-line copy of
   `AxionDrop.acceptsL` (`model_trace.rs`). A `--certified` build re-checks every in-fragment function of
   the program with it, independently of `verify.rs`; a disagreement refuses certification. The stamp
