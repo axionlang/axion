@@ -41,11 +41,13 @@
               drop _t23 : Box
               drop _t26 : Box
               drop _t28 : String
+              drop h : Holder
+              drop h2 : Holder
               let _t22 = 1  ; Δ{h h2 r}
-              let _t23 = call boxOr _t22 h  ; Δ{h h2 r} · moves{h} · makes Box
+              let _t23 = call boxOr _t22 h  ; Δ{h h2 r} · makes Box
               let _t24 = call unbox _t23  ; Δ{_t23 h2 r}
               let _t25 = 0  ; Δ{_t23 h2 r}
-              let _t26 = call boxOr _t25 h2  ; Δ{_t23 h2 r} · moves{h2} · makes Box
+              let _t26 = call boxOr _t25 h2  ; Δ{_t23 h2 r} · makes Box
               let _t27 = call unbox _t26  ; Δ{_t23 _t26 r}
               let _t28 = rtcall axion_strcat _t24 _t27  ; Δ{_t23 _t26 r} · makes String
               let _t29 = putStrLn _t28  ; Δ{_t28 r}
@@ -64,14 +66,11 @@
           let _t21 = putStrLn _t20  ; Δ{_t20 h h2 r}
           ret case _t21 of
         _ ->
-      drop _d1000000 : Integer
       drop _t11 : String
       drop _t13 : String
       drop _t14 : String
-      drop h
       let $fieldcopy0 = rtcall axion_strcat $fieldget0 ""  ; Δ{} · makes String
       let $fieldget0 = call getName r  ; Δ{}
-      let _d1000000 = loadraw h+8  ; Δ{b h}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
       let _t0 = call getName r  ; Δ{}
@@ -86,7 +85,7 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret a  ; Δ{}
-      ret b  ; Δ{b} · moves{b}
+      ret b  ; Δ{}
       ret case _t15 of
       ret n  ; Δ{}
       ret rtcall axion_strcat _t0 "!"  ; Δ{} · makes String
@@ -99,11 +98,12 @@
     R a _ ->
     _ ->
     _ ->
-    drop h : Holder
     else
+    let $fieldcopy0 = call axion_copy_Box $fieldget0  ; Δ{} · makes Box
     let $fieldcopy0 = rtcall axion_bignum_copy $fieldget0  ; Δ{} · makes Integer
     let $fieldcopy0 = rtcall axion_strcat $fieldget0 ""  ; Δ{} · makes String
     let $fieldcopy0 = rtcall axion_strcat $fieldget0 ""  ; Δ{} · makes String
+    let $fieldget0 = call boxOf h  ; Δ{}
     let $fieldget0 = call getName r  ; Δ{}
     let $fieldget0 = call nm r  ; Δ{}
     let $fieldget0 = call numOf h  ; Δ{}
@@ -116,9 +116,9 @@
     ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+    ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret call boxOf h  ; Δ{} · makes Box
     ret con Box "fresh"  ; Δ{} · makes Box
     ret rtcall axion_bignum_from_i64 7  ; Δ{} · makes Integer
   ; Δ{h h2 r}

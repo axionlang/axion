@@ -8,15 +8,14 @@
 
 
 
-        drop a : String
-        drop p
         drop xs
         drop xs
         drop xs
         drop xs
+        let $fieldcopy0 = call axion_copy_List$String b  ; Δ{} · makes List$String
         let _t0 = + y 1  ; Δ{}
         let _t1 = + y 1  ; Δ{y ys}
-        ret b  ; Δ{}
+        ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
         ret con Cons _t0 ys  ; Δ{} · makes List$Int
         ret con Cons _t1 ys  ; Δ{y ys} · moves{ys} · makes List$Int
         ret con Nil  ; Δ{} · makes List$Int
@@ -63,8 +62,6 @@
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
-    let p = _p1  ; Δ{}
-    let p$1 = _p1  ; Δ{}
     let xs = _p1  ; Δ{}
     let xs$1 = _p1  ; Δ{}
     ret 0  ; Δ{}
@@ -75,8 +72,8 @@
     ret 0  ; Δ{}
     ret call bumpClause _t2 xs$1  ; Δ{} · makes List$Int
     ret call bumpIf _t2 xs  ; Δ{} · makes List$Int
-    ret call rest _t1 p$1  ; Δ{} · makes List$String
-    ret case p of
+    ret call rest _t1 _p1  ; Δ{} · makes List$String
+    ret case _p1 of
     ret case xs of
     ret case xs of
   ; Δ{}
@@ -93,6 +90,7 @@
   ; Δ{}
   ; Δ{}
   drop _t10 : List$Int
+  drop _t16 : Pair
   drop _t17 : List$String
   drop _t4 : List$Int
   else
@@ -124,7 +122,7 @@
   let _t14 = con Cons "b" _t13  ; Δ{_t13} · moves{_t13} · makes List$String
   let _t15 = con Cons "a" _t14  ; Δ{_t14} · moves{_t14} · makes List$String
   let _t16 = con Pair "x" _t15  ; Δ{_t15} · moves{_t15} · makes Pair
-  let _t17 = call rest 1 _t16  ; Δ{_t16} · moves{_t16} · makes List$String
+  let _t17 = call rest 1 _t16  ; Δ{_t16} · makes List$String
   let _t18 = call length _t17  ; Δ{_t17}
   let _t2 = con Cons 2 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
   let _t3 = con Cons 1 _t2  ; Δ{_t2} · moves{_t2} · makes List$Int

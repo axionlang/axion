@@ -124,6 +124,7 @@ NATIVE=(
   axionc/tests/fixtures/clause_param_borrow.axi
   axionc/tests/fixtures/clause_heads.axi
   axionc/tests/fixtures/getter_in_branch.axi
+  axionc/tests/fixtures/getter_reuse.axi
   axionc/tests/fixtures/multiclause_con_head.axi
   axionc/tests/fixtures/refutable_head.axi
   axionc/tests/fixtures/total_cover.axi

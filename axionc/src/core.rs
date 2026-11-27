@@ -14285,6 +14285,17 @@ fn count_field_tails(
     other: &mut usize,
 ) {
     match t {
+        // a clause head's `let p = _p1` (an alias of a borrowed param or of a field): what the
+        // body reads out of `p` is an interior of the borrowed param too
+        Term::Let(x, Rhs::Op(Op::Atom(Atom::Var(y))), _, b)
+            if borrowed.contains(y) || fields.contains(y) =>
+        {
+            let added = fields.insert(x.clone());
+            count_field_tails(b, borrowed, fields, getters, alias, other);
+            if added {
+                fields.remove(x);
+            }
+        }
         Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => {
             count_field_tails(b, borrowed, fields, getters, alias, other)
         }
@@ -14394,6 +14405,15 @@ fn copy_field_tails(
     ctr: &mut usize,
 ) {
     match t {
+        Term::Let(x, Rhs::Op(Op::Atom(Atom::Var(y))), _, b)
+            if borrowed.contains(y) || fields.contains(y) =>
+        {
+            let added = fields.insert(x.clone());
+            copy_field_tails(b, borrowed, fields, getters, kind, ctr);
+            if added {
+                fields.remove(x);
+            }
+        }
         Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => {
             copy_field_tails(b, borrowed, fields, getters, kind, ctr)
         }
@@ -17728,7 +17748,16 @@ fn copy_mixed_returns(
             .iter()
             .find(|g| g.name == f.name)
             .and_then(|g| g.sig.as_ref())
-            .map(result_type)
+            // peel one arrow per parameter only: a function-valued result (`getF :: Maybe
+            // (Int -> Int) -> (Int -> Int)`) keeps its own arrow
+            .map(|sig| {
+                let mut t = sig;
+                for _ in 0..f.params.len() {
+                    let Type::Arrow { to, .. } = t else { break };
+                    t = to;
+                }
+                t
+            })
             .or_else(|| where_ret_tys.get(&f.name))
             .and_then(|t| copy_kind_of(t, &module.datas).map(|k| (t, k)))
         {
@@ -17736,6 +17765,8 @@ fn copy_mixed_returns(
                 container_ret = Some(t.clone());
                 k
             }
+            // a function value (`getF m = case m of Just f -> f; Nothing -> \z -> z`)
+            Some((_, k @ CopyKind::Closure)) => k,
             _ => return,
         },
     };

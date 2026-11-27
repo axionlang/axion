@@ -2345,9 +2345,11 @@ def gen_clauses(rng):
 def gen_getters(rng):
     """Getters (functions returning a field of a borrowed argument), wrappers around them, and
     functions that return a getter's result on some branches and an owned value on others, over
-    String, Integer and container fields. Safe by construction (every call builds its argument):
-    natively the getter's result must be copied on its branch (core.rs `copy_mixed_returns`), so
-    a refusal is a gap and a divergence or ASan report a bug."""
+    String, Integer and container fields. Safe by construction: natively the getter's result must
+    be copied on its branch (core.rs `copy_mixed_returns`), so a refusal is a gap and a divergence
+    or ASan report a bug. Half the programs build each argument once and call twice on it: such
+    functions only borrow their argument, so reusing it must type-check (lib.rs
+    `param_has_genuine_escape`)."""
     fields = [("String", '"s{}"', "{}"), ("Integer", "(fromInt {})", "showInteger ({})"),
               ("Box", '(Box "b{}")', "unbox ({})")]
     ftys = [rng.choice(fields) for _ in range(rng.randint(1, 3))]
@@ -2367,6 +2369,15 @@ def gen_getters(rng):
             funs.append(f"{w} :: R -> {ftys[i][0]}\n{w} r = {g} r")
             getters.append((w, i))
     calls = []
+    lets = []
+    reuse = rng.random() < 0.5
+    def arg(k):
+        if not reuse:
+            return build(k)
+        name = f"a{k}"
+        if not any(l.startswith(f"  let {name} ") for l in lets):
+            lets.append(f"  let {name} = {build(k)}")
+        return name
     for k in range(rng.randint(2, 4)):
         g, i = rng.choice(getters)
         ty, lit, show = ftys[i]
@@ -2377,7 +2388,7 @@ def gen_getters(rng):
             body = (f"{n} b r = if b then {g} r else {fresh}" if rng.random() < 0.5
                     else f"{n} b r = if b then {fresh} else {g} r")
             for b in ("True", "False"):
-                calls.append(show.format(f"{n} {b} {build(k)}"))
+                calls.append(show.format(f"{n} {b} {arg(k)}"))
         else:
             sig = f"{n} :: Int -> R -> {ty}"
             arms = []
@@ -2386,9 +2397,9 @@ def gen_getters(rng):
             arms.append(f"  _ -> {g} r" if rng.random() < 0.5 else f"  _ -> {fresh}")
             body = f"{n} k r = case k of\n" + "\n".join(arms)
             for v in range(4):
-                calls.append(show.format(f"{n} {v} {build(k)}"))
+                calls.append(show.format(f"{n} {v} {arg(k)}"))
         funs.append(f"{sig}\n{body}")
-    main = "\n".join(f"  putStrLn ({c})" for c in calls)
+    main = "\n".join(lets + [f"  putStrLn ({c})" for c in calls])
     return "-- fuzz:getters\n" + "\n".join(funs) + f"\nmain :: IO ()\nmain = do\n{main}\n"
 
 def _safe_by_construction(prog):

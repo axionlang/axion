@@ -6638,6 +6638,13 @@ fn a_getter_called_on_one_branch_compiles_natively() {
 }
 
 #[test]
+fn a_getter_borrows_its_argument_so_it_can_be_called_twice() {
+    // a getter of a container field, a getter-in-a-branch and a getter over a generic field,
+    // each called twice on one value (these used to be inferred as consuming it: AX0001)
+    agree_across_backends("getter_reuse.axi", "innerinner\ninnerfresh\njj\ninner\n");
+}
+
+#[test]
 fn a_call_no_clause_matches_fails_natively_as_in_the_interpreter() {
     // a partial function called outside its clauses, a guard that does not hold, a literal
     // chain with no catch-all: the same run-time error and exit status on every backend, after

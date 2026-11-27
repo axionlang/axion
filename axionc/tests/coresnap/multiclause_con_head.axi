@@ -3,25 +3,22 @@
 
 
 
-          drop _p0
-          ret x  ; Δ{x} · moves{x}
+          ret x  ; Δ{}
         Just x ->
-        ret 0  ; Δ{_p0}
-        ret 1  ; Δ{_p0}
+        ret 0  ; Δ{}
+        ret 1  ; Δ{}
       Just _ ->
       _ ->
-      drop _p0 : Maybe$Int
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      ret 0  ; Δ{_p0}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 1  ; Δ{_p0}
+      ret 0  ; Δ{}
+      ret 1  ; Δ{}
       ret case _p0 of
       ret rtcall axion_contract_fail "axion: no clause of 'fj' matched the arguments"  ; Δ{}
     Nothing ->
     _ ->
-    drop _p0 : Maybe$Int
     else
     else
     let _dd2 = == _tag 1  ; Δ{}
@@ -37,17 +34,19 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret if _t1 then
-  ; Δ{_p0}
-  ; Δ{_p0}
-  ; Δ{_p0}
-  ; Δ{_p0}
   ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  drop _t0 : Maybe$Int
   else
   else
   else
+  let _d1000000 = call fj _t0  ; Δ{_t0}
   let _dd0 = band _p 1  ; Δ{}
   let _dd1 = if _dd0 then
   let _dd4 = band _p 1  ; Δ{}
@@ -56,7 +55,7 @@
   let _t0 = con Just 5  ; Δ{} · makes Maybe$Int
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret call fj _t0  ; Δ{_t0} · moves{_t0}
+  ret _d1000000  ; Δ{}
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =

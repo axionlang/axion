@@ -1,15 +1,15 @@
 # Axion(--release) / C(-O2) ratio ×100 per kernel — the perf-regression baseline.
 # Regenerate with: scripts/bench.sh --snapshot   (on a quiet machine). Gate: --check.
-fib 101
+fib 102
 loop 97
 alloc 18
 simd 106
 fdot 26
 dispatch 120
-sumtype 129
-tritvec 104
-dot_i8 94
-ternmv 117
+sumtype 131
+tritvec 107
+dot_i8 91
+ternmv 103
 i8mv 92
-i32mv 102
-gauss 108
+i32mv 101
+gauss 112

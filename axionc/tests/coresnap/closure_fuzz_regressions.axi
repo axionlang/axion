@@ -54,6 +54,7 @@
                           let satclo10 = closure lam$5  ; Δ{} · makes Closure
                           ret _d1000000  ; Δ{}
                         _ ->
+                      drop _t25 : Maybe$Closure
                       drop _t26 : List$Closure
                       drop _t28 : String
                       drop satclo8
@@ -64,18 +65,20 @@
                       let _t28 = call show$Int _t27  ; Δ{} · makes String
                       let _t29 = putStrLn _t28  ; Δ{_t28}
                       let satclo8 = closure lam$4  ; Δ{} · makes Closure
-                      let satclo9 = call getF _t25  ; Δ{_t25} · moves{_t25} · makes Closure
+                      let satclo9 = call getF _t25  ; Δ{_t25} · makes Closure
                       ret case _t29 of
                     _ ->
+                  drop _t21 : Maybe$Closure
                   drop _t23 : String
                   drop satclo7 : Closure
                   let _t21 = call store$$hoflam11  ; Δ{} · makes Maybe$Closure
                   let _t22 = call useBoth satclo7  ; Δ{satclo7}
                   let _t23 = call show$Int _t22  ; Δ{} · makes String
                   let _t24 = putStrLn _t23  ; Δ{_t23}
-                  let satclo7 = call getF _t21  ; Δ{_t21} · moves{_t21} · makes Closure
+                  let satclo7 = call getF _t21  ; Δ{_t21} · makes Closure
                   ret case _t24 of
                 _ ->
+              drop _t17 : Maybe$Closure
               drop _t19 : String
               drop satclo5 : Closure
               drop satclo6 : Closure
@@ -85,7 +88,7 @@
               let _t19 = call show$Int _t18  ; Δ{} · makes String
               let _t20 = putStrLn _t19  ; Δ{_t19}
               let satclo5 = call mkT _t16 9  ; Δ{_t16} · moves{_t16} · makes Closure
-              let satclo6 = call getF _t17  ; Δ{_t17} · moves{_t17} · makes Closure
+              let satclo6 = call getF _t17  ; Δ{_t17} · makes Closure
               ret case _t20 of
             _ ->
           drop _t12 : Closure
@@ -105,9 +108,8 @@
       drop _t6
       drop _t7 : Closure
       drop _t9 : String
-      drop m
-      drop m
       drop satclo2 : Closure
+      let $fieldcopy0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
       let _d1000000 = + _t1 _t2  ; Δ{_t0}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
@@ -130,6 +132,7 @@
       let _t8 = callclo _t7 6  ; Δ{_t7}
       let _t9 = call show$Int _t8  ; Δ{} · makes String
       let satclo2 = call mkSL 0  ; Δ{} · makes Closure
+      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret + _t0 _t1  ; Δ{}
       ret + _t1 z  ; Δ{}
       ret 0  ; Δ{}
@@ -142,7 +145,6 @@
       ret _d1000000  ; Δ{}
       ret case _t10 of
       ret closure lam$2  ; Δ{} · makes Closure
-      ret f  ; Δ{f} · moves{f}
     (a, b) ->
     (g, h) ->
     Cons f r ->

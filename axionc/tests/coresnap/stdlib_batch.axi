@@ -38,8 +38,6 @@
         ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
         ret con Just 0  ; Δ{} · makes Maybe$Int
       drop m
-      drop m
-      drop m : Maybe$Int
       drop m : Maybe$Int
       drop p
       drop p : tuple2$Int$Int
@@ -74,7 +72,7 @@
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{} · makes Maybe$Int
       ret con Nothing  ; Δ{} · makes Maybe$Int
-      ret i  ; Δ{i} · moves{i}
+      ret i  ; Δ{}
       ret if _t0 then
     (a, b) ->
     (a, b) ->
@@ -134,7 +132,9 @@
   drop _t15 : List$Int
   drop _t19 : List$Int
   drop _t23 : List$Int
+  drop _t24 : Maybe$Int
   drop _t29 : List$Int
+  drop _t30 : Maybe$Int
   drop _t38 : String
   drop _t9 : tuple2$Int$Int
   else
@@ -168,14 +168,14 @@
   let _t22 = con Nil  ; Δ{} · makes List$Int
   let _t23 = con Cons 6 _t22  ; Δ{_t22} · moves{_t22} · makes List$Int
   let _t24 = call listToMaybe _t23  ; Δ{_t23} · makes Maybe$Int
-  let _t25 = call idxOr _t24  ; Δ{_t24} · moves{_t24}
+  let _t25 = call idxOr _t24  ; Δ{_t24}
   let _t26 = + _t21 _t25  ; Δ{}
   let _t27 = con Nil  ; Δ{} · makes List$Int
   let _t28 = con Cons 3 _t27  ; Δ{_t27} · moves{_t27} · makes List$Int
   let _t29 = con Cons 1 _t28  ; Δ{_t28} · moves{_t28} · makes List$Int
   let _t3 = call snd$Int$Int _t2  ; Δ{_t2} · moves{_t2}
   let _t30 = call elemIndex$Int 3 _t29  ; Δ{_t29} · makes Maybe$Int
-  let _t31 = call idxOr _t30  ; Δ{_t30} · moves{_t30}
+  let _t31 = call idxOr _t30  ; Δ{_t30}
   let _t32 = + _t26 _t31  ; Δ{}
   let _t33 = 1  ; Δ{}
   let _t34 = call const 6 _t33  ; Δ{}

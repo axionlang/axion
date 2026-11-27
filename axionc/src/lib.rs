@@ -4514,7 +4514,16 @@ fn alias_borrowers(module: &ast::Module) -> std::collections::HashSet<String> {
         // tuple field directly (AX0910, `bind_pattern`'s `CPat::Tuple` arm), which subsumes the peel
         // residual; a `%1` extracting consumer over a tuple element lowers soundly and is no longer
         // pre-rejected (the guard used to OVER-reject safe `uncons`-of-tuple reads).
+        // a field of a CONCRETE-typed param that is only RETURNED (not embedded in a new value)
+        // is no aliasing hazard: the getter borrows its argument and the native copy pass
+        // (core.rs `copy_mixed_returns`) copies the field where the result must be owned
+        let ptys = sig.param_types();
+        let embedded = consumed_params(f, &con_field_elem_heap, true);
         for i in consumed_params(f, &con_field_elem_heap, false) {
+            let concrete = ptys.get(i).is_some_and(|t| !core::ty_has_var(t));
+            if concrete && !embedded.contains(&i) {
+                continue;
+            }
             if mults.get(i) != Some(&ast::Mult::One) {
                 borrowers.insert(f.name.clone());
             }
@@ -5048,6 +5057,18 @@ fn param_has_genuine_escape(
         ),
         _ => None,
     };
+    // The same for a CONCRETE `data` param (`boxOf :: Holder -> Box`): a heap field only
+    // RETURNED is handed back as a borrow (a getter) or copied where it meets a fresh value
+    // (`copy_mixed_returns`), as Rule A already treats it — so only a STORED field anchors the
+    // param as consumed, and a caller may call a getter twice. A polymorphic param keeps the
+    // owning treatment.
+    let concrete_data = tuple_heap.is_none()
+        && f.sig
+            .as_ref()
+            .and_then(|s| s.param_types().get(idx).copied())
+            .is_some_and(|t| !core::ty_has_var(t));
+    let field_escape: &dyn Fn(&str, &ast::Expr) -> bool =
+        if concrete_data { &stored } else { &genuine };
     for clause in &f.clauses {
         let bodies: Vec<&ast::Expr> = match &clause.body {
             ast::Body::Plain(e) => vec![e],
@@ -5065,7 +5086,7 @@ fn param_has_genuine_escape(
             }
             // head-destructured data param: `f (Cons z zs) = <z embedded>`
             Some(ast::Pat::Con(con, subs, _))
-                if arm_field_genuine(con, subs, &bodies, cfh, &genuine) =>
+                if arm_field_genuine(con, subs, &bodies, cfh, field_escape) =>
             {
                 return true
             }
@@ -5077,7 +5098,7 @@ fn param_has_genuine_escape(
                     // (A tuple-typed param has no constructor arms, so `case_field_genuine`,
                     // which anchors on any tuple arm, only applies to other types.)
                     if tuple_case_genuine(p, body, tuple_heap.as_deref(), &genuine, &stored)
-                        || (tuple_heap.is_none() && case_field_genuine(p, body, cfh, &genuine))
+                        || (tuple_heap.is_none() && case_field_genuine(p, body, cfh, field_escape))
                     {
                         return true;
                     }

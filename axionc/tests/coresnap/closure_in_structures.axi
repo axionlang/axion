@@ -82,13 +82,14 @@
                                                             _ ->
                                                           drop _t82 : String
                                                           drop h : Closure
+                                                          drop jm : Maybe$Closure
                                                           let _t78 = closure lam$15 owning  ; Δ{} · makes Closure
                                                           let _t79 = callclo h 1  ; Δ{h}
                                                           let _t80 = callclo h 2  ; Δ{h}
                                                           let _t81 = + _t79 _t80  ; Δ{}
                                                           let _t82 = call show$Int _t81  ; Δ{} · makes String
                                                           let _t83 = putStrLn _t82  ; Δ{_t82}
-                                                          let h = call getF jm  ; Δ{jm} · moves{jm} · makes Closure
+                                                          let h = call getF jm  ; Δ{jm} · makes Closure
                                                           let jm = con Just _t78  ; Δ{_t78} · moves{_t78} · makes Maybe$Closure
                                                           ret case _t83 of
                                                         _ ->
@@ -236,12 +237,11 @@
       drop _t0 : Maybe$Closure
       drop _t8 : String
       drop b : Maybe$Closure
-      drop m
-      drop m
       drop m : Maybe$Closure
       drop t : String
       let $aliascopy0 = call axion_copy_Maybe$Closure a  ; Δ{} · makes Maybe$Closure
       let $clocopy1 = rtcall axion_strcat t ""  ; Δ{t} · makes String
+      let $fieldcopy0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
       let _d1000000 = call call1 _t0 2  ; Δ{_t0}
       let _d1000000 = call callAll _t0 1  ; Δ{_t0}
       let _dd0 = loadraw _p+16  ; Δ{}
@@ -277,6 +277,7 @@
       let n = 5  ; Δ{}
       let t = rtcall axion_strcat s "!"  ; Δ{} · makes String
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret + _t0 _t1  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -305,7 +306,6 @@
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Closure
       ret con Nil  ; Δ{} · makes List$Closure
       ret con Nil  ; Δ{} · makes List$Closure
-      ret f  ; Δ{f} · moves{f}
       ret x  ; Δ{}
     Cons f _ ->
     Cons f _ ->

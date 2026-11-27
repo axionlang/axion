@@ -37,6 +37,7 @@
               drop _t0 : tuple2$Bool$Bool
               drop _t36 : Shape
               drop _t37 : Shape
+              drop _t40 : Maybe$Int
               drop _t43 : String
               let _t29 = 1  ; Δ{}
               let _t30 = 0  ; Δ{}
@@ -50,8 +51,8 @@
               let _t38 = call sizeOf _t36 _t37  ; Δ{_t36 _t37}
               let _t39 = + _t35 _t38  ; Δ{}
               let _t40 = con Nothing  ; Δ{} · makes Maybe$Int
-              let _t41 = call orElse _t40 9  ; Δ{_t40} · moves{_t40}
-              let _t42 = + _t39 _t41  ; Δ{}
+              let _t41 = call orElse _t40 9  ; Δ{_t40}
+              let _t42 = + _t39 _t41  ; Δ{_t40}
               let _t43 = showInt _t42  ; Δ{} · makes String
               let _t44 = putStrLn _t43  ; Δ{_t43}
               ret 0  ; Δ{}
@@ -113,8 +114,6 @@
       drop _t15 : Shape
       drop _t18 : Shape
       drop _t21 : String
-      drop m
-      drop m
       else
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
@@ -164,7 +163,7 @@
       ret d  ; Δ{}
       ret if _t5 then
       ret r  ; Δ{}
-      ret x  ; Δ{x} · moves{x}
+      ret x  ; Δ{}
       ret z  ; Δ{}
     ($nf1, $nf2) ->
     (a, b) ->

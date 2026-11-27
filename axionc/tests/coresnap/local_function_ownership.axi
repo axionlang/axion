@@ -66,7 +66,7 @@
       drop ys
       else
       let $aliascopy0 = rtcall axion_strcat _p0 ""  ; Δ{} · makes String
-      let $aliascopy2000 = rtcall axion_strcat _p0 ""  ; Δ{} · makes String
+      let $fieldcopy0 = rtcall axion_strcat _p0 ""  ; Δ{} · makes String
       let $fieldcopy1000 = rtcall axion_strcat y ""  ; Δ{} · makes String
       let _d1000000 = rtcall axion_strcat a _t1  ; Δ{_t1} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
@@ -90,7 +90,7 @@
       ret "a"  ; Δ{}
       ret "none"  ; Δ{}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy2000  ; Δ{$aliascopy2000} · moves{$aliascopy2000}
+      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret $fieldcopy1000  ; Δ{$fieldcopy1000} · moves{$fieldcopy1000}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
