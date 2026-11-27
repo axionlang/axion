@@ -710,8 +710,14 @@ fn emit_fn(
     // compiled from a `.ll` file has no frontend to add it — without it an ASan build checked no
     // load or store of generated code (only the runtime's `free`/`memcpy` interceptors and LSan
     // saw anything). Inert unless the ASan pass runs.
+    // `internal`, as C's `static`: every program function is reached only from this module
+    // (direct calls, and function pointers taken here and handed to the runtime), so nothing
+    // outside needs its symbol. That lets LLVM see every call site: it propagates constant and
+    // range facts into a function (`outer 0 4000` makes its counter non-negative, so a
+    // `mod 1000000` becomes an unsigned remainder), specializes and inlines more freely, and
+    // drops what nothing calls.
     let header = format!(
-        "define {} @\"ax_{}\"({}) #0 {{\nentry:\n",
+        "define internal {} @\"ax_{}\"({}) #0 {{\nentry:\n",
         ret_ty.map_or("i64".to_string(), |t| t.llvm()),
         f.name,
         params.join(", ")

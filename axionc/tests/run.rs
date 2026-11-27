@@ -5479,7 +5479,7 @@ fn emit_llvm_dumps_llvm_ir() {
     assert!(out.status.success());
     let ir = String::from_utf8_lossy(&out.stdout);
     assert!(
-        ir.contains("define i64 @\"ax_fib\"(i64"),
+        ir.contains("define internal i64 @\"ax_fib\"(i64"),
         "no def of fib:\n{ir}"
     );
     assert!(ir.contains("call i64 @\"ax_fib\""), "no recursion:\n{ir}");
@@ -7719,7 +7719,7 @@ fn simd_vectors_agree_across_backends() {
     let ir = String::from_utf8_lossy(&ir.stdout);
     assert!(
         ir.contains(
-            "define <4 x double> @\"ax_axpy\"(i64 %arg0, <4 x double> %arg1, <4 x double> %arg2)"
+            "define internal <4 x double> @\"ax_axpy\"(i64 %arg0, <4 x double> %arg1, <4 x double> %arg2)"
         ),
         "{ir}"
     );
