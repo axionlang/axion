@@ -180,6 +180,10 @@ jobs:
       # argv and asserts the evaluated result on every backend (interp == dev == release).
       - name: lambda interpreter behavioral test (all backends)
         run: ./scripts/lambda-test.sh
+      # The Markdown → HTML converter (examples/markdown.axi): every case in examples/markdown/cases
+      # must convert to exactly cmark's stored output on every backend (interp == dev == release).
+      - name: markdown converter behavioral test (all backends)
+        run: ./scripts/markdown-test.sh
       # The HM type inferencer (examples/typecheck.axi) — algorithm W over Int type-handles.
       # Asserts inferred types + type-error messages agree on every backend.
       - name: typecheck inferencer behavioral test (all backends)

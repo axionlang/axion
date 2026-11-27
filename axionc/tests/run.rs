@@ -2209,6 +2209,13 @@ fn view_case_in_one_branch_frees_the_consumed_cell() {
 }
 
 #[test]
+fn an_owned_scrutinee_used_whole_in_one_arm_compiles_natively() {
+    // Found by the Markdown flagship: an arm that hands its whole scrutinee on (the other arm
+    // binds nothing), and a list element moved on by an inner `case`'s wildcard arm.
+    agree_across_backends("scrutinee_reuse.axi", "9\n2\n");
+}
+
+#[test]
 fn filter_in_a_case_scrutinee_takes_ownership() {
     // Ownership inference used to miss a consuming move inside a `case` scrutinee, so `field`
     // borrowed its argument and the verifier rejected it as an internal error (AX0910). Now the

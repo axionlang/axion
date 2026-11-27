@@ -125,6 +125,7 @@ NATIVE=(
   axionc/tests/fixtures/clause_heads.axi
   axionc/tests/fixtures/getter_in_branch.axi
   axionc/tests/fixtures/getter_reuse.axi
+  axionc/tests/fixtures/scrutinee_reuse.axi
   axionc/tests/fixtures/multiclause_con_head.axi
   axionc/tests/fixtures/refutable_head.axi
   axionc/tests/fixtures/total_cover.axi
@@ -150,6 +151,7 @@ NATIVE=(
   examples/typecheck.axi
   examples/gauss.axi
   examples/json.axi
+  examples/markdown.axi
   axionc/tests/fixtures/hello_cli.axi
   axionc/tests/fixtures/cond_escape_let.axi
   axionc/tests/fixtures/heap_loop.axi
@@ -304,6 +306,9 @@ run_asan() { # <name> <exe> <detect_leaks 0|1> → run under ASan; stderr→$WOR
     local H="$WORK/fffhome"; rm -rf "$H"; mkdir -p "$H/sub"
     : >"$H/a.txt"; : >"$H/b.txt"; printf 'line1\nline2\nline3\n' >"$H/note.txt"
     printf '%b' "$FFF_DRIVE" | HOME="$H" ASAN_OPTIONS=detect_leaks=$3 "$2" "$H" >/dev/null 2>"$WORK/e"
+  elif [ "$1" = markdown ]; then
+    # the converter reads stdin: give it every test case, so the gate exercises the whole parser
+    cat examples/markdown/cases/*.md | ASAN_OPTIONS=detect_leaks=$3 "$2" >/dev/null 2>"$WORK/e"
   else
     ASAN_OPTIONS=detect_leaks=$3 "$2" </dev/null >/dev/null 2>"$WORK/e"
   fi

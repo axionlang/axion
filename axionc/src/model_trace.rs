@@ -179,6 +179,30 @@ impl Tr<'_> {
         id
     }
 
+    /// `v` left WHOLE (moved, returned): the fields a `case` bound out of it and never moved on
+    /// travel with it, as `verify.rs::kill_whole` retires them — each still-live child cell (and,
+    /// transitively, its own children) leaves the frame too.
+    fn move_out_children(&mut self, v: &str, ops: &mut Vec<MOp>) {
+        for (_, cid) in self.children.get(v).cloned().unwrap_or_default() {
+            let names: Vec<String> = self
+                .ids
+                .iter()
+                .filter(|(_, c)| **c == cid)
+                .map(|(n, _)| n.clone())
+                .collect();
+            if names.is_empty() {
+                continue;
+            }
+            for n in &names {
+                self.ids.remove(n);
+            }
+            ops.push(MOp::MoveOut(cid));
+            for n in &names {
+                self.move_out_children(n, ops);
+            }
+        }
+    }
+
     /// The model cell a variable reads: its own, or (a field alias) its owner's.
     fn cell(&self, v: &str) -> Option<u32> {
         self.ids.get(v).or_else(|| self.aliases.get(v)).copied()
@@ -415,6 +439,7 @@ impl Tr<'_> {
             handed_suspect |= self.alias_suspect.contains(id);
             self.ids.remove(v);
             ops.push(MOp::MoveOut(*id));
+            self.move_out_children(v, &mut ops);
         }
         // moves + alias → `moveOut` (ownership leaves this frame)
         let mut moved_suspect = handed_suspect;
@@ -467,6 +492,7 @@ impl Tr<'_> {
                     self.leaks_suspect |= self.alias_suspect.contains(&id);
                     self.ids.remove(v);
                     ops.push(MOp::MoveOut(id));
+                    self.move_out_children(v, &mut ops);
                 }
             }
         }

@@ -15248,9 +15248,15 @@ fn reclaim_cond_escape(
                 Atom::Var(n) => Some(n.clone()),
                 _ => None,
             };
-            let scrut_key = scrut_name
-                .as_deref()
-                .and_then(|s| dty.get(s).cloned().flatten());
+            // (a case-extracted element owned here carries its key in `owned`)
+            let scrut_key = scrut_name.as_deref().and_then(|s| {
+                dty.get(s).cloned().flatten().or_else(|| {
+                    owned
+                        .iter()
+                        .find(|(v, _)| v == s)
+                        .and_then(|(_, k)| k.clone())
+                })
+            });
             // The arms below skip the scrutinee on the assumption that `insert_drops` frees it. That
             // only holds for a DROPPABLE scrutinee; one owned here escapes on some other path (`bump 0
             // xs = case xs of …` beside `bump k xs = bump (k - 1) xs`), so nobody freed the consumed
@@ -15259,29 +15265,56 @@ fn reclaim_cond_escape(
                 .as_deref()
                 .and_then(|s| owned.iter().find(|(v, _)| v == s))
                 .is_some();
-            // All arms or none: freeing in some arms only would unbalance the paths.
+            // All arms or none: freeing in some arms only would unbalance the paths. An arm that
+            // uses the scrutinee WHOLE again (a view arm: `Cons l _ -> if c then consume ls else
+            // 5`) does not free it at its head: the scrutinee stays owned in that arm, and the
+            // branch-sensitive logic below frees it on the paths where it is dead (`view` = true).
+            let mut view = vec![false; arms.len()];
             let arms = match scrut_name.as_deref() {
                 Some(s) if scrut_owned_here => {
                     let freed: Option<Vec<(CPat, Term)>> = arms
                         .iter()
-                        .map(|(pat, arm)| {
+                        .enumerate()
+                        .map(|(i, (pat, arm))| {
                             free_owned_scrutinee(s, pat, arm.clone(), scrut_key.as_deref(), recinfo)
+                                .or_else(|| {
+                                    let ok = scrut_key.is_some() && view_arm_keeps(s, pat, arm, ba);
+                                    view[i] = ok;
+                                    ok.then(|| arm.clone())
+                                })
                                 .map(|a| (pat.clone(), a))
                         })
                         .collect();
-                    freed.unwrap_or(arms)
+                    match freed {
+                        Some(a) => a,
+                        None => {
+                            view.iter_mut().for_each(|v| *v = false);
+                            arms
+                        }
+                    }
                 }
                 _ => arms,
             };
             let arms = arms
                 .into_iter()
-                .map(|(pat, arm)| {
+                .enumerate()
+                .map(|(i, (pat, arm))| {
                     // exclude the scrutinee (reclaimed by the scrutinee drop) and any
-                    // param the pattern re-binds (shadowed).
+                    // param the pattern re-binds (shadowed) — except in a view arm, which keeps
+                    // the scrutinee owned (whole, with its key)
                     let mut owned_arm: Vec<_> = owned
                         .iter()
-                        .filter(|(v, _)| Some(v) != scrut_name.as_ref() && !cpat_binds(&pat, v))
+                        .filter(|(v, _)| {
+                            (view[i] || Some(v) != scrut_name.as_ref()) && !cpat_binds(&pat, v)
+                        })
                         .cloned()
+                        .map(|(v, k)| {
+                            if view[i] && Some(&v) == scrut_name.as_ref() {
+                                (v, scrut_key.clone())
+                            } else {
+                                (v, k)
+                            }
+                        })
                         .collect();
                     // DISCOVER case-extracted OWNED heap elements: when this arm CONSUMES the
                     // scrutinee (shell-frees it), its heap fields are transferred out and owned.
@@ -15460,6 +15493,43 @@ fn free_owned_scrutinee(
         sp,
         Box::new(arm),
     ))
+}
+
+/// A `case` arm that reads its owned scrutinee `s` WHOLE again may keep `s` owned (freed where it is
+/// dead on each path, by `reclaim_cond_escape`'s tail logic) when the pattern's binders are views
+/// of `s` that cannot outlive it there: never moved anywhere in the arm, and never mentioned by a
+/// tail `ret` (where `s` may be freed just before the op runs). They may be read by the arm's
+/// `let`s, which all run before any tail.
+fn view_arm_keeps(s: &str, pat: &CPat, arm: &Term, ba: &BorrowArgs) -> bool {
+    fn tails_mention(t: &Term, set: &HashSet<String>) -> bool {
+        match t {
+            Term::Let(_, rhs, _, b) => {
+                tails_mention(b, set)
+                    || match rhs {
+                        Rhs::If(_, x, y) => tails_mention(x, set) || tails_mention(y, set),
+                        Rhs::Case(_, arms) => arms.iter().any(|(_, a)| tails_mention(a, set)),
+                        Rhs::Op(_) => false,
+                    }
+            }
+            Term::Drop(_, _, _, _, b) => tails_mention(b, set),
+            Term::Ret(Rhs::Op(op), _) => op_mentions_any(op, set),
+            Term::Ret(Rhs::If(_, x, y), _) => tails_mention(x, set) || tails_mention(y, set),
+            Term::Ret(Rhs::Case(sc, arms), _) => {
+                matches!(sc, Atom::Var(v) if set.contains(v))
+                    || arms.iter().any(|(_, a)| tails_mention(a, set))
+            }
+        }
+    }
+    if !matches!(pat, CPat::Con(..) | CPat::Wild) {
+        return false;
+    }
+    if !term_mentions_any(arm, &HashSet::from([s.to_string()])) {
+        return false;
+    }
+    let mut binders = Vec::new();
+    cpat_binders(pat, &mut binders);
+    let set: HashSet<String> = binders.iter().cloned().collect();
+    !binders.iter().any(|b| body_moves_var(b, arm, ba)) && !tails_mention(arm, &set)
 }
 
 /// Unique-temp counter for `reclaim_cond_escape`'s post-`ret` drops. Based at 2_000_000 to
@@ -17070,7 +17140,12 @@ impl Elab<'_> {
                         if self.recinfo.field_transfers_heap(con, fi)
                             && !self.recinfo.field_is_owned(con, fi)
                             && !self.drp.contains(n)
-                            && (borrowed_dead || flows_into_inner_case(n, &body))
+                            // (an inner `case` that MOVES it on some arm — `case t of A _ -> …;
+                            // _ -> f (Cons t acc)` — does not consume it: it is reclaimed per path
+                            // by `reclaim_cond_escape` instead, never dropped here after its move)
+                            && (borrowed_dead
+                                || (flows_into_inner_case(n, &body)
+                                    && !body_moves_var(n, &body, self.ba)))
                         {
                             if let Some(key) = self.consumed_elem_key(con, fi, sname) {
                                 self.drp.insert(n.clone());
