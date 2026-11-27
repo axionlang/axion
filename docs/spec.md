@@ -117,18 +117,31 @@ take the tuple and free the other component.
 
 Pinned by: `tuple_accessors_borrow.axi`
 
+<a id="r12"></a>
+### R12. A prelude call gets a copy of a variable used again
+
+A variable passed to a prelude function at a position the function owns (`reverse xs`,
+`dropWhile p xs`, `take n xs`, …) is copied for that call when the variable may be used again
+after it: a later occurrence on a path where both run, or an occurrence inside a lambda or a
+local function. The call then owns the copy and the variable stays the caller's. When the call is
+the variable's last use, the value moves and nothing is copied. Natively, a copy whose callee
+(once specialized) only reads it is removed again. Calls to the program's own functions are
+not rewritten (R5, R6 apply).
+
+Pinned by: `move_or_copy.axi`
+
 ## 4. Patterns
 
-<a id="r12"></a>
-### R12. A pattern on an owned value moves its parts out
+<a id="r13"></a>
+### R13. A pattern on an owned value moves its parts out
 
 A `case` (or a clause head) on a value the function owns hands each bound part to its binder,
 which then owns it (R2); parts bound to `_` are freed.
 
 Pinned by: `case_extract_escape.axi`
 
-<a id="r13"></a>
-### R13. A pattern on a borrowed value lends its parts
+<a id="r14"></a>
+### R14. A pattern on a borrowed value lends its parts
 
 The parts bound out of a borrowed value are borrowed too. Moving such a part into an owned
 position copies it, so the caller's value and the new one each own their own.
@@ -137,26 +150,26 @@ Pinned by: `nested_borrowed_embed.axi`, `borrowed_tuple_field_consume.axi`
 
 ## 5. Closures and local functions
 
-<a id="r14"></a>
-### R14. A closure owns its captures
+<a id="r15"></a>
+### R15. A closure owns its captures
 
 A lambda or partial application owns what it captures, keeps it alive until its last call, and
 is freed after that.
 
 Pinned by: `closure_reclaim.axi`
 
-<a id="r15"></a>
-### R15. Local functions follow the same rules
+<a id="r16"></a>
+### R16. Local functions follow the same rules
 
-A `where` or `let` function is inferred by R8–R13 like a top-level one; a generic local function
+A `where` or `let` function is inferred by R8–R14 like a top-level one; a generic local function
 is compiled at each type it is used at.
 
 Pinned by: `local_function_ownership.axi`, `let_local_functions.axi`
 
 ## 6. The native back end
 
-<a id="r16"></a>
-### R16. A generic function may not alias a heap element out of a borrowed list
+<a id="r17"></a>
+### R17. A generic function may not alias a heap element out of a borrowed list
 
 A generic function that keeps a borrowed parameter and puts one of its elements in its result
 (`grabHead xs = case xs of Cons y _ -> Just y`) would leave the element with two owners at a heap
@@ -167,8 +180,8 @@ so its kept elements move.
 
 Pinned by: `user_alias_borrow.axi`, `filter_heap_reject.axi` (now accepted)
 
-<a id="r17"></a>
-### R17. A native array of heap values needs a concrete element type
+<a id="r18"></a>
+### R18. A native array of heap values needs a concrete element type
 
 A native `Array` of heap values has value semantics (reads copy) at a concrete element type. A
 generic `Array a` used at a heap type, or an array of values that cannot be copied, is
@@ -178,23 +191,23 @@ Pinned by: `array_heap_elem_reject.axi`
 
 ## 7. What is checked
 
-<a id="r18"></a>
-### R18. Every native build passes the drop-balance verifier
+<a id="r19"></a>
+### R19. Every native build passes the drop-balance verifier
 
 After all inference and lowering, `axionc/src/verify.rs` re-checks the final program. A possible
 double free or use after free is **AX0910**; a value not freed on some path is **AX0911**. The
 code is emitted only if the verifier accepts it. `--allow-leaks` tolerates AX0911,
 `--no-verify` skips the verifier, and `--certified` refuses both.
 
-The rules R1–R17 are implemented by inference that is *not* trusted: a mistake in it is caught
+The rules R1–R18 are implemented by inference that is *not* trusted: a mistake in it is caught
 here, as a refused build, not as unsafe code. The verifier's judgment is modeled in Lean
 (`metatheory/`), and `metatheory/model-trace.sh` checks that the model and the verifier agree on
 the corpus. [`GUARANTEE.md`](../metatheory/GUARANTEE.md) states exactly what is proven.
 
 Pinned by: `cond_owned_temp.axi`, `borrowed_list_elem_consume.axi`
 
-<a id="r19"></a>
-### R19. Foreign code is trusted
+<a id="r20"></a>
+### R20. Foreign code is trusted
 
 `Own`/`Borrow` annotations on `foreign` imports, buffer sizes and the C functions themselves are
 outside the checks. `axionc --emit ffi` lists every import and call site.

@@ -126,6 +126,8 @@ NATIVE=(
   axionc/tests/fixtures/getter_in_branch.axi
   axionc/tests/fixtures/getter_reuse.axi
   axionc/tests/fixtures/scrutinee_reuse.axi
+  axionc/tests/fixtures/move_or_copy.axi
+  axionc/tests/fixtures/cond_move_one_branch.axi
   axionc/tests/fixtures/multiclause_con_head.axi
   axionc/tests/fixtures/refutable_head.axi
   axionc/tests/fixtures/total_cover.axi

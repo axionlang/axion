@@ -1646,6 +1646,8 @@ struct ResUse {
     borrows: usize,
     uam: Option<(Span, Span)>, // use-after-move (use, move)
     death: Option<Span>,       // last occurrence (death point)
+    /// where it is consumed on the most-consuming path, with why (only gathered when > 1)
+    sites: Vec<Site>,
 }
 
 fn check_func(
@@ -1683,6 +1685,11 @@ fn check_func(
                     borrows: b,
                     uam: use_after_move(clause, name, ctx),
                     death: last_occurrence_clause(clause, name),
+                    sites: if c > 1 {
+                        clause_sites(clause, name, ctx)
+                    } else {
+                        Vec::new()
+                    },
                 };
                 if use_.consumes > 1 {
                     if let Some(d) = clone_capture_given_away(&f.name, name, ctx) {
@@ -1826,6 +1833,11 @@ fn check_func(
                     borrows: b,
                     uam: walk(sp_scope, &name, Mode::Consume, ctx, MoveState::default()).error,
                     death,
+                    sites: if c > 1 {
+                        consume_path(sp_scope, &name, Some(RETURNED), ctx)
+                    } else {
+                        Vec::new()
+                    },
                 };
                 report_resource(&name, &class, bind_span, &use_, &f.name, diags, out);
             }
@@ -2455,25 +2467,29 @@ fn report_resource(
     out: &mut Analysis,
 ) {
     if u.consumes > 1 {
-        diags.push(
-            Diagnostic::error(
-                "AX0001",
-                format!(
-                    "linear resource '{name}' consumed {} times (contraction forbidden)",
-                    u.consumes
-                ),
-            )
-            .label(
-                label.0,
-                label.1,
-                format!("'{name}' is %1: consumable only once"),
-            )
-            .with_help(
-                "reading (borrowing) a %1 is free and unlimited; moving ownership \
+        let mut d = Diagnostic::error(
+            "AX0001",
+            format!(
+                "linear resource '{name}' consumed {} times (contraction forbidden)",
+                u.consumes
+            ),
+        )
+        .label(
+            label.0,
+            label.1,
+            format!("'{name}' is %1: consumable only once"),
+        );
+        let mut sites = u.sites.clone();
+        sites.sort_by_key(|(_, sp)| *sp);
+        sites.dedup();
+        for (why, sp) in &sites {
+            d = d.label(sp.0, sp.1, why.clone());
+        }
+        diags.push(d.with_help(
+            "reading (borrowing) a %1 is free and unlimited; moving ownership \
                  (consuming) may happen only once — to share it by ownership, use \
                  'split' into two %0.5 halves (§2).",
-            ),
-        );
+        ));
     } else if let Some((mv, use_sp)) = u.uam {
         diags.push(use_after_move_diag(name, mv, use_sp));
     } else if u.min_consumes == 0 && u.consumes > 0 && class.no_drop {
@@ -3279,6 +3295,157 @@ fn analyze_assigns(
         .iter()
         .map(|(_, e)| analyze_with(e, x, Mode::Consume, ctx, pick))
         .fold((0, 0), add)
+}
+
+/// One place a value is consumed, and why (a label for AX0001).
+type Site = (String, Span);
+
+const RETURNED: &str = "returned here (the caller takes ownership)";
+
+/// The consumption sites of `x` in a clause, on its most-consuming path: what [`analyze_clause`]
+/// counts, located, so AX0001 can point at each one.
+fn clause_sites(clause: &Clause, x: &str, ctx: &Ctx) -> Vec<Site> {
+    let mut out = match &clause.body {
+        Body::Plain(e) => consume_path(e, x, Some(RETURNED), ctx),
+        Body::Guarded(arms) => arms
+            .iter()
+            .map(|(g, r)| {
+                let mut v = consume_path(g, x, None, ctx);
+                v.extend(consume_path(r, x, Some(RETURNED), ctx));
+                v
+            })
+            .max_by_key(Vec::len)
+            .unwrap_or_default(),
+    };
+    for w in &clause.wher {
+        for c in &w.clauses {
+            out.extend(clause_sites(c, x, ctx));
+        }
+    }
+    out
+}
+
+/// The consumption sites of `x` in `e` on the most-consuming path — the same walk as
+/// [`analyze_with`] with [`alt`], keeping places instead of counts. `why` is how the parent
+/// position consumes a bare `x` (`None`: it only reads it).
+fn consume_path(e: &Expr, x: &str, why: Option<&str>, ctx: &Ctx) -> Vec<Site> {
+    let longest = |vs: Vec<Vec<Site>>| vs.into_iter().max_by_key(Vec::len).unwrap_or_default();
+    match e {
+        Expr::Var(n, sp) => match why {
+            Some(w) if n == x => vec![(w.to_string(), *sp)],
+            _ => Vec::new(),
+        },
+        Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) => Vec::new(),
+        Expr::BinOp(_, l, r, _) => {
+            let mut v = consume_path(l, x, None, ctx);
+            v.extend(consume_path(r, x, None, ctx));
+            v
+        }
+        Expr::App(..) => {
+            let (head, args) = spine(e);
+            let mults = head_mults(head, ctx);
+            let mut v = match head {
+                Expr::Lam(pats, body, _) if !binds_var(pats, x) => consume_path(body, x, why, ctx),
+                _ => consume_path(head, x, None, ctx),
+            };
+            let once =
+                matches!(head, Expr::Var(f, _) if RUNS_ITS_LAMBDA_ONCE.contains(&f.as_str()));
+            for (i, a) in args.iter().enumerate() {
+                let w = match head {
+                    Expr::Con(c, _) => Some(format!("stored in the constructor `{c}` here")),
+                    _ if mults.get(i) == Some(&Mult::One) => Some(match head {
+                        Expr::Var(g, _) => format!("given to `{g}` here (it takes ownership)"),
+                        _ => "given to a call that takes ownership here".to_string(),
+                    }),
+                    _ => None,
+                };
+                v.extend(match a {
+                    Expr::Lam(pats, body, _) if once && !binds_var(pats, x) => {
+                        consume_path(body, x, w.as_deref(), ctx)
+                    }
+                    _ => consume_path(a, x, w.as_deref(), ctx),
+                });
+            }
+            v
+        }
+        Expr::If(c, t, el, _) => {
+            let mut v = consume_path(c, x, None, ctx);
+            v.extend(longest(vec![
+                consume_path(t, x, why, ctx),
+                consume_path(el, x, why, ctx),
+            ]));
+            v
+        }
+        Expr::Case(s, arms, _) => {
+            let mut v = consume_path(s, x, None, ctx);
+            v.extend(longest(
+                arms.iter()
+                    .map(|(_, b)| consume_path(b, x, why, ctx))
+                    .collect(),
+            ));
+            v
+        }
+        Expr::Let(binds, body, _) => {
+            let mut v = Vec::new();
+            for b in binds {
+                for c in &b.clauses {
+                    if c.pats.is_empty() {
+                        let w = format!("bound to `{}` here (ownership moves to it)", b.name);
+                        if let Body::Plain(e) = &c.body {
+                            v.extend(consume_path(e, x, Some(&w), ctx));
+                            continue;
+                        }
+                    }
+                    v.extend(clause_sites(c, x, ctx));
+                }
+            }
+            if !rebinds(binds, x) {
+                v.extend(consume_path(body, x, why, ctx));
+            }
+            v
+        }
+        Expr::Tuple(es, _) => {
+            let w = why.map(|_| "stored in a tuple here");
+            es.iter().flat_map(|e| consume_path(e, x, w, ctx)).collect()
+        }
+        Expr::RecordCon(_, assigns, _) => assigns
+            .iter()
+            .flat_map(|(f, e)| {
+                consume_path(e, x, Some(&format!("stored in field `{f}` here")), ctx)
+            })
+            .collect(),
+        Expr::RecordUpd(base, assigns, _) => {
+            let mut v = consume_path(
+                base,
+                x,
+                Some("updated here (the update takes ownership)"),
+                ctx,
+            );
+            for (f, e) in assigns {
+                v.extend(consume_path(
+                    e,
+                    x,
+                    Some(&format!("stored in field `{f}` here")),
+                    ctx,
+                ));
+            }
+            v
+        }
+        Expr::Lam(pats, body, _) => {
+            if binds_var(pats, x) {
+                return Vec::new();
+            }
+            consume_path(body, x, why, ctx)
+                .into_iter()
+                .map(|(w, sp)| {
+                    (
+                        format!("{w}, inside a lambda that may run more than once"),
+                        sp,
+                    )
+                })
+                .collect()
+        }
+    }
 }
 
 fn arg_mode(mult: Option<&Mult>) -> Mode {

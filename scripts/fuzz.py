@@ -2117,6 +2117,12 @@ def gen(rng):
     if r < 0.04:
         return gen_getters(rng)         # a getter's result on some branches, owned on others
     r = (r - 0.04) / 0.96
+    if r < 0.04:
+        return gen_scrutinee(rng)       # a case scrutinee used again whole inside an arm
+    r = (r - 0.04) / 0.96
+    if r < 0.04:
+        return gen_reuse(rng)           # a prelude call's argument used again (move-or-copy)
+    r = (r - 0.04) / 0.96
     if r < 0.08:
         return gen_sharing(rng)         # axmpv's shapes: shared-field updates, branch ownership
     r = (r - 0.08) / 0.92
@@ -2402,13 +2408,134 @@ def gen_getters(rng):
     main = "\n".join(lets + [f"  putStrLn ({c})" for c in calls])
     return "-- fuzz:getters\n" + "\n".join(funs) + f"\nmain :: IO ()\nmain = do\n{main}\n"
 
+def gen_scrutinee(rng):
+    """Owned `case` scrutinees used again WHOLE inside an arm — the two drop-pass shapes the
+    Markdown flagship broke (fixture scrutinee_reuse.axi). (1) View arms: `case ls of Cons l rest
+    -> … ls …` hands the whole list on (or only reads it) in one arm, on one or both branches of an
+    `if`, after reading the bound fields; the other arms free it. (2) Inner cases: a list element
+    `t` is the scrutinee of a `case` whose arms (named or `_`) move it into the accumulator or drop
+    it. Safe by construction: the fields are read BEFORE the list is given away (reading one after
+    is a real use-after-free, refused natively), so a refusal is a gap and a divergence or an ASan
+    report a bug."""
+    funs = ["data T = A Int | B String | C String Int",
+            "consume :: List String -> Int\nconsume xs = length (reverse xs)",
+            "consumeT :: List T -> Int\nconsumeT xs = length (reverse xs)",
+            "tsize :: T -> Int\ntsize t = case t of\n  A n -> n\n  B s -> strLen s\n  C s n -> strLen s + n"]
+    calls = []
+    strs = ['"ab"', '"c"', '"xyz"', '""']
+    ts = ['(A 1)', '(B "xy")', '(B "z")', '(C "pq" 2)', '(A 4)']
+    def lit(elems):
+        return "[" + ", ".join(elems) + "]" if elems else "Nil"
+    for k in range(rng.randint(2, 4)):
+        n = f"view{k}"
+        isT = rng.random() < 0.4
+        ety, eat, size = ("T", "consumeT", "tsize") if isT else ("String", "consume", "strLen")
+        pred = rng.choice([f"{size} l > 1", f"{size} l == 0", "length rest > 0", "True"])
+        whole = rng.choice([f"{eat} ls", f"{eat} ls", "length ls"])
+        reads = rng.choice(["", f"{size} l + ", "length rest + ", f"{size} l + length rest + "])
+        body = rng.choice([
+            f"{reads}{whole}",
+            f"if {pred} then {reads}{whole} else {rng.randint(0, 9)}",
+            f"if {pred} then {rng.randint(0, 9)} else {reads}{whole}",
+            f"if {pred} then {reads}{whole} else length rest",
+        ])
+        ret_list = rng.random() < 0.25
+        if ret_list:   # the scrutinee itself returned on one path
+            # (the whole list on one path and a part of it on another is declined by design)
+            body = rng.choice([f"if {pred} then ls else Nil", f"if {pred} then Nil else ls", "ls"])
+            sig = f"{n} :: List {ety} -> List {ety}"
+            nil = "Nil"
+        else:
+            sig = f"{n} :: List {ety} -> Int"
+            nil = rng.choice(["0", "length ls"])
+        arms = [f"  Nil -> {nil}", f"  Cons l rest -> {body}"]
+        if rng.random() < 0.5:
+            arms.reverse()
+        funs.append(f"{sig}\n{n} ls = case ls of\n" + "\n".join(arms))
+        pool = ts if isT else strs
+        for _ in range(3):
+            xs = lit([rng.choice(pool) for _ in range(rng.randint(0, 3))])
+            calls.append(f"show (length ({n} {xs}))" if ret_list else f"show ({n} {xs})")
+    for k in range(rng.randint(1, 3)):
+        n = f"keep{k}"
+        keep = "{n} (Cons t acc) rest".format(n=n)
+        skip = f"{n} acc rest"
+        pats = {"A": "A a", "B": "B s", "C": "C s m"}
+        reads = {"A": "a > 1", "B": "strLen s > 1", "C": "strLen s > m"}
+        named = rng.sample(["A", "B", "C"], rng.randint(1, 3))
+        arms = []
+        for c in named:
+            act = rng.choice([keep, skip, f"if {reads[c]} then {keep} else {skip}",
+                              f"if {reads[c]} then {skip} else {keep}"])
+            arms.append(f"    {pats[c]} -> {act}")
+        if len(named) < 3:
+            arms.append(f"    _ -> {rng.choice([keep, skip])}")
+        funs.append(f"{n} :: List T -> List T -> List T\n{n} acc xs = case xs of\n  Nil -> acc\n"
+                    f"  Cons t rest -> case t of\n" + "\n".join(arms))
+        for _ in range(2):
+            xs = lit([rng.choice(ts) for _ in range(rng.randint(0, 4))])
+            acc = rng.choice(["Nil", "[A 7]"])
+            calls.append(f"show (sum (map tsize ({n} {acc} {xs})))")
+    main = "\n".join(f"  putStrLn ({c})" for c in calls)
+    return "-- fuzz:scrutinee\n" + "\n\n".join(funs) + f"\n\nmain :: IO ()\nmain = do\n{main}\n"
+
+def gen_reuse(rng):
+    """Move-or-copy (spec R11b, axionc/src/copyreuse.rs): a variable handed to a prelude function
+    that owns it (`reverse`, `take`, `drop`, `takeWhile`, `dropWhile`, `filter`, `span`, `head`,
+    `map`) and read again — before, after, on another branch, inside a lambda. Each such call must
+    get a copy exactly when the variable is used again, and natively the copy is dropped where the
+    specialized callee only reads. Safe by construction (`main` passes fresh lists: a function
+    whose LAST use hands its parameter on owns it), so a refusal is a gap and a divergence or an
+    ASan report a bug."""
+    elems = {
+        "String": ('"{}"', "strLen", ["a", "bb", "", "ccc"]),
+        "Int": ("{}", "id", ["1", "5", "0", "3"]),
+        "T": ("{}", "tsize", ['(A 2)', '(B "xy")', '(A 0)', '(B "")']),
+    }
+    funs = ["data T = A Int | B String",
+            "tsize :: T -> Int\ntsize t = case t of\n  A n -> n\n  B s -> strLen s",
+            "id :: Int -> Int\nid n = n",
+            "pString :: String -> Bool\npString s = strLen s > 1",
+            "pInt :: Int -> Bool\npInt n = n > 2",
+            "pT :: T -> Bool\npT t = tsize t > 1"]
+    calls = []
+    for k in range(rng.randint(2, 4)):
+        ety = rng.choice(list(elems))
+        lit, size, pool = elems[ety]
+        p = "p" + ety
+        def consumer():
+            return rng.choice([
+                "length (reverse xs)", f"length (takeWhile {p} xs)", f"length (dropWhile {p} xs)",
+                f"length (filter {p} xs)", "length (take 2 xs)", "length (drop 1 xs)",
+                f"sum (map {size} (reverse xs))",
+                f"(case span {p} xs of\n    (a, b) -> length a * 3 + length b)",
+                f"(case head xs of\n    Nothing -> 0\n    Just h -> {size} h)",
+            ])
+        def reader():
+            return rng.choice(["length xs", f"sum (map {size} xs)", "(if null xs then 1 else 2)"])
+        terms = [consumer() if rng.random() < 0.6 else reader() for _ in range(rng.randint(2, 4))]
+        if rng.random() < 0.3:   # alternatives: the other branch's use does not count
+            i = rng.randrange(len(terms))
+            terms[i] = f"(if length xs > 1 then {consumer()} else {reader()})"
+        if rng.random() < 0.25:  # a call inside a lambda (it may run many times)
+            terms.append(f"sum (map (\\n -> n + {consumer()}) [1, 2])")
+        n = f"use{k}"
+        funs.append(f"{n} :: List {ety} -> Int\n{n} xs = " + " + ".join(terms))
+        for _ in range(3):
+            xs = "[" + ", ".join(lit.format(rng.choice(pool)) for _ in range(rng.randint(0, 4))) + "]"
+            calls.append(f"show ({n} {xs})")
+    main = "\n".join(f"  putStrLn ({c})" for c in calls)
+    return "-- fuzz:reuse\n" + "\n\n".join(funs) + f"\n\nmain :: IO ()\nmain = do\n{main}\n"
+
 def _safe_by_construction(prog):
     """Generators whose every program is safe value-semantics code: a native AX0910/AX0911 on one is
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
-    `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`."""
+    `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
+    `gen_scrutinee`, `gen_reuse`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
-            or "fuzz:clauses" in prog or "fuzz:getters" in prog)
+            or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
+            or "fuzz:reuse" in prog)
 
 def run(args, want_bin=None, timeout=HANG_SECS):
     try:

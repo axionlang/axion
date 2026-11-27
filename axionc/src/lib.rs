@@ -48,6 +48,7 @@ mod check;
 mod codegen;
 mod codegen_tv;
 mod contracts;
+mod copyreuse;
 mod core;
 mod delta;
 mod model_trace;
@@ -1858,6 +1859,10 @@ pub fn prepare_for_check_with(
     // prelude functions take theirs (they are generic, so their result could not be copied
     // where it is stored), and `x` could not be used again.
     inline_tuple_accessors(&mut module);
+    // A reused argument of a prelude function that takes ownership (`reverse xs`, then `xs`
+    // again) is given a copy (`copyreuse`): before consume inference, so the enclosing function
+    // only reads that variable.
+    copyreuse::copy_reused_prelude_args(&mut module, prelude_consumed_params());
     // A binder shadowing a parameter that a `where`-local captures gets a fresh name (the
     // lowering passes captures by name). Before `let` lifting: the functions it lifts take
     // their captures as parameters of the same name, which hold the captured value.
@@ -6595,6 +6600,10 @@ intersperse sep xs = case xs of
 intercalate :: List a -> List (List a) -> List a
 intercalate sep xss = concat (intersperse sep xss)
 
+-- renamed `copy~` when the prelude is loaded (see `copyreuse`): a copy of a reused argument
+preludeCopyReused :: a -> a
+preludeCopyReused x = x
+
 takeWhile :: (a -> Bool) -> List a -> List a
 takeWhile p xs = case xs of
   Nil -> Nil
@@ -7375,6 +7384,93 @@ fn resolve_imports_rec(
 /// The parsed prelude, lexed+parsed once per process. The prelude is a compile-time
 /// constant, so `inject_prelude` re-parsing it on every `compile_front` was pure
 /// waste; cloning the cached AST is far cheaper (and helps the salsa path too).
+/// The prelude functions that take ownership of a parameter, with those parameters' indices: the
+/// prelude's own consume inference, run once on the prelude alone. A reused argument passed to
+/// one of these is copied first (`copy_reused_prelude_args`).
+fn prelude_consumed_params() -> &'static std::collections::HashMap<String, Vec<usize>> {
+    static TABLE: std::sync::OnceLock<std::collections::HashMap<String, Vec<usize>>> =
+        std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut m = prelude_module().clone();
+        infer_consumed_ownership(&mut m);
+        m.funcs
+            .iter()
+            .filter_map(|f| {
+                let sig = f.sig.as_ref()?;
+                // A higher-order function's consumption is only inferred once it is specialized
+                // to its function argument (`takeWhile$$isBlank` keeps the elements it returns):
+                // there, a list whose element type appears in the result counts as consumed.
+                let ptys = sig.param_types();
+                let hof = ptys.iter().any(|t| matches!(t, ast::Type::Arrow { .. }));
+                let mut res = sig;
+                while let ast::Type::Arrow { to, .. } = res {
+                    res = to;
+                }
+                let mut res_vars = std::collections::BTreeSet::new();
+                ty_vars(res, &mut res_vars);
+                let idx: Vec<usize> = sig
+                    .param_mults()
+                    .iter()
+                    .zip(ptys)
+                    .enumerate()
+                    .filter(|(_, (m, t))| {
+                        copyable_value_ty(t)
+                            && (**m == ast::Mult::One || hof && is_list_of_res_var(t, &res_vars))
+                    })
+                    .map(|(i, _)| i)
+                    .collect();
+                (!idx.is_empty()).then(|| (f.name.clone(), idx))
+            })
+            .collect()
+    })
+}
+
+fn ty_vars(t: &ast::Type, out: &mut std::collections::BTreeSet<String>) {
+    match t {
+        ast::Type::Var(v) => {
+            out.insert(v.clone());
+        }
+        ast::Type::App(a, b) => {
+            ty_vars(a, out);
+            ty_vars(b, out);
+        }
+        ast::Type::Arrow { from, to, .. } => {
+            ty_vars(from, out);
+            ty_vars(to, out);
+        }
+        ast::Type::Tuple(ts) => ts.iter().for_each(|x| ty_vars(x, out)),
+        ast::Type::Con(_) | ast::Type::Unit => {}
+    }
+}
+
+/// `List a` where `a` is one of `vars`.
+fn is_list_of_res_var(t: &ast::Type, vars: &std::collections::BTreeSet<String>) -> bool {
+    matches!(t, ast::Type::App(h, a)
+        if matches!(&**h, ast::Type::Con(n) if n == "List")
+            && matches!(&**a, ast::Type::Var(v) if vars.contains(v)))
+}
+
+/// A value type with a deep copy: lists, `Maybe`/`Either`, tuples, `String`, `Integer` and type
+/// variables over those. Not a resource (a handle, socket, buffer, array, closure), which is
+/// never duplicated behind the program's back.
+fn copyable_value_ty(t: &ast::Type) -> bool {
+    match t {
+        ast::Type::Var(_) => true,
+        ast::Type::Con(n) => matches!(n.as_str(), "String" | "Integer" | "Int" | "Bool" | "Float"),
+        ast::Type::App(..) => {
+            let (mut head, mut args) = (t, Vec::new());
+            while let ast::Type::App(h, a) = head {
+                args.push(a.as_ref());
+                head = h;
+            }
+            matches!(head, ast::Type::Con(n) if matches!(n.as_str(), "List" | "Maybe" | "Either"))
+                && args.into_iter().all(copyable_value_ty)
+        }
+        ast::Type::Tuple(ts) => ts.iter().all(copyable_value_ty),
+        _ => false,
+    }
+}
+
 fn prelude_module() -> &'static ast::Module {
     static PRELUDE_AST: std::sync::OnceLock<ast::Module> = std::sync::OnceLock::new();
     PRELUDE_AST.get_or_init(|| {
@@ -7382,6 +7478,12 @@ fn prelude_module() -> &'static ast::Module {
         let tokens = lexer::lex(PRELUDE).unwrap_or_else(|e| panic!("prelude: lex: {e:?}"));
         let lt = layout::layout(&tokens, &lines);
         let mut m = parser::parse_module(&lt).unwrap_or_else(|e| panic!("prelude: parse: {e:?}"));
+        // the identity `copyreuse` inserts, under a name no program can write (or redefine)
+        for f in &mut m.funcs {
+            if f.name == "preludeCopyReused" {
+                f.name = copyreuse::COPY_FN.to_string();
+            }
+        }
         band_module_spans(&mut m, diag::PRELUDE_SPAN_BAND);
         m
     })

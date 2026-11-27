@@ -25,66 +25,66 @@
 
 
 
-                              drop _t40 : String
-                              let _d1000000 = putStrLn _t40  ; Δ{_t40}
-                              let _t40 = call tempPart 9  ; Δ{} · makes String
+                              drop _t41 : String
+                              let _d1000000 = putStrLn _t41  ; Δ{_t41}
+                              let _t41 = call tempPart 9  ; Δ{} · makes String
                               ret _d1000000  ; Δ{}
                             _ ->
-                          drop _t36 : tuple2$Int$Int
-                          drop _t38 : String
-                          let _t36 = tuple 4 2  ; Δ{} · makes heap
-                          let _t37 = call local _t36  ; Δ{_t36}
-                          let _t38 = showInt _t37  ; Δ{} · makes String
-                          let _t39 = putStrLn _t38  ; Δ{_t38}
-                          ret case _t39 of
+                          drop _t37 : tuple2$Int$Int
+                          drop _t39 : String
+                          let _t37 = tuple 4 2  ; Δ{} · makes heap
+                          let _t38 = call local _t37  ; Δ{_t37}
+                          let _t39 = showInt _t38  ; Δ{} · makes String
+                          let _t40 = putStrLn _t39  ; Δ{_t39}
+                          ret case _t40 of
                         _ ->
-                      drop _t30 : String
-                      drop _t33 : String
+                      drop _t31 : String
                       drop _t34 : String
-                      let _t29 = call pairK 7  ; Δ{} · makes tuple2$String$Int
-                      let _t30 = call fst$String$Int _t29  ; Δ{_t29} · moves{_t29} · makes String
-                      let _t31 = rtcall axion_strcat "v" "w"  ; Δ{_t30} · makes String
-                      let _t32 = tuple "u" _t31  ; Δ{_t30 _t31} · moves{_t31} · makes heap
-                      let _t33 = call snd$String$String _t32  ; Δ{_t30 _t32} · moves{_t32} · makes String
-                      let _t34 = rtcall axion_strcat _t30 _t33  ; Δ{_t30 _t33} · makes String
-                      let _t35 = putStrLn _t34  ; Δ{_t34}
-                      ret case _t35 of
+                      drop _t35 : String
+                      let _t30 = call pairK 7  ; Δ{} · makes tuple2$String$Int
+                      let _t31 = call fst$String$Int _t30  ; Δ{_t30} · moves{_t30} · makes String
+                      let _t32 = rtcall axion_strcat "v" "w"  ; Δ{_t31} · makes String
+                      let _t33 = tuple "u" _t32  ; Δ{_t31 _t32} · moves{_t32} · makes heap
+                      let _t34 = call snd$String$String _t33  ; Δ{_t31 _t33} · moves{_t33} · makes String
+                      let _t35 = rtcall axion_strcat _t31 _t34  ; Δ{_t31 _t34} · makes String
+                      let _t36 = putStrLn _t35  ; Δ{_t35}
+                      ret case _t36 of
                     _ ->
-                  drop _t20 : List$tuple2$String$Int
-                  drop _t24 : List$tuple2$String$Int
-                  drop _t27 : String
-                  let _t18 = rtcall axion_strcat "q" ""  ; Δ{} · makes String
-                  let _t19 = tuple _t18 2  ; Δ{_t18} · moves{_t18} · makes heap
-                  let _t20 = call keepIf _t19  ; Δ{_t19} · moves{_t19} · makes List$tuple2$String$Int
-                  let _t21 = call length _t20  ; Δ{_t20}
-                  let _t22 = rtcall axion_strcat "r" ""  ; Δ{} · makes String
-                  let _t23 = tuple _t22 0  ; Δ{_t22} · moves{_t22} · makes heap
-                  let _t24 = call keepIf _t23  ; Δ{_t23} · moves{_t23} · makes List$tuple2$String$Int
-                  let _t25 = call length _t24  ; Δ{_t24}
-                  let _t26 = + _t21 _t25  ; Δ{}
-                  let _t27 = showInt _t26  ; Δ{} · makes String
-                  let _t28 = putStrLn _t27  ; Δ{_t27}
-                  ret case _t28 of
+                  drop _t21 : List$tuple2$String$Int
+                  drop _t25 : List$tuple2$String$Int
+                  drop _t28 : String
+                  let _t19 = rtcall axion_strcat "q" ""  ; Δ{} · makes String
+                  let _t20 = tuple _t19 2  ; Δ{_t19} · moves{_t19} · makes heap
+                  let _t21 = call keepIf _t20  ; Δ{_t20} · moves{_t20} · makes List$tuple2$String$Int
+                  let _t22 = call length _t21  ; Δ{_t21}
+                  let _t23 = rtcall axion_strcat "r" ""  ; Δ{} · makes String
+                  let _t24 = tuple _t23 0  ; Δ{_t23} · moves{_t23} · makes heap
+                  let _t25 = call keepIf _t24  ; Δ{_t24} · moves{_t24} · makes List$tuple2$String$Int
+                  let _t26 = call length _t25  ; Δ{_t25}
+                  let _t27 = + _t22 _t26  ; Δ{}
+                  let _t28 = showInt _t27  ; Δ{} · makes String
+                  let _t29 = putStrLn _t28  ; Δ{_t28}
+                  ret case _t29 of
                 _ ->
-              drop _t15 : tuple2$String$Int
-              drop _t16 : String
-              let _t14 = rtcall axion_strcat "x" "y"  ; Δ{} · makes String
-              let _t15 = tuple _t14 4  ; Δ{_t14} · moves{_t14} · makes heap
-              let _t16 = call again _t15  ; Δ{_t15} · makes String
-              let _t17 = putStrLn _t16  ; Δ{_t16}
-              ret case _t17 of
+              drop _t16 : tuple2$String$Int
+              drop _t17 : String
+              let _t15 = rtcall axion_strcat "x" "y"  ; Δ{} · makes String
+              let _t16 = tuple _t15 4  ; Δ{_t15} · moves{_t15} · makes heap
+              let _t17 = call again _t16  ; Δ{_t16} · makes String
+              let _t18 = putStrLn _t17  ; Δ{_t17}
+              ret case _t18 of
             _ ->
-          drop _t12 : String
-          drop _t8 : List$String
+          drop _t13 : String
+          drop _t9 : List$String
           drop ps : List$tuple2$String$Int
-          let _t10 = call length ps  ; Δ{ps}
-          let _t11 = + _t9 _t10  ; Δ{}
-          let _t12 = showInt _t11  ; Δ{} · makes String
-          let _t13 = putStrLn _t12  ; Δ{_t12}
-          let _t8 = call firsts ps  ; Δ{ps} · makes List$String
-          let _t9 = call length _t8  ; Δ{_t8 ps}
+          let _t10 = call length _t9  ; Δ{_t9 ps}
+          let _t11 = call length ps  ; Δ{ps}
+          let _t12 = + _t10 _t11  ; Δ{}
+          let _t13 = showInt _t12  ; Δ{} · makes String
+          let _t14 = putStrLn _t13  ; Δ{_t13}
+          let _t9 = call firsts ps  ; Δ{ps} · makes List$String
           ret $tup5  ; Δ{}
-          ret case _t13 of
+          ret case _t14 of
         ($tup5, _) ->
         _ ->
         drop y : tuple2$String$Int
@@ -94,8 +94,8 @@
       drop _t0 : String
       drop _t0 : tuple2$String$Int skip{0}
       drop _t1 : String
-      drop _t5 : List$String
-      drop _t6 : String
+      drop _t6 : List$String
+      drop _t7 : String
       drop p : tuple2$String$Int skip{0}
       drop p : tuple2$String$String skip{1}
       drop xs
@@ -126,9 +126,9 @@
       let _t1 = call map$$fst$String$Int ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
       let _t1 = call map$$hoflam12 ys  ; Δ{_t0} · makes List$String
       let _t1 = rtcall axion_strcat "," _t0  ; Δ{_t0} · makes String
-      let _t5 = call map$$hoflam12 ps  ; Δ{ps} · makes List$String
-      let _t6 = call catL _t5  ; Δ{_t5 ps} · makes String
-      let _t7 = putStrLn _t6  ; Δ{_t6 ps}
+      let _t6 = call map$$hoflam12 ps  ; Δ{ps} · makes List$String
+      let _t7 = call catL _t6  ; Δ{_t6 ps} · makes String
+      let _t8 = putStrLn _t7  ; Δ{_t7 ps}
       let ps = call mkPs 0  ; Δ{} · makes List$tuple2$String$Int
       ret "."  ; Δ{}
       ret $tup0  ; Δ{}
@@ -150,7 +150,7 @@
       ret a  ; Δ{_t0}
       ret a  ; Δ{p}
       ret b  ; Δ{p}
-      ret case _t7 of
+      ret case _t8 of
       ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1}
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String

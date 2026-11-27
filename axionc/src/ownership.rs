@@ -212,6 +212,9 @@ impl Ctx<'_> {
                 MoveTo::StoredIn(w) => format!("stored in {} (freed with it)", self.who(w)),
                 MoveTo::Renamed(y) => format!("now called `{y}`"),
             },
+            OwnKind::Lent { to } if to.starts_with(crate::copyreuse::COPY_FN) => {
+                "copied here: it is used again later, so the call gets a copy".into()
+            }
             OwnKind::Lent { to } => format!("lent to {} (still owned here)", pretty_fn(to)),
             OwnKind::Returned => "returned: the caller owns it now".into(),
             OwnKind::FieldOut { from, slot } => format!(

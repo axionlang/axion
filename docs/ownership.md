@@ -46,6 +46,25 @@ second xs = case xs of
   _ -> Nil
 ```
 
+The prelude's list functions that keep what they are given — `reverse`, `take`, `drop`,
+`takeWhile`, `dropWhile`, `filter`, `span`, `splitAt`, `head`, `last`, `map`, … — take a copy of a
+variable you use again after the call, so the call cannot leave it unusable:
+
+```haskell
+revBoth :: List String -> Int
+revBoth xs = length (reverse xs) + length xs   -- `reverse` gets a copy of `xs`
+
+total :: Int -> List Int -> Int
+total acc xs = case xs of
+  Nil -> acc
+  Cons y _ -> total (acc + y) (drop 1 xs)       -- last use of `xs`: it moves, nothing is copied
+```
+
+Only a later use on the same path counts (`if c then reverse xs else length xs` copies nothing),
+and natively the copy is dropped again where the call turns out only to read its argument. Your
+own functions are not changed this way: handing a value you use again to one of them that takes
+ownership stays **AX0001**/**AX0004**, because taking it is a decision your code made.
+
 To see what the compiler decided, run `axionc --emit ownership file.axi`. It lists, for each
 of your functions, where every heap value is created, lent, moved, copied (with the reason), returned
 and freed, read from the final lowered program:

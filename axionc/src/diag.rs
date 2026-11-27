@@ -167,10 +167,10 @@ pub const SPEC_RULES: &[(&str, &str)] = &[
     ("AX0002", "R3"),
     ("AX0004", "R6"),
     ("AX0007", "R7"),
-    ("AX0910", "R18"),
-    ("AX0911", "R18"),
-    ("AX0912", "R16"),
-    ("AX0914", "R17"),
+    ("AX0910", "R19"),
+    ("AX0911", "R19"),
+    ("AX0912", "R17"),
+    ("AX0914", "R18"),
 ];
 
 /// The `docs/spec.md` rule an error code enforces, if it is an ownership error.

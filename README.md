@@ -138,7 +138,7 @@ More detail in [`docs/backend.md`](docs/backend.md) and the phase docs.
 | [`examples/`](examples/) | `.axi` programs (Hello, fib, FizzBuzz, typeclasses, linear buffer, Listing 2.1, borrows). |
 | [`docs/by-example.md`](docs/by-example.md) | **Guided tour L0→L4** — the best entry point to learn. |
 | [`docs/ownership.md`](docs/ownership.md) | **The ownership model** in one page — what is freed for you (data), what you must consume (resources), typestate, error paths, effects, and how it compares with Rust. |
-| [`docs/spec.md`](docs/spec.md) | **The ownership rules**, numbered (R1–R19), each pinned by a fixture; ownership errors cite them (`= rule: R5`). |
+| [`docs/spec.md`](docs/spec.md) | **The ownership rules**, numbered (R1–R20), each pinned by a fixture; ownership errors cite them (`= rule: R5`). |
 | [`docs/refinements.md`](docs/refinements.md) | **Integer refinements**: `{i:Int \| 0 <= i && i < len a}` in a signature, proven at every call; proven array accesses lose their bounds check. |
 | [`docs/totality.md`](docs/totality.md) | **Totality**: `{-# TOTAL f #-}` proves `f` terminates (size-change, with certificate-checked arithmetic) and cannot abort (patterns, guards, bounds, divisors). |
 | [`docs/contracts.md`](docs/contracts.md) | **Contracts**: `{-# CONTRACT f requires … ensures … #-}`, proven at compile time where possible and checked at run time elsewhere; `--emit contracts` and `--certified` report which. |

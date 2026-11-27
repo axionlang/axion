@@ -2216,6 +2216,55 @@ fn an_owned_scrutinee_used_whole_in_one_arm_compiles_natively() {
 }
 
 #[test]
+fn a_prelude_call_gets_a_copy_of_a_list_used_again() {
+    // Spec R12: `reverse xs` then `xs` again used to be AX0001/AX0004; the call now gets a
+    // copy. The variable's last use moves it instead (`total`'s `drop 1 xs` copies nothing).
+    agree_across_backends(
+        "move_or_copy.axi",
+        "8\ntrue\n24\n3\n18\n10\n224\n5\n12\n10\n10\n",
+    );
+    let fx = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/move_or_copy.axi"
+    );
+    let out = axionc().args(["--emit", "core", fx]).output().unwrap();
+    let core = String::from_utf8_lossy(&out.stdout);
+    let body = |f: &str| {
+        let start = core
+            .find(&format!("\n{f} "))
+            .unwrap_or_else(|| panic!("{f}:\n{core}"));
+        let rest = &core[start + 1..];
+        rest[..rest.find("\n\n").unwrap_or(rest.len())].to_string()
+    };
+    assert!(body("revBoth").contains("copy~"), "{}", body("revBoth"));
+    assert!(!body("total").contains("copy~"), "{}", body("total"));
+}
+
+#[test]
+fn a_value_moved_on_one_branch_of_a_non_tail_conditional_compiles_natively() {
+    // Found by fuzzing move-or-copy: the branch that only reads the list must free it.
+    agree_across_backends("cond_move_one_branch.axi", "5\n93\n");
+}
+
+#[test]
+fn a_program_function_keeping_its_argument_still_refuses_a_reuse() {
+    // The copy is for the prelude's functions only: the program's own function that keeps its
+    // list (and a program-defined `reverse`, which replaces the prelude's) still owns it.
+    let src = "keep :: List String -> List String\nkeep xs = reverse xs\n\
+               reverse :: List String -> List String\nreverse xs = Cons \"r\" xs\n\
+               f :: List String -> Int\nf ls = length (keep ls) + length ls\n\
+               g :: List String -> List String\ng ls = Cons \"x\" (reverse ls)\n\
+               main :: IO ()\nmain = putStrLn (show (f [\"a\"]))\n";
+    let p = std::env::temp_dir().join(format!("axion_moc_user_{}.axi", std::process::id()));
+    std::fs::write(&p, src).unwrap();
+    let out = axionc().arg("--check").arg(&p).output().unwrap();
+    let _ = std::fs::remove_file(&p);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("AX0001") || text.contains("AX0004"), "{text}");
+}
+
+#[test]
 fn filter_in_a_case_scrutinee_takes_ownership() {
     // Ownership inference used to miss a consuming move inside a `case` scrutinee, so `field`
     // borrowed its argument and the verifier rejected it as an internal error (AX0910). Now the
@@ -2362,6 +2411,31 @@ fn a_case_bound_value_of_a_polymorphic_field_cannot_be_given_away_twice() {
     assert!(!out.status.success() && text.contains("AX0001"), "{text}");
     assert_eq!(text.matches("given to `wrap` here").count(), 2, "{text}");
     assert!(!text.contains("AX0910"), "{text}");
+}
+
+#[test]
+fn a_linear_param_consumed_twice_names_each_place_it_is_given_away() {
+    // AX0001 on a `%1` parameter used to point only at the parameter, leaving the reader to hunt
+    // for the two hand-offs. It now labels each one on the most-consuming path, with why.
+    let src = "data P = P String String\n\
+               eat :: String %1 -> Int\neat s = strLen s\n\
+               twice :: String %1 -> P\n\
+               twice s = if strLen s > 2 then P s (show (eat s)) else P \"\" s\n\
+               main :: IO ()\nmain = putStrLn \"x\"\n";
+    let p = std::env::temp_dir().join(format!("axion_lin_sites_{}.axi", std::process::id()));
+    std::fs::write(&p, src).unwrap();
+    let out = axionc().arg("--check").arg(&p).output().unwrap();
+    let _ = std::fs::remove_file(&p);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !out.status.success() && text.contains("consumed 2 times"),
+        "{text}"
+    );
+    assert!(
+        text.contains("stored in the constructor `P` here"),
+        "{text}"
+    );
+    assert!(text.contains("given to `eat` here"), "{text}");
 }
 
 #[test]

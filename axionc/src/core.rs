@@ -7725,6 +7725,33 @@ pub fn lower_with(
     };
     let mut borrow_args =
         compute_borrow_args(&out, &param_mults, &con_recursive_fields(&module.datas));
+    // A copy the front end gave a reused prelude argument (`copyreuse`) is pointless where the
+    // (specialized) callee only reads it: pass the original, which is alive (it is used again).
+    {
+        let ret_alias = crate::verify::ret_alias_summary(&out);
+        let borrow_ret = crate::verify::borrow_return_summary(&out, &borrow_args, &recinfo);
+        let mut elided = false;
+        for f in &mut out {
+            let body = std::mem::replace(
+                &mut f.body,
+                Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
+            );
+            f.body =
+                elide_borrowed_copies(body, &borrow_args, &ret_alias, &borrow_ret, &mut elided);
+        }
+        if elided {
+            // a copy function no call is left to
+            let mut called = HashSet::new();
+            for f in &out {
+                direct_callees(&f.body, &mut called);
+            }
+            out.retain(|f| {
+                !f.name.starts_with(crate::copyreuse::COPY_FN) || called.contains(&f.name)
+            });
+            borrow_args =
+                compute_borrow_args(&out, &param_mults, &con_recursive_fields(&module.datas));
+        }
+    }
     // A function that may return a parameter WHOLE (`consume n = if … then n else …`) hands the
     // caller that very value. When some caller passes it a value it does not OWN — an element of a
     // borrowed list, or its own borrowed parameter — and then drops the result, the owner's later
@@ -15063,6 +15090,41 @@ fn reclaim_cond_escape(
                 Some((v, _)) => owned.into_iter().filter(|(n, _)| n != v).collect(),
                 None => owned,
             };
+            // An owned value a let-bound conditional moves on some branches and only reads on
+            // the others (`1 + (if c then consume xs else length xs)`), dead after it: each
+            // branch reclaims it where it dies — freed after its last read where it is kept,
+            // left alone where it is moved. (Not when a branch's value IS it, or a pointer into
+            // it: the conditional's result would then own it.)
+            let rhs = match rhs {
+                Rhs::If(..) | Rhs::Case(..) if absorbed.is_none() => {
+                    let split: Vec<(String, Option<String>)> = owned
+                        .iter()
+                        .filter(|(v, k)| {
+                            k.is_some()
+                                && v != &x
+                                && rhs_moves(v, &rhs, ba)
+                                && !rhs_drops_var(v, &rhs)
+                                && !term_mentions_any(&b, &HashSet::from([v.clone()]))
+                                && !rhs_tail_aliases(v, &rhs, ba)
+                        })
+                        .cloned()
+                        .collect();
+                    if split.is_empty() {
+                        rhs
+                    } else {
+                        let arm =
+                            |t: Term| reclaim_cond_escape(t, split.clone(), ba, br, recinfo, dty);
+                        match rhs {
+                            Rhs::If(c, t, e) => Rhs::If(c, Box::new(arm(*t)), Box::new(arm(*e))),
+                            Rhs::Case(sc, arms) => {
+                                Rhs::Case(sc, arms.into_iter().map(|(p, a)| (p, arm(a))).collect())
+                            }
+                            other => other,
+                        }
+                    }
+                }
+                other => other,
+            };
             // pure alias `let x = ownedParam`, source unused afterwards → transfer to `x`.
             let alias_key = if let Rhs::Op(Op::Atom(Atom::Var(src))) = &rhs {
                 (x != *src && !term_mentions_any(&b, &HashSet::from([src.clone()])))
@@ -15278,9 +15340,10 @@ fn reclaim_cond_escape(
                         .map(|(i, (pat, arm))| {
                             free_owned_scrutinee(s, pat, arm.clone(), scrut_key.as_deref(), recinfo)
                                 .or_else(|| {
-                                    let ok = scrut_key.is_some() && view_arm_keeps(s, pat, arm, ba);
+                                    let ok =
+                                        scrut_key.is_some() && view_arm_keeps(s, pat, arm, ba, br);
                                     view[i] = ok;
-                                    ok.then(|| arm.clone())
+                                    ok.then(|| bind_field_tails(pat, arm.clone()))
                                 })
                                 .map(|a| (pat.clone(), a))
                         })
@@ -15498,9 +15561,43 @@ fn free_owned_scrutinee(
 /// A `case` arm that reads its owned scrutinee `s` WHOLE again may keep `s` owned (freed where it is
 /// dead on each path, by `reclaim_cond_escape`'s tail logic) when the pattern's binders are views
 /// of `s` that cannot outlive it there: never moved anywhere in the arm, and never mentioned by a
-/// tail `ret` (where `s` may be freed just before the op runs). They may be read by the arm's
-/// `let`s, which all run before any tail.
-fn view_arm_keeps(s: &str, pat: &CPat, arm: &Term, ba: &BorrowArgs) -> bool {
+/// tail `ret` (where `s` may be freed just before the op runs) — except a tail op that reads them
+/// into a fresh result and leaves `s` alone, which `bind_field_tails` moves into a `let` ahead of
+/// the `ret`. They may be read by the arm's `let`s, which all run before any tail.
+fn view_arm_keeps(
+    s: &str,
+    pat: &CPat,
+    arm: &Term,
+    ba: &BorrowArgs,
+    br: &HashMap<String, HashSet<usize>>,
+) -> bool {
+    // A tail that mentions a pattern binder is refused, except a tail op that only READS
+    // binders into a fresh result without touching the scrutinee (`else length rest`):
+    // `bind_field_tails` binds it to a temp, so the scrutinee is freed after the read.
+    fn tails_bad(
+        t: &Term,
+        s: &str,
+        set: &HashSet<String>,
+        br: &HashMap<String, HashSet<usize>>,
+    ) -> bool {
+        match t {
+            Term::Let(_, rhs, _, b) => {
+                tails_bad(b, s, set, br)
+                    || match rhs {
+                        Rhs::If(_, x, y) => tails_mention(x, set) || tails_mention(y, set),
+                        Rhs::Case(_, arms) => arms.iter().any(|(_, a)| tails_mention(a, set)),
+                        Rhs::Op(_) => false,
+                    }
+            }
+            Term::Drop(_, _, _, _, b) => tails_bad(b, s, set, br),
+            Term::Ret(Rhs::Op(op), _) => op_mentions_any(op, set) && !field_read_tail(op, s, br),
+            Term::Ret(Rhs::If(_, x, y), _) => tails_bad(x, s, set, br) || tails_bad(y, s, set, br),
+            Term::Ret(Rhs::Case(sc, arms), _) => {
+                matches!(sc, Atom::Var(v) if set.contains(v))
+                    || arms.iter().any(|(_, a)| tails_bad(a, s, set, br))
+            }
+        }
+    }
     fn tails_mention(t: &Term, set: &HashSet<String>) -> bool {
         match t {
             Term::Let(_, rhs, _, b) => {
@@ -15529,7 +15626,231 @@ fn view_arm_keeps(s: &str, pat: &CPat, arm: &Term, ba: &BorrowArgs) -> bool {
     let mut binders = Vec::new();
     cpat_binders(pat, &mut binders);
     let set: HashSet<String> = binders.iter().cloned().collect();
-    !binders.iter().any(|b| body_moves_var(b, arm, ba)) && !tails_mention(arm, &set)
+    !binders.iter().any(|b| body_moves_var(b, arm, ba)) && !tails_bad(arm, s, &set, br)
+}
+
+/// A tail op of a view arm that reads pattern binders into a FRESH result (no pointer into
+/// them) and leaves the scrutinee `s` alone: safe once bound to a temp ahead of the `ret`.
+fn field_read_tail(op: &Op, s: &str, br: &HashMap<String, HashSet<usize>>) -> bool {
+    !op_mentions_any(op, &HashSet::from([s.to_string()]))
+        && (op_is_fresh_wrt_args(op)
+            || matches!(op, Op::CallDirect(g, _, _) if !br.contains_key(g)))
+}
+
+/// In a view arm (`view_arm_keeps`), binds each tail op that reads a pattern binder to a temp
+/// — `ret length rest` → `let t = length rest; ret t` — so the scrutinee, still owned in the
+/// arm, is freed after the read on that path, not before it (`rest` points into it).
+fn bind_field_tails(pat: &CPat, arm: Term) -> Term {
+    fn go(t: Term, set: &HashSet<String>) -> Term {
+        match t {
+            Term::Let(x, rhs, sp, b) => Term::Let(x, rhs, sp, Box::new(go(*b, set))),
+            Term::Drop(v, k, sk, sp, b) => Term::Drop(v, k, sk, sp, Box::new(go(*b, set))),
+            Term::Ret(Rhs::Op(op), sp) if op_mentions_any(&op, set) => {
+                let tmp = format!(
+                    "_rcl{}",
+                    RECL_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                );
+                Term::Let(
+                    tmp.clone(),
+                    Rhs::Op(op),
+                    sp,
+                    Box::new(Term::Ret(Rhs::Op(Op::Atom(Atom::Var(tmp))), sp)),
+                )
+            }
+            Term::Ret(Rhs::If(c, x, y), sp) => {
+                Term::Ret(Rhs::If(c, Box::new(go(*x, set)), Box::new(go(*y, set))), sp)
+            }
+            Term::Ret(Rhs::Case(sc, arms), sp) => Term::Ret(
+                Rhs::Case(
+                    sc,
+                    arms.into_iter()
+                        .map(|(p, a)| {
+                            // a pattern rebinding a name shadows it below
+                            let mut inner = set.clone();
+                            let mut bs = Vec::new();
+                            cpat_binders(&p, &mut bs);
+                            bs.iter().for_each(|b| {
+                                inner.remove(b);
+                            });
+                            (p, go(a, &inner))
+                        })
+                        .collect(),
+                ),
+                sp,
+            ),
+            other => other,
+        }
+    }
+    let mut binders = Vec::new();
+    cpat_binders(pat, &mut binders);
+    go(arm, &binders.into_iter().collect())
+}
+
+/// `let c = call copy~$T x` whose only use is the next op mentioning it — a direct call that
+/// BORROWS that argument and cannot return it (whole or a part) — reads `x` instead: the copy
+/// was made only in case the callee took ownership (`copyreuse`), and `x` is alive there.
+fn elide_borrowed_copies(
+    t: Term,
+    ba: &BorrowArgs,
+    ret_alias: &HashMap<String, HashSet<usize>>,
+    borrow_ret: &HashMap<String, HashSet<usize>>,
+    elided: &mut bool,
+) -> Term {
+    /// The op of a straight-line `let`/`ret` chain that first mentions `c`, if that use is a
+    /// lone borrowed argument of a direct call no later term mentions `c` in, and nothing on
+    /// the way rebinds `x`.
+    fn borrowed_once(
+        t: &Term,
+        c: &str,
+        x: &str,
+        ba: &BorrowArgs,
+        ra: &HashMap<String, HashSet<usize>>,
+        br: &HashMap<String, HashSet<usize>>,
+    ) -> bool {
+        let cs = HashSet::from([c.to_string()]);
+        let ok_call = |op: &Op| match op {
+            Op::CallDirect(g, args, _) => {
+                let at: Vec<usize> = args
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, a)| atom_is(c, a))
+                    .map(|(i, _)| i)
+                    .collect();
+                at.len() == 1
+                    && ba.get(g).is_some_and(|b| b.contains(&at[0]))
+                    && !ra.get(g).is_some_and(|r| r.contains(&at[0]))
+                    && !br.get(g).is_some_and(|r| r.contains(&at[0]))
+            }
+            _ => false,
+        };
+        match t {
+            Term::Let(y, rhs, _, k) => match rhs {
+                Rhs::Op(op) if op_mentions_any(op, &cs) => {
+                    ok_call(op) && !term_mentions_any(k, &cs)
+                }
+                Rhs::Op(_) => y != x && y != c && borrowed_once(k, c, x, ba, ra, br),
+                _ => false,
+            },
+            Term::Ret(Rhs::Op(op), _) => op_mentions_any(op, &cs) && ok_call(op),
+            _ => false,
+        }
+    }
+    fn subst(t: Term, c: &str, x: &str) -> Term {
+        match t {
+            Term::Let(y, Rhs::Op(op), sp, k) => {
+                let cs = HashSet::from([c.to_string()]);
+                if op_mentions_any(&op, &cs) {
+                    let op = match op {
+                        Op::CallDirect(g, args, ty) => Op::CallDirect(
+                            g,
+                            args.into_iter()
+                                .map(|a| {
+                                    if atom_is(c, &a) {
+                                        Atom::Var(x.to_string())
+                                    } else {
+                                        a
+                                    }
+                                })
+                                .collect(),
+                            ty,
+                        ),
+                        other => other,
+                    };
+                    Term::Let(y, Rhs::Op(op), sp, k)
+                } else {
+                    Term::Let(y, Rhs::Op(op), sp, Box::new(subst(*k, c, x)))
+                }
+            }
+            Term::Ret(Rhs::Op(Op::CallDirect(g, args, ty)), sp) => Term::Ret(
+                Rhs::Op(Op::CallDirect(
+                    g,
+                    args.into_iter()
+                        .map(|a| {
+                            if atom_is(c, &a) {
+                                Atom::Var(x.to_string())
+                            } else {
+                                a
+                            }
+                        })
+                        .collect(),
+                    ty,
+                )),
+                sp,
+            ),
+            other => other,
+        }
+    }
+    let go = |t: Term, e: &mut bool| elide_borrowed_copies(t, ba, ret_alias, borrow_ret, e);
+    match t {
+        Term::Let(c, Rhs::Op(Op::CallDirect(g, args, ty)), sp, k)
+            if g.starts_with(crate::copyreuse::COPY_FN)
+                && matches!(args.as_slice(), [Atom::Var(_)]) =>
+        {
+            let x = match &args[0] {
+                Atom::Var(x) => x.clone(),
+                _ => unreachable!(),
+            };
+            if borrowed_once(&k, &c, &x, ba, ret_alias, borrow_ret) {
+                *elided = true;
+                go(subst(*k, &c, &x), elided)
+            } else {
+                Term::Let(
+                    c,
+                    Rhs::Op(Op::CallDirect(g, args, ty)),
+                    sp,
+                    Box::new(go(*k, elided)),
+                )
+            }
+        }
+        Term::Let(y, rhs, sp, k) => {
+            let rhs = match rhs {
+                Rhs::If(cnd, a, b) => {
+                    Rhs::If(cnd, Box::new(go(*a, elided)), Box::new(go(*b, elided)))
+                }
+                Rhs::Case(sc, arms) => Rhs::Case(
+                    sc,
+                    arms.into_iter().map(|(p, a)| (p, go(a, elided))).collect(),
+                ),
+                other => other,
+            };
+            Term::Let(y, rhs, sp, Box::new(go(*k, elided)))
+        }
+        Term::Drop(v, k2, sk, sp, b) => Term::Drop(v, k2, sk, sp, Box::new(go(*b, elided))),
+        Term::Ret(Rhs::If(cnd, a, b), sp) => Term::Ret(
+            Rhs::If(cnd, Box::new(go(*a, elided)), Box::new(go(*b, elided))),
+            sp,
+        ),
+        Term::Ret(Rhs::Case(sc, arms), sp) => Term::Ret(
+            Rhs::Case(
+                sc,
+                arms.into_iter().map(|(p, a)| (p, go(a, elided))).collect(),
+            ),
+            sp,
+        ),
+        other => other,
+    }
+}
+
+/// Some branch of a let-bound conditional yields `v` itself, or may yield a pointer into it (its
+/// value aliases `v`).
+fn rhs_tail_aliases(v: &str, rhs: &Rhs, ba: &BorrowArgs) -> bool {
+    fn term(v: &str, t: &Term, ba: &BorrowArgs) -> bool {
+        match t {
+            Term::Let(_, _, _, k) | Term::Drop(_, _, _, _, k) => term(v, k, ba),
+            Term::Ret(Rhs::Op(op), _) => {
+                let e = crate::delta::op_delta_effect(op, ba);
+                matches!(op, Op::Atom(Atom::Var(n)) if n == v)
+                    || matches!(op, Op::Field { rec: Atom::Var(n), .. } if n == v)
+                    || e.alias.iter().any(|a| atom_is(v, a))
+            }
+            Term::Ret(r, _) => rhs_tail_aliases(v, r, ba),
+        }
+    }
+    match rhs {
+        Rhs::Op(_) => false,
+        Rhs::If(_, t, e) => term(v, t, ba) || term(v, e, ba),
+        Rhs::Case(_, arms) => arms.iter().any(|(_, a)| term(v, a, ba)),
+    }
 }
 
 /// Unique-temp counter for `reclaim_cond_escape`'s post-`ret` drops. Based at 2_000_000 to

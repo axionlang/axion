@@ -12,6 +12,8 @@
    |
    |
    |
+   |
+   |                                                       ^^^ given to `setArray` here (it takes ownership), inside a lambda that may run more than once
    |                                              ^^^^^^^^^^^^^^^^ every run of the kernel would write the same array
    |                             ^^^^^^ used here without both arguments
    |                        ^^^^^^^^^^^^^^^^^^^ this kernel runs on several threads at once
@@ -30,6 +32,7 @@
 12 | direct a = parFor a (\i x -> let u = putStrLn "hi" in x)
 16 | indirect a = parFor a (\i x -> viaLogged x)
 23 | named a = parFor a noisy
+27 | writeCap cap a = parFor a (\i x -> getArray (setArray cap 0 i) 0)
 27 | writeCap cap a = parFor a (\i x -> getArray (setArray cap 0 i) 0)
 27 | writeCap cap a = parFor a (\i x -> getArray (setArray cap 0 i) 0)
 31 | quits a = parFor a (\i x -> if x < 0 then exitWith 1 else x)

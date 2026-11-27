@@ -1811,6 +1811,13 @@ impl Tracer {
         self.temps += 1;
         self.outer.insert(self.at, self.temps);
         match op {
+            // the copy a reused prelude argument is given (`copyreuse`)
+            Op::CallDirect(g, args, _) if g.starts_with(crate::copyreuse::COPY_FN) => {
+                match args.first() {
+                    Some(Atom::Var(v)) => Who::CopyOf(Box::new(self.name(v))),
+                    _ => Who::Made("a copy".into()),
+                }
+            }
             Op::CallDirect(g, ..) => Who::Made(format!("the result of {}", fn_label(g))),
             Op::CallClosure(..) => Who::Made("the result of a closure call".into()),
             Op::MakeTuple(_) => Who::Made("a new tuple".into()),
