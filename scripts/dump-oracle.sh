@@ -8,7 +8,7 @@
 # (CI runners), which otherwise collate differently and mismatch EVERY fixture.
 #
 #   ./scripts/dump-oracle.sh             # compare vs the stored snapshot
-#   ./scripts/dump-oracle.sh --snapshot  # (re)store the snapshot
+#   ./scripts/dump-oracle.sh --snapshot  # (re)store the snapshot (changed fixtures must verify)
 #
 # Uses the SAME binary for the snapshot and the check; the snapshot records the
 # current behavior, so store it at a known-good state, then every change must
@@ -35,13 +35,51 @@ mkdir -p "$SNAP"
 
 inputs() { ls axionc/tests/fixtures/*.axi examples/*.axi 2>/dev/null; }
 
+# A fixture whose Core changed is only recorded if the drop-balance verifier still accepts it:
+# re-snapshotting must never bless a double free (it once did: the oracle stayed green over three
+# fixtures the verifier rejected). Same rules as verify-gate.sh: corruption, or a leak outside a
+# synthetic `*$step` worker, refuses; the two deliberate negative fixtures are exempt.
+verify_refuses() {
+  case "$(basename "$1")" in
+    recover_partial.axi | user_alias_borrow.axi) return 1 ;;
+  esac
+  local out
+  out=$(./"$AXIONC" --emit verify "$1" 2>&1)
+  if echo "$out" | grep -q "^FAIL:"; then
+    echo "$out" | grep -E "Free|Alias|Unbalanced|WrongDropKey" | head -3 | sed 's/^/    /'
+    return 0
+  fi
+  if echo "$out" | grep "^Leak:" | grep -qv '\$step`'; then
+    echo "$out" | grep "^Leak:" | grep -v '\$step`' | head -3 | sed 's/^/    /'
+    return 0
+  fi
+  return 1
+}
+
 if [ "${1:-}" = "--snapshot" ]; then
-  n=0
+  n=0; changed=0; refused=0
+  tmp="$(mktemp)"
   for f in $(inputs); do
-    ./"$AXIONC" --emit core "$f" 2>/dev/null | LC_ALL=C sort > "$SNAP/$(basename "$f")"
-    n=$((n + 1))
+    dest="$SNAP/$(basename "$f")"
+    ./"$AXIONC" --emit core "$f" 2>/dev/null | LC_ALL=C sort > "$tmp"
+    if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then
+      n=$((n + 1))
+      continue
+    fi
+    if verify_refuses "$f"; then
+      echo "REFUSED: $f — its new Core fails the drop-balance verifier (snapshot kept)"
+      refused=$((refused + 1))
+      continue
+    fi
+    cp "$tmp" "$dest"
+    n=$((n + 1)); changed=$((changed + 1))
   done
-  echo "snapshot stored: $n fixtures in $SNAP"
+  rm -f "$tmp"
+  echo "snapshot stored: $n fixtures in $SNAP ($changed changed, each verified clean)"
+  if [ "$refused" -gt 0 ]; then
+    echo "FAIL: $refused fixture(s) not recorded — fix the compiler, or check with --emit verify"
+    exit 1
+  fi
   exit 0
 fi
 
