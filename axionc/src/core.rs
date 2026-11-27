@@ -7398,8 +7398,17 @@ pub fn lower_with(
     // paths, so every path returns an owned value the caller frees. A function returning only
     // such fields is a pure accessor (a borrow-returning function) and is left alone.
     if std::env::var_os("AXION_NO_ALIAS_COPY").is_none() {
+        let getters = getter_fns(&out);
         for f in &mut out {
-            copy_mixed_returns(f, &fn_ret_ty, module, where_ret_tys, &mut copy_seeds, 0);
+            copy_mixed_returns(
+                f,
+                &getters,
+                &fn_ret_ty,
+                module,
+                where_ret_tys,
+                &mut copy_seeds,
+                0,
+            );
         }
     }
 
@@ -7554,6 +7563,7 @@ pub fn lower_with(
             .map(|d| d.name.clone())
             .collect();
         let none = HashSet::new();
+        let getters = getter_fns(&out);
         for f in out.iter_mut().filter(|f| where_names.contains(&f.name)) {
             let set = ba0.get(&f.name).unwrap_or(&none);
             let k = kept.get(&f.name);
@@ -7603,7 +7613,15 @@ pub fn lower_with(
             }
             // the mixed-return copy ran while these were still owned
             if !read_only.is_empty() {
-                copy_mixed_returns(f, &fn_ret_ty, module, where_ret_tys, &mut copy_seeds, 1000);
+                copy_mixed_returns(
+                    f,
+                    &getters,
+                    &fn_ret_ty,
+                    module,
+                    where_ret_tys,
+                    &mut copy_seeds,
+                    1000,
+                );
             }
         }
     }
@@ -14262,28 +14280,80 @@ fn count_field_tails(
     t: &Term,
     borrowed: &HashSet<String>,
     fields: &mut HashSet<String>,
+    getters: &HashSet<String>,
     alias: &mut usize,
     other: &mut usize,
 ) {
     match t {
         Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => {
-            count_field_tails(b, borrowed, fields, alias, other)
+            count_field_tails(b, borrowed, fields, getters, alias, other)
         }
         Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v))), _) if fields.contains(v) => *alias += 1,
+        Term::Ret(Rhs::Op(op), _) if getter_call(op, borrowed, fields, getters) => *alias += 1,
         Term::Ret(Rhs::If(_, a, b), _) => {
-            count_field_tails(a, borrowed, fields, alias, other);
-            count_field_tails(b, borrowed, fields, alias, other);
+            count_field_tails(a, borrowed, fields, getters, alias, other);
+            count_field_tails(b, borrowed, fields, getters, alias, other);
         }
         Term::Ret(Rhs::Case(sc, arms), _) => {
             for (p, b) in arms {
                 let added = case_param_binders(sc, p, borrowed, fields);
-                count_field_tails(b, borrowed, fields, alias, other);
+                count_field_tails(b, borrowed, fields, getters, alias, other);
                 for n in added {
                     fields.remove(&n);
                 }
             }
         }
         Term::Ret(..) => *other += 1,
+    }
+}
+
+/// A call to a getter (`getters`: a function whose every result is a field of a borrowed param)
+/// passing it a borrowed param or a field of one: its result is an interior of this function's
+/// borrowed param, exactly like returning the field itself.
+fn getter_call(
+    op: &Op,
+    borrowed: &HashSet<String>,
+    fields: &HashSet<String>,
+    getters: &HashSet<String>,
+) -> bool {
+    matches!(op, Op::CallDirect(g, args, _) if getters.contains(g)
+        && args.iter().any(|a| matches!(a, Atom::Var(v)
+            if borrowed.contains(v) || fields.contains(v))))
+}
+
+/// The functions whose every result is a field of a borrowed param, directly or through another
+/// such function (`getName r = case r of R a _ -> a`; `nm r = getName r`): a least fixpoint.
+fn getter_fns(fns: &[CoreFn]) -> HashSet<String> {
+    let mut getters = HashSet::new();
+    loop {
+        let mut grew = false;
+        for f in fns {
+            if getters.contains(&f.name) {
+                continue;
+            }
+            let borrowed: HashSet<String> = f
+                .params
+                .iter()
+                .filter(|p| !f.owned_params.contains(p))
+                .cloned()
+                .collect();
+            let (mut alias, mut other) = (0usize, 0usize);
+            count_field_tails(
+                &f.body,
+                &borrowed,
+                &mut HashSet::new(),
+                &getters,
+                &mut alias,
+                &mut other,
+            );
+            if alias > 0 && other == 0 {
+                getters.insert(f.name.clone());
+                grew = true;
+            }
+        }
+        if !grew {
+            return getters;
+        }
     }
 }
 
@@ -14319,12 +14389,31 @@ fn copy_field_tails(
     t: &mut Term,
     borrowed: &HashSet<String>,
     fields: &mut HashSet<String>,
+    getters: &HashSet<String>,
     kind: &CopyKind,
     ctr: &mut usize,
 ) {
     match t {
         Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => {
-            copy_field_tails(b, borrowed, fields, kind, ctr)
+            copy_field_tails(b, borrowed, fields, getters, kind, ctr)
+        }
+        // `ret getName r` → `let g = getName r; let c = copy g; ret c`
+        Term::Ret(Rhs::Op(op), sp) if getter_call(op, borrowed, fields, getters) => {
+            let (op, sp) = (op.clone(), *sp);
+            let got = format!("$fieldget{ctr}");
+            let tmp = format!("$fieldcopy{ctr}");
+            *ctr += 1;
+            *t = Term::Let(
+                got.clone(),
+                Rhs::Op(op),
+                sp,
+                Box::new(Term::Let(
+                    tmp.clone(),
+                    Rhs::Op(alias_copy_op(&got, kind)),
+                    sp,
+                    Box::new(Term::Ret(Rhs::Op(Op::Atom(Atom::Var(tmp))), sp)),
+                )),
+            );
         }
         Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v))), sp) if fields.contains(v) => {
             let (v, sp) = (v.clone(), *sp);
@@ -14338,14 +14427,14 @@ fn copy_field_tails(
             );
         }
         Term::Ret(Rhs::If(_, a, b), _) => {
-            copy_field_tails(a, borrowed, fields, kind, ctr);
-            copy_field_tails(b, borrowed, fields, kind, ctr);
+            copy_field_tails(a, borrowed, fields, getters, kind, ctr);
+            copy_field_tails(b, borrowed, fields, getters, kind, ctr);
         }
         Term::Ret(Rhs::Case(sc, arms), _) => {
             let sc = sc.clone();
             for (p, b) in arms {
                 let added = case_param_binders(&sc, p, borrowed, fields);
-                copy_field_tails(b, borrowed, fields, kind, ctr);
+                copy_field_tails(b, borrowed, fields, getters, kind, ctr);
                 for n in added {
                     fields.remove(&n);
                 }
@@ -17618,6 +17707,7 @@ fn cpat_with(p: &CPat, name: &dyn Fn(&str) -> String) -> String {
 /// copy the field on those paths (see the call site).
 fn copy_mixed_returns(
     f: &mut CoreFn,
+    getters: &HashSet<String>,
     fn_ret_ty: &HashMap<String, String>,
     module: &ast::Module,
     where_ret_tys: &HashMap<String, Type>,
@@ -17660,11 +17750,19 @@ fn copy_mixed_returns(
         &f.body,
         &borrowed,
         &mut HashSet::new(),
+        getters,
         &mut alias,
         &mut other,
     );
     if alias > 0 && other > 0 {
-        copy_field_tails(&mut f.body, &borrowed, &mut HashSet::new(), &kind, &mut ctr);
+        copy_field_tails(
+            &mut f.body,
+            &borrowed,
+            &mut HashSet::new(),
+            getters,
+            &kind,
+            &mut ctr,
+        );
         copy_seeds.extend(container_ret);
     }
 }

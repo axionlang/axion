@@ -6626,6 +6626,18 @@ fn refutable_and_constructor_clause_heads_compile_natively() {
 }
 
 #[test]
+fn a_getter_called_on_one_branch_compiles_natively() {
+    // `pick b r = if b then getName r else "x"`: a getter's result (a field of the borrowed
+    // argument) on one branch, an owned value on the other. The getter's result is copied on its
+    // branch so every path returns an owned value; natively this used to be refused (AX0910) —
+    // directly, through a wrapper getter, in a `case`, and for container and Integer fields.
+    agree_across_backends(
+        "getter_in_branch.axi",
+        "abcx\nabcy\nabconeabc!\ninnerfresh\n427\nabc\n",
+    );
+}
+
+#[test]
 fn a_call_no_clause_matches_fails_natively_as_in_the_interpreter() {
     // a partial function called outside its clauses, a guard that does not hold, a literal
     // chain with no catch-all: the same run-time error and exit status on every backend, after

@@ -2114,6 +2114,9 @@ def gen(rng):
     if r < 0.05:
         return gen_clauses(rng)         # clause heads: constructor/literal/Bool tests, fall-through
     r = (r - 0.05) / 0.95
+    if r < 0.04:
+        return gen_getters(rng)         # a getter's result on some branches, owned on others
+    r = (r - 0.04) / 0.96
     if r < 0.08:
         return gen_sharing(rng)         # axmpv's shapes: shared-field updates, branch ownership
     r = (r - 0.08) / 0.92
@@ -2339,13 +2342,62 @@ def gen_clauses(rng):
             "main :: IO ()", "main = do", *calls]
     return "\n".join(prog) + "\n"
 
+def gen_getters(rng):
+    """Getters (functions returning a field of a borrowed argument), wrappers around them, and
+    functions that return a getter's result on some branches and an owned value on others, over
+    String, Integer and container fields. Safe by construction (every call builds its argument):
+    natively the getter's result must be copied on its branch (core.rs `copy_mixed_returns`), so
+    a refusal is a gap and a divergence or ASan report a bug."""
+    fields = [("String", '"s{}"', "{}"), ("Integer", "(fromInt {})", "showInteger ({})"),
+              ("Box", '(Box "b{}")', "unbox ({})")]
+    ftys = [rng.choice(fields) for _ in range(rng.randint(1, 3))]
+    con = "R " + " ".join(t for t, _, _ in ftys)
+    funs = ["data Box = Box String", f"data R = {con}",
+            "unbox :: Box -> String\nunbox b = case b of\n  Box s -> s"]
+    def build(seed):
+        return "(R " + " ".join(lit.format(seed * 10 + i) for i, (_, lit, _) in enumerate(ftys)) + ")"
+    getters = []  # (name, field index)
+    for i in range(len(ftys)):
+        pats = " ".join("x" if j == i else "_" for j in range(len(ftys)))
+        g = f"get{i}"
+        funs.append(f"{g} :: R -> {ftys[i][0]}\n{g} r = case r of\n  R {pats} -> x")
+        getters.append((g, i))
+        if rng.random() < 0.5:
+            w = f"via{i}"
+            funs.append(f"{w} :: R -> {ftys[i][0]}\n{w} r = {g} r")
+            getters.append((w, i))
+    calls = []
+    for k in range(rng.randint(2, 4)):
+        g, i = rng.choice(getters)
+        ty, lit, show = ftys[i]
+        fresh = lit.format(900 + k)
+        n = f"pick{k}"
+        if rng.random() < 0.5:
+            sig = f"{n} :: Bool -> R -> {ty}"
+            body = (f"{n} b r = if b then {g} r else {fresh}" if rng.random() < 0.5
+                    else f"{n} b r = if b then {fresh} else {g} r")
+            for b in ("True", "False"):
+                calls.append(show.format(f"{n} {b} {build(k)}"))
+        else:
+            sig = f"{n} :: Int -> R -> {ty}"
+            arms = []
+            for v in range(rng.randint(2, 3)):
+                arms.append(f"  {v} -> " + (f"{g} r" if rng.random() < 0.5 else lit.format(800 + v)))
+            arms.append(f"  _ -> {g} r" if rng.random() < 0.5 else f"  _ -> {fresh}")
+            body = f"{n} k r = case k of\n" + "\n".join(arms)
+            for v in range(4):
+                calls.append(show.format(f"{n} {v} {build(k)}"))
+        funs.append(f"{sig}\n{body}")
+    main = "\n".join(f"  putStrLn ({c})" for c in calls)
+    return "-- fuzz:getters\n" + "\n".join(funs) + f"\nmain :: IO ()\nmain = do\n{main}\n"
+
 def _safe_by_construction(prog):
     """Generators whose every program is safe value-semantics code: a native AX0910/AX0911 on one is
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
-    `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`."""
+    `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
-            or "fuzz:clauses" in prog)
+            or "fuzz:clauses" in prog or "fuzz:getters" in prog)
 
 def run(args, want_bin=None, timeout=HANG_SECS):
     try:

@@ -149,8 +149,9 @@ fn a_callee_returning_into_a_lent_argument_is_not_trusted() {
             true,
         ),
         (
-            // a getter through a wrapper is a grab of the wrapper's param too; a function
-            // that grabs on one path and returns something else on another is not modeled
+            // a getter through a wrapper is a grab of the wrapper's param too; a function that
+            // calls a getter on one path and returns something else on another gets the getter's
+            // result copied (core.rs `copy_mixed_returns`), so it returns owned values only
             "grab_mixed",
             "data R = R String Int\ngetName :: R -> String\ngetName r = case r of\n  R a _ -> a\n\
              nm :: R -> String\nnm r = getName r\n\
@@ -176,11 +177,11 @@ fn a_callee_returning_into_a_lent_argument_is_not_trusted() {
             "{name}: is `main` in the model's fragment?\n{text}"
         );
         if name == "grab_mixed" {
+            assert!(text.contains("-- fn `pick`: verifier = accept"), "{text}");
             assert!(
-                text.contains("out of fragment: `pick`: alias returned on some paths only"),
+                text.contains("clean callees): getName, main, nm, pick"),
                 "{text}"
             );
-            assert!(text.contains("clean callees): getName, main, nm"), "{text}");
         }
     }
 }
