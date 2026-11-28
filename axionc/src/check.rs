@@ -1484,6 +1484,7 @@ pub fn builtins() -> HashSet<String> {
         "showInt",
         "showFloat",
         "strAppend",
+        "strJoin",
         "strLen",
         "charAt",
         "pokeU32",

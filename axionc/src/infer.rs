@@ -2334,6 +2334,18 @@ impl<'a> Infer<'a> {
                 Box::new(Ty::Fun(Box::new(string()), Box::new(string()))),
             )),
         );
+        // strJoin :: String -> List String -> String (the pieces with the separator between
+        // them, in one allocation: linear where a chain of `++` is quadratic)
+        env.insert(
+            "strJoin".into(),
+            mono(Ty::Fun(
+                Box::new(string()),
+                Box::new(Ty::Fun(
+                    Box::new(Ty::Con("List".into(), vec![string()])),
+                    Box::new(string()),
+                )),
+            )),
+        );
         // char-level string primitives (§text). Indices/chars are byte offsets and
         // byte codepoints (Int); ASCII-oriented. `charAt` returns -1 out of bounds.
         //   strLen :: String -> Int

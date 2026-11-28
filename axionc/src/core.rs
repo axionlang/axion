@@ -474,6 +474,7 @@ pub fn is_string_producer(func: &str) -> bool {
     matches!(
         func,
         "axion_strcat"
+            | "axion_str_join"
             | "axion_show_float"
             | "axion_bignum_to_string"
             | "axion_substr"
@@ -617,6 +618,7 @@ fn sess_builtin_rt(name: &str) -> Option<(&'static str, usize)> {
         "modInteger" => ("axion_bignum_mod", 2),
         "showFloat" => ("axion_show_float", 1),
         "strAppend" => ("axion_strcat", 2),
+        "strJoin" => ("axion_str_join", 2),
         "strLen" => ("axion_str_len", 1),
         "charAt" => ("axion_str_at", 2),
         "pokeU32" => ("axion_poke_u32", 3),
@@ -2303,6 +2305,9 @@ impl Lower<'_> {
             }
             if name == "strCmp" && args.len() == 2 {
                 return self.rtcall("axion_str_cmp", &args, true, buf);
+            }
+            if name == "strJoin" && args.len() == 2 {
+                return self.rtcall("axion_str_join", &args, true, buf);
             }
             if name == "substr" && args.len() == 3 {
                 return self.rtcall("axion_substr", &args, true, buf);
@@ -4701,6 +4706,7 @@ fn sess_fresh_string_builtin(name: &str) -> bool {
     matches!(
         name,
         "strAppend"
+            | "strJoin"
             | "substr"
             | "showFloat"
             | "showInteger"

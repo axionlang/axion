@@ -118,6 +118,33 @@ $AX --release axionc/tests/fixtures/or_patterns.axi
 
 ---
 
+### 4a. Building long text — `strJoin`, `strConcat`
+
+A `String` is one flat block, so `a ++ b` copies both strings. A chain like
+`piece ++ rest` that grows the result one step at a time copies the growing
+text at every step: quadratic. Collect the pieces in a `List String` instead
+(a list `++` copies only its left list's cells) and join them once:
+
+```haskell
+render :: List Item -> List String
+render xs = case xs of
+  Nil -> Nil
+  Cons x rest -> ["<li>", name x, "</li>\n"] ++ render rest
+
+page :: List Item -> String
+page xs = strConcat (render xs)
+```
+
+`strJoin sep xs` puts `sep` between the pieces, `strConcat` is `strJoin ""`,
+and `unwords`/`unlines` are built on it; all of them only read their list and
+cost the length of the result.
+
+```sh
+$AX --release axionc/tests/fixtures/str_join.axi
+```
+
+---
+
 ### 4b. Floating point — `Float` and the `Num` class
 
 ```haskell

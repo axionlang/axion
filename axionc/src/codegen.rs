@@ -178,6 +178,7 @@ impl Cg {
             // Show/String builtins (§tc): showFloat and strAppend
             ("axion_show_float", 1, true),
             ("axion_strcat", 2, true),
+            ("axion_str_join", 2, true),
             // char-level string primitives (§text)
             ("axion_str_len", 1, true),
             ("axion_str_at", 2, true),

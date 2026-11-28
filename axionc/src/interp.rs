@@ -309,10 +309,10 @@ fn builtin_arity(name: &str) -> usize {
     match name {
         "substr" | "setArray" | "readDirListing" | "pokeU32" | "pokeU8" | "pokeU16" | "pokeU64"
         | "pokeF64" => 3,
-        "join" | "strAppend" | "divInteger" | "modInteger" | "charAt" | "strCmp" | "writeFile"
-        | "renameFile" | "execCapture" | "execStatus" | "netConnect" | "netSend" | "newArray"
-        | "getArray" | "arrayDot" | "peekU8" | "peekU16" | "peekU32" | "peekU64" | "peekF64"
-        | "bufPtrN" | "fileRead" | "xorInPlace" | "parFor" => 2,
+        "join" | "strAppend" | "strJoin" | "divInteger" | "modInteger" | "charAt" | "strCmp"
+        | "writeFile" | "renameFile" | "execCapture" | "execStatus" | "netConnect" | "netSend"
+        | "newArray" | "getArray" | "arrayDot" | "peekU8" | "peekU16" | "peekU32" | "peekU64"
+        | "peekF64" | "bufPtrN" | "fileRead" | "xorInPlace" | "parFor" => 2,
         "netSendBuf" => 4,
         _ => 1,
     }
@@ -837,6 +837,10 @@ fn resolve_var(prog: &Program, env: &Env, name: &str) -> Result<Value, RunError>
         }),
         "strAppend" => Ok(Value::Builtin {
             name: "strAppend",
+            args: Vec::new(),
+        }),
+        "strJoin" => Ok(Value::Builtin {
+            name: "strJoin",
             args: Vec::new(),
         }),
         "strLen" => Ok(Value::Builtin {
@@ -1971,6 +1975,21 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
             .map(|(_, r)| Value::Integer(r))
             .ok_or_else(|| "modInteger: divide by zero".to_string()),
         ("strAppend", [Value::Str(x), Value::Str(y)]) => Ok(Value::Str(format!("{x}{y}"))),
+        ("strJoin", [Value::Str(sep), xs]) => {
+            let mut parts = Vec::new();
+            for v in list_to_vec(xs)? {
+                match v {
+                    Value::Str(s) => parts.push(s),
+                    other => {
+                        return Err(format!(
+                            "strJoin: expected a String, got {}",
+                            type_name(&other)
+                        ))
+                    }
+                }
+            }
+            Ok(Value::Str(parts.join(sep.as_str())))
+        }
         // char-level string primitives (§text). Byte-oriented, to agree with the
         // native (C/Rust) runtime exactly; ASCII in practice.
         ("strLen", [Value::Str(s)]) => Ok(Value::Int(s.len() as i64)),

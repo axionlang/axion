@@ -2343,6 +2343,17 @@ fn handing_a_parameter_to_an_owning_prelude_call_copies_it() {
 }
 
 #[test]
+fn strings_are_joined_in_one_allocation() {
+    // `strJoin` (and `strConcat`/`unwords`/`unlines` on it) reads its separator and its list:
+    // the list is used again afterwards; heap pieces, the empty list and a heap separator.
+    agree_across_backends(
+        "str_join.axi",
+        "def, cde, bcd, abc\ndefcdebcdabc 12\ndef\ncde\nbcd\nabc\ndef cde bcd abc\n[|||fgh]\n\
+         bcdcdeabc cde\n18\n",
+    );
+}
+
+#[test]
 fn session_tasks_free_the_heap_values_they_own() {
     // A session task's `String`s (a looping accumulator, a temporary given to a reading call, the
     // last value at task end) used to leak every round. The worker also hands its task over to

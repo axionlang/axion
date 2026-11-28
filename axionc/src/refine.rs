@@ -2025,6 +2025,7 @@ const TOTAL_BUILTINS: &[&str] = &[
     "showFloat",
     "showInteger",
     "strAppend",
+    "strJoin",
     "strLen",
     "charAt",
     "substr",

@@ -6190,22 +6190,14 @@ zipWith f xs ys = case xs of
     Cons b bs -> Cons (f a b) (zipWith f as_ bs)
 zip :: List a -> List b -> List (a, b)
 zip xs ys = zipWith (\\a b -> (a, b)) xs ys
+-- joining strings: `strJoin sep xs` (built in) copies each piece once, so these are linear in the
+-- result; a chain of `++` copies the growing result at every step (quadratic).
+strConcat :: List String -> String
+strConcat xs = strJoin \"\" xs
 unlines :: List String -> String
-unlines xs = case xs of
-  Nil -> \"\"
-  Cons s ss -> s ++ \"\\n\" ++ unlines ss
--- first word with no leading space; `unwordsRest` prefixes \" \" before each of
--- the rest. Split so neither re-uses a cased tail nor binds unused elements — that
--- left the extracted (heap) strings live-and-undropped at the return (a leak with
--- substr-built strings; invisible with literals, whose str_drop skips them).
+unlines xs = if null xs then \"\" else strJoin \"\\n\" xs ++ \"\\n\"
 unwords :: List String -> String
-unwords xs = case xs of
-  Nil -> \"\"
-  Cons s ss -> s ++ unwordsRest ss
-unwordsRest :: List String -> String
-unwordsRest ss = case ss of
-  Nil -> \"\"
-  Cons t ts -> \" \" ++ t ++ unwordsRest ts
+unwords xs = strJoin \" \" xs
 -- char-level string processing (§text), on the byte primitives strLen/charAt/
 -- substr. `isSpace`/char codes are bytes (ASCII): 32 space, 9 tab, 10 \\n, 13 \\r.
 isSpace :: Int -> Bool

@@ -2126,6 +2126,35 @@ unsafe fn alloc_str(bytes: &[u8]) -> i64 {
     p
 }
 
+/// A fresh heap String holding `parts` one after another, copied once into one allocation. Like
+/// [`alloc_str`], the text stops at the first NUL byte (the String model is NUL-terminated).
+unsafe fn alloc_str_parts(parts: &[&[u8]]) -> i64 {
+    let mut n = 0usize;
+    for part in parts {
+        let z = libc::memchr(part.as_ptr().cast(), 0, part.len());
+        match (!z.is_null()).then(|| z as usize - part.as_ptr() as usize) {
+            Some(k) => {
+                n += k;
+                break;
+            }
+            None => n += part.len(),
+        }
+    }
+    let p = axion_alloc(n as i64 + 1);
+    let dst = p as *mut u8;
+    let mut at = 0usize;
+    for part in parts {
+        let k = part.len().min(n - at);
+        std::ptr::copy_nonoverlapping(part.as_ptr(), dst.add(at), k);
+        at += k;
+        if at == n {
+            break;
+        }
+    }
+    *dst.add(n) = 0;
+    p
+}
+
 fn write_out(bytes: &[u8], newline: bool) {
     use std::io::Write;
     let mut o = std::io::stdout().lock();
@@ -2207,11 +2236,26 @@ fn fmt_float(d: f64) -> String {
 /// `a ++ b` — concatenate two NUL-terminated Strings into a fresh heap String.
 #[no_mangle]
 pub unsafe extern "C" fn axion_strcat(a: i64, b: i64) -> i64 {
-    let (x, y) = (str_bytes(a), str_bytes(b));
-    let mut v = Vec::with_capacity(x.len() + y.len());
-    v.extend_from_slice(x);
-    v.extend_from_slice(y);
-    alloc_str(&v)
+    alloc_str_parts(&[str_bytes(a), str_bytes(b)])
+}
+
+/// `strJoin sep xs` — the strings of `xs` with `sep` between them, in ONE allocation: it reads
+/// the list twice (lengths, then bytes), so joining n pieces costs their total length, where a
+/// chain of `++` copies the growing result at every step. Borrows `sep` and the list (and its
+/// strings). Cons cell: tag 1 at +0, element at +8, tail at +16; Nil is a tagged immediate.
+#[no_mangle]
+pub unsafe extern "C" fn axion_str_join(sep: i64, list: i64) -> i64 {
+    let sep = str_bytes(sep);
+    let mut parts: Vec<&[u8]> = Vec::new();
+    let mut p = list;
+    while p != 0 && p & 1 == 0 && *(p as *const i64) == 1 {
+        if !parts.is_empty() {
+            parts.push(sep);
+        }
+        parts.push(str_bytes(*((p + 8) as *const i64)));
+        p = *((p + 16) as *const i64);
+    }
+    alloc_str_parts(&parts)
 }
 
 #[no_mangle]
@@ -3302,6 +3346,7 @@ pub fn runtime_symbols() -> Vec<(&'static str, *const u8)> {
         ("axion_poke_u32", axion_poke_u32 as *const u8),
         ("axion_str_at", axion_str_at as *const u8),
         ("axion_strcat", axion_strcat as *const u8),
+        ("axion_str_join", axion_str_join as *const u8),
         ("axion_str_cmp", axion_str_cmp as *const u8),
         ("axion_str_drop", axion_str_drop as *const u8),
         ("axion_closure_drop", axion_closure_drop as *const u8),

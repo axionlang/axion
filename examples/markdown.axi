@@ -896,24 +896,27 @@ tokHtml t = case t of
 
 -- ─── HTML output ───
 
-render :: List Ref -> List Block -> String
+-- Each renderer returns the output as a list of pieces, joined once by `toHtml` (`strConcat`): a
+-- list `++` copies only its left list's cells, where a String `++` copies both strings, so
+-- building the document with String `++` would copy the growing output at every block.
+render :: List Ref -> List Block -> List String
 render refs bs = case bs of
-  Nil -> ""
+  Nil -> Nil
   Cons b rest -> blockHtml refs b ++ render refs rest
 
-blockHtml :: List Ref -> Block -> String
+blockHtml :: List Ref -> Block -> List String
 blockHtml refs b = case b of
-  BPara s -> "<p>" ++ inline refs s ++ "</p>\n"
-  BHead n s -> "<h" ++ show n ++ ">" ++ inline refs s ++ "</h" ++ show n ++ ">\n"
-  BCode info body -> "<pre><code" ++ langAttr info ++ ">" ++ escape body ++ "</code></pre>\n"
-  BQuote inner -> "<blockquote>\n" ++ render refs inner ++ "</blockquote>\n"
+  BPara s -> ["<p>", inline refs s, "</p>\n"]
+  BHead n s -> ["<h" ++ show n ++ ">", inline refs s, "</h" ++ show n ++ ">\n"]
+  BCode info body -> ["<pre><code" ++ langAttr info ++ ">", escape body, "</code></pre>\n"]
+  BQuote inner -> Cons "<blockquote>\n" (render refs inner ++ ["</blockquote>\n"])
   BList ordered start tight items ->
     let open = if not ordered then "<ul>\n" else if start == 1 then "<ol>\n" else "<ol start=\"" ++ show start ++ "\">\n" in
     let close = if ordered then "</ol>\n" else "</ul>\n" in
-    open ++ itemsHtml refs tight items ++ close
-  BRule -> "<hr />\n"
-  BBlank -> ""
-  BRefs _ -> ""
+    Cons open (itemsHtml refs tight items ++ [close])
+  BRule -> ["<hr />\n"]
+  BBlank -> Nil
+  BRefs _ -> Nil
 
 langAttr :: String -> String
 langAttr info =
@@ -925,22 +928,22 @@ firstWord s = substr 0 (wordEndAt s 0) s
 wordEndAt :: String -> Int -> Int
 wordEndAt s i = if isWs (charAt i s) then i else wordEndAt s (i + 1)
 
-itemsHtml :: List Ref -> Bool -> List (List Block) -> String
+itemsHtml :: List Ref -> Bool -> List (List Block) -> List String
 itemsHtml refs tight items = case items of
-  Nil -> ""
-  Cons it rest -> "<li>" ++ itemBody refs tight False it ++ "</li>\n" ++ itemsHtml refs tight rest
+  Nil -> Nil
+  Cons it rest -> Cons "<li>" (itemBody refs tight False it ++ Cons "</li>\n" (itemsHtml refs tight rest))
 
 -- in a tight list a paragraph is written without `<p>`; any other block starts on a new line
-itemBody :: List Ref -> Bool -> Bool -> List Block -> String
+itemBody :: List Ref -> Bool -> Bool -> List Block -> List String
 itemBody refs tight nl bs = case bs of
-  Nil -> ""
+  Nil -> Nil
   Cons b rest -> case b of
     BBlank -> itemBody refs tight nl rest
     BRefs _ -> itemBody refs tight nl rest
     BPara s ->
-      if tight then inline refs s ++ itemBody refs tight False rest
-      else (if nl then "" else "\n") ++ blockHtml refs b ++ itemBody refs tight True rest
-    _ -> (if nl then "" else "\n") ++ blockHtml refs b ++ itemBody refs tight True rest
+      if tight then Cons (inline refs s) (itemBody refs tight False rest)
+      else Cons (if nl then "" else "\n") (blockHtml refs b ++ itemBody refs tight True rest)
+    _ -> Cons (if nl then "" else "\n") (blockHtml refs b ++ itemBody refs tight True rest)
 
 -- ─── main ───
 
@@ -948,7 +951,7 @@ toHtml :: String -> String
 toHtml src =
   let blocks = parseBlocks (map expandTabs (lines src)) in
   let refs = collectRefs blocks in
-  render refs blocks
+  strConcat (render refs blocks)
 
 main :: IO ()
 main = do

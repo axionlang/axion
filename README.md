@@ -176,7 +176,7 @@ AXION_CLANG=clang ../scripts/sanitize.sh      # ASan/LSan over the native runtim
 **General-purpose (post-Phase 3, in progress).** Growing toward a Rust/Haskell,
 calmly and tested, without breaking the philosophy:
 - **Standard library** — lists (`map`/`filter`/`foldr`/`zipWith`/…), `++`, strings
-  (`unlines`/`unwords`), user-defined infix operators.
+  (`unlines`/`unwords`, linear `strJoin`/`strConcat`), user-defined infix operators.
 - **Arbitrary-precision `Integer` ✅** — a separate bignum type (§Listing 1.4):
   `factorial 50` is exact on all three backends (a hand-rolled sign-magnitude
   base-1e9 `BigInt`, mirrored in the C runtime). `+ - * div mod == < >` are

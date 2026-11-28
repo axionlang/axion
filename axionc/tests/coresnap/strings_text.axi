@@ -22,7 +22,6 @@
 
 
 
-
                                   drop _t23 : List$String
                                   drop _t25 : String
                                   let _d1000000 = putStrLn _t25  ; Δ{_t25}
@@ -74,18 +73,13 @@
         ret == c 13  ; Δ{}
       drop _t0 : String
       drop _t0 : String
-      drop _t0 : String
-      drop _t0 : String
-      drop _t1 : String
       drop _t1 : String
       drop _t1 : String
       drop _t2 : String
       drop _t4 : String
       else
-      let _d1000000 = rtcall axion_strcat " " _t1  ; Δ{_t1} · makes String
       let _d1000000 = rtcall axion_strcat ", " _t2  ; Δ{_t2} · makes String
       let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
-      let _d1000000 = rtcall axion_strcat s _t0  ; Δ{_t0} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
@@ -95,11 +89,8 @@
       let _t0 = call length ys  ; Δ{}
       let _t0 = call show$String y  ; Δ{} · makes String
       let _t0 = call show$String z  ; Δ{} · makes String
-      let _t0 = call unwordsRest ss  ; Δ{} · makes String
-      let _t0 = call unwordsRest ts  ; Δ{} · makes String
       let _t1 = call showListRest$String ys  ; Δ{_t0} · makes String
       let _t1 = call showListRest$String zs  ; Δ{_t0} · makes String
-      let _t1 = rtcall axion_strcat t _t0  ; Δ{_t0} · makes String
       let _t2 = == c 10  ; Δ{}
       let _t2 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
       let _t3 = + i 1  ; Δ{}
@@ -107,8 +98,6 @@
       let _t3 = rtcall axion_str_at 1 "hello"  ; Δ{}
       let _t4 = call show$Int _t3  ; Δ{} · makes String
       let _t5 = putStrLn _t4  ; Δ{_t4}
-      ret ""  ; Δ{}
-      ret ""  ; Δ{}
       ret ""  ; Δ{}
       ret ""  ; Δ{}
       ret + 1 _t0  ; Δ{}
@@ -120,21 +109,15 @@
       ret 1  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret call findChar c s _t3 n  ; Δ{}
       ret call wordEnd s _t3 n  ; Δ{}
       ret case _t5 of
       ret i  ; Δ{}
       ret i  ; Δ{}
       ret if _t2 then
-    Cons s ss ->
-    Cons t ts ->
     Cons y ys ->
     Cons y ys ->
     Cons z zs ->
-    Nil ->
-    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -180,8 +163,6 @@
     ret if _t2 then
     ret n  ; Δ{}
   ; Δ{_t1}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -263,8 +244,6 @@
   ret call splitFrom c s 0 _t0  ; Δ{} · makes List$String
   ret call wordsFrom s 0 _t0  ; Δ{} · makes List$String
   ret case _t2 of
-  ret case ss of
-  ret case xs of
   ret case xs of
   ret case xs of
   ret case ys of
@@ -278,6 +257,7 @@
   ret if _t0 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}
+  ret rtcall axion_str_join " " xs  ; Δ{} · makes String
   ret showInt x  ; Δ{} · makes String
 axion_drop_Array _p  =
 axion_drop_List _p  =
@@ -299,7 +279,6 @@ showListRest$String ys  =
 splitFrom c s i n  =
 splitOn c s  =
 unwords xs  =
-unwordsRest ss  =
 wordEnd s i n  =
 words s  =
 wordsFrom s i n  =

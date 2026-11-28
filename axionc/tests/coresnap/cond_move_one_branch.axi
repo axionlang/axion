@@ -8,18 +8,12 @@
 
 
 
-
       drop _t0 : String
-      drop _t0 : String
-      drop _t0 : String
-      drop _t1 : String
       drop _t25 : String
       drop xs : List$String
       drop xs : List$String
       let _d1000000 = putStrLn _t25  ; Δ{_t25}
       let _d1000000 = rtcall axion_str_len _t0  ; Δ{_t0}
-      let _d1000000 = rtcall axion_strcat " " _t1  ; Δ{_t1} · makes String
-      let _d1000000 = rtcall axion_strcat s _t0  ; Δ{_t0} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
@@ -29,9 +23,6 @@
       let _rcl2000001 = call length xs  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = call unwords xs  ; Δ{} · makes String
-      let _t0 = call unwordsRest ss  ; Δ{} · makes String
-      let _t0 = call unwordsRest ts  ; Δ{} · makes String
-      let _t1 = rtcall axion_strcat t _t0  ; Δ{_t0} · makes String
       let _t10 = con Nil  ; Δ{} · makes List$String
       let _t11 = con Cons "b" _t10  ; Δ{_t10} · moves{_t10} · makes List$String
       let _t12 = con Cons "a" _t11  ; Δ{_t11} · moves{_t11} · makes List$String
@@ -48,27 +39,19 @@
       let _t23 = call k 2 _t22  ; Δ{_t22} · moves{_t22}
       let _t24 = + _t19 _t23  ; Δ{}
       let _t25 = call show$Int _t24  ; Δ{} · makes String
-      ret ""  ; Δ{}
-      ret ""  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{}
       ret _d1000000  ; Δ{}
       ret _rcl2000001  ; Δ{}
       ret call consume xs  ; Δ{}
     0 ->
     1 ->
-    Cons s ss ->
-    Cons t ts ->
     Cons y ys ->
-    Nil ->
-    Nil ->
     Nil ->
     _ ->
     _ ->
@@ -90,8 +73,6 @@
     ret 0  ; Δ{}
     ret _rcl2000000  ; Δ{}
     ret call consume xs  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -132,10 +113,9 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret case _t9 of
-  ret case ss of
-  ret case xs of
   ret case xs of
   ret rtcall axion_array_free _p  ; Δ{}
+  ret rtcall axion_str_join " " xs  ; Δ{} · makes String
   ret showInt x  ; Δ{} · makes String
 axion_drop_Array _p  =
 axion_drop_List _p  =
@@ -147,4 +127,3 @@ length xs  =
 main  =
 show$Int x  =
 unwords xs  =
-unwordsRest ss  =

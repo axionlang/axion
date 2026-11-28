@@ -11,6 +11,7 @@
 
 
 
+
             let _t4 = con Cons z les  ; Δ{_t2 z} · moves{z}
             let _t4 = con Cons z les  ; Δ{_t2 z} · moves{z} · makes List$String
             let _t5 = con Cons z gre  ; Δ{_t2 z} · moves{z}
@@ -41,8 +42,6 @@
         (les, gre) ->
         (les, gre) ->
         (les, gre) ->
-      drop _t0 : String
-      drop _t1 : String
       drop _t13 : List$String
       drop _t14 : String
       drop xs
@@ -56,7 +55,6 @@
       drop ys
       drop ys
       let _d1000000 = putStr _t14  ; Δ{_t14}
-      let _d1000000 = rtcall axion_strcat s _t1  ; Δ{_t1} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
@@ -66,12 +64,10 @@
       let _t0 = call append$String zs ys  ; Δ{z zs} · moves{zs} · makes List$String
       let _t0 = call partitionBy$$byLen y ys  ; Δ{y ys} · moves{ys} · makes tuple2$List$String$List$String
       let _t0 = call partitionLe$String y ys  ; Δ{y ys} · moves{ys} · makes tuple2$List$String$List$String
-      let _t0 = call unlines ss  ; Δ{} · makes String
       let _t0 = con Nil  ; Δ{}
       let _t0 = con Nil  ; Δ{} · makes List$String
       let _t1 = con Nil  ; Δ{_t0} · makes List$String
       let _t1 = con Nil  ; Δ{}
-      let _t1 = rtcall axion_strcat "\n" _t0  ; Δ{_t0} · makes String
       let _t10 = con Cons "dddd" _t9  ; Δ{_t9} · moves{_t9} · makes List$String
       let _t11 = con Cons "a" _t10  ; Δ{_t10} · moves{_t10} · makes List$String
       let _t12 = con Cons "ccc" _t11  ; Δ{_t11} · moves{_t11} · makes List$String
@@ -81,12 +77,12 @@
       let _t2 = call partitionLe$String pivot zs  ; Δ{z zs} · moves{zs} · makes tuple2$List$String$List$String
       let _t8 = con Nil  ; Δ{} · makes List$String
       let _t9 = con Cons "bb" _t8  ; Δ{_t8} · moves{_t8} · makes List$String
-      ret ""  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret 0  ; Δ{}
+      ret 1  ; Δ{}
       ret _d1000000  ; Δ{}
       ret case _t0 of
       ret case _t0 of
@@ -98,7 +94,7 @@
       ret tuple _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes heap
       ret tuple _t0 _t1  ; Δ{} · makes heap
       ret ys  ; Δ{}
-    Cons s ss ->
+    Cons y ys ->
     Cons y ys ->
     Cons y ys ->
     Cons z zs ->
@@ -111,29 +107,35 @@
     Nil ->
     Nil ->
     _ ->
+    drop _t1 : String
     else
     else
+    let _d1000000 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1} · makes String
     let _dd2 = == _tag 1  ; Δ{}
     let _dd3 = if _dd2 then
     let _dd4 = == _tag 1  ; Δ{}
     let _dd5 = if _dd4 then
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
+    let _t1 = rtcall axion_str_join "\n" xs  ; Δ{} · makes String
     let _t2 = rtcall axion_str_cmp x y  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
+    ret ""  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret == _t2 0  ; Δ{}
+    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ; Δ{_t0 y}
   ; Δ{_t0 y}
   ; Δ{_t2 z}
   ; Δ{_t2 z}
   ; Δ{_t2 z}
   ; Δ{_t2 z}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -151,6 +153,7 @@
   else
   else
   else
+  else
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
@@ -160,6 +163,7 @@
   let _dd6 = band _p 1  ; Δ{}
   let _dd7 = if _dd6 then
   let _dfree = rtcall axion_free _p  ; Δ{}
+  let _t0 = call null xs  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = rtcall axion_str_cmp x y  ; Δ{}
   let _t0 = rtcall axion_str_len a  ; Δ{}
@@ -183,6 +187,7 @@
   ret case xs of
   ret case ys of
   ret case ys of
+  ret if _t0 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}
 append$String xs ys  =
@@ -193,6 +198,7 @@ axion_drop_tuple2$List$String$List$String _p  =
 byLen a b  =
 le$String x y  =
 main  =
+null xs  =
 partitionBy$$byLen pivot ys  =
 partitionLe$String pivot ys  =
 sort$String xs  =

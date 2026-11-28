@@ -447,6 +447,7 @@
 
 
 
+
                                                                                                 ret call doTabGo cwd sel marked prog hidden rows key  ; Δ{}
                                                                                                 ret call favOrIgnore cwd sel marked prog hidden rows key  ; Δ{}
                                                                                               else
@@ -1647,8 +1648,6 @@
       drop _t0 : String
       drop _t0 : String
       drop _t0 : String
-      drop _t0 : String
-      drop _t1 : String
       drop _t1 : String
       drop _t1 : String
       drop _t1 : String
@@ -1817,7 +1816,6 @@
       let _d1000000 = rtcall axion_strcat _t3 _t5  ; Δ{_t3 _t5} · makes String
       let _d1000000 = rtcall axion_strcat _t5 _t6  ; Δ{_t5 _t6} · makes String
       let _d1000000 = rtcall axion_strcat rep _t4  ; Δ{_t4} · makes String
-      let _d1000000 = rtcall axion_strcat s _t1  ; Δ{_t1} · makes String
       let _d1000001 = call doUserCmd cwd sel marked prog hidden rows cols raw _t7  ; Δ{_t7}
       let _d1000001 = rtcall axion_strcat _t5 _t7  ; Δ{_t5 _t7} · makes String
       let _d1000001 = rtcall axion_strcat _t5 _t7  ; Δ{_t5 _t7} · makes String
@@ -1850,7 +1848,6 @@
       let _t0 = call stripSlash y  ; Δ{} · makes String
       let _t0 = call stripSlash y  ; Δ{} · makes String
       let _t0 = call stripSlash y  ; Δ{} · makes String
-      let _t0 = call unlines ss  ; Δ{} · makes String
       let _t0 = callclo p y  ; Δ{}
       let _t0 = con Cons z acc  ; Δ{z zs} · moves{z} · makes List$String
       let _t0 = con Nil  ; Δ{} · makes List$String
@@ -1872,7 +1869,6 @@
       let _t1 = call termCols 0  ; Δ{}
       let _t1 = rtcall axion_str_cmp _t0 k  ; Δ{_t0}
       let _t1 = rtcall axion_str_cmp _t0 target  ; Δ{_t0}
-      let _t1 = rtcall axion_strcat "\n" _t0  ; Δ{_t0} · makes String
       let _t10 = + i 1  ; Δ{}
       let _t10 = call listRaw _t3  ; Δ{_t3} · makes String
       let _t10 = rtcall axion_read_key 0  ; Δ{} · makes String
@@ -2079,7 +2075,6 @@
       ret ""  ; Δ{}
       ret ""  ; Δ{}
       ret ""  ; Δ{}
-      ret ""  ; Δ{}
       ret "-S"  ; Δ{}
       ret "1;35"  ; Δ{}
       ret "\u{1b}"  ; Δ{}
@@ -2118,7 +2113,9 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret 1  ; Δ{nm}
+      ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
@@ -2134,7 +2131,6 @@
       ret == _t6 10  ; Δ{}
       ret == _t6 115  ; Δ{}
       ret == _t7 0  ; Δ{}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -2302,7 +2298,7 @@
     Cons o os ->
     Cons p ps ->
     Cons p rest ->
-    Cons s ss ->
+    Cons y ys ->
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
@@ -2403,6 +2399,7 @@
     drop _t0 : String
     drop _t0 : String
     drop _t0 : String
+    drop _t1 : String
     drop _t1 : String
     drop _t1 : String
     drop _t1 : String
@@ -2726,6 +2723,7 @@
     let _d1000000 = rtcall axion_mkdir_p _t3  ; Δ{_t3}
     let _d1000000 = rtcall axion_strcat " " _t2  ; Δ{_t2} · makes String
     let _d1000000 = rtcall axion_strcat " [" _t10  ; Δ{_t10} · makes String
+    let _d1000000 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1} · makes String
     let _d1000000 = rtcall axion_strcat _t3 _t5  ; Δ{_t3 _t5} · makes String
     let _d1000000 = rtcall axion_strcat _t5 _t7  ; Δ{_t5 _t7} · makes String
     let _d1000000 = rtcall axion_strcat _t6 _t10  ; Δ{_t10 _t6} · makes String
@@ -2799,6 +2797,7 @@
     let _t1 = rtcall axion_str_at i s  ; Δ{}
     let _t1 = rtcall axion_str_at i s  ; Δ{}
     let _t1 = rtcall axion_str_at j s  ; Δ{}
+    let _t1 = rtcall axion_str_join "\n" xs  ; Δ{} · makes String
     let _t1 = rtcall axion_str_len item  ; Δ{}
     let _t1 = rtcall axion_str_len q  ; Δ{}
     let _t1 = rtcall axion_str_len s  ; Δ{}
@@ -3152,6 +3151,7 @@
     ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
+    ret ""  ; Δ{}
     ret "*"  ; Δ{}
     ret "-t"  ; Δ{}
     ret "."  ; Δ{}
@@ -3240,6 +3240,7 @@
     ret == x y  ; Δ{}
     ret > total 0  ; Δ{tys}
     ret > total 0  ; Δ{tys}
+    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -3563,6 +3564,7 @@
   ; Δ{y ys}
   ; Δ{y ys}
   ; Δ{y ys}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -4917,6 +4919,7 @@
   else
   else
   else
+  else
   let _d1000000 = call </> cwd _t0  ; Δ{_t0} · makes String
   let _d1000000 = call </> cwd _t1  ; Δ{_t1} · makes String
   let _d1000000 = call absPath _t0  ; Δ{_t0} · makes String
@@ -5218,6 +5221,7 @@
   let _t0 = call metaFile 0  ; Δ{} · makes String
   let _t0 = call metaFile 0  ; Δ{} · makes String
   let _t0 = call metaStampOk cwd start  ; Δ{}
+  let _t0 = call null xs  ; Δ{}
   let _t0 = call onTty 0  ; Δ{}
   let _t0 = call onTty 0  ; Δ{}
   let _t0 = call onTty 0  ; Δ{}
@@ -6653,6 +6657,7 @@
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then
+  ret if _t0 then
   ret if _t1 then
   ret if _t1 then
   ret if _t1 then
@@ -7030,6 +7035,7 @@ nlIdx s  =
 nlScan s i  =
 nonEmpty s  =
 not b  =
+null xs  =
 okOr code label rows  =
 okOrErr code label rows  =
 okToClobber dest src rows  =

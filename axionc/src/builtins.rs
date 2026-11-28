@@ -94,6 +94,7 @@ pub const RT_TABLE: &[RtEntry] = &[
     e("axion_bignum_copy", B, INTEGER),
     // --- strings ---
     e("axion_strcat", B, STR),
+    e("axion_str_join", B, STR),
     e("axion_substr", B, STR),
     e("axion_show_float", B, STR),
     e("axion_chr", B, STR),
@@ -327,6 +328,7 @@ pub const SURFACE: &[(&str, &str)] = &[
     ("showFloat", "axion_show_float"),
     ("showInteger", "axion_bignum_to_string"),
     ("strAppend", "axion_strcat"),
+    ("strJoin", "axion_str_join"),
     ("strLen", "axion_str_len"),
     ("charAt", "axion_str_at"),
     ("substr", "axion_substr"),
