@@ -61,6 +61,9 @@
     ret if _t3 then
     ret rtcall axion_strcat s ""  ; Δ{} · makes String
     ret rtcall axion_substr _t1 _t4 s  ; Δ{} · makes String
+   --> axionc/tests/fixtures/basename_borrowed_elem.axi:10:16
+   |
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -70,6 +73,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: collect the pieces in a `List String` and join them once with `strConcat` (or `strJoin sep`): a list `++` copies only its left list's cells
   drop _t0 : List$String
   drop _t1 : String
   else
@@ -107,6 +111,7 @@
   ret if _t0 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}
+10 |   Cons y ys -> strAppend (baseName y) (strAppend "\n" (bnGo ys))
 >=$Int x y  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
@@ -118,3 +123,4 @@ lastIndex c s i best  =
 le$Int x y  =
 main  =
 sample  =
+warning[AX0921]: `bnGo` builds a String one step at a time: it returns `++` around a call to itself, so its time grows with the square of the result's length

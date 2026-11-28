@@ -430,10 +430,13 @@ dup s = substr 0 (strLen s) s
 envOr :: String -> String -> String
 envOr name dflt = let v = getEnv name in if strLen v > 0 then v else dup dflt
 shEsc :: String -> Int -> Int -> String
-shEsc s i n =
-  if i >= n then ""
-  else (if charAt i s == '\'' then "'\\''" ++ shEsc s (i + 1) n
-        else substr i 1 s ++ shEsc s (i + 1) n)
+shEsc s i n = strConcat (shEscParts s i n)
+-- the pieces, joined once by `shEsc` (growing a String with `++` copies it at every step)
+shEscParts :: String -> Int -> Int -> List String
+shEscParts s i n =
+  if i >= n then Nil
+  else (if charAt i s == '\'' then Cons "'\\''" (shEscParts s (i + 1) n)
+        else Cons (substr i 1 s) (shEscParts s (i + 1) n))
 shQuote :: String -> String
 shQuote s = "'" ++ shEsc s 0 (strLen s) ++ "'"
 -- replace every `%s` in a shell command with `rep` (the quoted `"$f"` reference)
@@ -442,10 +445,13 @@ isPctS cmd i = (i + 1 < strLen cmd) && (charAt i cmd == '%') && (charAt (i + 1) 
 substPct :: String -> String -> String
 substPct cmd rep = spGo cmd rep 0
 spGo :: String -> String -> Int -> String
-spGo cmd rep i =
-  if i >= strLen cmd then ""
-  else if isPctS cmd i then rep ++ spGo cmd rep (i + 2)
-  else substr i 1 cmd ++ spGo cmd rep (i + 1)
+spGo cmd rep i = strConcat (spGoParts cmd rep i)
+-- the pieces, joined once by `spGo` (growing a String with `++` copies it at every step)
+spGoParts :: String -> String -> Int -> List String
+spGoParts cmd rep i =
+  if i >= strLen cmd then Nil
+  else if isPctS cmd i then Cons (dup rep) (spGoParts cmd rep (i + 2))
+  else Cons (substr i 1 cmd) (spGoParts cmd rep (i + 1))
 -- a keymap line is `key<TAB>action`
 tabScan :: String -> Int -> Int
 tabScan s i = if i >= strLen s then (0 - 1) else if charAt i s == '\t' then i else tabScan s (i + 1)

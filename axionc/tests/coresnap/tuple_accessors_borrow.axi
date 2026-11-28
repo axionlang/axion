@@ -208,6 +208,9 @@
     ret 0  ; Δ{}
     ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y} · makes List$tuple2$String$Int
     ret con Nil  ; Δ{} · makes List$tuple2$String$Int
+   --> axionc/tests/fixtures/tuple_accessors_borrow.axi:41:18
+   |
+   |                  ^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
   ; Δ{_t0}
   ; Δ{_t2}
   ; Δ{ps}
@@ -240,6 +243,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: collect the pieces in a `List String` and join them once with `strConcat` (or `strJoin sep`): a list `++` copies only its left list's cells
   drop _t0 : List$tuple2$String$Int
   drop _t2 : List$String
   drop _t2 : String
@@ -331,6 +335,7 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_strcat _t0 "!"  ; Δ{} · makes String
   ret tuple _t0 n  ; Δ{_t0} · moves{_t0} · makes heap
+41 |   Cons a rest -> a ++ "," ++ catL rest
 again p  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
@@ -359,3 +364,4 @@ mkPs k  =
 pairK n  =
 snd$String$String p  =
 tempPart n  =
+warning[AX0921]: `catL` builds a String one step at a time: it returns `++` around a call to itself, so its time grows with the square of the result's length

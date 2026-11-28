@@ -85,7 +85,7 @@ cutAt t i = if i >= strLen t || charAt i t == 63 || charAt i t == 35 then i else
 cleanPath :: String -> Either Int String
 cleanPath t = do
   slash <-! startsWithSlash t
-  d <-! percentDecode t 0 ""
+  d <-! percentDecode t 0 Nil
   segs <-! safeSegments (splitOn 47 d)
   Right (joinSegs segs (hasSuffix "/" d))
 
@@ -99,18 +99,19 @@ hexVal c =
   else if c >= 65 && c <= 70 then c - 55
   else -1
 
-percentDecode :: String -> Int -> String -> Either Int String
+-- `acc` holds the decoded pieces, last first, joined once at the end
+percentDecode :: String -> Int -> List String -> Either Int String
 percentDecode t i acc =
-  if i >= strLen t then Right acc
+  if i >= strLen t then Right (strConcat (reverse acc))
   else if charAt i t == 37 then decodeEscape t i acc
-  else percentDecode t (i + 1) (strAppend acc (substr i 1 t))
+  else percentDecode t (i + 1) (Cons (substr i 1 t) acc)
 
-decodeEscape :: String -> Int -> String -> Either Int String
+decodeEscape :: String -> Int -> List String -> Either Int String
 decodeEscape t i acc =
   if i + 2 >= strLen t then Left 400
   else if hexVal (charAt (i + 1) t) < 0 || hexVal (charAt (i + 2) t) < 0 then Left 400
   else if hexVal (charAt (i + 1) t) * 16 + hexVal (charAt (i + 2) t) == 0 then Left 400
-  else percentDecode t (i + 3) (strAppend acc (chr (hexVal (charAt (i + 1) t) * 16 + hexVal (charAt (i + 2) t))))
+  else percentDecode t (i + 3) (Cons (chr (hexVal (charAt (i + 1) t) * 16 + hexVal (charAt (i + 2) t))) acc)
 
 safeSegments :: List String -> Either Int (List String)
 safeSegments segs = case segs of
@@ -126,9 +127,7 @@ joinSegs :: List String -> Bool -> String
 joinSegs segs dir = strAppend (strAppend "/" (joinWith segs)) (if dir && length segs > 0 then "/" else "")
 
 joinWith :: List String -> String
-joinWith segs = case segs of
-  Nil -> ""
-  Cons s rest -> if length rest == 0 then strAppend s "" else strAppend (strAppend s "/") (joinWith rest)
+joinWith segs = strJoin "/" segs
 
 -- ─── the decision a session task acts on ───────────────────────────────────────────────────
 
@@ -190,9 +189,7 @@ header code ctype len = concatStr
   , "\r\nConnection: close\r\nServer: axhttpd\r\n\r\n" ]
 
 concatStr :: List String -> String
-concatStr xs = case xs of
-  Nil -> ""
-  Cons s rest -> strAppend s (concatStr rest)
+concatStr xs = strConcat xs
 
 -- a whole error response: head and a one-line text body
 errorResponse :: Int -> String
@@ -218,9 +215,10 @@ readHead s acc = do
     then netClose s
     else if strLen acc + strLen chunk > maxHead 0
       then sendText s (errorResponse 431) 0
-      else if headDone (strAppend acc chunk)
-        then respond s (strAppend acc chunk)
-        else readHead s (strAppend acc chunk)
+      else
+        -- the head is searched whole after every piece (it is capped at `maxHead`)
+        let whole = strAppend acc chunk in
+        if headDone whole then respond s whole else readHead s whole
 
 -- Decide: parse once, then answer an early error status or open the file.
 respond :: Sock %1 -> String -> IO ()

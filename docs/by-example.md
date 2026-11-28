@@ -139,6 +139,9 @@ page xs = strConcat (render xs)
 and `unwords`/`unlines` are built on it; all of them only read their list and
 cost the length of the result.
 
+The compiler warns about both growing shapes, `x ++ f rest` and
+`f (acc ++ x)`, with `AX0921`.
+
 ```sh
 $AX --release axionc/tests/fixtures/str_join.axi
 ```

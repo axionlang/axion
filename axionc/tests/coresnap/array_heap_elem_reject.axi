@@ -11,31 +11,22 @@
 
       drop xs
       drop xs
-      drop xs
-      drop xs : List$Int
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
-      let _t0 = call append$Int zs ys  ; Δ{z zs} · moves{zs} · makes List$Int
       let _t0 = call length ys  ; Δ{}
-      let _t0 = call reverse$Int ys  ; Δ{y ys} · moves{ys} · makes List$Int
-      let _t1 = con Nil  ; Δ{_t0 y}
-      let _t2 = con Cons y _t1  ; Δ{_t0 y} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret call append$Int _t0 _t2  ; Δ{_t0} · moves{_t0} · makes List$Int
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Nil  ; Δ{}
-      ret ys  ; Δ{}
+      ret acc  ; Δ{}
+      ret call reverseOnto$Int ys _t0  ; Δ{ys} · moves{ys} · makes List$Int
     Cons y ys ->
     Cons y ys ->
-    Cons z zs ->
-    Nil ->
     Nil ->
     Nil ->
     else
@@ -52,7 +43,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -73,6 +63,7 @@
   let _n = rtcall axion_array_len _p  ; Δ{}
   let _t0 = + n 1  ; Δ{}
   let _t0 = call mk 1  ; Δ{} · makes List$Int
+  let _t0 = con Nil  ; Δ{}
   let _t1 = call axion_arrop_get$List$Int a 0  ; Δ{a} · makes List$Int
   let _t1 = con Nil  ; Δ{} · makes List$Int
   let _t2 = call reverse$Int _t1  ; Δ{_t1 a} · moves{_t1} · makes List$Int
@@ -86,14 +77,13 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret call axion_arrop_dropfrom$List$Int _p _i  ; Δ{}
-  ret case xs of
+  ret call reverseOnto$Int xs _t0  ; Δ{} · makes List$Int
   ret case xs of
   ret case xs of
   ret con Cons n _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
   ret newArray n x  ; Δ{} · makes Array
   ret newArray n x  ; Δ{} · makes Array
   ret rtcall axion_array_free _p  ; Δ{}
-append$Int xs ys  =
 axion_drop_Array _p  =
 axion_drop_Array$List$Int _p  =
 axion_drop_List _p  =
@@ -104,3 +94,4 @@ length xs  =
 main  =
 mk n  =
 reverse$Int xs  =
+reverseOnto$Int xs acc  =

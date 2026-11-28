@@ -244,6 +244,9 @@
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret a  ; Δ{}
     ret call fill _t3 _t4 n  ; Δ{_t3} · moves{_t3} · makes Array$String
+   --> axionc/tests/fixtures/array_heap_elems.axi:26:40
+   |
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
   ; Δ{_t0}
   ; Δ{b}
   ; Δ{s}
@@ -269,6 +272,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: collect the pieces in a `List String` and join them once with `strConcat` (or `strJoin sep`): a list `++` copies only its left list's cells
   drop _t0 : String
   drop _t1 : String
   drop _t2 : String
@@ -346,6 +350,7 @@
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
+26 | joinAll a i n = if i >= n then "" else strAppend (getArray a i) (joinAll a (i + 1) n)
 >=$Int x y  =
 axion_drop_Array _p  =
 axion_drop_Array$Integer _p  =
@@ -371,3 +376,4 @@ main  =
 nameOf p  =
 show$Int x  =
 sumL xs  =
+warning[AX0921]: `joinAll` builds a String one step at a time: it returns `++` around a call to itself, so its time grows with the square of the result's length

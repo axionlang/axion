@@ -77,6 +77,9 @@
 
 
 
+
+
+
                               ret "application/octet-stream"  ; Δ{}
                               ret "application/pdf"  ; Δ{}
                             drop _t0 : String
@@ -131,8 +134,8 @@
                 ret "image/svg+xml"  ; Δ{}
                 ret if _t16 then
               drop _t0 : String
-              drop _t3
-              drop _t3
+              drop _t4
+              drop _t4
               drop _t6
               drop _t6
               drop _t7 : String
@@ -147,8 +150,8 @@
               else
               let _t13 = rtcall axion_str_cmp _t0 "svg"  ; Δ{_t0}
               let _t14 = == _t13 0  ; Δ{_t0}
-              let _t4 = call hasSuffix "/" d  ; Δ{d segs slash}
-              let _t5 = call joinSegs segs _t4  ; Δ{segs slash} · makes String
+              let _t5 = call hasSuffix "/" d  ; Δ{d segs slash}
+              let _t6 = call joinSegs segs _t5  ; Δ{segs slash} · makes String
               let _t7 = call pick 1 parts  ; Δ{m parts} · makes String
               let _t8 = call stripQuery _t7  ; Δ{_t7 m} · makes String
               let _t9 = call cleanPath _t8  ; Δ{_t8 m} · makes Either$Int$String
@@ -156,7 +159,7 @@
               ret case _t9 of
               ret con Left $bindErr  ; Δ{$bindErr slash} · moves{$bindErr} · makes Either$Int$String
               ret con Left $bindErr$1  ; Δ{$bindErr$1} · moves{$bindErr$1} · makes Either$Int$Req
-              ret con Right _t5  ; Δ{_t5 slash} · moves{_t5} · makes Either$Int$String
+              ret con Right _t6  ; Δ{_t6 slash} · moves{_t6} · makes Either$Int$String
               ret if _t14 then
             Left $bindErr ->
             Left $bindErr$1 ->
@@ -169,16 +172,16 @@
             ret "application/json"  ; Δ{}
             ret if _t12 then
           drop _t0 : String
-          drop _t1
-          drop _t1
+          drop _t2
+          drop _t2
           drop _t4
           drop _t4
           drop parts : List$String
           drop s : String
           else
           let _t10 = == _t9 0  ; Δ{_t0}
-          let _t2 = call splitOn 47 d  ; Δ{d slash} · makes List$String
-          let _t3 = call safeSegments _t2  ; Δ{_t2 d slash} · moves{_t2} · makes Either$Int$List$String
+          let _t3 = call splitOn 47 d  ; Δ{d slash} · makes List$String
+          let _t4 = call safeSegments _t3  ; Δ{_t3 d slash} · moves{_t3} · makes Either$Int$List$String
           let _t5 = call pick 2 parts  ; Δ{m parts} · makes String
           let _t5 = rtcall axion_str_cmp s "."  ; Δ{rest s}
           let _t6 = call knownVersion _t5  ; Δ{_t5 m parts} · moves{_t5} · makes Either$Int$String
@@ -189,7 +192,7 @@
           ret == _t5 0  ; Δ{rest s}
           ret call consRight s _t7  ; Δ{_t7 s} · moves{_t7 s} · makes Either$Int$List$String
           ret call safeSegments rest  ; Δ{rest} · moves{rest} · makes Either$Int$List$String
-          ret case _t3 of
+          ret case _t4 of
           ret case _t6 of
           ret con Left $bindErr$1  ; Δ{$bindErr$1 slash} · moves{$bindErr$1} · makes Either$Int$String
           ret con Left $bindErr$2  ; Δ{$bindErr$2} · moves{$bindErr$2} · makes Either$Int$Req
@@ -199,17 +202,13 @@
         Right d ->
         Right m ->
         drop _t0 : String
-        drop _t2 : String
-        drop _t29 : String
-        drop _t3 : String
+        drop acc : List$String
         drop rest : List$String
         drop s : String
         else
         else
         else
-        let _d1000000 = rtcall axion_strcat _t2 _t3  ; Δ{_t2 _t3} · makes String
         let _t1 = - n 1  ; Δ{}
-        let _t2 = rtcall axion_strcat s "/"  ; Δ{} · makes String
         let _t20 = + i 3  ; Δ{}
         let _t21 = + i 1  ; Δ{}
         let _t22 = rtcall axion_str_at _t21 t  ; Δ{}
@@ -220,9 +219,8 @@
         let _t27 = call hexVal _t26  ; Δ{}
         let _t28 = + _t24 _t27  ; Δ{}
         let _t29 = rtcall axion_chr _t28  ; Δ{} · makes String
-        let _t3 = call joinWith rest  ; Δ{_t2} · makes String
         let _t3 = rtcall axion_str_cmp s ""  ; Δ{rest s}
-        let _t30 = rtcall axion_strcat acc _t29  ; Δ{_t29} · makes String
+        let _t30 = con Cons _t29 acc  ; Δ{_t29} · moves{_t29} · makes List$String
         let _t4 = == _t3 0  ; Δ{rest s}
         let _t6 = if _t4 then
         let _t7 = rtcall axion_str_cmp _t0 "js"  ; Δ{_t0}
@@ -233,7 +231,6 @@
         ret 0  ; Δ{}
         ret 1  ; Δ{}
         ret == c 13  ; Δ{}
-        ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
         ret call <=$Int c 70  ; Δ{}
         ret call percentDecode t _t20 _t30  ; Δ{_t30} · moves{_t30} · makes Either$Int$String
         ret call pick _t1 ys  ; Δ{} · makes String
@@ -241,17 +238,13 @@
         ret con Left 403  ; Δ{} · makes Either$Int$List$String
         ret if _t6 then
         ret if _t8 then
-        ret rtcall axion_strcat s ""  ; Δ{} · makes String
         ret rtcall axion_strcat y ""  ; Δ{} · makes String
       drop _t0
       drop _t0
       drop _t0 : String
-      drop _t0 : String
       drop _t2
       drop _t2
-      drop _t5 : String
-      drop acc : String
-      drop acc : String
+      drop acc : List$String
       drop m
       drop m
       drop r
@@ -259,6 +252,8 @@
       drop s : String
       drop segs
       drop segs
+      drop xs
+      drop xs
       else
       else
       else
@@ -266,23 +261,18 @@
       else
       else
       else
-      else
-      let _d1000000 = rtcall axion_strcat s _t0  ; Δ{_t0} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
       let _dd2 = loadraw _p+8  ; Δ{}
       let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-      let _rcl2000000 = call decodeEscape t i acc  ; Δ{} · makes Either$Int$String
       let _t0 = == n 0  ; Δ{}
-      let _t0 = call concatStr rest  ; Δ{} · makes String
-      let _t0 = call length rest  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = con Cons s xs  ; Δ{xs} · moves{xs} · makes List$String
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t0 = con Nil  ; Δ{} · makes List$String
-      let _t1 = == _t0 0  ; Δ{}
-      let _t1 = call percentDecode t 0 ""  ; Δ{slash} · makes Either$Int$String
+      let _t1 = con Nil  ; Δ{slash} · makes List$String
       let _t1 = rtcall axion_str_cmp s ".."  ; Δ{rest s}
       let _t11 = + i 1  ; Δ{}
       let _t12 = rtcall axion_str_at _t11 t  ; Δ{}
@@ -295,10 +285,10 @@
       let _t19 = == _t18 0  ; Δ{}
       let _t2 = == _t1 0  ; Δ{rest s}
       let _t2 = == c 10  ; Δ{}
+      let _t2 = call percentDecode t 0 _t1  ; Δ{_t1 slash} · moves{_t1} · makes Either$Int$String
       let _t3 = + i 1  ; Δ{}
       let _t3 = + i 1  ; Δ{}
       let _t3 = call pick 0 parts  ; Δ{parts} · makes String
-      let _t4 = + i 1  ; Δ{}
       let _t4 = + i 1  ; Δ{}
       let _t4 = + i 1  ; Δ{}
       let _t4 = call >=$Int c 65  ; Δ{}
@@ -309,18 +299,17 @@
       let _t5 = + i 1  ; Δ{}
       let _t5 = if _t4 then
       let _t5 = rtcall axion_str_cmp _t0 "css"  ; Δ{_t0}
-      let _t5 = rtcall axion_substr i 1 t  ; Δ{} · makes String
+      let _t6 = + i 1  ; Δ{}
       let _t6 = == _t5 0  ; Δ{_t0}
       let _t6 = rtcall axion_str_at i s  ; Δ{}
-      let _t6 = rtcall axion_strcat acc _t5  ; Δ{_t5} · makes String
       let _t7 = + i 2  ; Δ{}
       let _t7 = - _t6 48  ; Δ{}
+      let _t7 = rtcall axion_substr i 1 t  ; Δ{} · makes String
       let _t8 = + _t5 _t7  ; Δ{}
       let _t8 = + i 1  ; Δ{}
+      let _t8 = con Cons _t7 acc  ; Δ{_t7} · moves{_t7} · makes List$String
       let _t8 = rtcall axion_str_at _t7 t  ; Δ{}
       let _t9 = call hexVal _t8  ; Δ{}
-      ret ""  ; Δ{}
-      ret ""  ; Δ{}
       ret ""  ; Δ{}
       ret "Bad Request"  ; Δ{}
       ret "Forbidden"  ; Δ{}
@@ -349,19 +338,20 @@
       ret < _t9 0  ; Δ{}
       ret == _t4 10  ; Δ{}
       ret == _t4 35  ; Δ{}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _rcl2000000  ; Δ{_rcl2000000} · moves{_rcl2000000}
+      ret acc  ; Δ{}
       ret c  ; Δ{}
       ret call <=$Int c 102  ; Δ{}
+      ret call decodeEscape t i acc  ; Δ{} · makes Either$Int$String
       ret call findChar c s _t3 n  ; Δ{}
       ret call findFrom s pat _t8  ; Δ{}
       ret call lastIndex c s _t4 i  ; Δ{}
       ret call lastIndex c s _t5 best  ; Δ{}
-      ret call percentDecode t _t4 _t6  ; Δ{_t6} · moves{_t6} · makes Either$Int$String
+      ret call percentDecode t _t6 _t8  ; Δ{_t8} · moves{_t8} · makes Either$Int$String
       ret call readIntGo s _t4 _t8  ; Δ{} · makes Maybe$Int
+      ret call reverseOnto$String ys _t0  ; Δ{ys} · moves{ys} · makes List$String
       ret call wordEnd s _t3 n  ; Δ{}
       ret callclo f x  ; Δ{x} · moves{x}
-      ret case _t1 of
+      ret case _t2 of
       ret case _t4 of
       ret con Left $bindErr$2  ; Δ{$bindErr$2} · moves{$bindErr$2} · makes Either$Int$String
       ret con Left $bindErr$3  ; Δ{$bindErr$3} · moves{$bindErr$3} · makes Either$Int$Req
@@ -375,7 +365,6 @@
       ret i  ; Δ{}
       ret i  ; Δ{}
       ret if _t0 then
-      ret if _t1 then
       ret if _t19 then
       ret if _t2 then
       ret if _t2 then
@@ -389,8 +378,7 @@
     431 ->
     505 ->
     Cons s rest ->
-    Cons s rest ->
-    Cons s rest ->
+    Cons y ys ->
     Cons y ys ->
     Cons y ys ->
     Just x ->
@@ -401,17 +389,18 @@
     Nil ->
     Nil ->
     Nil ->
-    Nil ->
     Nothing ->
     Right parts ->
     Right slash ->
     Right xs ->
     _ ->
     drop _t0 : String
+    drop _t2 : List$String
     drop _t3 : String
     drop _t5 : String
     drop _t5 : String
     drop _t7 : String
+    drop acc : List$String
     drop m : String
     drop v : String
     drop ws : List$String
@@ -463,11 +452,11 @@
     let _t2 = call lastIndex 46 b 0 -1  ; Δ{}
     let _t2 = call length segs  ; Δ{_t1}
     let _t2 = call lowerChar _t1  ; Δ{}
+    let _t2 = call reverse$String acc  ; Δ{} · makes List$String
     let _t2 = rtcall axion_str_at 0 t  ; Δ{}
     let _t2 = rtcall axion_str_at i s  ; Δ{}
     let _t2 = rtcall axion_str_at i s  ; Δ{}
     let _t2 = rtcall axion_str_at i s  ; Δ{}
-    let _t2 = rtcall axion_str_at i t  ; Δ{}
     let _t2 = rtcall axion_str_at i t  ; Δ{}
     let _t2 = rtcall axion_str_cmp m "HEAD"  ; Δ{}
     let _t2 = rtcall axion_str_cmp v "HTTP/1.0"  ; Δ{}
@@ -477,10 +466,10 @@
     let _t3 = + j 1  ; Δ{_t1}
     let _t3 = - _t2 k  ; Δ{}
     let _t3 = == _t2 13  ; Δ{}
-    let _t3 = == _t2 37  ; Δ{}
     let _t3 = == _t2 63  ; Δ{}
     let _t3 = == _t2 c  ; Δ{}
     let _t3 = call isDigit _t2  ; Δ{}
+    let _t3 = call strConcat _t2  ; Δ{_t2} · makes String
     let _t3 = call wordEnd s i n  ; Δ{}
     let _t3 = if _t2 then
     let _t3 = rtcall axion_chr _t2  ; Δ{} · makes String
@@ -490,10 +479,12 @@
     let _t4 = - _t3 1  ; Δ{}
     let _t4 = == _t3 0  ; Δ{_t0}
     let _t4 = rtcall axion_str_at _t3 t  ; Δ{}
+    let _t4 = rtcall axion_str_at i t  ; Δ{}
     let _t4 = rtcall axion_str_len b  ; Δ{}
     let _t4 = rtcall axion_str_len pat  ; Δ{}
     let _t4 = rtcall axion_str_len q  ; Δ{}
     let _t5 = - _t3 _t4  ; Δ{}
+    let _t5 = == _t4 37  ; Δ{}
     let _t5 = call hexVal _t4  ; Δ{}
     let _t5 = call toLowerGo s _t4 n  ; Δ{_t3} · makes String
     let _t5 = rtcall axion_substr i _t4 s  ; Δ{} · makes String
@@ -574,7 +565,7 @@
     ret con Nil  ; Δ{} · makes List$String
     ret con Nothing  ; Δ{} · makes Maybe$Int
     ret con Right 0  ; Δ{} · makes Either$Int$Int
-    ret con Right acc  ; Δ{} · makes Either$Int$String
+    ret con Right _t3  ; Δ{_t3} · moves{_t3} · makes Either$Int$String
     ret con Right m  ; Δ{} · makes Either$Int$String
     ret con Right v  ; Δ{} · makes Either$Int$String
     ret con Right ws  ; Δ{} · makes Either$Int$List$String
@@ -592,8 +583,8 @@
     ret if _t3 then
     ret if _t3 then
     ret if _t3 then
-    ret if _t3 then
     ret if _t4 then
+    ret if _t5 then
     ret if _t7 then
     ret n  ; Δ{}
     ret rtcall axion_getenv "AXHTTPD_ROOT"  ; Δ{} · makes String
@@ -617,20 +608,18 @@
   ; Δ{_t0}
   ; Δ{_t0}
   ; Δ{_t0}
-  ; Δ{_t1 slash}
   ; Δ{_t1}
   ; Δ{_t1}
   ; Δ{_t1}
+  ; Δ{_t2 slash}
   ; Δ{_t2}
-  ; Δ{_t3 d slash}
+  ; Δ{_t4 d slash}
   ; Δ{_t4 parts}
   ; Δ{_t6 m parts}
   ; Δ{_t9 m}
   ; Δ{rest s}
   ; Δ{rest s}
   ; Δ{rest s}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -774,7 +763,7 @@
   else
   else
   let _d1000000 = call concatStr _t8  ; Δ{_t8} · makes String
-  let _d1000000 = call maybe d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call toLower _t1  ; Δ{_t1} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0} · makes String
   let _d1000000 = rtcall axion_strcat _t1 _t3  ; Δ{_t1 _t3} · makes String
@@ -835,6 +824,7 @@
   let _t0 = call startsWithSlash t  ; Δ{} · makes Either$Int$Int
   let _t0 = call statusLine code  ; Δ{} · makes String
   let _t0 = closure lam$0  ; Δ{} · makes Closure
+  let _t0 = con Nil  ; Δ{}
   let _t0 = rtcall axion_getenv "AXHTTPD_MAX"  ; Δ{} · makes String
   let _t0 = rtcall axion_getenv "AXHTTPD_PORT"  ; Δ{} · makes String
   let _t0 = rtcall axion_getenv "AXHTTPD_ROOT"  ; Δ{} · makes String
@@ -954,12 +944,14 @@
   ret _d1000000  ; Δ{}
   ret call baseAfter s _t1  ; Δ{} · makes String
   ret call consSplit c s i n _t0  ; Δ{} · makes List$String
-  ret call fromMaybe -1 _t1  ; Δ{_t1} · moves{_t1}
-  ret call fromMaybe 8080 _t1  ; Δ{_t1} · moves{_t1}
+  ret call fromMaybe$Int -1 _t1  ; Δ{_t1} · moves{_t1}
+  ret call fromMaybe$Int 8080 _t1  ; Δ{_t1} · moves{_t1}
   ret call header 200 _t0 size  ; Δ{_t0} · moves{_t0} · makes String
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
+  ret call reverseOnto$String xs _t0  ; Δ{} · makes List$String
   ret call splitFrom c s 0 _t0  ; Δ{} · makes List$String
+  ret call strConcat xs  ; Δ{} · makes String
   ret call toLowerGo s 0 _t0  ; Δ{} · makes String
   ret call wordsFrom s 0 _t0  ; Δ{} · makes List$String
   ret case _t0 of
@@ -967,7 +959,6 @@
   ret case code of
   ret case m of
   ret case r of
-  ret case segs of
   ret case segs of
   ret case xs of
   ret case xs of
@@ -1005,6 +996,8 @@
   ret if _t5 then
   ret if _t5 then
   ret rtcall axion_array_free _p  ; Δ{}
+  ret rtcall axion_str_join "" xs  ; Δ{} · makes String
+  ret rtcall axion_str_join "/" segs  ; Δ{} · makes String
   ret rtcall axion_substr 0 _t0 raw  ; Δ{} · makes String
   ret rtcall axion_substr 0 _t0 t  ; Δ{} · makes String
   ret rtcall axion_substr off _t1 s  ; Δ{} · makes String
@@ -1045,7 +1038,7 @@ findChar c s i n  =
 findFrom s pat i  =
 firstLine raw  =
 from s off  =
-fromMaybe d m  =
+fromMaybe$Int d m  =
 hasSuffix q s  =
 headDone s  =
 header code ctype len  =
@@ -1067,7 +1060,7 @@ lowerChar c  =
 main  =
 maxConns d  =
 maxHead d  =
-maybe d f m  =
+maybe$Int d f m  =
 mimeType path  =
 okHeader path size  =
 parseReq raw  =
@@ -1076,11 +1069,14 @@ pick n xs  =
 readInt s  =
 readIntGo s i acc  =
 reason code  =
+reverse$String xs  =
+reverseOnto$String xs acc  =
 safeSegments segs  =
 splitFrom c s i n  =
 splitOn c s  =
 startsWithSlash t  =
 statusLine code  =
+strConcat xs  =
 stripQuery t  =
 threeWords ws  =
 toLower s  =

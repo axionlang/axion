@@ -565,6 +565,25 @@ pub fn non_func_diags(db: &dyn salsa::Database, file: SourceFile) -> Vec<Diagnos
     }
 }
 
+/// AX0921 (a String grown one step at a time with `++`) over the file's own functions; it reads
+/// signatures, not inferred types, so it runs on the module as prepared.
+#[salsa::tracked(no_eq)]
+pub fn strbuild_diags(db: &dyn salsa::Database, file: SourceFile) -> Vec<Diagnostic> {
+    let Some(parsed) = parse(db, file).as_ref() else {
+        return Vec::new();
+    };
+    let own: std::collections::HashSet<String> =
+        parsed.funcs.iter().map(|f| f.name.clone()).collect();
+    match processed_module(db, file) {
+        Some(module) => {
+            let mut diags = Diagnostics::new();
+            crate::strbuild::warn_quadratic_appends(module, &own, &mut diags);
+            diags.items
+        }
+        None => Vec::new(),
+    }
+}
+
 /// Run the incremental front end for `file` and collect all diagnostics. This is
 /// the entry point the LSP uses; on unchanged text the queries are memoized, and on
 /// a body edit only the edited declaration's `check_decl`/`infer_decl` re-run — the
@@ -596,5 +615,6 @@ pub fn diagnostics_of(db: &dyn salsa::Database, file: SourceFile) -> Vec<Diagnos
     // Whole-module residual inference + session/bound/instance checks.
     out.extend(infer_residual(db, file).iter().cloned());
     out.extend(non_func_diags(db, file).iter().cloned());
+    out.extend(strbuild_diags(db, file).iter().cloned());
     out
 }

@@ -1270,7 +1270,7 @@
   else
   else
   let _d1000000 = call dispatch _t0  ; Δ{_t0}
-  let _d1000000 = call maybe d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call runToks _t0  ; Δ{_t0} · makes String
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -1462,7 +1462,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
-  ret call fromMaybe 0 _t0  ; Δ{_t0} · moves{_t0}
+  ret call fromMaybe$Int 0 _t0  ; Δ{_t0} · moves{_t0}
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret call pCmp toks p  ; Δ{} · makes Either$String$tuple2$Expr$Int
@@ -1575,7 +1575,7 @@ evalArith env a b op  =
 evalIf env c t el  =
 evalLet env x rhs body  =
 expectWord toks want e p  =
-fromMaybe d m  =
+fromMaybe$Int d m  =
 isAlnumCh c  =
 isAlphaCh c  =
 isDigit c  =
@@ -1586,7 +1586,7 @@ kindAt toks i  =
 lam$0 [env ]x  =
 le$Int x y  =
 main  =
-maybe d f m  =
+maybe$Int d f m  =
 mkBin op l r  =
 not b  =
 numAt toks i  =

@@ -213,8 +213,6 @@
       drop xs
       drop xs
       drop xs
-      drop xs
-      drop xs : List$String
       let $fieldcopy0 = rtcall axion_strcat x ""  ; Δ{} · makes String
       let _d1000000 = rtcall axion_strcat "(" _t4  ; Δ{_t4} · makes String
       let _d1000000 = rtcall axion_strcat "(" _t4  ; Δ{_t4} · makes String
@@ -234,15 +232,14 @@
       let _dd2 = loadraw _p+8  ; Δ{}
       let _dd3 = call axion_drop_Either$Int$Int _dd2  ; Δ{}
       let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-      let _t0 = call append$String zs ys  ; Δ{z zs} · moves{zs} · makes List$String
       let _t0 = call hoflam10 x  ; Δ{}
       let _t0 = call hoflam12 y  ; Δ{}
       let _t0 = call hoflam14 y  ; Δ{}
-      let _t0 = call reverse$String ys  ; Δ{y ys} · moves{ys} · makes List$String
       let _t0 = call show$Int c0  ; Δ{} · makes String
       let _t0 = call show$Int y  ; Δ{} · makes String
       let _t0 = call show$Int z  ; Δ{} · makes String
       let _t0 = call show$List$Int c0  ; Δ{} · makes String
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t0 = con Nil  ; Δ{}
       let _t0 = rtcall axion_strcat "Left" " "  ; Δ{} · makes String
       let _t1 = call show$Int c1  ; Δ{_t0} · makes String
@@ -250,10 +247,8 @@
       let _t1 = call showArg$Int a0  ; Δ{_t0} · makes String
       let _t1 = call showListRest$Int ys  ; Δ{_t0} · makes String
       let _t1 = call showListRest$Int zs  ; Δ{_t0} · makes String
-      let _t1 = con Nil  ; Δ{_t0 y}
       let _t1 = con Nil  ; Δ{}
       let _t2 = call partitionEithers$Int$Int es  ; Δ{e es} · moves{es} · makes tuple2$List$Int$List$Int
-      let _t2 = con Cons y _t1  ; Δ{_t0 y} · moves{y}
       let _t2 = rtcall axion_strcat "Right" " "  ; Δ{} · makes String
       let _t2 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
       let _t2 = rtcall axion_strcat _t1 ")"  ; Δ{_t0 _t1} · makes String
@@ -288,20 +283,19 @@
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
-      ret call append$String _t0 _t2  ; Δ{_t0} · moves{_t0} · makes List$String
+      ret acc  ; Δ{}
       ret call consEither$Int$Int e _t2  ; Δ{_t2 e} · moves{_t2 e} · makes tuple2$List$Int$List$Int
+      ret call reverseOnto$String ys _t0  ; Δ{ys} · moves{ys} · makes List$String
       ret case _t7 of
       ret case e of
       ret case e of
       ret case e of
       ret case ys of
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
       ret con EQ  ; Δ{}
       ret con LT  ; Δ{}
       ret con Left _t0  ; Δ{}
       ret con Left x  ; Δ{}
       ret con Left x  ; Δ{}
-      ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
       ret con Right _t0  ; Δ{}
@@ -314,7 +308,6 @@
       ret tuple b a  ; Δ{} · makes heap
       ret x  ; Δ{}
       ret y  ; Δ{}
-      ret ys  ; Δ{}
     (a, b) ->
     (c0, c1) ->
     (c0, c1) ->
@@ -326,7 +319,6 @@
     Cons y ys ->
     Cons y ys ->
     Cons z zs ->
-    Cons z zs ->
     EQ ->
     GT ->
     LT ->
@@ -337,7 +329,6 @@
     Left x ->
     Left x ->
     Left x ->
-    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -449,7 +440,6 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  ; Δ{}
   drop _t0 : Either$Int$Int
   drop _t0 : List$String
   drop _t0 : String
@@ -495,6 +485,7 @@
   let _t0 = call reverse$String xs  ; Δ{} · makes List$String
   let _t0 = call showListElems$Int xs  ; Δ{} · makes String
   let _t0 = con Left 1  ; Δ{} · makes Either$Int$Int
+  let _t0 = con Nil  ; Δ{}
   let _t0 = rtcall axion_str_cmp x y  ; Δ{}
   let _t1 = call fromLeft 0 _t0  ; Δ{_t0}
   let _t1 = call reverse$String ys  ; Δ{_t0} · makes List$String
@@ -528,6 +519,7 @@
   ret == _t0 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
+  ret call reverseOnto$String xs _t0  ; Δ{} · makes List$String
   ret case _t3 of
   ret case e of
   ret case e of
@@ -547,7 +539,6 @@
   ret case xs of
   ret case xs of
   ret case xs of
-  ret case xs of
   ret case ys of
   ret con Cons _t0 _t7  ; Δ{_t0 _t7} · moves{_t0 _t7} · makes List$Either$Int$Int
   ret con Left "hi"  ; Δ{} · makes Either$String$Int
@@ -559,7 +550,6 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
   ret showInt x  ; Δ{} · makes String
-append$String xs ys  =
 axion_drop_Array _p  =
 axion_drop_Either$Int _p  =
 axion_drop_Either$Int$Int _p  =
@@ -594,6 +584,7 @@ mapRight$$hoflam14 e  =
 partitionEithers$Int$Int xs  =
 r8  =
 reverse$String xs  =
+reverseOnto$String xs acc  =
 rights xs  =
 show$(Int,Int) p  =
 show$(List$Int,List$Int) p  =

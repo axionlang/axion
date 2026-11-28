@@ -44,6 +44,7 @@ as JSON and are explainable via `axion --explain AXnnnn`.
 | `AX0800` | Parallel loops | A `parFor` kernel has an effect (I/O, exit, a channel/session/task operation, a `Buffer` or arena written in place), in its body or in a function it calls by name (see [`parallel.md`](parallel.md)) | **enforced by `axionc`** |
 | `AX0801` | Parallel loops | `parFor` used without both of its arguments (as a value, or partially applied): its kernel cannot be checked | **enforced by `axionc`** |
 | `AX0915` | Native build | A SIMD vector (`F64x4`, …) used where natively only a 64-bit slot fits: a tuple/record/constructor field, a closure capture, an argument or result of a function value, the result of `main` (see [`simd.md`](simd.md)). The interpreter runs the program | **enforced by `axionc`** (native builds) |
+| `AX0921` | Performance | A `String` built one step at a time with `++`: the result is `++` around a call to the function itself (`x ++ f rest`), or the function calls itself with `acc ++ x` for its own parameter. Each step copies the text built so far, so the time grows with the square of the result's length. Collect the pieces in a `List String` and join them once with `strConcat`/`strJoin` (*warning*; `acc ++ acc` doubling is not flagged) | **enforced by `axionc`** |
 
 The ownership errors (`AX0001`, `AX0002`, `AX0004`, `AX0007`, and the native-build `AX0910`,
 `AX0911`, `AX0912`, `AX0914`) print the rule of [`spec.md`](spec.md) they enforce.

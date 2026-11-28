@@ -117,7 +117,7 @@
   else
   else
   else
-  let _d1000000 = call maybe d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = if _dd0 then
@@ -150,7 +150,7 @@
   let _t20 = + _t14 _t19  ; Δ{}
   let _t21 = call tbl  ; Δ{} · makes List$tuple2$String$Int
   let _t22 = call lookup$String "banana" _t21  ; Δ{_t21} · makes Maybe$Int
-  let _t23 = call fromMaybe 0 _t22  ; Δ{_t22} · moves{_t22}
+  let _t23 = call fromMaybe$Int 0 _t22  ; Δ{_t22} · moves{_t22}
   let _t24 = * _t23 32  ; Δ{}
   let _t3 = con Cons _t1 _t2  ; Δ{_t0 _t1 _t2} · moves{_t1 _t2} · makes List$tuple2$String$Int
   let _t3 = rtcall axion_str_cmp "abc" "abd"  ; Δ{}
@@ -182,9 +182,9 @@ axion_drop_Maybe$Int _p  =
 axion_drop_tuple2$String$Int _p  =
 elemBy$String x xs  =
 eq$String x y  =
-fromMaybe d m  =
+fromMaybe$Int d m  =
 lam$0 [env ]x  =
 lookup$String k xs  =
 main  =
-maybe d f m  =
+maybe$Int d f m  =
 tbl  =

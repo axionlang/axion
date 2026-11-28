@@ -229,12 +229,8 @@
       drop xs
       drop xs
       drop xs
-      drop xs
-      drop xs
       drop xs : List$Int
       drop xs : List$String
-      drop xs : List$String
-      drop xs : List$T
       drop ys : List$String
       else
       else
@@ -262,33 +258,27 @@
       let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
       let _t0 = + acc y  ; Δ{xs y}
       let _t0 = < n 1  ; Δ{y ys}
-      let _t0 = call append$String zs ys  ; Δ{z zs} · moves{zs} · makes List$String
-      let _t0 = call append$T zs ys  ; Δ{z zs} · moves{zs} · makes List$T
       let _t0 = call big y  ; Δ{y ys}
       let _t0 = call hoflamcap0 _cap0 y  ; Δ{}
       let _t0 = call isBlank y  ; Δ{y ys}
       let _t0 = call isBlank y  ; Δ{y ys}
       let _t0 = call length ys  ; Δ{}
-      let _t0 = call reverse$String ys  ; Δ{y ys} · moves{ys} · makes List$String
-      let _t0 = call reverse$T ys  ; Δ{y ys} · moves{ys} · makes List$T
       let _t0 = call sum ys  ; Δ{}
       let _t0 = call tsize y  ; Δ{}
       let _t0 = con Cons y a  ; Δ{ab}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$String
       let _t0 = con Nil  ; Δ{} · makes List$Int
       let _t1 = call drop$Int 1 xs  ; Δ{xs y} · moves{xs} · makes List$Int
       let _t1 = call map$$hoflamcap0 _cap0 ys  ; Δ{} · makes List$Int
       let _t1 = call map$$tsize ys  ; Δ{} · makes List$Int
-      let _t1 = con Nil  ; Δ{_t0 y}
-      let _t1 = con Nil  ; Δ{_t0 y}
       let _t1 = con Nil  ; Δ{_t0} · makes List$Int
       let _t15 = call nextLong ls  ; Δ{ls ts}
       let _t16 = call show$Bool _t15  ; Δ{ls ts} · makes String
       let _t17 = putStrLn _t16  ; Δ{_t16 ls ts}
       let _t2 = call hoflam10 y  ; Δ{y ys}
       let _t2 = call length a  ; Δ{_t1}
-      let _t2 = con Cons y _t1  ; Δ{_t0 y} · moves{y}
-      let _t2 = con Cons y _t1  ; Δ{_t0 y} · moves{y}
       let _t2 = rtcall axion_str_len h  ; Δ{_t1 h}
       let _t2 = rtcall axion_str_len l  ; Δ{_t1 l}
       let _t2 = rtcall axion_str_len m  ; Δ{_t1 m}
@@ -322,19 +312,17 @@
       ret _d1000000  ; Δ{}
       ret _d1000000  ; Δ{}
       ret acc  ; Δ{}
-      ret call append$String _t0 _t2  ; Δ{_t0} · moves{_t0} · makes List$String
-      ret call append$T _t0 _t2  ; Δ{_t0} · moves{_t0} · makes List$T
+      ret acc  ; Δ{}
+      ret acc  ; Δ{}
       ret call revAcc _t0 ys  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$String
       ret call reverse$String acc  ; Δ{} · makes List$String
+      ret call reverseOnto$String ys _t0  ; Δ{ys} · moves{ys} · makes List$String
+      ret call reverseOnto$T ys _t0  ; Δ{ys} · moves{ys} · makes List$T
       ret call total _t0 _t1  ; Δ{_t1 y} · moves{_t1}
       ret case _t17 of
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
       ret con Just y  ; Δ{y} · moves{y}
-      ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
@@ -352,8 +340,6 @@
       ret rtcall axion_str_len s  ; Δ{}
       ret tuple _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes heap
       ret tuple _t0 b  ; Δ{ab} · makes heap
-      ret ys  ; Δ{}
-      ret ys  ; Δ{}
     (a, b) ->
     (a, b) ->
     A n ->
@@ -375,11 +361,7 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
-    Cons z zs ->
-    Cons z zs ->
     Just h ->
-    Nil ->
-    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -501,8 +483,6 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  ; Δ{}
-  ; Δ{}
   drop _t1 : List$Int
   drop _t1 : List$Int
   drop _t1 : List$String
@@ -556,6 +536,8 @@
   let _t0 = call copy~$List$T ts  ; Δ{} · makes List$T
   let _t0 = call copy~$List$T ts  ; Δ{} · makes List$T
   let _t0 = call tsize t  ; Δ{}
+  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t1 = call dropWhile$$isBlank _t0  ; Δ{_t0} · moves{_t0} · makes List$String
@@ -620,6 +602,8 @@
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret call le$Int y x  ; Δ{}
+  ret call reverseOnto$String xs _t0  ; Δ{} · makes List$String
+  ret call reverseOnto$T xs _t0  ; Δ{} · makes List$T
   ret case _t1 of
   ret case _t1 of
   ret case _t1 of
@@ -642,16 +626,12 @@
   ret case xs of
   ret case xs of
   ret case xs of
-  ret case xs of
-  ret case xs of
   ret if _t0 then
   ret if b then
   ret if x then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
 >=$Int x y  =
-append$String xs ys  =
-append$T xs ys  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
@@ -688,6 +668,8 @@ revAcc acc xs  =
 revBoth xs  =
 reverse$String xs  =
 reverse$T xs  =
+reverseOnto$String xs acc  =
+reverseOnto$T xs acc  =
 show$Bool x  =
 show$Int x  =
 span$$hoflam10 xs  =

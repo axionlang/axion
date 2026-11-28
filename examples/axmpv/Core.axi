@@ -418,10 +418,13 @@ configured km p =
 
 -- ─── shell commands (`!cmd` actions): %s → the file, %t → the position in seconds ─────────────────
 shEsc :: String -> Int -> Int -> String
-shEsc s i n =
-  if i >= n then ""
-  else (if charAt i s == '\'' then "'\\''" ++ shEsc s (i + 1) n
-        else substr i 1 s ++ shEsc s (i + 1) n)
+shEsc s i n = strConcat (shEscParts s i n)
+-- the pieces, joined once by `shEsc` (growing a String with `++` copies it at every step)
+shEscParts :: String -> Int -> Int -> List String
+shEscParts s i n =
+  if i >= n then Nil
+  else (if charAt i s == '\'' then Cons "'\\''" (shEscParts s (i + 1) n)
+        else Cons (substr i 1 s) (shEscParts s (i + 1) n))
 
 shQuote :: String -> String
 shQuote s = "'" ++ shEsc s 0 (strLen s) ++ "'"
@@ -430,13 +433,16 @@ substCmd :: String -> String -> String -> String
 substCmd cmd file secs = scGo cmd file secs 0
 
 scGo :: String -> String -> String -> Int -> String
-scGo cmd file secs i =
-  if i >= strLen cmd then ""
+scGo cmd file secs i = strConcat (scGoParts cmd file secs i)
+-- the pieces, joined once by `scGo` (growing a String with `++` copies it at every step)
+scGoParts :: String -> String -> String -> Int -> List String
+scGoParts cmd file secs i =
+  if i >= strLen cmd then Nil
   else if (i + 1 < strLen cmd) && (charAt i cmd == '%') && (charAt (i + 1) cmd == 's')
-    then file ++ scGo cmd file secs (i + 2)
+    then Cons (dup file) (scGoParts cmd file secs (i + 2))
   else if (i + 1 < strLen cmd) && (charAt i cmd == '%') && (charAt (i + 1) cmd == 't')
-    then secs ++ scGo cmd file secs (i + 2)
-  else substr i 1 cmd ++ scGo cmd file secs (i + 1)
+    then Cons (dup secs) (scGoParts cmd file secs (i + 2))
+  else Cons (substr i 1 cmd) (scGoParts cmd file secs (i + 1))
 
 -- the shell line for `!cmd` on `path` at `ms` (output suppressed, like aximv/axfm)
 userCmd :: String -> Int -> String -> String
@@ -776,20 +782,23 @@ subClean :: String -> String
 subClean t = scClean t 0 (strLen t)
 
 scClean :: String -> Int -> Int -> String
-scClean t i n =
-  if i >= n then ""
+scClean t i n = strConcat (scCleanParts t i n)
+-- the pieces, joined once by `scClean` (growing a String with `++` copies it at every step)
+scCleanParts :: String -> Int -> Int -> List String
+scCleanParts t i n =
+  if i >= n then Nil
   else let c = charAt i t in
-       if c == '<' then scClean t (closeAt t (i + 1) n '>' + 1) n
-       else if c == '{' then scClean t (closeAt t (i + 1) n '}' + 1) n
-       else if c == '\r' then scClean t (i + 1) n
-       else if c < 128 then chr c ++ scClean t (i + 1) n
-       else if c == 195 && i + 1 < n then latin1 (charAt (i + 1) t) ++ scClean t (i + 2) n
-       else if c == 194 && i + 1 < n then latinPunct (charAt (i + 1) t) ++ scClean t (i + 2) n
-       else if c == 226 && i + 2 < n then generalPunct (charAt (i + 1) t) (charAt (i + 2) t) ++ scClean t (i + 3) n
-       else if c >= 240 then "?" ++ scClean t (i + 4) n
-       else if c >= 224 then "?" ++ scClean t (i + 3) n
-       else if c >= 192 then "?" ++ scClean t (i + 2) n
-       else scClean t (i + 1) n                                      -- a stray continuation byte
+       if c == '<' then scCleanParts t (closeAt t (i + 1) n '>' + 1) n
+       else if c == '{' then scCleanParts t (closeAt t (i + 1) n '}' + 1) n
+       else if c == '\r' then scCleanParts t (i + 1) n
+       else if c < 128 then Cons (chr c) (scCleanParts t (i + 1) n)
+       else if c == 195 && i + 1 < n then Cons (latin1 (charAt (i + 1) t)) (scCleanParts t (i + 2) n)
+       else if c == 194 && i + 1 < n then Cons (latinPunct (charAt (i + 1) t)) (scCleanParts t (i + 2) n)
+       else if c == 226 && i + 2 < n then Cons (generalPunct (charAt (i + 1) t) (charAt (i + 2) t)) (scCleanParts t (i + 3) n)
+       else if c >= 240 then Cons "?" (scCleanParts t (i + 4) n)
+       else if c >= 224 then Cons "?" (scCleanParts t (i + 3) n)
+       else if c >= 192 then Cons "?" (scCleanParts t (i + 2) n)
+       else scCleanParts t (i + 1) n                                      -- a stray continuation byte
 
 -- the index of the first `close` from `i` (or the end)
 closeAt :: String -> Int -> Int -> Int -> Int
@@ -821,16 +830,18 @@ generalPunct b1 b2 =
 wrapAll :: List String -> Int -> List String
 wrapAll ls n = case ls of
   Nil -> Nil
-  Cons l rest -> rcatS (wrapWords (splitOn ' ' (trim l)) "" n) (wrapAll rest n)
+  Cons l rest -> rcatS (wrapWords (splitOn ' ' (trim l)) Nil 0 n) (wrapAll rest n)
 
-wrapWords :: List String -> String -> Int -> List String
-wrapWords ws cur n = case ws of
-  Nil -> if strLen cur > 0 then Cons cur Nil else Nil
+-- `cur` is the line being filled, its words last first, and `len` its length: the line is joined
+-- once when it is full (growing it with `++` would copy it at every word)
+wrapWords :: List String -> List String -> Int -> Int -> List String
+wrapWords ws cur len n = case ws of
+  Nil -> if len > 0 then Cons (strJoin " " (reverse cur)) Nil else Nil
   Cons w rest ->
-    if strLen w == 0 then wrapWords rest cur n
-    else if strLen cur == 0 then wrapWords rest (dup w) n
-    else if strLen cur + 1 + strLen w <= n then wrapWords rest (cur ++ " " ++ w) n
-    else Cons cur (wrapWords rest (dup w) n)
+    if strLen w == 0 then wrapWords rest cur len n
+    else if len == 0 then wrapWords rest (Cons (dup w) Nil) (strLen w) n
+    else if len + 1 + strLen w <= n then wrapWords rest (Cons (dup w) cur) (len + 1 + strLen w) n
+    else Cons (strJoin " " (reverse cur)) (wrapWords rest (Cons (dup w) Nil) (strLen w) n)
 
 rcatS :: List String -> List String -> List String
 rcatS a b = case a of

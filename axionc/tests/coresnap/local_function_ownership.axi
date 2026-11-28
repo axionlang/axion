@@ -168,6 +168,9 @@
     ret if _t1 then
     ret if _t1 then
     ret if _t2 then
+   --> axionc/tests/fixtures/local_function_ownership.axi:18:18
+   |
+   |                  ^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -196,6 +199,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: collect the pieces in a `List String` and join them once with `strConcat` (or `strJoin sep`): a list `++` copies only its left list's cells
   drop _t0 : List$String
   drop _t0 : String
   drop _t0 : String
@@ -279,6 +283,7 @@
   ret if _t0 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}
+18 |   Cons a rest -> a ++ "," ++ catL rest
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
@@ -297,6 +302,7 @@ lenL xs  =
 main  =
 reads xs  =
 reads$kind _p0 _p1  =
+warning[AX0921]: `catL` builds a String one step at a time: it returns `++` around a call to itself, so its time grows with the square of the result's length
 wordEnd s i n  =
 words s  =
 wordsFrom s i n  =

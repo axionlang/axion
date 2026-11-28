@@ -44,7 +44,7 @@
                                       let _t56 = con Cons 8 _t55  ; Δ{_t55} · moves{_t55} · makes List$Int
                                       let _t57 = con Cons 9 _t56  ; Δ{_t56} · moves{_t56} · makes List$Int
                                       let _t58 = call findIndex$$lt5 _t57  ; Δ{_t57} · makes Maybe$Int
-                                      let _t59 = call fromMaybe 99 _t58  ; Δ{_t58} · moves{_t58}
+                                      let _t59 = call fromMaybe$Int 99 _t58  ; Δ{_t58} · moves{_t58}
                                       let _t60 = call show$Int _t59  ; Δ{} · makes String
                                       ret _d1000000  ; Δ{}
                                     _ ->
@@ -56,7 +56,7 @@
                                   let _t48 = con Cons _t46 _t47  ; Δ{_t45 _t46 _t47} · moves{_t46 _t47} · makes List$tuple2$Int$Int
                                   let _t49 = con Cons _t45 _t48  ; Δ{_t45 _t48} · moves{_t45 _t48} · makes List$tuple2$Int$Int
                                   let _t50 = call lookup$Int 2 _t49  ; Δ{_t49} · makes Maybe$Int
-                                  let _t51 = call fromMaybe 99 _t50  ; Δ{_t50} · moves{_t50}
+                                  let _t51 = call fromMaybe$Int 99 _t50  ; Δ{_t50} · moves{_t50}
                                   let _t52 = call show$Int _t51  ; Δ{} · makes String
                                   let _t53 = putStrLn _t52  ; Δ{_t52}
                                   ret case _t53 of
@@ -408,7 +408,7 @@
   else
   else
   else
-  let _d1000000 = call maybe d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
@@ -494,14 +494,14 @@ dropWhile$$lt5 xs  =
 dup n  =
 eq$Int x y  =
 findIndex$$lt5 xs  =
-fromMaybe d m  =
+fromMaybe$Int d m  =
 incMaybe m  =
 lam$0 [env ]x  =
 lookup$Int k xs  =
 lt5 n  =
 main  =
 map$$dup xs  =
-maybe d f m  =
+maybe$Int d f m  =
 or xs  =
 product xs  =
 range lo hi  =

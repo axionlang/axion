@@ -157,6 +157,9 @@
     ret if _t1 then
     ret rtcall axion_strcat tag ":even"  ; Δ{} · makes String
     ret rtcall axion_strcat tag ":odd"  ; Δ{} · makes String
+   --> axionc/tests/fixtures/let_local_functions.axi:70:18
+   |
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -180,6 +183,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: collect the pieces in a `List String` and join them once with `strConcat` (or `strJoin sep`): a list `++` copies only its left list's cells
   drop _t0 : String
   drop _t1 : String
   drop _t1 : String
@@ -250,6 +254,7 @@
   ret if _t0 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
+70 |   Cons y rest -> showInt y ++ " " ++ showList rest
 area s  =
 area$area$scale$let0 s k  =
 axion_drop_Array _p  =
@@ -278,3 +283,4 @@ showList xs  =
 viaWhere n  =
 viaWhere$helper n m  =
 viaWhere$viaWhere$twice$let0 n k  =
+warning[AX0921]: `showList` builds a String one step at a time: it returns `++` around a call to itself, so its time grows with the square of the result's length

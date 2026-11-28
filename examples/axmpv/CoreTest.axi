@@ -39,14 +39,21 @@ showRect :: Rect -> String
 showRect r = showInt (rx r) ++ "," ++ showInt (ry r) ++ "," ++ showInt (rw r) ++ "x" ++ showInt (rh r)
 
 showRects :: List Rect -> String
-showRects rs = case rs of
-  Nil -> ""
-  Cons r rest -> "[" ++ showRect r ++ "]" ++ showRects rest
+showRects rs = strConcat (rectPieces rs)
+
+-- (the helpers that print lists collect pieces and join them once with `strConcat`)
+rectPieces :: List Rect -> List String
+rectPieces rs = case rs of
+  Nil -> Nil
+  Cons r rest -> Cons ("[" ++ showRect r ++ "]") (rectPieces rest)
 
 showLines :: List String -> String
-showLines ls = case ls of
-  Nil -> ""
-  Cons l rest -> "<" ++ l ++ ">" ++ showLines rest
+showLines ls = strConcat (linePieces ls)
+
+linePieces :: List String -> List String
+linePieces ls = case ls of
+  Nil -> Nil
+  Cons l rest -> Cons ("<" ++ l ++ ">") (linePieces rest)
 
 showSteps :: List Step -> IO ()
 showSteps ss = case ss of
@@ -57,13 +64,19 @@ showSteps ss = case ss of
 
 -- the text as 7 rows of '#'/'.' art, straight from the font
 art :: String -> Int -> String
-art t r = if r >= 7 then "" else artRow t 0 r ++ "\n" ++ art t (r + 1)
+art t r = strConcat (artParts t r)
+artParts :: String -> Int -> List String
+artParts t r = if r >= 7 then Nil else Cons (artRow t 0 r ++ "\n") (artParts t (r + 1))
 
 artRow :: String -> Int -> Int -> String
-artRow t i r = if i >= strLen t then "" else artBits (glyphRow (charAt i t) r) 0 ++ "." ++ artRow t (i + 1) r
+artRow t i r = strConcat (artRowParts t i r)
+artRowParts :: String -> Int -> Int -> List String
+artRowParts t i r = if i >= strLen t then Nil else Cons (artBits (glyphRow (charAt i t) r) 0 ++ ".") (artRowParts t (i + 1) r)
 
 artBits :: Int -> Int -> String
-artBits b c = if c >= 5 then "" else (if mod (b / pow2 (4 - c)) 2 == 1 then "#" else ".") ++ artBits b (c + 1)
+artBits b c = strConcat (artBitsParts b c)
+artBitsParts :: Int -> Int -> List String
+artBitsParts b c = if c >= 5 then Nil else Cons (if mod (b / pow2 (4 - c)) 2 == 1 then "#" else ".") (artBitsParts b (c + 1))
 
 -- set pixels of the text (the area textRects must cover at scale 1)
 litPixels :: String -> Int -> Int

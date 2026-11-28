@@ -25,22 +25,25 @@ showJson v = case v of
   JArr xs -> strAppend "[" (strAppend (showArr xs) "]")
   JObj ms -> strAppend "{" (strAppend (showObj ms) "}")
 
--- comma-separated element list
+-- comma-separated element list (each element shown, then joined once: growing the String with
+-- `strAppend` would copy it at every element)
 showArr :: List Json -> String
-showArr xs = case xs of
-  Nil -> ""
-  Cons y ys -> case ys of
-    Nil -> showJson y
-    Cons z zs -> strAppend (showJson y) (strAppend "," (showArr ys))
+showArr xs = strJoin "," (showEach xs)
+
+showEach :: List Json -> List String
+showEach xs = case xs of
+  Nil -> Nil
+  Cons y ys -> Cons (showJson y) (showEach ys)
 
 -- comma-separated "key":value members
 showObj :: List (String, Json) -> String
-showObj ms = case ms of
-  Nil -> ""
+showObj ms = strJoin "," (showMembers ms)
+
+showMembers :: List (String, Json) -> List String
+showMembers ms = case ms of
+  Nil -> Nil
   Cons p rest -> case p of
-    (k, val) -> case rest of
-      Nil -> showMember k val
-      Cons q qs -> strAppend (showMember k val) (strAppend "," (showObj rest))
+    (k, val) -> Cons (showMember k val) (showMembers rest)
 
 showMember :: String -> Json -> String
 showMember k val = strAppend "\"" (strAppend k (strAppend "\":" (showJson val)))

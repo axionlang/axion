@@ -102,20 +102,23 @@ decryptArgv entry = "gpg\n-d\n--quiet\n" ++ entry
 shQuote :: String -> String
 shQuote s = "'" ++ shEsc s 0 (strLen s) ++ "'"
 shEsc :: String -> Int -> Int -> String
-shEsc s i n =
-  if i >= n then ""
-  else (if charAt i s == '\''
-        then "'\\''" ++ shEsc s (i + 1) n
-        else substr i 1 s ++ shEsc s (i + 1) n)
+shEsc s i n = strConcat (shEscParts s i n)
+-- the pieces, joined once by `shEsc` (growing a String with `++` copies it at every step)
+shEscParts :: String -> Int -> Int -> List String
+shEscParts s i n =
+  if i >= n then Nil
+  else (if charAt i s == '\'' then Cons "'\\''" (shEscParts s (i + 1) n)
+        else Cons (substr i 1 s) (shEscParts s (i + 1) n))
 
 -- The first line of a decrypted entry (up to, not including, the first '\n') — the
 -- password, for the `-c` clipboard path. Built char-by-char.
 firstLine :: String -> String
 firstLine s = firstLineGo s 0 (strLen s)
 firstLineGo :: String -> Int -> Int -> String
-firstLineGo s i n =
-  if i >= n then ""
-  else (if charAt i s == '\n' then "" else substr i 1 s ++ firstLineGo s (i + 1) n)
+firstLineGo s i n = substr i (lineEndAt s i n - i) s
+-- the index of the first '\n' at or after `i` (or `n`)
+lineEndAt :: String -> Int -> Int -> Int
+lineEndAt s i n = if i >= n then n else if charAt i s == '\n' then i else lineEndAt s (i + 1) n
 
 -- The n-th line (1-indexed) of a decrypted entry — the `pass show -c<n>` selector (upstream
 -- copies line <n>, default 1). `skipLines` advances past (n-1) newlines, then `firstLineGo`
@@ -340,11 +343,14 @@ renderTree :: String -> String -> String
 renderTree dir prefix = renderList dir prefix (entriesOf dir)
 
 renderList :: String -> String -> List String -> String
-renderList dir prefix es = case es of
-  Nil -> ""
+renderList dir prefix es = strConcat (renderEach dir prefix es)
+-- each entry's lines, joined once by `renderList`
+renderEach :: String -> String -> List String -> List String
+renderEach dir prefix es = case es of
+  Nil -> Nil
   Cons e rest ->
     let isLast = null rest in
-    strAppend (renderNode dir prefix isLast e) (renderList dir prefix rest)
+    Cons (renderNode dir prefix isLast e) (renderEach dir prefix rest)
 
 renderNode :: String -> String -> Bool -> String -> String
 renderNode dir prefix isLast name =
@@ -372,9 +378,11 @@ allEntries :: String -> String -> String
 allEntries dir rel = collectList dir rel (entriesOf dir)
 
 collectList :: String -> String -> List String -> String
-collectList dir rel es = case es of
-  Nil -> ""
-  Cons e rest -> strAppend (collectNode dir rel e) (collectList dir rel rest)
+collectList dir rel es = strConcat (collectEach dir rel es)
+collectEach :: String -> String -> List String -> List String
+collectEach dir rel es = case es of
+  Nil -> Nil
+  Cons e rest -> Cons (collectNode dir rel e) (collectEach dir rel rest)
 
 collectNode :: String -> String -> String -> String
 collectNode dir rel name =

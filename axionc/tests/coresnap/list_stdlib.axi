@@ -17,6 +17,7 @@
 
 
 
+
         drop ys : List$Int
         let _t1 = - n 1  ; Δ{y ys}
         let _t1 = - n 1  ; Δ{y ys}
@@ -37,7 +38,7 @@
       drop xs
       drop xs
       drop xs
-      drop xs : List$Int
+      drop xs
       drop xs : List$Int
       drop xs : List$Int
       else
@@ -56,10 +57,8 @@
       let _t0 = call foldr$$hoflam11 z ys  ; Δ{}
       let _t0 = call hoflam14 z y  ; Δ{}
       let _t0 = call length ys  ; Δ{}
-      let _t0 = call reverse$Int ys  ; Δ{y ys} · moves{ys} · makes List$Int
       let _t0 = call sum ys  ; Δ{}
-      let _t1 = con Nil  ; Δ{_t0 y}
-      let _t2 = con Cons y _t1  ; Δ{_t0 y} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       ret + 1 _t0  ; Δ{}
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
@@ -71,11 +70,11 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 1  ; Δ{}
-      ret call append$Int _t0 _t2  ; Δ{_t0} · moves{_t0} · makes List$Int
+      ret acc  ; Δ{}
       ret call foldl$$hoflam14 _t0 ys  ; Δ{}
       ret call hoflam11 y _t0  ; Δ{}
+      ret call reverseOnto$Int ys _t0  ; Δ{ys} · moves{ys} · makes List$Int
       ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{} · makes List$Int
@@ -161,6 +160,7 @@
   let _dd4 = band _p 1  ; Δ{}
   let _dd5 = if _dd4 then
   let _dd5 = if _dd4 then
+  let _t0 = con Nil  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t0 = mod n 2  ; Δ{}
   let _t1 = con Cons 4 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
@@ -236,6 +236,7 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret == _t0 0  ; Δ{}
+  ret call reverseOnto$Int xs _t0  ; Δ{} · makes List$Int
   ret case xs of
   ret case xs of
   ret case xs of
@@ -266,5 +267,6 @@ length xs  =
 main  =
 null xs  =
 reverse$Int xs  =
+reverseOnto$Int xs acc  =
 sum xs  =
 take$Int n xs  =

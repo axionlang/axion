@@ -184,6 +184,9 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+   --> axionc/tests/fixtures/nested_borrowed_embed.axi:11:18
+   |
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
   ; Δ{_t18 m}
   ; Δ{l}
   ; Δ{m}
@@ -210,6 +213,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: collect the pieces in a `List String` and join them once with `strConcat` (or `strJoin sep`): a list `++` copies only its left list's cells
   drop _t0 : String
   drop _t6 : List$String
   drop _t8 : String
@@ -258,6 +262,7 @@
   ret case xs of
   ret case xs of
   ret rtcall axion_array_free _p  ; Δ{}
+11 |   Tag t inner -> t ++ "<" ++ rSh inner ++ ">"
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$String _p  =
@@ -271,4 +276,5 @@ mk n  =
 rSh s  =
 second xs  =
 tailOf m  =
+warning[AX0921]: `rSh` builds a String one step at a time: it returns `++` around a call to itself, so its time grows with the square of the result's length
 wrapSh m  =

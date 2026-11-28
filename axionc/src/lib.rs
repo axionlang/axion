@@ -53,6 +53,7 @@ mod core;
 mod delta;
 mod model_trace;
 pub mod ownership;
+mod strbuild;
 mod verify;
 // `Diagnostic` is re-exported (public API of the engine); its fields carry inline
 // comments rather than rustdoc, and its builder methods are used fluently, so waive
@@ -431,9 +432,10 @@ pub fn run_cli() -> ExitCode {
             "{}",
             serde_json::to_string_pretty(&diags.items).unwrap_or_default()
         );
-    } else if matches!(emit, Emit::Llvm | Emit::Clif) {
-        // the output is IR another tool reads (`--emit llvm > p.ll`): a warning on stdout would
-        // corrupt it, so the diagnostics go to stderr
+    } else if matches!(emit, Emit::Llvm | Emit::Clif) || (emit == Emit::Text && !check_only) {
+        // the output is IR another tool reads (`--emit llvm > p.ll`), or the program runs and
+        // stdout is its own output: a warning there would corrupt it, so the diagnostics go to
+        // stderr
         for d in &diags.items {
             eprint!("{}", d.render(&path, &src, &lines));
         }
@@ -1609,6 +1611,7 @@ pub fn analyze_module(
     // kept only if reachable from user code.
     let mut user_fns: std::collections::HashSet<String> =
         module.funcs.iter().map(|f| f.name.clone()).collect();
+    let own_fns = user_fns.clone();
     let (mut module, consume_exempt, caller_view) = prepare_for_check(module, path, diags);
     // A user higher-order function that specialization cloned (`keepWith` → `keepWith$$gt2`) is
     // no longer a root by itself: its clones replace it at every call site whose closure was
@@ -1643,6 +1646,7 @@ pub fn analyze_module(
     // stops being a method (dynamic dispatch) and now compiles natively.
     let mono = infer::infer(&module, diags);
     resolve_methods(&mut module, &mono.resolutions);
+    strbuild::warn_quadratic_appends(&module, &own_fns, diags);
     rewrite_int_lits(&mut module, &mono.integer_lits, &mono.user_lits);
     materialize_specs(&mut module, &mono.specs);
     // Monomorphic `show`/`showArg` synthesized for tuples and multi-param derived
@@ -5100,6 +5104,11 @@ fn param_has_genuine_escape(
             // `case param of …` (possibly nested down the recursive spine)
             Some(ast::Pat::Var(p, _)) => {
                 for body in &bodies {
+                    // the whole param handed to another function's consuming parameter
+                    // (`reverse xs = reverseOnto xs Nil`): borrowing it would free it twice
+                    if moved_into_consuming(p, body, &wo_self) {
+                        return true;
+                    }
                     // `case param of (a, b) -> …`: owned iff a heap component escapes (as for
                     // `data`), or the whole tuple does.
                     // (A tuple-typed param has no constructor arms, so `case_field_genuine`,
@@ -5333,10 +5342,14 @@ fn p_path_ok(
         ast::Expr::Let(_, body, _) => p_path_ok(p, body, consumed, cfh, consuming, closures, saw),
         // a tail: OK iff `p` was already consumed upstream, or escapes whole here.
         _ => {
-            consumed
-                || escapes_via_result(p, e)
-                || moved_into_consuming(p, e, consuming)
-                || moved_into_closure(p, e, closures)
+            if consumed || escapes_via_result(p, e) || moved_into_closure(p, e, closures) {
+                return true;
+            }
+            // handed whole to a consuming parameter (`reverse xs = reverseOnto xs Nil`): the
+            // callee owns it, so this function must too
+            let moved = moved_into_consuming(p, e, consuming);
+            *saw |= moved;
+            moved
         }
     }
 }
@@ -6117,10 +6130,14 @@ append :: List a -> List a -> List a
 append xs ys = case xs of
   Nil -> ys
   Cons z zs -> Cons z (append zs ys)
+-- onto an accumulator: linear (appending each element to the reversed tail copied the tail
+-- at every step)
 reverse :: List a -> List a
-reverse xs = case xs of
-  Nil -> Nil
-  Cons y ys -> append (reverse ys) (Cons y Nil)
+reverse xs = reverseOnto xs Nil
+reverseOnto :: List a -> List a -> List a
+reverseOnto xs acc = case xs of
+  Nil -> acc
+  Cons y ys -> reverseOnto ys (Cons y acc)
 filter :: (a -> Bool) -> List a -> List a
 filter p xs = case xs of
   Nil -> Nil
@@ -8124,6 +8141,15 @@ pub fn explain_text(code: &str) -> Option<&'static str> {
              Axion types effects as ordinary String/Int values. Move the call into a\n\
              `do` block (or a `let` in the function body), which is evaluated strictly\n\
              and in order."
+        }
+        "AX0921" => {
+            "AX0921 — a String built one step at a time with `++` (warning). A String\n\
+             is one flat block, so `a ++ b` copies both strings. A function whose result is\n\
+             `++` around a call to itself (`x ++ f rest`), or that calls itself with\n\
+             `acc ++ x`, copies everything built so far at every step: its time grows with\n\
+             the square of the result's length. Collect the pieces in a `List String` (a\n\
+             list `++` copies only its left list's cells) and join them once with\n\
+             `strConcat` (or `strJoin sep`), which costs the length of the result."
         }
         "AX0914" => {
             "AX0914 — this `Array` operation cannot be compiled natively. A native\n\

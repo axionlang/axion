@@ -47,6 +47,9 @@
 
 
 
+
+
+
                                 drop acc : List$tuple2$String$Json
                                 drop key : String
                                 let _t18 = tuple key val  ; Δ{kp vp} · makes heap
@@ -117,30 +120,19 @@
                 ret con Left "expected , or ] in array"  ; Δ{pr} · makes Either$String$tuple2$Json$Int
                 ret con Right _t15  ; Δ{_t15 pr} · moves{_t15} · makes Either$String$tuple2$Json$Int
                 ret if _t23 then
-              drop _t0 : String
-              drop _t1 : String
-              drop _t2 : String
               drop kp : tuple2$Json$Int skip{0}
               else
               else
-              let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0 _t2} · makes String
-              let _t0 = call showMember k val  ; Δ{} · makes String
-              let _t1 = call showObj rest  ; Δ{_t0} · makes String
               let _t10 = == c 93  ; Δ{pr}
-              let _t2 = rtcall axion_strcat "," _t1  ; Δ{_t0 _t1} · makes String
               let _t20 = == c 91  ; Δ{}
               let _t8 = + m 1  ; Δ{pr}
               let _t9 = con Cons v acc  ; Δ{pr} · makes List$Json
-              ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
               ret call parseArr s _t8 _t9  ; Δ{_t9 pr} · moves{_t9} · makes Either$String$tuple2$Json$Int
               ret call parseNum s i  ; Δ{} · makes Either$String$tuple2$Json$Int
-              ret call showMember k val  ; Δ{} · makes String
               ret case kv of
               ret if _t10 then
               ret if _t20 then
             (kv, k) ->
-            Cons q qs ->
-            Nil ->
             drop pr : tuple2$Json$Int skip{0}
             else
             else
@@ -154,33 +146,26 @@
             ret if _t19 then
             ret if _t7 then
           (v, k) ->
-          drop _t0 : String
-          drop _t1 : String
-          drop _t2 : String
           drop _t8
           drop _t8
           drop acc : List$tuple2$String$Json
           drop pr : tuple2$Json$Int skip{0}
           else
           else
-          let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0 _t2} · makes String
-          let _t0 = call showJson y  ; Δ{} · makes String
+          let _t0 = call showMember k val  ; Δ{} · makes String
           let _t0 = rtcall axion_str_cmp key k  ; Δ{}
           let _t1 = == _t0 0  ; Δ{}
-          let _t1 = call showArr ys  ; Δ{_t0} · makes String
+          let _t1 = call showMembers rest  ; Δ{_t0} · makes List$String
           let _t13 = 0  ; Δ{}
           let _t14 = con JBool _t13  ; Δ{} · makes Json
           let _t15 = + i 5  ; Δ{_t14}
           let _t16 = tuple _t14 _t15  ; Δ{_t14} · moves{_t14} · makes heap
           let _t18 = == c 45  ; Δ{}
-          let _t2 = rtcall axion_strcat "," _t1  ; Δ{_t0 _t1} · makes String
           ret 0  ; Δ{}
           ret 1  ; Δ{}
-          ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
           ret call parseStr s i  ; Δ{} · makes Either$String$tuple2$Json$Int
-          ret call showJson y  ; Δ{} · makes String
           ret case kp of
-          ret case rest of
+          ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
           ret con Left "bad literal"  ; Δ{} · makes Either$String$tuple2$Json$Int
           ret con Left e  ; Δ{e} · moves{e} · makes Either$String$tuple2$Json$Int
           ret con Right _t16  ; Δ{_t16} · moves{_t16} · makes Either$String$tuple2$Json$Int
@@ -190,10 +175,8 @@
         (k, val) ->
         (key, val) ->
         (v, _) ->
-        Cons z zs ->
         JNum n ->
         Left e ->
-        Nil ->
         Right kp ->
         _ ->
         drop _t6
@@ -262,12 +245,6 @@
       drop xs
       drop xs
       drop xs
-      drop xs
-      drop xs
-      drop xs
-      drop xs
-      drop xs : List$Json
-      drop xs : List$tuple2$String$Json
       else
       else
       else
@@ -287,45 +264,42 @@
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
+      let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$Json _dd0  ; Δ{}
+      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$tuple2$String$Json _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$tuple2$String$Json _dd0  ; Δ{}
+      let _dd2 = loadraw _p+8  ; Δ{}
       let _dd2 = loadraw _p+8  ; Δ{}
       let _dd2 = loadraw _p+8  ; Δ{}
       let _dd3 = call axion_drop_Json _dd2  ; Δ{}
       let _dd3 = call axion_drop_tuple2$String$Json _dd2  ; Δ{}
+      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
       let _dd4 = loadraw _p+8  ; Δ{}
       let _dd5 = call axion_drop_List$Json _dd4  ; Δ{}
       let _dd8 = loadraw _p+8  ; Δ{}
       let _dd9 = rtcall axion_str_drop _dd8  ; Δ{}
-      let _t0 = call append zs ys  ; Δ{z zs} · moves{zs} · makes List
-      let _t0 = call append$(String,Json) zs ys  ; Δ{z zs} · moves{zs} · makes List$tuple2$String$Json
-      let _t0 = call append$Json zs ys  ; Δ{z zs} · moves{zs} · makes List$Json
       let _t0 = call filter$$hoflam10 ms  ; Δ{ms} · moves{ms} · makes List$tuple2$String$Json
       let _t0 = call hoflam10 y  ; Δ{y ys}
       let _t0 = call keyIs _cap0 y  ; Δ{}
       let _t0 = call length ys  ; Δ{}
-      let _t0 = call reverse ys  ; Δ{y ys} · moves{ys} · makes List
-      let _t0 = call reverse$(String,Json) ys  ; Δ{y ys} · moves{ys} · makes List$tuple2$String$Json
-      let _t0 = call reverse$Json ys  ; Δ{y ys} · moves{ys} · makes List$Json
+      let _t0 = call showJson y  ; Δ{} · makes String
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t0 = rtcall axion_str_cmp key k  ; Δ{}
       let _t0 = rtcall axion_strcat s "\""  ; Δ{} · makes String
       let _t1 = call field "xs" v  ; Δ{v} · makes String
       let _t1 = call showArr xs  ; Δ{} · makes String
-      let _t1 = con Nil  ; Δ{_t0 y}
-      let _t1 = con Nil  ; Δ{_t0 y}
-      let _t1 = con Nil  ; Δ{_t0 y}
+      let _t1 = call showEach ys  ; Δ{_t0} · makes List$String
       let _t10 = rtcall axion_strcat _t2 _t9  ; Δ{_t1 _t2 _t9} · makes String
       let _t11 = == c 102  ; Δ{}
       let _t11 = rtcall axion_strcat " " _t10  ; Δ{_t1 _t10} · makes String
       let _t2 = == c 10  ; Δ{}
       let _t2 = call field "zz" v  ; Δ{_t1 v} · makes String
       let _t2 = call report "{\"name\":\"ax\",\"ok\":true,\"xs\":[1,2,null],\"pi\":3.5}"  ; Δ{} · makes String
-      let _t2 = con Cons y _t1  ; Δ{_t0 y} · moves{y}
-      let _t2 = con Cons y _t1  ; Δ{_t0 y} · moves{y}
-      let _t2 = con Cons y _t1  ; Δ{_t0 y} · moves{y}
       let _t2 = con JNull  ; Δ{} · makes Json
       let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
       let _t3 = + i 4  ; Δ{_t2}
@@ -344,12 +318,12 @@
       let _t8 = call parseStr s j  ; Δ{} · makes Either$String$tuple2$Json$Int
       let _t8 = rtcall axion_strcat _t4 _t7  ; Δ{_t1 _t2 _t7} · makes String
       let _t9 = rtcall axion_strcat " " _t8  ; Δ{_t1 _t2 _t8} · makes String
-      ret ""  ; Δ{}
-      ret ""  ; Δ{}
       ret "missing"  ; Δ{}
       ret "not an object"  ; Δ{}
       ret "null"  ; Δ{}
       ret + 1 _t0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -378,28 +352,27 @@
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
       ret _d1000002  ; Δ{_d1000002} · moves{_d1000002}
+      ret acc  ; Δ{}
+      ret acc  ; Δ{}
+      ret acc  ; Δ{}
       ret call any$$keyIs k ms  ; Δ{}
-      ret call append _t0 _t2  ; Δ{_t0} · moves{_t0} · makes List
-      ret call append$(String,Json) _t0 _t2  ; Δ{_t0} · moves{_t0} · makes List$tuple2$String$Json
-      ret call append$Json _t0 _t2  ; Δ{_t0} · moves{_t0} · makes List$Json
       ret call fieldIn k ms  ; Δ{} · makes String
       ret call litMatch s _t5 lit _t6  ; Δ{}
+      ret call reverseOnto ys _t0  ; Δ{ys} · moves{ys} · makes List
+      ret call reverseOnto$(String,Json) ys _t0  ; Δ{ys} · moves{ys} · makes List$tuple2$String$Json
+      ret call reverseOnto$Json ys _t0  ; Δ{ys} · moves{ys} · makes List$Json
       ret call strEnd s _t5  ; Δ{}
       ret case _t8 of
       ret case m of
       ret case p of
       ret case pr of
       ret case val of
-      ret case ys of
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Left "bad literal"  ; Δ{} · makes Either$String$tuple2$Json$Int
       ret con Left "expected string key in object"  ; Δ{} · makes Either$String$tuple2$Json$Int
       ret con Left e  ; Δ{e} · moves{e} · makes Either$String$Json
-      ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$tuple2$String$Json
       ret con Right _t4  ; Δ{_t4} · moves{_t4} · makes Either$String$tuple2$Json$Int
       ret i  ; Δ{}
@@ -410,9 +383,6 @@
       ret if _t6 then
       ret if b then
       ret rtcall axion_show_float n  ; Δ{} · makes String
-      ret ys  ; Δ{}
-      ret ys  ; Δ{}
-      ret ys  ; Δ{}
     (key, val) ->
     (key, val) ->
     Cons m rest ->
@@ -424,9 +394,6 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
-    Cons z zs ->
-    Cons z zs ->
-    Cons z zs ->
     JArr xs ->
     JBool b ->
     JNull ->
@@ -439,9 +406,6 @@
     Left e ->
     Left e ->
     Left e ->
-    Nil ->
-    Nil ->
-    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -470,6 +434,7 @@
     else
     else
     else
+    else
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -484,14 +449,17 @@
     let _dd3 = if _dd2 then
     let _dd4 = == _tag 1  ; Δ{}
     let _dd4 = == _tag 1  ; Δ{}
+    let _dd4 = == _tag 1  ; Δ{}
     let _dd4 = loadraw _p+8  ; Δ{}
     let _dd4 = loadraw _p+8  ; Δ{}
+    let _dd5 = if _dd4 then
     let _dd5 = if _dd4 then
     let _dd5 = if _dd4 then
     let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
     let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
     let _dd6 = == _tag 4  ; Δ{}
     let _dd7 = if _dd6 then
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -544,8 +512,11 @@
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
+    let _tag = loadraw _p+0  ; Δ{}
     ret + i 1  ; Δ{}
     ret -. 0f mag  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -685,9 +656,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
+  drop _t0 : List$String
+  drop _t0 : List$String
   drop _t0 : String
   drop _t0 : String
   drop _t1 : String
@@ -718,6 +688,9 @@
   else
   else
   else
+  else
+  let _d1000000 = rtcall axion_str_join "," _t0  ; Δ{_t0} · makes String
+  let _d1000000 = rtcall axion_str_join "," _t0  ; Δ{_t0} · makes String
   let _d1000000 = rtcall axion_strcat "\"" _t2  ; Δ{_t2} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
@@ -739,6 +712,8 @@
   let _dd6 = == _tag 0  ; Δ{}
   let _dd6 = band _p 1  ; Δ{}
   let _dd6 = band _p 1  ; Δ{}
+  let _dd6 = band _p 1  ; Δ{}
+  let _dd7 = if _dd6 then
   let _dd7 = if _dd6 then
   let _dd7 = if _dd6 then
   let _dd7 = if _dd6 then
@@ -757,7 +732,12 @@
   let _t0 = call parseJson src  ; Δ{} · makes Either$String$Json
   let _t0 = call parseVal s 0  ; Δ{} · makes Either$String$tuple2$Json$Int
   let _t0 = call roundtrip "{\"name\":\"ax\",\"ok\":true,\"xs\":[1,2,null],\"pi\":3.5}"  ; Δ{} · makes String
+  let _t0 = call showEach xs  ; Δ{} · makes List$String
   let _t0 = call showJson val  ; Δ{} · makes String
+  let _t0 = call showMembers ms  ; Δ{} · makes List$String
+  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{}
   let _t0 = rtcall axion_str_at i s  ; Δ{}
   let _t0 = rtcall axion_str_at i s  ; Δ{}
   let _t0 = rtcall axion_str_at i s  ; Δ{}
@@ -809,9 +789,15 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
+  ret call reverseOnto xs _t0  ; Δ{} · makes List
+  ret call reverseOnto$(String,Json) xs _t0  ; Δ{} · makes List$tuple2$String$Json
+  ret call reverseOnto$Json xs _t0  ; Δ{} · makes List$Json
   ret case _p0 of
   ret case _t0 of
   ret case _t0 of
@@ -824,9 +810,6 @@
   ret case v of
   ret case v of
   ret case v of
-  ret case xs of
-  ret case xs of
-  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -852,9 +835,6 @@
 <=$Int x y  =
 >=$Int x y  =
 any$$keyIs _cap0 xs  =
-append xs ys  =
-append$(String,Json) xs ys  =
-append$Json xs ys  =
 axion_drop_Array _p  =
 axion_drop_Either$String _p  =
 axion_drop_Either$String$Json _p  =
@@ -862,6 +842,7 @@ axion_drop_Either$String$tuple2$Json$Int _p  =
 axion_drop_Json _p  =
 axion_drop_List _p  =
 axion_drop_List$Json _p  =
+axion_drop_List$String _p  =
 axion_drop_List$tuple2$String$Json _p  =
 axion_drop_tuple2$Json$Int _p  =
 axion_drop_tuple2$String$Json _p  =
@@ -891,10 +872,15 @@ report src  =
 reverse xs  =
 reverse$(String,Json) xs  =
 reverse$Json xs  =
+reverseOnto xs acc  =
+reverseOnto$(String,Json) xs acc  =
+reverseOnto$Json xs acc  =
 roundtrip src  =
 showArr xs  =
+showEach xs  =
 showJson v  =
 showMember k val  =
+showMembers ms  =
 showObj ms  =
 skipWs s i  =
 strEnd s i  =

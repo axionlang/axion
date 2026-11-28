@@ -8,11 +8,12 @@
 
 
 
+
       drop xs
       drop xs
       drop xs
       drop xs
-      drop xs : List$Box
+      drop xs
       drop xs : List$List$Box
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
@@ -26,11 +27,9 @@
       let _dd3 = rtcall axion_free _dd2  ; Δ{}
       let _t0 = call append$Box zs ys  ; Δ{z zs} · moves{zs} · makes List$Box
       let _t0 = call concat$Box ys  ; Δ{y ys} · moves{ys} · makes List$Box
-      let _t0 = call reverse$Box ys  ; Δ{y ys} · moves{ys} · makes List$Box
       let _t0 = call val y  ; Δ{}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t1 = call sumB ys  ; Δ{}
-      let _t1 = con Nil  ; Δ{_t0 y}
-      let _t2 = con Cons y _t1  ; Δ{_t0 y} · moves{y}
       ret + _t0 _t1  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -39,10 +38,10 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret call append$Box _t0 _t2  ; Δ{_t0} · moves{_t0} · makes List$Box
+      ret acc  ; Δ{}
       ret call append$Box y _t0  ; Δ{_t0 y} · moves{_t0 y} · makes List$Box
+      ret call reverseOnto$Box ys _t0  ; Δ{ys} · moves{ys} · makes List$Box
       ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
       ret n  ; Δ{}
       ret ys  ; Δ{}
@@ -99,6 +98,7 @@
   let _dd7 = if _dd6 then
   let _dd7 = if _dd6 then
   let _t0 = con Box 1  ; Δ{} · makes Box
+  let _t0 = con Nil  ; Δ{}
   let _t1 = con Box 2  ; Δ{_t0} · makes Box
   let _t10 = con Cons _t8 _t9  ; Δ{_t5 _t8 _t9} · moves{_t8 _t9} · makes List$List$Box
   let _t11 = call concat$Box _t10  ; Δ{_t10 _t5} · moves{_t10} · makes List$Box
@@ -115,6 +115,7 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
+  ret call reverseOnto$Box xs _t0  ; Δ{} · makes List$Box
   ret case b of
   ret case xs of
   ret case xs of
@@ -129,5 +130,6 @@ axion_drop_List$List$Box _p  =
 concat$Box xs  =
 main  =
 reverse$Box xs  =
+reverseOnto$Box xs acc  =
 sumB xs  =
 val b  =

@@ -2354,6 +2354,34 @@ fn strings_are_joined_in_one_allocation() {
 }
 
 #[test]
+fn growing_a_string_one_step_at_a_time_is_warned() {
+    // AX0921: `x ++ f rest` and `f (acc ++ x)` copy the text built so far at every step. Doubling
+    // (`acc ++ acc`) and a list joined once with `strConcat` are not flagged; it is a warning, so
+    // the program still runs.
+    let src = "nested :: Int -> String\nnested n = if n == 0 then \"\" else \"ab\" ++ nested (n - 1)\n\
+               accum :: Int -> String -> String\naccum n acc = if n == 0 then acc else accum (n - 1) (acc ++ \"x\")\n\
+               grow :: String -> Int -> String\ngrow s k = if strLen s >= k then s else grow (s ++ s) k\n\
+               pieces :: Int -> List String\npieces n = if n == 0 then Nil else Cons \"ab\" (pieces (n - 1))\n\
+               main :: IO ()\nmain = putStrLn (nested 2 ++ accum 3 \"\" ++ grow \"y\" 4 ++ strConcat (pieces 2))\n";
+    let p = std::env::temp_dir().join(format!("axion_strbuild_{}.axi", std::process::id()));
+    std::fs::write(&p, src).unwrap();
+    let out = axionc().arg(&p).output().unwrap();
+    let _ = std::fs::remove_file(&p);
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(out.status.success(), "{err}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "ababxxxyyyyabab\n");
+    assert_eq!(err.matches("AX0921").count(), 2, "{err}");
+    assert!(
+        err.contains("`nested` builds a String") && err.contains("`accum` builds a String"),
+        "{err}"
+    );
+    assert!(
+        !err.contains("`grow`") && !err.contains("`pieces`"),
+        "{err}"
+    );
+}
+
+#[test]
 fn session_tasks_free_the_heap_values_they_own() {
     // A session task's `String`s (a looping accumulator, a temporary given to a reading call, the
     // last value at task end) used to leak every round. The worker also hands its task over to
@@ -4757,7 +4785,7 @@ fn deep_drop_reclaims_nested_objects() {
         // GENERIC list-transformers (`append`/`reverse`/`concat`) on `List Box`: a
         // var-carrying `%1` "pure-escape" param compiles natively as a generic
         // shell-freer (exempt from the owning-generic exclusion) — no double-free.
-        ("generic_consume_box.axi", "6\n", "13 allocs, 13 frees"),
+        ("generic_consume_box.axi", "6\n", "12 allocs, 12 frees"),
         // Multi-var owning params: `Tree a b %1` with two type vars specialized
         // to `Int` — the spec name uses a combined mangle `sumTree$Int$Int`.
         ("land_owned_multi.axi", "0\n", "3 allocs, 3 frees"),

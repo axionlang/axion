@@ -91,12 +91,17 @@ bindV store sub v t =
   else Right (Cons (v, t) sub)
 
 showType :: List (Int, Node) -> List (Int, Int) -> Int -> String
-showType store sub i =
+showType store sub i = strConcat (typePieces store sub i)
+
+-- the pieces of a type's text, joined once by `showType` (a nested `strAppend` would copy the
+-- inner types' text again at every level)
+typePieces :: List (Int, Node) -> List (Int, Int) -> Int -> List String
+typePieces store sub i =
   let r = resolve store sub i in
   case getNode store r of
-    NInt -> "Int"
-    NVar v -> strAppend "t" (showInt v)
-    NFun a b -> strAppend "(" (strAppend (showType store sub a) (strAppend " -> " (strAppend (showType store sub b) ")")))
+    NInt -> ["Int"]
+    NVar v -> [strAppend "t" (showInt v)]
+    NFun a b -> Cons "(" (typePieces store sub a ++ Cons " -> " (typePieces store sub b ++ [")"]))
 
 -- ===================== inference (algorithm W over Int handles) =====================
 

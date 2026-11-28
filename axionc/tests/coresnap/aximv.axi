@@ -99,6 +99,9 @@
 
 
 
+
+
+
                                                 let _t33 = + fi 1  ; Δ{}
                                                 let _t34 = mod _t33 nf  ; Δ{}
                                                 ret call animAct win ren n idx anim nf fp dp fi ty key md  ; Δ{}
@@ -581,12 +584,6 @@
       drop _t2 : String
       drop _t3 : String
       drop _t4 : String
-      drop _t4 : String
-      drop _t4 : String
-      drop _t5 : String
-      drop _t5 : String
-      drop _t7 : String
-      drop _t7 : String
       drop base : String
       drop base : String
       drop fb : Buffer
@@ -610,10 +607,6 @@
       else
       else
       else
-      let _d1000000 = rtcall axion_strcat "'\\''" _t4  ; Δ{_t4} · makes String
-      let _d1000000 = rtcall axion_strcat rep _t4  ; Δ{_t4} · makes String
-      let _d1000001 = rtcall axion_strcat _t5 _t7  ; Δ{_t5 _t7} · makes String
-      let _d1000001 = rtcall axion_strcat _t5 _t7  ; Δ{_t5 _t7} · makes String
       let _d1000001 = rtcall axion_strcat base ""  ; Δ{base} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
@@ -642,21 +635,21 @@
       let _t2 = call keymapFile 0  ; Δ{} · makes String
       let _t3 = + i 1  ; Δ{}
       let _t3 = + i 1  ; Δ{}
-      let _t3 = + i 2  ; Δ{}
       let _t3 = == n 0  ; Δ{}
+      let _t3 = call dup rep  ; Δ{} · makes String
       let _t3 = mod rot 180  ; Δ{}
       let _t3 = rtcall axion_read_file _t2  ; Δ{_t2} · makes String
       let _t4 = + i 1  ; Δ{}
       let _t4 = + i 1  ; Δ{}
       let _t4 = + i 1  ; Δ{}
       let _t4 = + i 1  ; Δ{}
+      let _t4 = + i 2  ; Δ{_t3}
       let _t4 = + idx 1  ; Δ{}
       let _t4 = - j 1  ; Δ{}
       let _t4 = == _t3 90  ; Δ{}
       let _t4 = == key 46  ; Δ{}
       let _t4 = call keyToken key md  ; Δ{_t3} · makes String
-      let _t4 = call shEsc s _t3 n  ; Δ{} · makes String
-      let _t4 = call spGo cmd rep _t3  ; Δ{} · makes String
+      let _t4 = call shEscParts s _t3 n  ; Δ{} · makes List$String
       let _t4 = rtcall axion_buf_ptr_n db 4  ; Δ{db}
       let _t5 = * acc 10  ; Δ{}
       let _t5 = * fi 4  ; Δ{db}
@@ -664,12 +657,11 @@
       let _t5 = + i 1  ; Δ{}
       let _t5 = + idx 1  ; Δ{}
       let _t5 = call hasPrefix "!" cact  ; Δ{cact}
+      let _t5 = call spGoParts cmd rep _t4  ; Δ{_t3} · makes List$String
       let _t5 = mod _t4 n  ; Δ{}
       let _t5 = mod rot 180  ; Δ{}
-      let _t5 = rtcall axion_substr i 1 cmd  ; Δ{} · makes String
       let _t5 = rtcall axion_substr i 1 s  ; Δ{} · makes String
       let _t6 = + dp _t5  ; Δ{db}
-      let _t6 = + i 1  ; Δ{_t5}
       let _t6 = + i 1  ; Δ{_t5}
       let _t6 = == _t5 90  ; Δ{}
       let _t6 = ffi IMG_FreeAnimation anim [o]  ; Δ{}
@@ -678,15 +670,17 @@
       let _t6 = rtcall axion_str_at _t5 cmd  ; Δ{}
       let _t6 = rtcall axion_str_at i s  ; Δ{}
       let _t6 = rtcall axion_str_cmp act "prev"  ; Δ{}
+      let _t6 = rtcall axion_substr i 1 cmd  ; Δ{} · makes String
+      let _t7 = + i 1  ; Δ{_t6}
       let _t7 = - _t6 48  ; Δ{}
       let _t7 = == _t6 0  ; Δ{}
       let _t7 = > ew 0  ; Δ{}
-      let _t7 = call shEsc s _t6 n  ; Δ{_t5} · makes String
-      let _t7 = call spGo cmd rep _t6  ; Δ{_t5} · makes String
+      let _t7 = call shEscParts s _t6 n  ; Δ{_t5} · makes List$String
       let _t7 = ffi memcpy _t4 _t6 4  ; Δ{db}
       let _t7 = rtcall axion_str_cmp act "prev"  ; Δ{}
       let _t8 = + _t5 _t7  ; Δ{}
       let _t8 = == _t7 0  ; Δ{}
+      let _t8 = call spGoParts cmd rep _t7  ; Δ{_t6} · makes List$String
       let cact = call lookupAction _t3 _t4  ; Δ{_t3 _t4} · makes String
       let curPct = if _t13 then
       let db = rtcall axion_buf_new 4  ; Δ{} · makes Buffer
@@ -737,10 +731,6 @@
       ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret == _t6 115  ; Δ{}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
-      ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
       ret _t9  ; Δ{}
       ret c  ; Δ{}
@@ -769,6 +759,10 @@
       ret case _t6 of
       ret case _t6 of
       ret case _t7 of
+      ret con Cons "'\\''" _t4  ; Δ{_t4} · moves{_t4} · makes List$String
+      ret con Cons _t3 _t5  ; Δ{_t3 _t5} · moves{_t3 _t5} · makes List$String
+      ret con Cons _t5 _t7  ; Δ{_t5 _t7} · moves{_t5 _t7} · makes List$String
+      ret con Cons _t6 _t8  ; Δ{_t6 _t8} · moves{_t6 _t8} · makes List$String
       ret con Nothing  ; Δ{} · makes Maybe$Int
       ret d  ; Δ{}
       ret i  ; Δ{}
@@ -957,8 +951,6 @@
     ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
-    ret ""  ; Δ{}
-    ret ""  ; Δ{}
     ret "<Right>"  ; Δ{}
     ret - 0 1  ; Δ{}
     ret 0  ; Δ{b}
@@ -1013,6 +1005,8 @@
     ret case _t8 of
     ret case _t8 of
     ret con Just acc  ; Δ{} · makes Maybe$Int
+    ret con Nil  ; Δ{} · makes List$String
+    ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret con Nothing  ; Δ{} · makes Maybe$Int
     ret curPct  ; Δ{}
@@ -1240,6 +1234,8 @@
   drop _t0 : List$String
   drop _t0 : List$String
   drop _t0 : List$String
+  drop _t0 : List$String
+  drop _t0 : List$String
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
@@ -1359,9 +1355,11 @@
   let _d1000000 = call laGo _t0 k  ; Δ{_t0} · makes String
   let _d1000000 = call length _t0  ; Δ{_t0}
   let _d1000000 = call lines _t1  ; Δ{_t1} · makes List$String
-  let _d1000000 = call maybe d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call nthLine _t0 idx  ; Δ{_t0} · makes String
   let _d1000000 = call runNamed win ren n idx tex tw th z px py rot curPct _t0  ; Δ{_t0}
+  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
+  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
   let _d1000000 = rtcall axion_strcat "'" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "f=" _t4  ; Δ{_t4} · makes String
   let _d1000000 = rtcall axion_strcat _t0 "/.cache/aximv/filelist"  ; Δ{_t0} · makes String
@@ -1421,7 +1419,9 @@
   let _t0 = call keymapFile 0  ; Δ{} · makes String
   let _t0 = call lines km  ; Δ{} · makes List$String
   let _t0 = call lines km  ; Δ{} · makes List$String
+  let _t0 = call shEscParts s i n  ; Δ{} · makes List$String
   let _t0 = call shQuote path  ; Δ{} · makes String
+  let _t0 = call spGoParts cmd rep i  ; Δ{} · makes List$String
   let _t0 = call toLower p  ; Δ{} · makes String
   let _t0 = call trimStart s 0  ; Δ{}
   let _t0 = closure lam$0  ; Δ{} · makes Closure
@@ -1562,7 +1562,7 @@
   let _t4 = rtcall axion_strcat "v=$(printf '%s\\n' \"$line\" | sed -n 's/.*value[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); " "[ -n \"$o\" ] && printf '\\001%s\\t%s\\n' \"$o\" \"$v\" >> \"$km\" ;; esac; done; true"  ; Δ{_t1 _t3} · makes String
   let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _t5 = - oh dh  ; Δ{}
-  let _t5 = call fromMaybe dflt _t4  ; Δ{_t4} · moves{_t4}
+  let _t5 = call fromMaybe$Int dflt _t4  ; Δ{_t4} · moves{_t4}
   let _t5 = call imax _t0 _t4  ; Δ{}
   let _t5 = call optionInt "pan_step" 1 1 50  ; Δ{}
   let _t5 = rtcall axion_poke_u32 axsb 12 h  ; Δ{axsb}
@@ -1618,6 +1618,8 @@
   ret > _t0 0  ; Δ{}
   ret > _t1 0  ; Δ{}
   ret > _t1 0  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -1710,6 +1712,7 @@
   ret rtcall axion_peek_u32 axsr 12  ; Δ{}
   ret rtcall axion_peek_u32 axsr 4  ; Δ{}
   ret rtcall axion_peek_u32 axsr 8  ; Δ{}
+  ret rtcall axion_str_join "" xs  ; Δ{} · makes String
   ret rtcall axion_substr 0 _t0 s  ; Δ{} · makes String
   ret rtcall axion_substr _t0 _t4 s  ; Δ{} · makes String
   ret x  ; Δ{}
@@ -1742,7 +1745,7 @@ envOr name dflt  =
 findByBase xs b i  =
 findChar c s i n  =
 frame win ren n idx tex tw th z px py rot acc  =
-fromMaybe d m  =
+fromMaybe$Int d m  =
 h axsr  =
 hasPrefix p s  =
 hasSuffix q s  =
@@ -1775,7 +1778,7 @@ linesFrom s i n  =
 lookupAction km k  =
 lowerChar c  =
 main  =
-maybe d f m  =
+maybe$Int d f m  =
 mk__SDL_Rect x y w h  =
 nthLine xs i  =
 onKey win ren n idx tex tw th z px py rot curPct key md  =
@@ -1793,12 +1796,15 @@ runConfigCmd win ren n idx tex act  =
 runNamed win ren n idx tex tw th z px py rot curPct act  =
 seqStarts b acc  =
 shEsc s i n  =
+shEscParts s i n  =
 shQuote s  =
 shiftGlyph key  =
 shiftHeld md  =
 spGo cmd rep i  =
+spGoParts cmd rep i  =
 startIndex seed  =
 staticTry win ren n idx z px py rot tries  =
+strConcat xs  =
 substPct cmd rep  =
 tabIdx s  =
 tabScan s i  =

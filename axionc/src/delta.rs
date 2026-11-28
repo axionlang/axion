@@ -2464,7 +2464,7 @@ mod tests {
     #[test]
     fn annotated_dump_locks_format() {
         // a program that REACHES the `reverse` kernel (DCE keeps only what's used,
-        // and it monomorphizes to `reverse$Int` here) — a body rich in the move/Δ
+        // and it monomorphizes to `reverse$Int`/`reverseOnto$Int` here) — a body rich in the move/Δ
         // annotations whose PLACEMENT this test locks. The oracle sorts lines, so it
         // cannot see an annotation on the wrong line; this asserts the invariant
         // directly: annotations ride `let`/`ret` value lines, never `drop`s or headers.
@@ -2476,7 +2476,7 @@ mod tests {
         assert!(d1.contains("· moves{"), "got:\n{d1}");
         assert!(d1.contains("· makes List"), "got:\n{d1}");
         assert!(
-            d1.contains("call reverse$Int ys") && d1.contains("con Cons y"),
+            d1.contains("call reverseOnto$Int ys") && d1.contains("con Cons y acc"),
             "got:\n{d1}"
         );
         // …and they land ONLY on value lines: never on a `drop` or a header (`… =`),

@@ -39,11 +39,13 @@
 shQuote :: String -> String
 shQuote s = strAppend "'" (strAppend (shEsc s 0 (strLen s)) "'")
 shEsc :: String -> Int -> Int -> String
-shEsc s i n =
-  if i >= n then ""
-  else (if charAt i s == '\''
-        then "'\\''" ++ shEsc s (i + 1) n
-        else substr i 1 s ++ shEsc s (i + 1) n)
+shEsc s i n = strConcat (shEscParts s i n)
+-- the pieces, joined once by `shEsc` (growing a String with `++` copies it at every step)
+shEscParts :: String -> Int -> Int -> List String
+shEscParts s i n =
+  if i >= n then Nil
+  else (if charAt i s == '\'' then Cons "'\\''" (shEscParts s (i + 1) n)
+        else Cons (substr i 1 s) (shEscParts s (i + 1) n))
 
 -- Path join: avoid a double slash after a trailing "/".
 (</>) :: String -> String -> String
@@ -215,13 +217,16 @@ viewStart sel total mx =
 -- `row` is the entry index of win's head (= start), used only for the cursor-highlight (`row == sel`).
 -- No skip-walk over the whole list — O(window). `lsc` = $LS_COLORS, read once per frame and threaded in.
 drawRows :: String -> String -> List String -> List String -> Int -> Int -> String -> String -> Int -> Bool -> String
-drawRows lsc icfg win tys row sel marked cwd listW prev = case win of
-  Nil -> ""
+drawRows lsc icfg win tys row sel marked cwd listW prev = strConcat (drawRowsParts lsc icfg win tys row sel marked cwd listW prev)
+-- the pieces, joined once by `drawRows` (growing a String with `++` copies it at every step)
+drawRowsParts :: String -> String -> List String -> List String -> Int -> Int -> String -> String -> Int -> Bool -> List String
+drawRowsParts lsc icfg win tys row sel marked cwd listW prev = case win of
+  Nil -> Nil
   Cons y ys -> case tys of
-    Nil -> strAppend (rowFor lsc icfg y (fallbackTy y) row sel marked cwd listW prev)
-                      (drawRows lsc icfg ys Nil (row + 1) sel marked cwd listW prev)
-    Cons ty tyss -> strAppend (rowFor lsc icfg y ty row sel marked cwd listW prev)
-                      (drawRows lsc icfg ys tyss (row + 1) sel marked cwd listW prev)
+    Nil -> Cons (rowFor lsc icfg y (fallbackTy y) row sel marked cwd listW prev)
+                      (drawRowsParts lsc icfg ys Nil (row + 1) sel marked cwd listW prev)
+    Cons ty tyss -> Cons (rowFor lsc icfg y ty row sel marked cwd listW prev)
+                      (drawRowsParts lsc icfg ys tyss (row + 1) sel marked cwd listW prev)
 -- When the background type classifier hasn't landed yet (no cached types), colour by what the listing
 -- already tells us for free: a trailing `/` (from `ls -p`) ⇒ a directory, everything else a plain file.
 fallbackTy :: String -> String
@@ -241,12 +246,14 @@ clip s w = if strLen s > w then substr 0 w s else dup s
 clipAnsi :: String -> Int -> String
 clipAnsi s w = clipGo s 0 (strLen s) 0 w
 clipGo :: String -> Int -> Int -> Int -> Int -> String
-clipGo s i n vis w =
-  if i >= n then ""
+clipGo s i n vis w = strConcat (clipGoParts s i n vis w)
+clipGoParts :: String -> Int -> Int -> Int -> Int -> List String
+clipGoParts s i n vis w =
+  if i >= n then Nil
   else if charAt i s == '\e'
-  then let j = escEnd s (i + 1) n in strAppend (substr i (j - i) s) (clipGo s j n vis w)
-  else if vis >= w then clipGo s (i + 1) n vis w
-  else strAppend (substr i 1 s) (clipGo s (i + 1) n (vis + 1) w)
+  then let j = escEnd s (i + 1) n in Cons (substr i (j - i) s) (clipGoParts s j n vis w)
+  else if vis >= w then clipGoParts s (i + 1) n vis w
+  else Cons (substr i 1 s) (clipGoParts s (i + 1) n (vis + 1) w)
 -- Index just past an ANSI escape that starts at ESC: a CSI (ESC[) runs to a final byte @..~ (64..126);
 -- any other escape consumes one following byte.
 escEnd :: String -> Int -> Int -> Int
@@ -461,9 +468,11 @@ rowFor lsc icfg raw ty i sel marked cwd listW prev =
 drawSep :: Int -> Int -> String
 drawSep col mx = sepGo col 1 mx
 sepGo :: Int -> Int -> Int -> String
-sepGo col r mx =
-  if r > mx then ""
-  else csi (showInt r ++ ";" ++ showInt col ++ "H") ++ paint "90" "│" ++ sepGo col (r + 1) mx
+sepGo col r mx = strConcat (sepGoParts col r mx)
+sepGoParts :: Int -> Int -> Int -> List String
+sepGoParts col r mx =
+  if r > mx then Nil
+  else Cons (csi (showInt r ++ ";" ++ showInt col ++ "H") ++ paint "90" "│") (sepGoParts col (r + 1) mx)
 
 -- Bottom status bar: (pos/total), permissions, size+mtime, [n] selected, symlink, tabs, cwd — pinned to
 -- the row above the prompt. Coloured with a Tokyo Night palette matching the user's yazi [status] theme
@@ -526,9 +535,11 @@ stPermsC info = let p = infoPerms info in if strLen p == 0 then "" else strAppen
 -- Colour each char of `p`: index 0 = type (green), r = read (yellow), w = write (red), x/s/t = exec
 -- (purple), everything else ('-', SELinux '.'/'+') = sep (blue). `p` is borrowed, then moved into the tail.
 permGo :: String -> Int -> String
-permGo p i =
-  if i >= strLen p then ""
-  else strAppend (paint (permSgr i (charAt i p)) (substr i 1 p)) (permGo p (i + 1))
+permGo p i = strConcat (permGoParts p i)
+permGoParts :: String -> Int -> List String
+permGoParts p i =
+  if i >= strLen p then Nil
+  else Cons (paint (permSgr i (charAt i p)) (substr i 1 p)) (permGoParts p (i + 1))
 permSgr :: Int -> Int -> String
 permSgr i c =
   if i == 0 then stPermType
@@ -678,9 +689,11 @@ tabBarPick ps ai = case ps of
     Nil -> ""
     Cons q qs -> tabBarGo (Cons p (Cons q qs)) ai 0
 tabBarGo :: List String -> Int -> Int -> String
-tabBarGo xs ai k = case xs of
-  Nil -> ""
-  Cons p ps -> strAppend (tabSegOne (k == ai) (k + 1) (pathBase p)) (tabBarGo ps ai (k + 1))
+tabBarGo xs ai k = strConcat (tabBarGoParts xs ai k)
+tabBarGoParts :: List String -> Int -> Int -> List String
+tabBarGoParts xs ai k = case xs of
+  Nil -> Nil
+  Cons p ps -> Cons (tabSegOne (k == ai) (k + 1) (pathBase p)) (tabBarGoParts ps ai (k + 1))
 tabSegOne :: Bool -> Int -> String -> String
 tabSegOne active num base =
   let label = strAppend (showInt num) (strAppend ":" base) in
@@ -710,24 +723,28 @@ pixHeader label path mime px pw ph =
 -- Position each line at (r, px) and clip it to pw cells, up to row maxRow; rows beyond it are
 -- consumed but not drawn (so the whole list is reclaimed — cf. drawRows' skip branch).
 drawLines :: List String -> Int -> Int -> Int -> Int -> String
-drawLines xs r px pw maxRow = case xs of
-  Nil -> ""
+drawLines xs r px pw maxRow = strConcat (drawLinesParts xs r px pw maxRow)
+drawLinesParts :: List String -> Int -> Int -> Int -> Int -> List String
+drawLinesParts xs r px pw maxRow = case xs of
+  Nil -> Nil
   Cons y ys ->
-    if r > maxRow then drawLines ys (r + 1) px pw maxRow
-    else strAppend
+    if r > maxRow then drawLinesParts ys (r + 1) px pw maxRow
+    else Cons
            (strAppend (csi (strAppend (showInt r) (strAppend ";" (strAppend (showInt px) "H")))) (clip y pw))
-           (drawLines ys (r + 1) px pw maxRow)
+           (drawLinesParts ys (r + 1) px pw maxRow)
 -- Like drawLines but ANSI-aware (clipAnsi) + a trailing reset per line so a cut highlighted line
 -- can't bleed color into the separator / list. For the syntax-highlighted code preview only.
 drawLinesAnsi :: List String -> Int -> Int -> Int -> Int -> String
-drawLinesAnsi xs r px pw maxRow = case xs of
-  Nil -> ""
+drawLinesAnsi xs r px pw maxRow = strConcat (drawLinesAnsiParts xs r px pw maxRow)
+drawLinesAnsiParts :: List String -> Int -> Int -> Int -> Int -> List String
+drawLinesAnsiParts xs r px pw maxRow = case xs of
+  Nil -> Nil
   Cons y ys ->
-    if r > maxRow then drawLinesAnsi ys (r + 1) px pw maxRow
-    else strAppend
+    if r > maxRow then drawLinesAnsiParts ys (r + 1) px pw maxRow
+    else Cons
            (strAppend (csi (strAppend (showInt r) (strAppend ";" (strAppend (showInt px) "H"))))
              (strAppend (clipAnsi y pw) (csi "0m")))
-           (drawLinesAnsi ys (r + 1) px pw maxRow)
+           (drawLinesAnsiParts ys (r + 1) px pw maxRow)
 
 -- Does the mime name an archive libarchive/tar/unzip can list? (substring match — "zip" also
 -- catches gzip/bzip2, all of which the listing command handles.)
@@ -759,14 +776,16 @@ dirPreview path px pw ph poff hidden =
 -- `xs` = `<code><name>` entries (dirs-first, name-sorted). `skip` consumes `poff` leading rows; then up to
 -- `maxRow` rows are drawn. `lsc`/`icfg` are borrowed each step; a `csi "m"` reset follows every row.
 dirPrevGo :: String -> String -> List String -> Int -> Int -> Int -> Int -> Int -> String
-dirPrevGo lsc icfg xs r px pw skip maxRow = case xs of
-  Nil -> ""
+dirPrevGo lsc icfg xs r px pw skip maxRow = strConcat (dirPrevGoParts lsc icfg xs r px pw skip maxRow)
+dirPrevGoParts :: String -> String -> List String -> Int -> Int -> Int -> Int -> Int -> List String
+dirPrevGoParts lsc icfg xs r px pw skip maxRow = case xs of
+  Nil -> Nil
   Cons ln lns ->
-    if skip > 0 then dirPrevGo lsc icfg lns r px pw (skip - 1) maxRow
-    else if r > maxRow then ""
-    else strAppend (csi (strAppend (showInt r) (strAppend ";" (strAppend (showInt px) "H"))))
-           (strAppend (dirPrevRow lsc icfg pw ln)
-             (strAppend (csi "m") (dirPrevGo lsc icfg lns (r + 1) px pw 0 maxRow)))
+    if skip > 0 then dirPrevGoParts lsc icfg lns r px pw (skip - 1) maxRow
+    else if r > maxRow then Nil
+    else Cons (csi (strAppend (showInt r) (strAppend ";" (strAppend (showInt px) "H"))))
+           (Cons (dirPrevRow lsc icfg pw ln)
+             (Cons (csi "m") (dirPrevGoParts lsc icfg lns (r + 1) px pw 0 maxRow)))
 -- One preview row: the name coloured by type/extension (`entryColor`), prefixed with the type glyph when
 -- icons are on (`entryIcon`) — the glyph kept OUT of the byte-based `clip` (1 display column, like
 -- `rowCell`), so the name is sized to `pw - 2` to leave room for `[glyph][space]`.
@@ -954,11 +973,11 @@ previewPix path cols rows mime =
 -- prefetch's `for src in …`. Tail-recurses with an accumulator and reuses selPathOf, so a warmed
 -- md5(src) is byte-identical to what the foreground render later reads (→ cache hit, not a decode).
 windowPaths :: String -> String -> Int -> Int -> String
-windowPaths cwd raw lo hi = windowGo cwd raw lo hi ""
-windowGo :: String -> String -> Int -> Int -> String -> String
-windowGo cwd raw i hi acc =
-  if i > hi then acc
-  else windowGo cwd raw (i + 1) hi (strAppend acc (strAppend (shQuote (selPathOf cwd raw i)) " "))
+windowPaths cwd raw lo hi = strConcat (windowGo cwd raw lo hi)
+windowGo :: String -> String -> Int -> Int -> List String
+windowGo cwd raw i hi =
+  if i > hi then Nil
+  else Cons (shQuote (selPathOf cwd raw i)) (Cons " " (windowGo cwd raw (i + 1) hi))
 -- The window [sel-2 .. sel+4] clamped to the listing (always includes sel, so the list is never
 -- empty; the already-cached sel is a free `[ -f "$k" ]` skip).
 winPaths :: String -> Int -> String -> String
@@ -1455,10 +1474,12 @@ substPct cmd rep = spGo cmd rep 0
 isPctS :: String -> Int -> Bool
 isPctS cmd i = (i + 1 < strLen cmd) && (charAt i cmd == '%') && (charAt (i + 1) cmd == 's')
 spGo :: String -> String -> Int -> String
-spGo cmd rep i =
-  if i >= strLen cmd then ""
-  else if isPctS cmd i then strAppend rep (spGo cmd rep (i + 2))
-  else strAppend (substr i 1 cmd) (spGo cmd rep (i + 1))
+spGo cmd rep i = strConcat (spGoParts cmd rep i)
+spGoParts :: String -> String -> Int -> List String
+spGoParts cmd rep i =
+  if i >= strLen cmd then Nil
+  else if isPctS cmd i then Cons (dup rep) (spGoParts cmd rep (i + 2))
+  else Cons (substr i 1 cmd) (spGoParts cmd rep (i + 1))
 
 ------------------------------------------------------------------- the event loop + dispatch
 
@@ -1781,9 +1802,11 @@ allPaths cwd hidden = joinPaths cwd (entriesRaw cwd hidden)
 allPathsOf :: String -> String -> String
 allPathsOf cwd raw = joinPaths cwd (lines raw)
 joinPaths :: String -> List String -> String
-joinPaths cwd xs = case xs of
-  Nil -> ""
-  Cons y ys -> strAppend (strAppend (cwd </> stripSlash y) "\n") (joinPaths cwd ys)
+joinPaths cwd xs = strConcat (joinPathsParts cwd xs)
+joinPathsParts :: String -> List String -> List String
+joinPathsParts cwd xs = case xs of
+  Nil -> Nil
+  Cons y ys -> Cons (strAppend (cwd </> stripSlash y) "\n") (joinPathsParts cwd ys)
 
 ------------------------------------------------------------------- operations
 
@@ -2170,9 +2193,11 @@ restoreCmd d =
 quoteLines :: String -> String
 quoteLines m = qlGo (filter nonEmpty (lines m))
 qlGo :: List String -> String
-qlGo xs = case xs of
-  Nil -> ""
-  Cons y ys -> strAppend (shQuote y) (strAppend " " (qlGo ys))
+qlGo xs = strConcat (qlGoParts xs)
+qlGoParts :: List String -> List String
+qlGoParts xs = case xs of
+  Nil -> Nil
+  Cons y ys -> Cons (shQuote y) (Cons " " (qlGoParts ys))
 
 -- `R` bulk-rename: write marked basenames to a temp, open $EDITOR, read back, rename each changed.
 doBulk :: String -> Int -> String -> String -> Int -> Int -> IO ()
@@ -2196,9 +2221,11 @@ bulkRun cwd marked tmp = do
 baseNames :: String -> String
 baseNames m = bnGo (filter nonEmpty (lines m))
 bnGo :: List String -> String
-bnGo xs = case xs of
-  Nil -> ""
-  Cons y ys -> strAppend (baseName y) (strAppend "\n" (bnGo ys))
+bnGo xs = strConcat (bnGoParts xs)
+bnGoParts :: List String -> List String
+bnGoParts xs = case xs of
+  Nil -> Nil
+  Cons y ys -> Cons (baseName y) (Cons "\n" (bnGoParts ys))
 -- rename olds[i] → cwd/news[i] for each pair where they differ; returns the count of FAILED
 -- renames (a non-zero renameFile exit) so doBulk can report partial failure.
 bulkApply :: List String -> List String -> String -> Int
@@ -2305,10 +2332,12 @@ enqueueItems new old = if strLen old > 4096 then dup old else strAppend new (str
 tabToNl :: String -> String
 tabToNl s = t2n s 0
 t2n :: String -> Int -> String
-t2n s i =
-  if i >= strLen s then ""
-  else if charAt i s == '\t' then strAppend "\n" (t2n s (i + 1))
-  else strAppend (substr i 1 s) (t2n s (i + 1))
+t2n s i = strConcat (t2nParts s i)
+t2nParts :: String -> Int -> List String
+t2nParts s i =
+  if i >= strLen s then Nil
+  else if charAt i s == '\t' then Cons "\n" (t2nParts s (i + 1))
+  else Cons (substr i 1 s) (t2nParts s (i + 1))
 
 -- `?` help: clear the screen, list the key bindings, wait for any key, redraw. Kept in-app (no
 -- $EDITOR/pager) so it works everywhere; imgClearSeq wipes any kitty image under it first.

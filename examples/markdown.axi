@@ -54,19 +54,21 @@ min a b = if a < b then a else b
 
 -- tabs → spaces to the next multiple of 4 (only leading tabs matter to the block structure)
 expandTabs :: String -> String
-expandTabs s = expandGo s 0 0 ""
+expandTabs s = strConcat (reverse (expandGo s 0 0 Nil))
 
-expandGo :: String -> Int -> Int -> String -> String
+-- (the pieces of the result, last first: the string helpers below collect pieces in a list and
+-- join them once, since growing a String with `++` copies it at every step)
+expandGo :: String -> Int -> Int -> List String -> List String
 expandGo s i col acc =
   let c = charAt i s in
   if c == -1 then acc
   else if c == 9 then
     let w = 4 - (col - (col / 4) * 4) in
-    expandGo s (i + 1) (col + w) (acc ++ spaces w)
-  else expandGo s (i + 1) (col + 1) (acc ++ chr c)
+    expandGo s (i + 1) (col + w) (Cons (spaces w) acc)
+  else expandGo s (i + 1) (col + 1) (Cons (chr c) acc)
 
 spaces :: Int -> String
-spaces n = if n <= 0 then "" else " " ++ spaces (n - 1)
+spaces n = rep 32 n
 
 -- strip trailing spaces and tabs
 rtrim :: String -> String
@@ -80,18 +82,17 @@ strip s = rtrim (from (indentFrom s 0) s)
 
 -- `n` copies of the character `c`
 rep :: Int -> Int -> String
-rep c n = if n <= 0 then "" else chr c ++ rep c (n - 1)
+rep c n = strConcat (repList c n)
+
+repList :: Int -> Int -> List String
+repList c n = if n <= 0 then Nil else Cons (chr c) (repList c (n - 1))
 
 -- length of the run of character `c` starting at `i`
 runLen :: String -> Int -> Int -> Int
 runLen s i c = if charAt i s == c then 1 + runLen s (i + 1) c else 0
 
 joinLines :: List String -> String
-joinLines ls = case ls of
-  Nil -> ""
-  Cons l rest -> case rest of
-    Nil -> l
-    Cons _ _ -> l ++ "\n" ++ joinLines rest
+joinLines ls = strJoin "\n" ls
 
 -- ─── HTML escaping ───
 
@@ -104,12 +105,12 @@ escChar c =
   else chr c
 
 escape :: String -> String
-escape s = escFrom s 0 ""
+escape s = strConcat (reverse (escFrom s 0 Nil))
 
-escFrom :: String -> Int -> String -> String
+escFrom :: String -> Int -> List String -> List String
 escFrom s i acc =
   let c = charAt i s in
-  if c == -1 then acc else escFrom s (i + 1) (acc ++ escChar c)
+  if c == -1 then acc else escFrom s (i + 1) (Cons (escChar c) acc)
 
 hexDigit :: Int -> String
 hexDigit d = if d < 10 then chr (48 + d) else chr (55 + d)
@@ -121,26 +122,26 @@ urlSafe c = isAlnum c || c == '-' || c == '_' || c == '.' || c == '!' || c == '~
   || c == '@' || c == '=' || c == '+' || c == '$' || c == ',' || c == '%' || c == '#'
 
 escUrl :: String -> String
-escUrl s = escUrlFrom s 0 ""
+escUrl s = strConcat (reverse (escUrlFrom s 0 Nil))
 
-escUrlFrom :: String -> Int -> String -> String
+escUrlFrom :: String -> Int -> List String -> List String
 escUrlFrom s i acc =
   let c = charAt i s in
   if c == -1 then acc
-  else if c == '&' then escUrlFrom s (i + 1) (acc ++ "&amp;")
-  else if urlSafe c then escUrlFrom s (i + 1) (acc ++ chr c)
-  else escUrlFrom s (i + 1) (acc ++ "%" ++ hexDigit (c / 16) ++ hexDigit (c - (c / 16) * 16))
+  else if c == '&' then escUrlFrom s (i + 1) (Cons "&amp;" acc)
+  else if urlSafe c then escUrlFrom s (i + 1) (Cons (chr c) acc)
+  else escUrlFrom s (i + 1) (Cons ("%" ++ hexDigit (c / 16) ++ hexDigit (c - (c / 16) * 16)) acc)
 
 -- backslash escapes removed (link destinations and titles)
 unescape :: String -> String
-unescape s = unescFrom s 0 ""
+unescape s = strConcat (reverse (unescFrom s 0 Nil))
 
-unescFrom :: String -> Int -> String -> String
+unescFrom :: String -> Int -> List String -> List String
 unescFrom s i acc =
   let c = charAt i s in
   if c == -1 then acc
-  else if c == 92 && isPunct (charAt (i + 1) s) then unescFrom s (i + 2) (acc ++ chr (charAt (i + 1) s))
-  else unescFrom s (i + 1) (acc ++ chr c)
+  else if c == 92 && isPunct (charAt (i + 1) s) then unescFrom s (i + 2) (Cons (chr (charAt (i + 1) s)) acc)
+  else unescFrom s (i + 1) (Cons (chr c) acc)
 
 -- ─── block structure ───
 
@@ -307,9 +308,7 @@ codeLines ls = case ls of
 
 -- the code text: every line followed by a newline
 codeText :: List String -> String
-codeText ls = case ls of
-  Nil -> ""
-  Cons l rest -> l ++ "\n" ++ codeText rest
+codeText ls = unlines ls
 
 -- the trailing blank lines are not part of the block: they go back to the parser
 splitTrail :: List String -> Split
@@ -640,14 +639,14 @@ closingTicks s i n =
 -- newlines become spaces; one leading and trailing space are stripped when both are there
 codeNorm :: String -> String
 codeNorm raw =
-  let s = nlToSpace raw 0 "" in
+  let s = strConcat (reverse (nlToSpace raw 0 Nil)) in
   let n = strLen s in
   if n >= 2 && charAt 0 s == 32 && charAt (n - 1) s == 32 && not (isBlank s) then substr 1 (n - 2) s else s
 
-nlToSpace :: String -> Int -> String -> String
+nlToSpace :: String -> Int -> List String -> List String
 nlToSpace s i acc =
   let c = charAt i s in
-  if c == -1 then acc else nlToSpace s (i + 1) (acc ++ (if c == 10 then " " else chr c))
+  if c == -1 then acc else nlToSpace s (i + 1) (Cons (if c == 10 then " " else chr c) acc)
 
 -- a run of `*` or `_`, classified by what surrounds it (left/right flanking)
 delim :: List Ref -> String -> Int -> Int -> Int -> List Tok
@@ -819,16 +818,16 @@ linkHtml refs img text dest title =
 
 -- an image's alt text is the plain text of its description
 stripTags :: String -> String
-stripTags s = stripGo s 0 False ""
+stripTags s = strConcat (reverse (stripGo s 0 False Nil))
 
-stripGo :: String -> Int -> Bool -> String -> String
+stripGo :: String -> Int -> Bool -> List String -> List String
 stripGo s i inTag acc =
   let c = charAt i s in
   if c == -1 then acc
   else if c == '<' then stripGo s (i + 1) True acc
   else if c == '>' && inTag then stripGo s (i + 1) False acc
   else if inTag then stripGo s (i + 1) True acc
-  else stripGo s (i + 1) False (acc ++ chr c)
+  else stripGo s (i + 1) False (Cons (chr c) acc)
 
 -- ─── emphasis ───
 
@@ -884,9 +883,12 @@ matchAt m cn cOpen cClose corig rest = case m of
     append (reverse outer) withOpen
 
 renderToks :: List Tok -> String
-renderToks ts = case ts of
-  Nil -> ""
-  Cons t rest -> tokHtml t ++ renderToks rest
+renderToks ts = strConcat (tokPieces ts)
+
+tokPieces :: List Tok -> List String
+tokPieces ts = case ts of
+  Nil -> Nil
+  Cons t rest -> Cons (tokHtml t) (tokPieces rest)
 
 tokHtml :: Tok -> String
 tokHtml t = case t of
