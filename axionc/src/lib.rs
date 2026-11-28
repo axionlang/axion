@@ -1862,7 +1862,7 @@ pub fn prepare_for_check_with(
     // A reused argument of a prelude function that takes ownership (`reverse xs`, then `xs`
     // again) is given a copy (`copyreuse`): before consume inference, so the enclosing function
     // only reads that variable.
-    copyreuse::copy_reused_prelude_args(&mut module, prelude_consumed_params());
+    let param_copies = copyreuse::copy_reused_prelude_args(&mut module, prelude_consumed_params());
     // A binder shadowing a parameter that a `where`-local captures gets a fresh name (the
     // lowering passes captures by name). Before `let` lifting: the functions it lifts take
     // their captures as parameters of the same name, which hold the captured value.
@@ -1889,6 +1889,8 @@ pub fn prepare_for_check_with(
         .filter_map(|f| Some((f.name.clone(), f.sig.as_ref()?.param_mults())))
         .collect();
     let mut consume_exempt = infer_consumed_ownership(&mut module);
+    // a parameter owned anyway keeps no copy of its last use (`copyreuse`)
+    copyreuse::unwrap_owned_param_copies(&mut module, &param_copies);
     // Higher-order specialization: clone each HOF per its statically-known top-level-function
     // closure argument (`foldr addI` → `foldr$$addI`), so the dynamic `callclo` becomes a
     // direct call and the existing per-callee ownership analysis computes the correct

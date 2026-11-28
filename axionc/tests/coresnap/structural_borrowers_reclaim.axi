@@ -10,6 +10,7 @@
 
 
 
+
               drop _t24 : List$String
               drop _t26 : String
               let _d1000000 = putStrLn _t26  ; Δ{_t26}
@@ -52,11 +53,12 @@
         ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y}
         ret con Cons y ys  ; Δ{y ys} · moves{y ys}
         ret con Nil  ; Δ{}
-      drop _t0
-      drop _t0
-      drop _t0
-      drop _t0
+      drop _t1
+      drop _t1
+      drop _t1
+      drop _t1
       drop _t10 : String
+      drop _t9 : List$String
       drop xs
       drop xs
       drop xs
@@ -79,7 +81,7 @@
       let _t0 = < n 1  ; Δ{y ys}
       let _t0 = < n 1  ; Δ{y ys}
       let _t0 = call length ys  ; Δ{}
-      let _t10 = call lastOf _t9  ; Δ{_t9} · moves{_t9} · makes String
+      let _t10 = call lastOf _t9  ; Δ{_t9} · makes String
       let _t11 = putStrLn _t10  ; Δ{_t10}
       let _t6 = con Nil  ; Δ{} · makes List$String
       let _t7 = con Cons "c" _t6  ; Δ{_t6} · moves{_t6} · makes List$String
@@ -142,8 +144,8 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-  ; Δ{_t0}
-  ; Δ{_t0}
+  ; Δ{_t1}
+  ; Δ{_t1}
   ; Δ{y ys}
   ; Δ{y ys}
   ; Δ{y ys}
@@ -161,29 +163,34 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  drop _t3 : List$String
   drop _t4 : String
   else
   else
   else
+  let $aliascopy0 = call axion_copy_List$String x  ; Δ{} · makes List$String
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
   let _dd5 = if _dd4 then
   let _dd5 = if _dd4 then
   let _dd6 = band _p 1  ; Δ{}
   let _dd7 = if _dd6 then
-  let _t0 = call head$String xs  ; Δ{} · makes Maybe$String
-  let _t0 = call last$String xs  ; Δ{} · makes Maybe$String
+  let _t0 = call copy~$List$String xs  ; Δ{} · makes List$String
+  let _t0 = call copy~$List$String xs  ; Δ{} · makes List$String
   let _t0 = con Nil  ; Δ{} · makes List$String
+  let _t1 = call head$String _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$String
+  let _t1 = call last$String _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$String
   let _t1 = con Cons "c" _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let _t2 = con Cons "b" _t1  ; Δ{_t1} · moves{_t1} · makes List$String
   let _t3 = con Cons "a" _t2  ; Δ{_t2} · moves{_t2} · makes List$String
-  let _t4 = call firstOf _t3  ; Δ{_t3} · moves{_t3} · makes String
+  let _t4 = call firstOf _t3  ; Δ{_t3} · makes String
   let _t5 = putStrLn _t4  ; Δ{_t4}
+  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret case _t0 of
-  ret case _t0 of
+  ret case _t1 of
+  ret case _t1 of
   ret case _t5 of
   ret case xs of
   ret case xs of
@@ -195,6 +202,7 @@ axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$String _p  =
 axion_drop_Maybe$String _p  =
+copy~$List$String x  =
 drop$String n xs  =
 firstOf xs  =
 head$String xs  =

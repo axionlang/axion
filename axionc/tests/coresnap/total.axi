@@ -35,6 +35,7 @@
 
 
 
+
                     ret "different"  ; Δ{}
                     ret "same"  ; Δ{}
                   drop _t49 : Point
@@ -46,6 +47,8 @@
                   let _t52 = if _t51 then
                   ret putStrLn _t52  ; Δ{}
                 _ ->
+              drop _t41 : List$Int
+              drop _t44 : List$Int
               drop _t47 : String
               let _t35 = call skipSpaces "   x" 0  ; Δ{}
               let _t36 = call countA "banana"  ; Δ{}
@@ -54,10 +57,10 @@
               let _t39 = con Cons 3 _t38  ; Δ{_t38} · moves{_t38} · makes List$Int
               let _t40 = con Cons 2 _t39  ; Δ{_t39} · moves{_t39} · makes List$Int
               let _t41 = con Cons 1 _t40  ; Δ{_t40} · moves{_t40} · makes List$Int
-              let _t42 = call viaPrelude _t41  ; Δ{_t41} · moves{_t41}
+              let _t42 = call viaPrelude _t41  ; Δ{_t41}
               let _t43 = + _t37 _t42  ; Δ{}
               let _t44 = con Nil  ; Δ{} · makes List$Int
-              let _t45 = call firstOr 4 _t44  ; Δ{_t44} · moves{_t44}
+              let _t45 = call firstOr 4 _t44  ; Δ{_t44}
               let _t46 = + _t43 _t45  ; Δ{}
               let _t47 = showInt _t46  ; Δ{} · makes String
               let _t48 = putStrLn _t47  ; Δ{_t47}
@@ -94,8 +97,8 @@
         let _t1 = call filter$$hoflam15 ys  ; Δ{y ys} · moves{ys} · makes List$Int
         ret call filter$$hoflam15 ys  ; Δ{y ys} · moves{ys} · makes List$Int
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y} · makes List$Int
-      drop _t0
-      drop _t0
+      drop _t1
+      drop _t1
       drop _t12 : Array
       drop _t20 : Lst
       drop _t22 : Lst
@@ -261,7 +264,7 @@
     ret if _t2 then
     ret if _t4 then
     ret rtcall axion_array_get_nobc a i  ; Δ{}
-  ; Δ{_t0}
+  ; Δ{_t1}
   ; Δ{y ys}
   ; Δ{}
   ; Δ{}
@@ -305,9 +308,9 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t0 : List$Int
   drop _t1 : List$Int
   drop _t10 : String
+  drop _t2 : List$Int
   drop _t3 : Lst
   else
   else
@@ -329,7 +332,8 @@
   else
   else
   else
-  let _d1000000 = call foldl$$hoflam11 0 _t1  ; Δ{_t1}
+  let $aliascopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
+  let _d1000000 = call foldl$$hoflam11 0 _t2  ; Δ{_t2}
   let _dd0 = band _p 1  ; Δ{}
   let _dd1 = if _dd0 then
   let _dd4 = band _p 1  ; Δ{}
@@ -348,16 +352,18 @@
   let _t0 = call >=$Int i 0  ; Δ{}
   let _t0 = call >=$Int i 0  ; Δ{}
   let _t0 = call >=$Int i n  ; Δ{}
-  let _t0 = call filter$$hoflam15 xs  ; Δ{} · makes List$Int
-  let _t0 = call head$Int xs  ; Δ{} · makes Maybe$Int
+  let _t0 = call copy~$List$Int xs  ; Δ{} · makes List$Int
+  let _t0 = call copy~$List$Int xs  ; Δ{} · makes List$Int
   let _t0 = call isEven n  ; Δ{}
   let _t0 = call sumTo 10  ; Δ{}
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t1 = < i _t0  ; Δ{}
-  let _t1 = call map$$hoflam13 _t0  ; Δ{_t0} · makes List$Int
+  let _t1 = call filter$$hoflam15 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
+  let _t1 = call head$Int _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$Int
   let _t1 = con LNil  ; Δ{} · makes Lst
   let _t10 = showInt _t9  ; Δ{} · makes String
   let _t11 = putStrLn _t10  ; Δ{_t10}
+  let _t2 = call map$$hoflam13 _t1  ; Δ{_t1} · makes List$Int
   let _t2 = con LCons 2 _t1  ; Δ{_t1} · moves{_t1} · makes Lst
   let _t2 = if _t0 then
   let _t2 = if _t0 then
@@ -370,6 +376,7 @@
   let _t7 = + _t5 _t6  ; Δ{}
   let _t8 = call countUp 0 3  ; Δ{}
   let _t9 = + _t7 _t8  ; Δ{}
+  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
   ret * x 2  ; Δ{}
   ret + acc x  ; Δ{}
   ret 0  ; Δ{}
@@ -384,7 +391,7 @@
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret call sumTo$go n 0 1  ; Δ{}
-  ret case _t0 of
+  ret case _t1 of
   ret case _t11 of
   ret case l of
   ret case l of
@@ -416,6 +423,7 @@ axion_drop_List$Int _p  =
 axion_drop_Lst _p  =
 axion_drop_Maybe$Int _p  =
 clampGet a i  =
+copy~$List$Int x  =
 countA s  =
 countA$go s i acc  =
 countUp i n  =

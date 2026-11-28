@@ -41,6 +41,8 @@
 
 
 
+
+
                               drop _t40 : Either$Int$Int
                               drop _t50 : List$Int
                               drop _t51 : List$P
@@ -82,23 +84,25 @@
                   let _t38 = putStrLn _t37  ; Δ{_t37}
                   ret case _t38 of
                 _ ->
+              drop _t32 : List$String
               drop _t34 : String
               let _t28 = con Nil  ; Δ{ws} · makes List$String
               let _t29 = con Cons "xy" _t28  ; Δ{_t28 ws} · moves{_t28} · makes List$String
               let _t30 = con Cons "abcd" _t29  ; Δ{_t29 ws} · moves{_t29} · makes List$String
               let _t31 = con Cons "abc" _t30  ; Δ{_t30 ws} · moves{_t30} · makes List$String
               let _t32 = con Cons "a" _t31  ; Δ{_t31 ws} · moves{_t31} · makes List$String
-              let _t33 = call keepBoth$$hoflam15$$hoflam14 _t32  ; Δ{_t32 ws} · moves{_t32}
+              let _t33 = call keepBoth$$hoflam15$$hoflam14 _t32  ; Δ{_t32 ws}
               let _t34 = call show$Int _t33  ; Δ{ws} · makes String
               let _t35 = putStrLn _t34  ; Δ{_t34 ws}
               ret case _t35 of
             _ ->
+          drop _t24 : List$String
           drop _t26 : String
           let _t21 = con Nil  ; Δ{ws} · makes List$String
           let _t22 = con Cons "xyz" _t21  ; Δ{_t21 ws} · moves{_t21} · makes List$String
           let _t23 = con Cons "abcde" _t22  ; Δ{_t22 ws} · moves{_t22} · makes List$String
           let _t24 = con Cons "a" _t23  ; Δ{_t23 ws} · moves{_t23} · makes List$String
-          let _t25 = call keepWith$$hoflam10 _t24  ; Δ{_t24 ws} · moves{_t24}
+          let _t25 = call keepWith$$hoflam10 _t24  ; Δ{_t24 ws}
           let _t26 = call show$Int _t25  ; Δ{ws} · makes String
           let _t27 = putStrLn _t26  ; Δ{_t26 ws}
           ret case _t27 of
@@ -126,6 +130,7 @@
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y} · makes List$String
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y} · makes List$String
       drop _t0 : Integer
+      drop _t17 : List$String
       drop _t19 : String
       drop xs
       drop xs
@@ -180,7 +185,7 @@
       let _t15 = con Cons "abcd" _t14  ; Δ{_t14 ws} · moves{_t14} · makes List$String
       let _t16 = con Cons "abc" _t15  ; Δ{_t15 ws} · moves{_t15} · makes List$String
       let _t17 = con Cons "a" _t16  ; Δ{_t16 ws} · moves{_t16} · makes List$String
-      let _t18 = call keepWith$$hoflamcap0 k _t17  ; Δ{_t17 ws} · moves{_t17}
+      let _t18 = call keepWith$$hoflamcap0 k _t17  ; Δ{_t17 ws}
       let _t19 = call show$Int _t18  ; Δ{ws} · makes String
       let _t2 = call countIf$$big ys  ; Δ{}
       let _t20 = putStrLn _t19  ; Δ{_t19 ws}
@@ -339,12 +344,13 @@
   ; Δ{}
   ; Δ{}
   drop _t0 : Integer
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t1 : List$Integer
   drop _t1 : List$String
+  drop _t1 : List$String
+  drop _t10 : List$Integer
   drop _t11 : Integer
   drop _t12 : String
+  drop _t2 : List$Integer
+  drop _t2 : List$String
   else
   else
   else
@@ -353,10 +359,12 @@
   else
   else
   else
-  let _d1000000 = call foldr$$addI _t0 _t1  ; Δ{_t0 _t1} · moves{_t0} · makes Integer
-  let _d1000000 = call length _t0  ; Δ{_t0}
-  let _d1000000 = call length _t0  ; Δ{_t0}
+  let $aliascopy0 = call axion_copy_List$Integer x  ; Δ{} · makes List$Integer
+  let $aliascopy1 = call axion_copy_List$String x  ; Δ{} · makes List$String
+  let _d1000000 = call foldr$$addI _t0 _t2  ; Δ{_t0 _t2} · moves{_t0} · makes Integer
   let _d1000000 = call length _t1  ; Δ{_t1}
+  let _d1000000 = call length _t1  ; Δ{_t1}
+  let _d1000000 = call length _t2  ; Δ{_t2}
   let _d1000000 = rtcall axion_bignum_gt n _t0  ; Δ{_t0}
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
@@ -373,9 +381,9 @@
   let _t0 = > lo hi  ; Δ{}
   let _t0 = > lo hi  ; Δ{}
   let _t0 = > lo hi  ; Δ{}
-  let _t0 = call filter$$hoflam10 xs  ; Δ{} · makes List$String
-  let _t0 = call filter$$hoflam14 xs  ; Δ{} · makes List$String
-  let _t0 = call filter$$hoflamcap0 _cap0 xs  ; Δ{} · makes List$String
+  let _t0 = call copy~$List$String xs  ; Δ{} · makes List$String
+  let _t0 = call copy~$List$String xs  ; Δ{} · makes List$String
+  let _t0 = call copy~$List$String xs  ; Δ{} · makes List$String
   let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = rtcall axion_bignum_from_i64 0  ; Δ{} · makes Integer
   let _t0 = rtcall axion_bignum_from_i64 2  ; Δ{} · makes Integer
@@ -384,13 +392,17 @@
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t0 = rtcall axion_str_len s  ; Δ{}
-  let _t1 = call filter$$gt2 xs  ; Δ{_t0} · makes List$Integer
-  let _t1 = call filter$$hoflam15 _t0  ; Δ{_t0} · moves{_t0} · makes List$String
+  let _t1 = call copy~$List$Integer xs  ; Δ{_t0} · makes List$Integer
+  let _t1 = call filter$$hoflam10 _t0  ; Δ{_t0} · moves{_t0} · makes List$String
+  let _t1 = call filter$$hoflam14 _t0  ; Δ{_t0} · moves{_t0} · makes List$String
+  let _t1 = call filter$$hoflamcap0 _cap0 _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let _t1 = con Cons "xy" _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let _t10 = con Cons _t4 _t9  ; Δ{_t4 _t9 ws} · moves{_t4 _t9} · makes List$Integer
-  let _t11 = call sumWith$$gt2 _t10  ; Δ{_t10 ws} · moves{_t10} · makes Integer
+  let _t11 = call sumWith$$gt2 _t10  ; Δ{_t10 ws} · makes Integer
   let _t12 = call show$Integer _t11  ; Δ{_t11 ws} · makes String
   let _t13 = putStrLn _t12  ; Δ{_t12 ws}
+  let _t2 = call filter$$gt2 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Integer
+  let _t2 = call filter$$hoflam15 _t1  ; Δ{_t1} · moves{_t1} · makes List$String
   let _t2 = con Cons "abcd" _t1  ; Δ{_t1} · moves{_t1} · makes List$String
   let _t3 = con Cons "abc" _t2  ; Δ{_t2} · moves{_t2} · makes List$String
   let _t4 = rtcall axion_bignum_from_i64 1  ; Δ{ws} · makes Integer
@@ -403,6 +415,8 @@
   let _tag = loadraw _p+0  ; Δ{}
   let k = 2  ; Δ{ws}
   let ws = con Cons "a" _t3  ; Δ{_t3} · moves{_t3} · makes List$String
+  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
   ret + a b  ; Δ{}
   ret + r 1  ; Δ{}
   ret 0  ; Δ{}
@@ -456,6 +470,8 @@ axion_drop_List$Integer _p  =
 axion_drop_List$P _p  =
 axion_drop_List$String _p  =
 big s  =
+copy~$List$Integer x  =
+copy~$List$String x  =
 countIf$$big xs  =
 either$$hoflam20$$hoflam19 e  =
 filter$$gt2 xs  =

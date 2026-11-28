@@ -9,8 +9,9 @@
 -- 2 + 5 + 2 + 0 + 2 - 2 = 9, then 2.
 data T = A Int | B String
 
+-- stores its list in a new cell, so it OWNS it (a prelude call would copy a parameter)
 consume :: List String -> Int
-consume xs = length (reverse xs)
+consume xs = length (Cons "" xs) - 1
 
 pass :: List String -> Int
 pass ls = case ls of

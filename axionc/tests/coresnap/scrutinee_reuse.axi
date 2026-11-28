@@ -10,8 +10,6 @@
 
 
 
-
-
           drop t
           let _t0 = con Cons t acc  ; Δ{rest t} · moves{t} · makes List$T
           ret call keepB _t0 rest  ; Δ{_t0 rest} · moves{_t0 rest} · makes List$T
@@ -20,17 +18,13 @@
         _ ->
         drop ls : List$String
         ret 5  ; Δ{}
-        ret call consume ls  ; Δ{l ls rest} · moves{ls}
+        ret call consume ls  ; Δ{}
       drop _t34 : List$T
       drop _t36 : String
       drop ls
       drop ls
       drop xs
       drop xs
-      drop xs
-      drop xs
-      drop xs
-      drop xs : List$String
       else
       let _d1000000 = putStrLn _t36  ; Δ{_t36}
       let _dd0 = loadraw _p+16  ; Δ{}
@@ -43,13 +37,9 @@
       let _dd2 = loadraw _p+8  ; Δ{}
       let _dd3 = call axion_drop_T _dd2  ; Δ{}
       let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-      let _t0 = call append$String zs ys  ; Δ{z zs} · moves{zs} · makes List$String
       let _t0 = call length ys  ; Δ{}
-      let _t0 = call reverse$String ys  ; Δ{y ys} · moves{ys} · makes List$String
-      let _t0 = rtcall axion_str_len l  ; Δ{l ls rest}
-      let _t1 = > _t0 1  ; Δ{l ls rest}
-      let _t1 = con Nil  ; Δ{_t0 y}
-      let _t2 = con Cons y _t1  ; Δ{_t0 y} · moves{y}
+      let _t0 = rtcall axion_str_len l  ; Δ{}
+      let _t1 = > _t0 1  ; Δ{}
       let _t24 = con Nil  ; Δ{} · makes List$T
       let _t25 = con A 1  ; Δ{_t24} · makes T
       let _t26 = con B "x"  ; Δ{_t24 _t25} · makes T
@@ -75,21 +65,13 @@
       ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
       ret acc  ; Δ{}
-      ret call append$String _t0 _t2  ; Δ{_t0} · moves{_t0} · makes List$String
-      ret call consume ls  ; Δ{l ls rest} · moves{ls}
+      ret call consume ls  ; Δ{}
       ret case t of
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Nil  ; Δ{}
       ret if _t1 then
-      ret ys  ; Δ{}
     Cons l rest ->
     Cons l rest ->
     Cons t rest ->
     Cons y ys ->
-    Cons y ys ->
-    Cons z zs ->
-    Nil ->
-    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -120,9 +102,7 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-  ; Δ{l ls rest}
   ; Δ{rest t}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -142,7 +122,6 @@
   else
   else
   else
-  let _d1000000 = call length _t0  ; Δ{_t0}
   let _dd2 = == _tag 1  ; Δ{}
   let _dd3 = if _dd2 then
   let _dd4 = band _p 1  ; Δ{}
@@ -152,8 +131,9 @@
   let _dd7 = if _dd6 then
   let _dd7 = if _dd6 then
   let _dfree = rtcall axion_free _p  ; Δ{}
-  let _t0 = call reverse$String xs  ; Δ{} · makes List$String
+  let _t0 = con Cons "" xs  ; Δ{} · makes List$String
   let _t0 = con Nil  ; Δ{} · makes List$String
+  let _t1 = call length _t0  ; Δ{_t0}
   let _t1 = con Cons "b" _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let _t10 = con Cons "ab" _t9  ; Δ{_t9} · moves{_t9} · makes List$String
   let _t11 = call passIf _t10  ; Δ{_t10} · moves{_t10}
@@ -178,21 +158,18 @@
   let _t8 = con Nil  ; Δ{} · makes List$String
   let _t9 = con Cons "c" _t8  ; Δ{_t8} · moves{_t8} · makes List$String
   let _tag = loadraw _p+0  ; Δ{}
+  ret - _t1 1  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret _d1000000  ; Δ{}
   ret case _t23 of
   ret case ls of
   ret case ls of
   ret case xs of
   ret case xs of
-  ret case xs of
-  ret case xs of
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
-append$String xs ys  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$String _p  =
@@ -204,5 +181,4 @@ length xs  =
 main  =
 pass ls  =
 passIf ls  =
-reverse$String xs  =
 show$Int x  =

@@ -123,10 +123,13 @@ Pinned by: `tuple_accessors_borrow.axi`
 A variable passed to a prelude function at a position the function owns (`reverse xs`,
 `dropWhile p xs`, `take n xs`, …) is copied for that call when the variable may be used again
 after it: a later occurrence on a path where both run, or an occurrence inside a lambda or a
-local function. The call then owns the copy and the variable stays the caller's. When the call is
-the variable's last use, the value moves and nothing is copied. Natively, a copy whose callee
-(once specialized) only reads it is removed again. Calls to the program's own functions are
-not rewritten (R5, R6 apply).
+local function. The call then owns the copy and the variable stays the caller's. A parameter of
+the function is copied on its last use too, so the function only reads it (R9) and its caller
+keeps the value — unless the parameter is written `%1`, the function owns it for another reason
+anyway, or the call's result is handed to the function itself (a loop over the list, which moves
+it on). Any other variable's last use moves the value, with no copy. Natively, a copy whose
+callee (once specialized) only reads it is removed again. Calls to the program's own functions
+are not rewritten (R5, R6 apply).
 
 Pinned by: `move_or_copy.axi`
 

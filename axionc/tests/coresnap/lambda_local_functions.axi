@@ -44,6 +44,8 @@
 
 
 
+
+
                                       drop _t57 : String
                                       drop _t58 : String
                                       let _d1000000 = putStrLn _t58  ; Δ{_t58}
@@ -57,6 +59,7 @@
                                   let _t56 = putStrLn _t55  ; Δ{_t55}
                                   ret case _t56 of
                                 _ ->
+                              drop _t48 : List$String
                               drop _t49 : String
                               drop _t50 : String
                               drop _t51 : List$String
@@ -64,11 +67,12 @@
                               let _t48 = call words "a bb c"  ; Δ{} · makes List$String
                               let _t49 = showInt 3  ; Δ{_t48} · makes String
                               let _t50 = rtcall axion_strcat "v" _t49  ; Δ{_t48 _t49} · makes String
-                              let _t51 = call orTag _t48 _t50  ; Δ{_t48 _t50} · moves{_t48} · makes List$String
+                              let _t51 = call orTag _t48 _t50  ; Δ{_t48 _t50} · makes List$String
                               let _t52 = call catL _t51  ; Δ{_t51} · makes String
                               let _t53 = putStrLn _t52  ; Δ{_t52}
                               ret case _t53 of
                             _ ->
+                          drop _t42 : List$String
                           drop _t43 : String
                           drop _t44 : String
                           drop _t45 : List$String
@@ -76,11 +80,12 @@
                           let _t42 = call words "a bb c"  ; Δ{} · makes List$String
                           let _t43 = showInt 2  ; Δ{_t42} · makes String
                           let _t44 = rtcall axion_strcat "u" _t43  ; Δ{_t42 _t43} · makes String
-                          let _t45 = call wrapped _t42 _t44  ; Δ{_t42 _t44} · moves{_t42} · makes List$String
+                          let _t45 = call wrapped _t42 _t44  ; Δ{_t42 _t44} · makes List$String
                           let _t46 = call catL _t45  ; Δ{_t45} · makes String
                           let _t47 = putStrLn _t46  ; Δ{_t46}
                           ret case _t47 of
                         _ ->
+                      drop _t36 : List$String
                       drop _t37 : String
                       drop _t38 : String
                       drop _t39 : List$String
@@ -88,7 +93,7 @@
                       let _t36 = call words "a bb c"  ; Δ{} · makes List$String
                       let _t37 = showInt 1  ; Δ{_t36} · makes String
                       let _t38 = rtcall axion_strcat "t" _t37  ; Δ{_t36 _t37} · makes String
-                      let _t39 = call tagged _t36 _t38  ; Δ{_t36 _t38} · moves{_t36} · makes List$String
+                      let _t39 = call tagged _t36 _t38  ; Δ{_t36 _t38} · makes List$String
                       let _t40 = call catL _t39  ; Δ{_t39} · makes String
                       let _t41 = putStrLn _t40  ; Δ{_t40}
                       ret case _t41 of
@@ -101,25 +106,27 @@
                   let _t35 = putStrLn _t34  ; Δ{_t34}
                   ret case _t35 of
                 _ ->
+              drop _t27 : List$Int
               drop _t28 : List$Int
               drop _t30 : String
               let _t24 = con Nil  ; Δ{} · makes List$Int
               let _t25 = con Cons 3 _t24  ; Δ{_t24} · moves{_t24} · makes List$Int
               let _t26 = con Cons 2 _t25  ; Δ{_t25} · moves{_t25} · makes List$Int
               let _t27 = con Cons 1 _t26  ; Δ{_t26} · moves{_t26} · makes List$Int
-              let _t28 = call shadowed _t27 100  ; Δ{_t27} · moves{_t27} · makes List$Int
+              let _t28 = call shadowed _t27 100  ; Δ{_t27} · makes List$Int
               let _t29 = call sum _t28  ; Δ{_t28}
               let _t30 = showInt _t29  ; Δ{} · makes String
               let _t31 = putStrLn _t30  ; Δ{_t30}
               ret case _t31 of
             _ ->
+          drop _t19 : List$Int
           drop _t20 : List$Int
           drop _t22 : String
           let _t16 = con Nil  ; Δ{} · makes List$Int
           let _t17 = con Cons 3 _t16  ; Δ{_t16} · moves{_t16} · makes List$Int
           let _t18 = con Cons 2 _t17  ; Δ{_t17} · moves{_t17} · makes List$Int
           let _t19 = con Cons 1 _t18  ; Δ{_t18} · moves{_t18} · makes List$Int
-          let _t20 = call squares _t19  ; Δ{_t19} · moves{_t19} · makes List$Int
+          let _t20 = call squares _t19  ; Δ{_t19} · makes List$Int
           let _t21 = call sum _t20  ; Δ{_t20}
           let _t22 = showInt _t21  ; Δ{} · makes String
           let _t23 = putStrLn _t22  ; Δ{_t22}
@@ -129,6 +136,7 @@
         ret == c 13  ; Δ{}
       drop _t0 : String
       drop _t1 : String
+      drop _t11 : List$Int
       drop _t12 : List$Int
       drop _t14 : String
       drop xs
@@ -154,7 +162,7 @@
       let _t1 = rtcall axion_strcat "," _t0  ; Δ{_t0} · makes String
       let _t10 = con Cons 2 _t9  ; Δ{_t9} · moves{_t9} · makes List$Int
       let _t11 = con Cons 1 _t10  ; Δ{_t10} · moves{_t10} · makes List$Int
-      let _t12 = call incAll _t11 10  ; Δ{_t11} · moves{_t11} · makes List$Int
+      let _t12 = call incAll _t11 10  ; Δ{_t11} · makes List$Int
       let _t13 = call sum _t12  ; Δ{_t12}
       let _t14 = showInt _t13  ; Δ{} · makes String
       let _t15 = putStrLn _t14  ; Δ{_t14}
@@ -281,6 +289,7 @@
   drop _t0 : String
   drop _t1 : String
   drop _t1 : String
+  drop _t3 : List$Int
   drop _t4 : List$Int
   drop _t6 : String
   drop s : String
@@ -295,13 +304,15 @@
   else
   else
   else
-  let _d1000000 = call map$Int _t0 xs  ; Δ{_t0} · makes List$Int
-  let _d1000000 = call map$Int _t0 xs  ; Δ{_t0} · makes List$Int
-  let _d1000000 = call map$Int _t0 xs  ; Δ{_t0} · makes List$Int
-  let _d1000000 = call map$Int _t0 xs  ; Δ{_t0} · makes List$Int
-  let _d1000000 = call map$String _t0 ss  ; Δ{_t0} · makes List$String
-  let _d1000000 = call map$String _t0 ss  ; Δ{_t0} · makes List$String
-  let _d1000000 = call map$String _t0 ss  ; Δ{_t0} · makes List$String
+  let $aliascopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
+  let $aliascopy1 = call axion_copy_List$String x  ; Δ{} · makes List$String
+  let _d1000000 = call map$Int _t0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Int
+  let _d1000000 = call map$Int _t0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Int
+  let _d1000000 = call map$Int _t0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Int
+  let _d1000000 = call map$Int _t0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Int
+  let _d1000000 = call map$String _t0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$String
+  let _d1000000 = call map$String _t0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$String
+  let _d1000000 = call map$String _t0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$String
   let _d1000000 = call orTag$pickW tag s  ; Δ{} · makes String
   let _d1000000 = call tagged$tagIt tag s  ; Δ{} · makes String
   let _d1000000 = call wrapped$wrapped$wrap$let0 tag s  ; Δ{} · makes String
@@ -344,6 +355,13 @@
   let _t0 = rtcall axion_strcat tag ">"  ; Δ{} · makes String
   let _t1 = * _t0 10  ; Δ{}
   let _t1 = > _t0 1  ; Δ{}
+  let _t1 = call copy~$List$Int xs  ; Δ{_t0} · makes List$Int
+  let _t1 = call copy~$List$Int xs  ; Δ{_t0} · makes List$Int
+  let _t1 = call copy~$List$Int xs  ; Δ{_t0} · makes List$Int
+  let _t1 = call copy~$List$Int xs  ; Δ{_t0} · makes List$Int
+  let _t1 = call copy~$List$String ss  ; Δ{_t0} · makes List$String
+  let _t1 = call copy~$List$String ss  ; Δ{_t0} · makes List$String
+  let _t1 = call copy~$List$String ss  ; Δ{_t0} · makes List$String
   let _t1 = call isSpace _t0  ; Δ{}
   let _t1 = call letShadow$letShadow$g$let0 tag n tag  ; Δ{}
   let _t1 = call letShadowS$letShadowS$wrap$let0 tag tag  ; Δ{_t0} · makes String
@@ -355,10 +373,12 @@
   let _t2 = con Cons 2 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
   let _t2 = rtcall axion_str_len tag  ; Δ{}
   let _t3 = con Cons 1 _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
-  let _t4 = call bumpAll _t3 10  ; Δ{_t3} · moves{_t3} · makes List$Int
+  let _t4 = call bumpAll _t3 10  ; Δ{_t3} · makes List$Int
   let _t5 = call sum _t4  ; Δ{_t4}
   let _t6 = showInt _t5  ; Δ{} · makes String
   let _t7 = putStrLn _t6  ; Δ{_t6}
+  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
   ret * y x  ; Δ{}
   ret + _t0 _t1  ; Δ{}
   ret + _t0 _t1  ; Δ{}
@@ -414,6 +434,8 @@ bumpAll xs k  =
 bumpAll$bump k y  =
 catL xs  =
 consWord s i n j  =
+copy~$List$Int x  =
+copy~$List$String x  =
 incAll xs k  =
 incAll$incAll$inc$let0 k y  =
 isSpace c  =

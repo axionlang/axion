@@ -7361,6 +7361,13 @@ pub fn lower_with(
             .collect();
         let ret_alias = crate::verify::ret_alias_summary(&out);
         let mut reused = reused_after_call(&out, &ret_alias);
+        // `copy~` (copyreuse) is a copy wherever it is called, reused afterwards or not: it is
+        // also given a parameter on its last use, so the function keeps only reading it
+        for f in &out {
+            if f.name.starts_with(crate::copyreuse::COPY_FN) {
+                reused.entry(f.name.clone()).or_default().insert(0);
+            }
+        }
         // session tasks are generated later, so count their calls here: a variable passed from a
         // task may well be read again after the call (conservatively, every one)
         for (g, idx) in session_call_var_args(orig_module) {

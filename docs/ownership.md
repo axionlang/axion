@@ -54,15 +54,23 @@ variable you use again after the call, so the call cannot leave it unusable:
 revBoth :: List String -> Int
 revBoth xs = length (reverse xs) + length xs   -- `reverse` gets a copy of `xs`
 
+startsAt :: Int -> List String -> Bool
+startsAt col ls = case dropWhile isBlank ls of  -- a parameter: copied, so `startsAt` only
+  Nil -> False                                  -- reads `ls` and its caller keeps the list
+  Cons l _ -> strLen l >= col
+
 total :: Int -> List Int -> Int
 total acc xs = case xs of
   Nil -> acc
-  Cons y _ -> total (acc + y) (drop 1 xs)       -- last use of `xs`: it moves, nothing is copied
+  Cons y _ -> total (acc + y) (drop 1 xs)       -- handed on to `total` itself: it moves
 ```
 
-Only a later use on the same path counts (`if c then reverse xs else length xs` copies nothing),
-and natively the copy is dropped again where the call turns out only to read its argument. Your
-own functions are not changed this way: handing a value you use again to one of them that takes
+A local variable's last use moves it with no copy, and a later use only counts on the same path
+(`if c then reverse ys else length ys`). A parameter is copied even on its last use, so the
+function borrows it — except in a loop handing the list on to itself, as `total` does, and where
+the function owns the parameter anyway (it stores it in a new value, or the program wrote `%1`).
+Natively the copy is dropped again where the call turns out only to read its argument. Your own
+functions are not changed this way: handing a value you use again to one of them that takes
 ownership stays **AX0001**/**AX0004**, because taking it is a decision your code made.
 
 To see what the compiler decided, run `axionc --emit ownership file.axi`. It lists, for each

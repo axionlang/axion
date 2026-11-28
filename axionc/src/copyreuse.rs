@@ -2,14 +2,18 @@
 //! `dropWhile`, `take`, …) used to forbid touching that list again (AX0001/AX0004), so reading a
 //! list after reversing it needed a hand-written read-only scan. Now, when the argument is a
 //! variable that the program uses again AFTER the call (on a path where both run), the call gets a
-//! copy of it instead: `reverse xs` → `reverse (copy~ xs)`. When the call is the variable's last
-//! use, nothing changes: ownership moves and nothing is copied, so `go (drop 1 xs)` loops keep
-//! their cost.
+//! copy of it instead: `reverse xs` → `reverse (copy~ xs)`. A PARAMETER is copied on its last use
+//! too, so the function only reads it and its caller keeps the list (`startsAt c ls = case
+//! dropWhile isBlank ls of …`) — except in a loop handing the list on to the function itself
+//! (`go (drop 1 xs)` moves it: copying would make the loop quadratic), where the program wrote
+//! `%1`, and where the function owns the parameter for another reason anyway
+//! (`unwrap_owned_param_copies`, after consume inference). Any other variable's last use moves it.
 //!
 //! `copy~ :: a -> a` is a prelude identity no program can name (`~` is not an identifier
-//! character). Natively, the R-1 pass-through copy (`normalize_alias_returns`) turns its body into
-//! the type's generated deep copier (`axion_copy_<key>`), since every call site reuses its argument;
-//! the interpreter's values are immutable, so there it is the identity it reads as.
+//! character). Natively, the R-1 pass-through copy (`normalize_alias_returns`, which treats every
+//! `copy~` call as reusing its argument) turns its body into the type's generated deep copier
+//! (`axion_copy_<key>`); the interpreter's values are immutable, so there it is the identity it
+//! reads as.
 //!
 //! Only the PRELUDE's consumers are rewritten (`prelude_consumed_params`): a user function keeps
 //! the explicit ownership errors, which are part of what the user wrote. The rewrite is a
@@ -43,6 +47,18 @@ struct Cand {
     occ: usize,
     /// the call runs inside a lambda/local function its argument's binder is outside of
     deferred: bool,
+    /// the call is (inside) an argument of a call to the function itself: a loop handing its
+    /// list on (`go (drop 1 xs)`), which moves it rather than copying it at every step
+    in_self_call: bool,
+}
+
+/// A copy given to a parameter on its last use, so the function only reads its parameter
+/// (`startsAt c ls = case dropWhile isBlank ls of …`). Removed again when the function owns the
+/// parameter for another reason anyway (`unwrap_owned_param_copies`).
+pub struct ParamCopy {
+    func: String,
+    index: usize,
+    span: Span,
 }
 
 struct Walk<'a> {
@@ -55,6 +71,11 @@ struct Walk<'a> {
     depth: usize,
     occs: Vec<Occ>,
     cands: Vec<Cand>,
+    /// the top-level function walked, and how many calls to it enclose the current point
+    fname: &'a str,
+    self_calls: usize,
+    /// binder id → parameter index, for the function's own parameters
+    params: HashMap<usize, usize>,
 }
 
 impl Walk<'_> {
@@ -114,18 +135,27 @@ impl Walk<'_> {
                     _ => &[],
                 };
                 let consumed = consumed.to_vec();
+                let self_call =
+                    matches!(head, Expr::Var(g, _) if g == self.fname && !self.is_local(g));
                 self.expr(head);
+                self.self_calls += usize::from(self_call);
                 for (i, a) in args.iter().enumerate() {
                     match a {
                         Expr::Var(n, sp) if consumed.contains(&i) => {
                             if let Some(o) = self.occ(n, *sp) {
                                 let deferred = self.occs[o].deferred;
-                                self.cands.push(Cand { occ: o, deferred });
+                                let in_self_call = self.self_calls > 0;
+                                self.cands.push(Cand {
+                                    occ: o,
+                                    deferred,
+                                    in_self_call,
+                                });
                             }
                         }
                         _ => self.expr(a),
                     }
                 }
+                self.self_calls -= usize::from(self_call);
             }
             Expr::BinOp(_, l, r, _) => {
                 self.expr(l);
@@ -210,8 +240,21 @@ impl Walk<'_> {
     /// A clause: its parameters, its `where` functions (which run whenever they are called),
     /// then its body.
     fn clause(&mut self, c: &ast::Clause) {
+        self.clause_with(c, false);
+    }
+
+    fn clause_with(&mut self, c: &ast::Clause, top: bool) {
         let vs = Self::pats_vars(&c.pats);
         self.bind(&vs);
+        if top {
+            for (i, p) in c.pats.iter().enumerate() {
+                if let Pat::Var(n, _) = p {
+                    if let Some(&(id, _)) = self.env.get(n).and_then(|s| s.last()) {
+                        self.params.insert(id, i);
+                    }
+                }
+            }
+        }
         let wn: BTreeSet<String> = c.wher.iter().map(|w| w.name.clone()).collect();
         self.bind(&wn);
         for w in &c.wher {
@@ -257,8 +300,13 @@ fn same_path(a: &[(usize, usize)], b: &[(usize, usize)]) -> bool {
         .all(|(n, i)| b.iter().all(|(m, j)| n != m || i == j))
 }
 
-/// The spans of the arguments to copy in one top-level function.
-fn to_copy(f: &Func, consumers: &HashMap<String, Vec<usize>>) -> HashSet<Span> {
+/// The spans of the arguments to copy in one top-level function, and which of them are copies
+/// of a parameter on its last use.
+fn to_copy(
+    f: &Func,
+    consumers: &HashMap<String, Vec<usize>>,
+    params: &mut Vec<ParamCopy>,
+) -> HashSet<Span> {
     let mut w = Walk {
         consumers,
         env: HashMap::new(),
@@ -268,9 +316,18 @@ fn to_copy(f: &Func, consumers: &HashMap<String, Vec<usize>>) -> HashSet<Span> {
         depth: 0,
         occs: Vec::new(),
         cands: Vec::new(),
+        fname: &f.name,
+        self_calls: 0,
+        params: HashMap::new(),
     };
+    let written_one: Vec<bool> = f.sig.as_ref().map_or_else(Vec::new, |t| {
+        t.param_mults()
+            .iter()
+            .map(|m| *m == ast::Mult::One)
+            .collect()
+    });
     for c in &f.clauses {
-        w.clause(c);
+        w.clause_with(c, true);
     }
     let mut out = HashSet::new();
     for c in &w.cands {
@@ -286,6 +343,18 @@ fn to_copy(f: &Func, consumers: &HashMap<String, Vec<usize>>) -> HashSet<Span> {
             });
         if reused {
             out.insert(me.span);
+        } else if let Some(&i) = w.params.get(&me.binder) {
+            // a parameter's last use: copy it, so the function only reads its parameter — not
+            // in a loop handing the list on, and not when the program wrote `%1` (it gives the
+            // parameter away on purpose)
+            if !c.in_self_call && f.sig.is_some() && !written_one.get(i).copied().unwrap_or(false) {
+                out.insert(me.span);
+                params.push(ParamCopy {
+                    func: f.name.clone(),
+                    index: i,
+                    span: me.span,
+                });
+            }
         }
     }
     out
@@ -355,9 +424,13 @@ fn in_prelude(f: &Func) -> bool {
 
 /// Copies every reused argument of a prelude consumer in the program's own functions (and
 /// instance methods). `consumers`: prelude function → its consumed parameter indices.
-pub fn copy_reused_prelude_args(module: &mut ast::Module, consumers: &HashMap<String, Vec<usize>>) {
+pub fn copy_reused_prelude_args(
+    module: &mut ast::Module,
+    consumers: &HashMap<String, Vec<usize>>,
+) -> Vec<ParamCopy> {
+    let mut params = Vec::new();
     if !module.funcs.iter().any(|f| f.name == COPY_FN) {
-        return;
+        return params;
     }
     // a name the program redefines is its own function, not the prelude's
     let live: HashMap<String, Vec<usize>> = consumers
@@ -372,21 +445,94 @@ pub fn copy_reused_prelude_args(module: &mut ast::Module, consumers: &HashMap<St
         .map(|(n, v)| (n.clone(), v.clone()))
         .collect();
     if live.is_empty() {
-        return;
+        return params;
     }
     let mut ctr = 0usize;
     for f in module.funcs.iter_mut().filter(|f| !in_prelude(f)) {
-        let spans = to_copy(f, &live);
+        let spans = to_copy(f, &live, &mut params);
         if !spans.is_empty() {
             rewrite_func(f, &spans, &mut ctr);
         }
     }
     for i in &mut module.instances {
         for f in &mut i.methods {
-            let spans = to_copy(f, &live);
+            // (a method's parameter copies are not tracked: its signature is the class's)
+            let spans = to_copy(f, &live, &mut Vec::new());
             if !spans.is_empty() {
                 rewrite_func(f, &spans, &mut ctr);
             }
         }
+    }
+    params
+}
+
+/// After consume inference: a parameter the function owns anyway (it stores it, returns it,
+/// hands it to one of the program's owning calls) gains nothing from its last-use copies, so
+/// they are unwrapped and the list moves as written.
+pub fn unwrap_owned_param_copies(module: &mut ast::Module, copies: &[ParamCopy]) {
+    if copies.is_empty() {
+        return;
+    }
+    for f in &mut module.funcs {
+        let Some(sig) = &f.sig else { continue };
+        let mults = sig.param_mults();
+        let spans: HashSet<Span> = copies
+            .iter()
+            .filter(|c| c.func == f.name && mults.get(c.index) == Some(&ast::Mult::One))
+            .map(|c| c.span)
+            .collect();
+        if !spans.is_empty() {
+            unwrap_func(f, &spans);
+        }
+    }
+}
+
+fn unwrap(e: &mut Expr, spans: &HashSet<Span>) {
+    if let Expr::App(h, a, sp) = e {
+        if spans.contains(sp) && matches!(&**h, Expr::Var(n, _) if n == COPY_FN) {
+            let arg = std::mem::replace(&mut **a, Expr::Int(0, *sp));
+            *e = arg;
+            return;
+        }
+    }
+    match e {
+        Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) | Expr::Var(..) => {}
+        Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => {
+            unwrap(a, spans);
+            unwrap(b, spans);
+        }
+        Expr::If(c, t, el, _) => {
+            unwrap(c, spans);
+            unwrap(t, spans);
+            unwrap(el, spans);
+        }
+        Expr::Case(sc, arms, _) => {
+            unwrap(sc, spans);
+            arms.iter_mut().for_each(|(_, b)| unwrap(b, spans));
+        }
+        Expr::Tuple(es, _) => es.iter_mut().for_each(|x| unwrap(x, spans)),
+        Expr::RecordCon(_, fs, _) => fs.iter_mut().for_each(|(_, x)| unwrap(x, spans)),
+        Expr::RecordUpd(b, fs, _) => {
+            unwrap(b, spans);
+            fs.iter_mut().for_each(|(_, x)| unwrap(x, spans));
+        }
+        Expr::Lam(_, b, _) => unwrap(b, spans),
+        Expr::Let(binds, b, _) => {
+            binds.iter_mut().for_each(|f| unwrap_func(f, spans));
+            unwrap(b, spans);
+        }
+    }
+}
+
+fn unwrap_func(f: &mut Func, spans: &HashSet<Span>) {
+    for c in &mut f.clauses {
+        match &mut c.body {
+            Body::Plain(e) => unwrap(e, spans),
+            Body::Guarded(arms) => arms.iter_mut().for_each(|(g, r)| {
+                unwrap(g, spans);
+                unwrap(r, spans);
+            }),
+        }
+        c.wher.iter_mut().for_each(|w| unwrap_func(w, spans));
     }
 }

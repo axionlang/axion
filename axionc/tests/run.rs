@@ -2218,10 +2218,11 @@ fn an_owned_scrutinee_used_whole_in_one_arm_compiles_natively() {
 #[test]
 fn a_prelude_call_gets_a_copy_of_a_list_used_again() {
     // Spec R12: `reverse xs` then `xs` again used to be AX0001/AX0004; the call now gets a
-    // copy. The variable's last use moves it instead (`total`'s `drop 1 xs` copies nothing).
+    // copy, as does a parameter on its last use (the function then only reads it). A loop
+    // handing its list on to itself moves it (`total`'s `drop 1 xs` copies nothing).
     agree_across_backends(
         "move_or_copy.axi",
-        "8\ntrue\n24\n3\n18\n10\n224\n5\n12\n10\n10\n",
+        "8\ntrue\n24\n13\ntrue false 4\n3\n18\n10\n224\n5\n12\n10\n10\n",
     );
     let fx = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -2237,7 +2238,11 @@ fn a_prelude_call_gets_a_copy_of_a_list_used_again() {
         rest[..rest.find("\n\n").unwrap_or(rest.len())].to_string()
     };
     assert!(body("revBoth").contains("copy~"), "{}", body("revBoth"));
+    // a parameter's last use is copied, so the function borrows it…
+    assert!(body("startsAt").contains("copy~"), "{}", body("startsAt"));
+    // …but not in a loop handing the list to itself, nor where the function owns it anyway
     assert!(!body("total").contains("copy~"), "{}", body("total"));
+    assert!(!body("revAcc").contains("copy~"), "{}", body("revAcc"));
 }
 
 #[test]
@@ -2304,22 +2309,37 @@ fn closure_parameters_specialize_natively() {
 }
 
 #[test]
-fn handing_a_list_to_an_owning_callee_takes_ownership() {
-    // `keepW` gives its whole list to `filter big`, which owns it, so `keepW` owns it too and
-    // calling it twice on one list is AX0001. It used to borrow, and the native build freed the
-    // list twice while the verifier passed it.
+fn handing_a_parameter_to_an_owning_prelude_call_copies_it() {
+    // `keepW` gives its whole list to `filter big`, which owns it. `keepW` once took ownership
+    // too (before that it borrowed, and the native build freed the list twice while the verifier
+    // passed it), so `twiceW` was AX0001. Now `filter` gets a copy of the parameter (spec R12):
+    // `keepW` only reads its list and calling it twice on one list is fine, on every backend.
     let src = "big :: String -> Bool\nbig s = strLen s > 2\n\
                keepW :: List String -> Int\nkeepW xs = length (filter big xs)\n\
                twiceW :: List String -> Int\ntwiceW xs = keepW xs + keepW xs\n\
                main :: IO ()\nmain = putStrLn (show (twiceW [\"a\", \"abc\"]))\n";
     let p = std::env::temp_dir().join(format!("axion_handoff_{}.axi", std::process::id()));
     std::fs::write(&p, src).unwrap();
-    let out = axionc().arg("--check").arg(&p).output().unwrap();
+    let core = axionc().args(["--emit", "core"]).arg(&p).output().unwrap();
+    let interp = axionc().arg(&p).output().unwrap();
+    let cl = axionc()
+        .args(["--backend", "cranelift"])
+        .arg(&p)
+        .output()
+        .unwrap();
+    let rel = axionc().arg("--release").arg(&p).output().unwrap();
     let _ = std::fs::remove_file(&p);
-    let text =
-        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && text.contains("AX0001"), "{text}");
-    assert!(text.contains("twiceW xs = keepW xs + keepW xs"), "{text}");
+    let core = String::from_utf8_lossy(&core.stdout).to_string();
+    let keep = core.split("\ntwiceW").next().unwrap_or("");
+    assert!(keep.contains("call copy~"), "{core}");
+    for (name, out) in [("interp", interp), ("cranelift", cl), ("llvm", rel)] {
+        assert!(
+            out.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "2\n", "{name}");
+    }
 }
 
 #[test]

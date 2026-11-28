@@ -25,6 +25,7 @@
 
 
 
+
                               drop _t41 : String
                               let _d1000000 = putStrLn _t41  ; Δ{_t41}
                               let _t41 = call tempPart 9  ; Δ{} · makes String
@@ -239,6 +240,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  drop _t0 : List$tuple2$String$Int
   drop _t2 : List$String
   drop _t2 : String
   drop _t3 : String
@@ -249,6 +251,7 @@
   else
   else
   else
+  let $aliascopy0 = call axion_copy_List$tuple2$String$Int x  ; Δ{} · makes List$tuple2$String$Int
   let _d1000000 = rtcall axion_strcat _t0 _t5  ; Δ{_t5} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -269,6 +272,7 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _rcl2000000 = rtcall axion_strcat s "!"  ; Δ{_t0} · makes String
+  let _t0 = call copy~$List$(String,Int) ps  ; Δ{} · makes List$tuple2$String$Int
   let _t0 = call mkPs 0  ; Δ{} · makes List$tuple2$String$Int
   let _t0 = call pairK n  ; Δ{} · makes tuple2$String$Int
   let _t0 = case p of
@@ -279,7 +283,7 @@
   let _t0 = showInt n  ; Δ{} · makes String
   let _t1 = + k 1  ; Δ{_t0}
   let _t1 = > _t0 0  ; Δ{y}
-  let _t1 = call big _t0  ; Δ{_t0} · moves{_t0} · makes List$tuple2$String$Int
+  let _t1 = call big _t0  ; Δ{_t0} · makes List$tuple2$String$Int
   let _t1 = case p of
   let _t10 = con Cons _t8 _t9  ; Δ{_t2 _t5 _t8 _t9} · moves{_t8 _t9} · makes List$tuple2$String$Int
   let _t11 = con Cons _t5 _t10  ; Δ{_t10 _t2 _t5} · moves{_t10 _t5} · makes List$tuple2$String$Int
@@ -299,6 +303,7 @@
   let _t8 = tuple _t6 _t7  ; Δ{_t2 _t5 _t6} · moves{_t6} · makes heap
   let _t9 = con Nil  ; Δ{_t2 _t5 _t8} · makes List$tuple2$String$Int
   let s = case _t0 of
+  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
@@ -309,7 +314,7 @@
   ret > _t0 1  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _rcl2000000  ; Δ{_rcl2000000 _t0} · moves{_rcl2000000}
-  ret call filter$$hoflam10 ps  ; Δ{} · makes List$tuple2$String$Int
+  ret call filter$$hoflam10 _t0  ; Δ{_t0} · moves{_t0} · makes List$tuple2$String$Int
   ret call local$local$fst$let0 q  ; Δ{}
   ret case _t4 of
   ret case p of
@@ -337,6 +342,7 @@ axion_drop_tuple2$String$String _p  =
 axion_drop_tuple2$String$String_skip_1 _p  =
 big ps  =
 catL xs  =
+copy~$List$(String,Int) x  =
 filter$$hoflam10 xs  =
 firsts xs  =
 fst$String$Int p  =
