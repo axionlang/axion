@@ -8146,6 +8146,12 @@ pub fn explain_text(code: &str) -> Option<&'static str> {
              signature must declare 'C a =>' (otherwise there is no guarantee an\n\
              instance exists at the call site)."
         }
+        "AX0406" => {
+            "AX0406 — ambiguous type. A class method is used at a type with a part\n\
+             nothing in the program fixes (`show (replicate 2 [])`: a list of lists\n\
+             of what?), so no instance can be chosen for it. Give the value a type: a\n\
+             signature on the binding or a typed helper (`emptyInts :: List Int`)."
+        }
         "AX0202" => {
             "AX0202 — non-exhaustive patterns. A `case` does not cover every\n\
              constructor of the scrutinee's type (or lacks a catch-all `_` for an\n\

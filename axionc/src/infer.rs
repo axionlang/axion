@@ -3432,6 +3432,31 @@ impl<'a> Infer<'a> {
     /// instance → **AX0404**; if it stayed POLYMORPHIC and the class is not covered
     /// by a constraint in the function's scope → **AX0405**. (Fun/Tuple: conservative,
     /// does not report.)
+    /// AX0406: a class method used at a type with a part nothing determines (`show []`: a list
+    /// of what?). No instance can be chosen for that part, so the program cannot be compiled.
+    fn ambiguous_type(&mut self, o: &Obl, head: &str) {
+        self.diags.push(
+            Diagnostic::error(
+                "AX0406",
+                format!(
+                    "ambiguous type: `{}` used at `{head} …` with an element type nothing fixes",
+                    o.method
+                ),
+            )
+            .label(
+                o.span.0,
+                o.span.1,
+                "the type of this argument is not fully known",
+            )
+            .with_help(format!(
+                "give the value a type: a signature on the binding, a typed helper \
+                 (`emptyInts :: List Int`), or an element that fixes it, so `{}` can pick \
+                 the `{}` instance of the element.",
+                o.method, o.class
+            )),
+        );
+    }
+
     fn discharge_obligations(&mut self, module: &Module) -> Mono {
         use std::collections::{HashMap as Map, HashSet as Set};
         // Note: built-in Num/Ord instances are NOT added here on purpose — they are
@@ -3484,6 +3509,14 @@ impl<'a> Infer<'a> {
             module.datas.iter().map(|d| (d.name.as_str(), d)).collect();
         let mut show_needs = SynthNeeds::default();
 
+        // functions whose signature names no type variable: a type left open inside them is
+        // generalized over nothing, so it is ambiguous (`show (d0 [])`), not polymorphic
+        let mono_sig_fns: Set<&str> = module
+            .funcs
+            .iter()
+            .filter(|f| f.sig.as_ref().is_some_and(|t| !type_has_any_var(t)))
+            .map(|f| f.name.as_str())
+            .collect();
         let obls = std::mem::take(&mut self.obligations);
         for o in obls {
             match self.resolve(&o.ty) {
@@ -3621,6 +3654,9 @@ impl<'a> Infer<'a> {
                         // and remembers the real type for the substitution.
                         let comps: Option<Vec<Type>> =
                             args.iter().map(|a| ty_to_ast(&self.apply(a))).collect();
+                        if comps.is_none() && mono_sig_fns.contains(o.func.as_str()) {
+                            self.ambiguous_type(&o, &name);
+                        }
                         if let Some(comps) = comps {
                             // a TUPLE or multi-param-derived arg (`show [(1,2)]`,
                             // `show [Left 1]`) has no directly-usable instance:

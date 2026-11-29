@@ -6220,6 +6220,7 @@ fn typeclass_constraints_are_checked_at_use_site() {
     };
     reject("tc_no_instance.axi", "AX0404"); // method over a concrete type with no instance
     reject("tc_unconstrained_method.axi", "AX0405"); // polymorphic use without a constraint
+    reject("tc_ambiguous_type.axi", "AX0406"); // a method at a type nothing fixes
 
     // Positive: with `Eq a =>` declared, it compiles and resolves to the instance (→ True).
     let out = axionc()
