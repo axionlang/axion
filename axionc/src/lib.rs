@@ -6463,10 +6463,19 @@ minOr :: Ord a => a -> List a -> a
 minOr d xs = case xs of
   Nil -> d
   Cons y ys -> if le y d then minOr y ys else minOr d ys
-nub :: Eq a => List a -> List a
+-- `nub`: keep the first of each value. `nubDrop y xs` removes every copy of `y` from `xs`
+-- (freeing each one) and hands `y` back, so it is moved, never shared: native over heap
+-- elements too (the old `filter` over a lambda capturing `y` was refused there, AX0912).
+nub :: Eq a => List a %1 -> List a
 nub xs = case xs of
   Nil -> Nil
-  Cons y ys -> Cons y (nub (filter (\\z -> if eq y z then False else True) ys))
+  Cons y ys -> case nubDrop y ys of
+    (y2, rest) -> Cons y2 (nub rest)
+nubDrop :: Eq a => a -> List a %1 -> (a, List a)
+nubDrop y xs = case xs of
+  Nil -> (y, Nil)
+  Cons z zs -> if eq y z then nubDrop y zs else case nubDrop y zs of
+    (y2, r) -> (y2, Cons z r)
 mapM_ :: (a -> IO ()) -> List a -> IO ()
 mapM_ f xs = case xs of
   Nil -> putStr \"\"
@@ -6862,13 +6871,90 @@ sortByMergeR leq y yt xs = case xs of
   Nil -> Cons y yt
   Cons x xt -> if leq x y then Cons x (sortByMergeR leq y yt xt) else Cons y (sortByMergeL leq x xt yt)
 
--- List extensions (batch 3) — comparator/predicate HOFs. `nubBy`'s inner `filter (\\z -> not
--- (p y z))` captures both `p` and the pivot `y`, exercising the closure-capture borrow fix.
+-- `sortArray`: sorts an `Array` in place, ascending. An introsort, like C++ `std::sort`:
+-- quicksort around a median of three, insertion sort below 17 elements, and heapsort once
+-- the recursion gets 2·log2 n deep, so the worst case stays n log n. Not stable (equal
+-- elements may swap; `sort` on a List is stable). Native over scalar elements (Int, Float,
+-- Bool, …); an array of a heap type is AX0914 natively, as for any generic array function.
+-- Prelude helpers call no shadowable name (no `not`, no `length`).
+sortArray :: Ord a => Array a %1 -> Array a
+sortArray a = let n = lenArray a in sortArrIntro a 0 n (sortArrDepth n 0)
+sortArrDepth :: Int -> Int -> Int
+sortArrDepth n d = if n < 2 then 2 * d else sortArrDepth (div n 2) (d + 1)
+sortArrSwap :: Array a %1 -> Int -> Int -> Array a
+sortArrSwap a i j =
+  let x = getArray a i in
+  let y = getArray a j in
+  let a1 = setArray a i y in
+  setArray a1 j x
+-- sorts the slice [lo, hi)
+sortArrIntro :: Ord a => Array a %1 -> Int -> Int -> Int -> Array a
+sortArrIntro a lo hi d =
+  if hi - lo <= 16 then sortArrIns a lo (lo + 1) hi
+  else if d == 0 then sortArrHeap a lo hi
+  else case sortArrPart (sortArrPivot a lo hi) lo (lo + 1) (hi - 1) of
+    (a2, p) -> sortArrIntro (sortArrIntro a2 lo p (d - 1)) (p + 1) hi (d - 1)
+sortArrOrder :: Ord a => Array a %1 -> Int -> Int -> Array a
+sortArrOrder a i j = if le (getArray a i) (getArray a j) then a else sortArrSwap a i j
+-- the median of a[lo], a[mid], a[hi-1] moves to a[lo]; a[hi-1] ≥ it bounds the scans
+sortArrPivot :: Ord a => Array a %1 -> Int -> Int -> Array a
+sortArrPivot a lo hi =
+  let m = lo + div (hi - lo) 2 in
+  let a1 = sortArrOrder a lo m in
+  let a2 = sortArrOrder a1 m (hi - 1) in
+  let a3 = sortArrOrder a2 lo m in
+  sortArrSwap a3 lo m
+-- Hoare partition around the pivot a[lo]: both scans stop on equal elements, so runs of
+-- equal keys split evenly; returns the array and the pivot's final index
+sortArrPart :: Ord a => Array a %1 -> Int -> Int -> Int -> (Array a, Int)
+sortArrPart a lo i j =
+  let i2 = sortArrUp a lo i j in
+  let j2 = sortArrDown a lo j i2 in
+  if i2 >= j2 then (sortArrSwap a lo j2, j2)
+  else sortArrPart (sortArrSwap a i2 j2) lo (i2 + 1) (j2 - 1)
+sortArrUp :: Ord a => Array a -> Int -> Int -> Int -> Int
+sortArrUp a lo i j =
+  if i <= j then (if le (getArray a lo) (getArray a i) then i else sortArrUp a lo (i + 1) j) else i
+sortArrDown :: Ord a => Array a -> Int -> Int -> Int -> Int
+sortArrDown a lo j i =
+  if j >= i then (if le (getArray a j) (getArray a lo) then j else sortArrDown a lo (j - 1) i) else j
+sortArrIns :: Ord a => Array a %1 -> Int -> Int -> Int -> Array a
+sortArrIns a lo k hi = if k >= hi then a else sortArrIns (sortArrSink a lo k) lo (k + 1) hi
+sortArrSink :: Ord a => Array a %1 -> Int -> Int -> Array a
+sortArrSink a lo k =
+  if k <= lo then a
+  else if le (getArray a (k - 1)) (getArray a k) then a
+  else sortArrSink (sortArrSwap a (k - 1) k) lo (k - 1)
+sortArrHeap :: Ord a => Array a %1 -> Int -> Int -> Array a
+sortArrHeap a lo hi = sortArrHeapOut (sortArrHeapify a lo (hi - lo) (div (hi - lo) 2 - 1)) lo (hi - lo)
+sortArrHeapify :: Ord a => Array a %1 -> Int -> Int -> Int -> Array a
+sortArrHeapify a lo n i = if i < 0 then a else sortArrHeapify (sortArrSift a lo i n) lo n (i - 1)
+sortArrHeapOut :: Ord a => Array a %1 -> Int -> Int -> Array a
+sortArrHeapOut a lo n =
+  if n <= 1 then a else sortArrHeapOut (sortArrSift (sortArrSwap a lo (lo + n - 1)) lo 0 (n - 1)) lo (n - 1)
+-- max-heap of the slice's first n elements, rooted at offset lo
+sortArrSift :: Ord a => Array a %1 -> Int -> Int -> Int -> Array a
+sortArrSift a lo i n =
+  let c = 2 * i + 1 in
+  if c >= n then a
+  else
+    let c2 = if c + 1 < n then (if le (getArray a (lo + c + 1)) (getArray a (lo + c)) then c else c + 1) else c in
+    if le (getArray a (lo + c2)) (getArray a (lo + i)) then a
+    else sortArrSift (sortArrSwap a (lo + i) (lo + c2)) lo c2 n
+
+-- List extensions (batch 3) — comparator/predicate HOFs. `nubBy` is `nub` with a user
+-- equality, the same shape (`nubByDrop` frees each match and hands the pivot back).
 -- `maximumByOr`/`minimumByOr` take a `>`/`<` predicate + a default (safe on `[]`, like maxOr).
-nubBy :: (a -> a -> Bool) -> List a -> List a
+nubBy :: (a -> a -> Bool) -> List a %1 -> List a
 nubBy p xs = case xs of
   Nil -> Nil
-  Cons y ys -> Cons y (nubBy p (filter (\\z -> not (p y z)) ys))
+  Cons y ys -> case nubByDrop p y ys of
+    (y2, rest) -> Cons y2 (nubBy p rest)
+nubByDrop :: (a -> a -> Bool) -> a -> List a %1 -> (a, List a)
+nubByDrop p y xs = case xs of
+  Nil -> (y, Nil)
+  Cons z zs -> if p y z then nubByDrop p y zs else case nubByDrop p y zs of
+    (y2, r) -> (y2, Cons z r)
 
 maximumByOr :: (a -> a -> Bool) -> a -> List a -> a
 maximumByOr gt d xs = case xs of
@@ -6958,7 +7044,7 @@ fn lower_classes(module: &mut ast::Module) {
         .extend(synth_ord_cmp_helpers(&module.instances));
 }
 
-/// For each USER `Ord` instance, synthesize strict `lt$T`/`gt$T` from the instance's `le$T`
+/// For each USER `Ord` instance, synthesize strict `lt$T`/`gt$T` from the instance's `le`
 /// (≤) and prelude `not`, using the total-order identities `a < b ⟺ ¬(b ≤ a)` and
 /// `a > b ⟺ ¬(a ≤ b)`. This lets the resolver map the comparison operators `<`/`>` over a user
 /// type to a plain function NAME (`lt$T`/`gt$T`) — the operand flip lives inside the helper, so
@@ -6985,7 +7071,15 @@ fn synth_ord_cmp_helpers(instances: &[ast::InstanceDecl]) -> Vec<ast::Func> {
         if infer::is_primitive_num(t) || matches!(t.as_str(), "String" | "Bool") {
             continue;
         }
-        let le = ast::method_impl_name("le", t);
+        // A parametric `T` (`Box a`) calls the class method `le`, so the helper specializes at
+        // its argument (`le$Box$Int`) like any constrained function; `le$Box` alone would
+        // compare the fields with an `le` nothing fixes. That `le` resolves by its span, so it
+        // takes the instance's own (unique) span — at `SP` the rewrite would also hit `not`.
+        let le = if matches!(inst.head_ty, Type::App(..)) {
+            Expr::Var("le".to_string(), inst.span)
+        } else {
+            var(&ast::method_impl_name("le", t))
+        };
         // sig `T -> T -> Bool` (T = the instance head type).
         let bool_t = Type::Con("Bool".to_string());
         let arrow = |from: Type, to: Type| Type::Arrow {
@@ -7001,7 +7095,7 @@ fn synth_ord_cmp_helpers(instances: &[ast::InstanceDecl]) -> Vec<ast::Func> {
         ] {
             let body = Expr::App(
                 Box::new(var("not")),
-                Box::new(app2(var(&le), var(lhs), var(rhs))),
+                Box::new(app2(le.clone(), var(lhs), var(rhs))),
                 SP,
             );
             out.push(Func {
@@ -7933,12 +8027,85 @@ fn rewrite_struct_record_cons(
     }
 }
 
+/// The prelude functions that would call a BUILT-IN the program redefines (`lenArray :: Int -> Int`),
+/// directly or through other prelude functions: the program's definition is what every reference
+/// means, so such a prelude function would no longer typecheck. They are left out; a program that
+/// shadows `lenArray` and also calls `sortArray` gets an undefined-name error instead of a type
+/// error inside the prelude.
+fn prelude_users_of_shadowed(
+    prelude: &ast::Module,
+    user_funcs: &std::collections::HashSet<String>,
+) -> std::collections::HashSet<String> {
+    use std::collections::HashSet;
+    let prelude_names: HashSet<&str> = prelude.funcs.iter().map(|f| f.name.as_str()).collect();
+    let mut bad: HashSet<String> = user_funcs
+        .iter()
+        .filter(|n| !prelude_names.contains(n.as_str()))
+        .cloned()
+        .collect();
+    // the free names of each prelude function (a parameter or local binder named like a
+    // user function is not a use of it)
+    fn names_in(e: &ast::Expr, bound: &HashSet<String>, out: &mut HashSet<String>) {
+        // an operator (`BinOp`, backticks included) keeps its built-in meaning in the prelude
+        // whatever the program defines (`desugar_user_operators`), so only names count
+        if let ast::Expr::Var(n, _) = e {
+            if !bound.contains(n) {
+                out.insert(n.clone());
+            }
+        }
+        for_each_subexpr_scoped(e, bound, &mut |sub, b| names_in(sub, b, out));
+    }
+    fn func_names(f: &ast::Func, bound: &HashSet<String>, out: &mut HashSet<String>) {
+        for c in &f.clauses {
+            let mut b = bound.clone();
+            c.pats.iter().for_each(|p| pat_bound(p, &mut b));
+            b.extend(c.wher.iter().map(|w| w.name.clone()));
+            match &c.body {
+                ast::Body::Plain(e) => names_in(e, &b, out),
+                ast::Body::Guarded(gs) => {
+                    for (g, r) in gs {
+                        names_in(g, &b, out);
+                        names_in(r, &b, out);
+                    }
+                }
+            }
+            for w in &c.wher {
+                func_names(w, &b, out);
+            }
+        }
+    }
+    let uses: Vec<(String, HashSet<String>)> = prelude
+        .funcs
+        .iter()
+        .filter(|f| !user_funcs.contains(&f.name))
+        .map(|f| {
+            let mut s = HashSet::new();
+            func_names(f, &HashSet::new(), &mut s);
+            (f.name.clone(), s)
+        })
+        .collect();
+    let mut out = HashSet::new();
+    loop {
+        let before = out.len();
+        for (name, used) in &uses {
+            if !out.contains(name) && used.iter().any(|u| bad.contains(u)) {
+                out.insert(name.clone());
+                bad.insert(name.clone());
+            }
+        }
+        if out.len() == before {
+            return out;
+        }
+    }
+}
+
 fn inject_prelude(module: &mut ast::Module) {
     let prelude = prelude_module().clone();
     let has_data: std::collections::HashSet<String> =
         module.datas.iter().map(|d| d.name.clone()).collect();
     let has_func: std::collections::HashSet<String> =
         module.funcs.iter().map(|f| f.name.clone()).collect();
+    let skipped = prelude_users_of_shadowed(&prelude, &has_func);
     // prepend only what the user doesn't redefine (no clashes)
     for d in prelude.datas.into_iter().rev() {
         if !has_data.contains(&d.name) {
@@ -7946,7 +8113,7 @@ fn inject_prelude(module: &mut ast::Module) {
         }
     }
     for f in prelude.funcs.into_iter().rev() {
-        if !has_func.contains(&f.name) {
+        if !has_func.contains(&f.name) && !skipped.contains(&f.name) {
             module.funcs.insert(0, f);
         }
     }

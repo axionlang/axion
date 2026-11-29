@@ -9,15 +9,26 @@
 
 
 
-
-        let _t1 = call filter$$hoflamc0$Int _cap0 ys  ; Δ{} · makes List$Int
-        ret call filter$$hoflamc0$Int _cap0 ys  ; Δ{} · makes List$Int
+            drop _t2 : tuple2$Int$List$Int skip{1}
+            let _t3 = con Cons z r  ; Δ{_t2 z} · moves{z}
+            ret tuple y2 _t3  ; Δ{_t2} · makes heap
+          (y2, r) ->
+          drop _t0 : tuple2$Int$List$Int skip{1}
+          let _d1000000 = con Cons y2 _t1  ; Δ{_t0 _t1} · moves{_t1}
+          let _t1 = call nub$Int rest  ; Δ{_t0} · makes List$Int
+          ret _d1000000  ; Δ{_t0}
+        (y2, rest) ->
+        let _t2 = call nubDrop$Int y zs  ; Δ{z zs} · moves{zs} · makes tuple2$Int$List$Int
         ret call maxOr$Int d ys  ; Δ{}
         ret call maxOr$Int y ys  ; Δ{}
         ret call minOr$Int d ys  ; Δ{}
         ret call minOr$Int y ys  ; Δ{}
-        ret con Cons y _t1  ; Δ{_t1} · moves{_t1}
-      drop _t0 : List$Int
+        ret call nubDrop$Int y zs  ; Δ{z zs} · moves{zs} · makes tuple2$Int$List$Int
+        ret case _t2 of
+      drop xs
+      drop xs
+      drop xs
+      drop xs : List$Int
       else
       else
       else
@@ -25,31 +36,31 @@
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
-      let _t0 = call filter$$hoflamc0$Int y ys  ; Δ{} · makes List$Int
-      let _t0 = call hoflamc0$Int _cap0 y  ; Δ{}
       let _t0 = call le$Int d y  ; Δ{}
       let _t0 = call le$Int y d  ; Δ{}
       let _t0 = call length ys  ; Δ{}
-      let _t1 = call nub$Int _t0  ; Δ{_t0} · makes List$Int
+      let _t0 = call nubDrop$Int y ys  ; Δ{y ys} · moves{y ys} · makes tuple2$Int$List$Int
+      let _t0 = con Nil  ; Δ{}
+      let _t1 = call eq$Int y z  ; Δ{z zs}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret con Cons y _t1  ; Δ{_t1} · moves{_t1}
-      ret con Nil  ; Δ{}
+      ret case _t0 of
       ret con Nil  ; Δ{}
       ret d  ; Δ{}
       ret d  ; Δ{}
       ret if _t0 then
       ret if _t0 then
-      ret if _t0 then
+      ret if _t1 then
+      ret tuple y _t0  ; Δ{} · makes heap
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
-    Cons y ys ->
+    Cons z zs ->
     Nil ->
     Nil ->
     Nil ->
@@ -69,12 +80,11 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret == x y  ; Δ{}
-  ; Δ{}
-  ; Δ{}
+  ; Δ{_t0}
+  ; Δ{_t2 z}
+  ; Δ{z zs}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -88,10 +98,8 @@
   ; Δ{}
   ; Δ{}
   drop _t15 : List$Int
-  drop _t25 : List$Int
   drop _t26 : List$Int
   drop _t8 : List$Int
-  else
   else
   else
   else
@@ -100,7 +108,6 @@
   let _dd5 = if _dd4 then
   let _dd5 = if _dd4 then
   let _t0 = < x y  ; Δ{}
-  let _t0 = call eq$Int y z  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t1 = con Cons 6 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   let _t10 = con Nil  ; Δ{} · makes List$Int
@@ -120,7 +127,7 @@
   let _t23 = con Cons 2 _t22  ; Δ{_t22} · moves{_t22} · makes List$Int
   let _t24 = con Cons 1 _t23  ; Δ{_t23} · moves{_t23} · makes List$Int
   let _t25 = con Cons 1 _t24  ; Δ{_t24} · moves{_t24} · makes List$Int
-  let _t26 = call nub$Int _t25  ; Δ{_t25} · makes List$Int
+  let _t26 = call nub$Int _t25  ; Δ{_t25} · moves{_t25} · makes List$Int
   let _t27 = call length _t26  ; Δ{_t26}
   let _t3 = con Cons 9 _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
   let _t4 = con Cons 5 _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
@@ -139,17 +146,15 @@
   ret case xs of
   ret case xs of
   ret if _t0 then
-  ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 eq$Int x y  =
-filter$$hoflamc0$Int _cap0 xs  =
-hoflamc0$Int y z  =
 le$Int x y  =
 length xs  =
 main  =
 maxOr$Int d xs  =
 minOr$Int d xs  =
 nub$Int xs  =
+nubDrop$Int y xs  =

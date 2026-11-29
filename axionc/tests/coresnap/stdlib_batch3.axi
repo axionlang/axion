@@ -19,21 +19,28 @@
 
 
 
-
+            drop _t2 : tuple2$Int$List$Int skip{1}
+            let _t3 = con Cons z r  ; Δ{_t2 z} · moves{z} · makes List$Int
+            ret tuple y2 _t3  ; Δ{_t2 _t3} · moves{_t3} · makes heap
+          (y2, r) ->
+          drop _t0 : tuple2$Int$List$Int skip{1}
+          let _t1 = call nubBy$$eqi rest  ; Δ{_t0} · makes List$Int
+          ret con Cons y2 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Int
+        (y2, rest) ->
         let _t1 = call count$$big ys  ; Δ{}
-        let _t1 = call filter p ys  ; Δ{} · makes List
+        let _t2 = call nubByDrop$$eqi y zs  ; Δ{z zs} · moves{zs} · makes tuple2$Int$List$Int
         ret + 1 _t1  ; Δ{}
         ret call count$$big ys  ; Δ{}
-        ret call filter p ys  ; Δ{} · makes List
         ret call maximumByOr$$gti d ys  ; Δ{}
         ret call maximumByOr$$gti y ys  ; Δ{}
         ret call minimumByOr$$lti d ys  ; Δ{}
         ret call minimumByOr$$lti y ys  ; Δ{}
-        ret con Cons y _t1  ; Δ{_t1} · moves{_t1}
-      drop _t0
+        ret call nubByDrop$$eqi y zs  ; Δ{z zs} · moves{zs} · makes tuple2$Int$List$Int
+        ret case _t2 of
       drop xs
       drop xs
-      drop ys : List$Int
+      drop xs
+      drop xs
       else
       else
       else
@@ -47,11 +54,10 @@
       let _t0 = call gti y d  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = call lti y d  ; Δ{}
+      let _t0 = call nubByDrop$$eqi y ys  ; Δ{y ys} · moves{y ys} · makes tuple2$Int$List$Int
       let _t0 = call sum ys  ; Δ{}
-      let _t0 = callclo p y  ; Δ{}
-      let _t0 = closure lam$0 y  ; Δ{y ys} · makes Closure
-      let _t1 = call filter _t0 ys  ; Δ{_t0 y ys} · makes List$Int
-      let _t2 = call nubBy$$eqi _t1  ; Δ{_t1 y} · moves{_t1} · makes List$Int
+      let _t0 = con Nil  ; Δ{} · makes List$Int
+      let _t1 = call eqi y z  ; Δ{z zs}
       ret + 1 _t0  ; Δ{}
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
@@ -63,8 +69,7 @@
       ret 0  ; Δ{}
       ret call scanl$$add _t0 ys  ; Δ{} · makes List$Int
       ret call scanl$$add y ys  ; Δ{} · makes List$Int
-      ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y} · makes List$Int
-      ret con Nil  ; Δ{}
+      ret case _t0 of
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
@@ -73,7 +78,8 @@
       ret if _t0 then
       ret if _t0 then
       ret if _t0 then
-      ret if _t0 then
+      ret if _t1 then
+      ret tuple y _t0  ; Δ{_t0} · moves{_t0} · makes heap
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
@@ -82,7 +88,7 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
-    Cons y ys ->
+    Cons z zs ->
     Nil ->
     Nil ->
     Nil ->
@@ -106,10 +112,9 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 1  ; Δ{}
-  ; Δ{}
-  ; Δ{}
+  ; Δ{_t0}
+  ; Δ{_t2 z}
+  ; Δ{z zs}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -135,13 +140,14 @@
   drop _t5 : List$Int
   else
   else
-  else
   let _d1000000 = putStrLn _t33  ; Δ{_t33}
+  let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
   let _dd5 = if _dd4 then
   let _dd5 = if _dd4 then
-  let _t0 = call eqi y z  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = call scanlGo$$add z xs  ; Δ{} · makes List$Int
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t1 = con Cons 1 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
@@ -180,12 +186,12 @@
   ret + a b  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
+  ret 0  ; Δ{}
   ret < a b  ; Δ{}
   ret == a b  ; Δ{}
   ret > a b  ; Δ{}
   ret > n 3  ; Δ{}
   ret _d1000000  ; Δ{}
-  ret call not _t0  ; Δ{}
   ret case xs of
   ret case xs of
   ret case xs of
@@ -196,26 +202,24 @@
   ret case xs of
   ret case xs of
   ret con Cons z _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
-  ret if b then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
 add a b  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
+axion_drop_tuple2$Int$List$Int _p  =
 big n  =
 count$$big xs  =
 eqi a b  =
-filter p xs  =
 gti a b  =
-lam$0 [env y]z  =
 length xs  =
 lti a b  =
 main  =
 maximumByOr$$gti d xs  =
 minimumByOr$$lti d xs  =
-not b  =
 nubBy$$eqi xs  =
+nubByDrop$$eqi y xs  =
 scanl$$add z xs  =
 scanl1$$add xs  =
 scanlGo$$add z xs  =

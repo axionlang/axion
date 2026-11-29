@@ -2383,6 +2383,36 @@ fn lists_and_maybe_are_ordered() {
 }
 
 #[test]
+fn nub_runs_natively_over_heap_elements() {
+    // `nub`/`nubBy` hand the pivot back instead of capturing it in a filter lambda, so they
+    // compile natively over String, lists, Maybe and records (they were AX0912-refused).
+    agree_across_backends(
+        "nub_heap.axi",
+        "[\"b\", \"a\", \"c\"]\n6\n[[1, 2], [], [3]]\n[Just \"x\", Nothing, Just \"y\"]\n[Pt 1 \"a\", Pt 2 \"b\", Pt 1 \"z\"]\n[\"aa\", \"b\", \"ddd\"]\n[Pt 1 \"a\", Pt 2 \"b\"]\n[\"xy\", \"z\"]\n[]\n[7]\n",
+    );
+}
+
+#[test]
+fn sort_array_is_an_in_place_introsort() {
+    // `sortArray` agrees with the list `sort` on random, duplicate-heavy, sorted, reversed and
+    // tiny inputs over Int, Float and Bool; `sortArrIntro … 0` forces its heapsort fallback.
+    agree_across_backends(
+        "sort_array.axi",
+        "true\ntrue\ntrue\ntrue\ntrue\n[1, 2, 3, 4, 5]\n[196, 197, 198, 199, 200]\n[2, 3]\n0\n[4]\n-1 0.5 2.5 10\nfalse true true\n",
+    );
+}
+
+#[test]
+fn comparisons_over_parametric_types_specialize() {
+    // `==`/`<`/`>` at `Box Int`, `List Int`, `Maybe P`, and inside constrained functions over
+    // `Box a` / `List a` / `a`: each dispatches to the element type's own instance.
+    agree_across_backends(
+        "cmp_parametric.axi",
+        "true true true\ntrue false true true\ntrue true true\ntrue true true false\ntrue true true\ntrue false\n",
+    );
+}
+
+#[test]
 fn sort_is_a_stable_merge_sort() {
     // `sort`/`sortBy` merge: n log n on a sorted list too (the head-pivot quicksort was quadratic
     // there), stable on equal keys, heap elements moved through; list `show` and

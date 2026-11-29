@@ -32,11 +32,11 @@
         Nil ->
         let _t1 = + i 1  ; Δ{}
         let _t1 = + i 1  ; Δ{}
-        let _t2 = call findIndicesFrom$$hoflamc2$Int _cap0 _t1 ys  ; Δ{} · makes List$Int
+        let _t2 = call findIndicesFrom$$hoflamc1$Int _cap0 _t1 ys  ; Δ{} · makes List$Int
         let _t2 = call findIndicesFrom$$isBig _t1 ys  ; Δ{} · makes List$Int
         let _t3 = + i 1  ; Δ{}
         let _t3 = + i 1  ; Δ{}
-        ret call findIndicesFrom$$hoflamc2$Int _cap0 _t3 ys  ; Δ{} · makes List$Int
+        ret call findIndicesFrom$$hoflamc1$Int _cap0 _t3 ys  ; Δ{} · makes List$Int
         ret call findIndicesFrom$$isBig _t3 ys  ; Δ{} · makes List$Int
         ret con Cons i _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
         ret con Cons i _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
@@ -47,7 +47,7 @@
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
       let _t0 = call add z y  ; Δ{}
-      let _t0 = call hoflamc2$Int _cap0 y  ; Δ{}
+      let _t0 = call hoflamc1$Int _cap0 y  ; Δ{}
       let _t0 = call isBig y  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
       ret + y _t0  ; Δ{}
@@ -183,7 +183,7 @@
   ret _d1000000  ; Δ{}
   ret call add _t0 _t1  ; Δ{}
   ret call eq$Int x y  ; Δ{}
-  ret call findIndicesFrom$$hoflamc2$Int x 0 xs  ; Δ{} · makes List$Int
+  ret call findIndicesFrom$$hoflamc1$Int x 0 xs  ; Δ{} · makes List$Int
   ret call findIndicesFrom$$isBig 0 xs  ; Δ{} · makes List$Int
   ret call le$Int _t0 _t1  ; Δ{}
   ret case xs of
@@ -205,9 +205,9 @@ dbl n  =
 elemIndices$Int x xs  =
 eq$Int x y  =
 findIndices$$isBig xs  =
-findIndicesFrom$$hoflamc2$Int _cap0 i xs  =
+findIndicesFrom$$hoflamc1$Int _cap0 i xs  =
 findIndicesFrom$$isBig i xs  =
-hoflamc2$Int x y  =
+hoflamc1$Int x y  =
 isBig n  =
 le$Int x y  =
 main  =

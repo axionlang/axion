@@ -1307,15 +1307,29 @@ fn cmp_user_target(
     }
 }
 
+/// The `Eq`/`Ord` method name a comparison operator dispatches to over a user type: `==` →
+/// `eq`, `<` → `lt`, `>` → `gt` (the strict helpers `synth_ord_cmp_helpers` builds).
+fn cmp_method_name(op: &str) -> &'static str {
+    match op {
+        "<" => "lt",
+        ">" => "gt",
+        _ => "eq",
+    }
+}
+
 /// The mangled target of a built-in operator method (`+ - * == < >`) specialized over a USER type
 /// `ti`: the arithmetic ops take the same-named instance method (`+$T`), the comparison ops map to
 /// the `Eq`/`Ord` methods (`eq$T` / strict `lt$T`/`gt$T`, synthesized by `synth_ord_cmp_helpers`).
 fn builtin_op_user_target(m: &str, ti: &str) -> String {
+    crate::ast::method_impl_name(builtin_op_named(m), ti)
+}
+
+/// The method a built-in operator names over a user type: the comparisons map to their
+/// `Eq`/`Ord` methods (`==` → `eq`, `<` → `lt`, `>` → `gt`); `+ - *` keep their own name.
+fn builtin_op_named(m: &str) -> &str {
     match m {
-        "==" => crate::ast::method_impl_name("eq", ti),
-        "<" => crate::ast::method_impl_name("lt", ti),
-        ">" => crate::ast::method_impl_name("gt", ti),
-        _ => crate::ast::method_impl_name(m, ti),
+        "==" | "<" | ">" => cmp_method_name(m),
+        _ => m,
     }
 }
 
@@ -3570,7 +3584,7 @@ impl<'a> Infer<'a> {
                 // (`eq$T` / strict `lt$T`/`gt$T`). Primitives were handled above; `<=`/`>=` are
                 // polymorphic prelude functions over `le`. A missing Eq/Ord instance yields `None`
                 // → falls through to the generic arm → AX0404.
-                Ty::Con(name, _)
+                Ty::Con(name, args)
                     if o.class == "Ord"
                         && is_builtin_op_method(&o.method)
                         && name != "String"
@@ -3578,7 +3592,39 @@ impl<'a> Infer<'a> {
                 {
                     // guard ensured `Some`; the `if let` keeps it panic-free (no `expect`).
                     if let Some(target) = cmp_user_target(&o.method, &name, &instances) {
-                        resolutions.insert((o.func.clone(), o.span), target);
+                        resolutions.insert((o.func.clone(), o.span), target.clone());
+                        // A parametric type (`Box Int`, `List Int`): `eq$Box` alone compares the
+                        // fields with an `eq` nothing fixes, so specialize it at the arguments,
+                        // exactly as a named method use there is (`eq$Box$Int`); over a type
+                        // built from the caller's constraint vars, per caller specialization.
+                        // (Multi-param derived types keep their own synthesized path.)
+                        if !args.is_empty() && !is_multi_derived_show(&name, args.len(), &decls) {
+                            let named = cmp_method_name(&o.method);
+                            let cvar_ast = self.cvar_name_map(&o.func).and_then(|names| {
+                                let t = self
+                                    .ty_to_cvar_ast(&Ty::Con(name.clone(), args.clone()), &names)?;
+                                type_has_any_var(&t).then_some(t)
+                            });
+                            if let Some(tast) = cvar_ast {
+                                poly_con_methods.entry(o.func.clone()).or_default().push((
+                                    o.span,
+                                    named.to_string(),
+                                    tast,
+                                ));
+                            } else {
+                                let comps: Option<Vec<Type>> =
+                                    args.iter().map(|a| ty_to_ast(&self.apply(a))).collect();
+                                if comps.is_none() && mono_sig_fns.contains(o.func.as_str()) {
+                                    self.ambiguous_type(&o, &name);
+                                }
+                                if let Some(comps) = comps {
+                                    let key =
+                                        comps.iter().map(ty_mangle).collect::<Vec<_>>().join("$");
+                                    key_types.insert(key.clone(), comps);
+                                    method_seeds.push((o.func.clone(), o.span, target, key));
+                                }
+                            }
+                        }
                     }
                 }
                 // built-in Integral `div`/`mod` over Integer → the `#I` runtime op;
@@ -3859,7 +3905,13 @@ impl<'a> Infer<'a> {
             // field of a hand-written multi-param instance): each method use at that
             // constraint var dispatches to the arg's OWN parametric instance
             // (`showArg$Option` at `Int`), so seed that nested spec too.
-            let types = key_types.get(&t).cloned().unwrap_or_default();
+            // (a plain key with no recorded vector, `Int`, is its own type — as validity and
+            // materialization read it; an empty vector would substitute nothing and seed the
+            // cvar-built uses below at a bogus empty key)
+            let types = key_types
+                .get(&t)
+                .cloned()
+                .unwrap_or_else(|| vec![Type::Con(t.clone())]);
             let uses: Vec<(String, usize)> = poly_methods
                 .get(&f)
                 .into_iter()
@@ -3867,7 +3919,7 @@ impl<'a> Infer<'a> {
                 .map(|(_, m, ci)| (m.clone(), *ci))
                 .collect();
             for (m, ci) in uses {
-                if is_builtin_op_method(&m) {
+                if is_division_method(&m) {
                     continue;
                 }
                 if let Some(Type::App(head, arg)) = types.get(ci) {
@@ -3876,7 +3928,14 @@ impl<'a> Infer<'a> {
                         key_types
                             .entry(ak.clone())
                             .or_insert_with(|| vec![(**arg).clone()]);
-                        let node = (crate::ast::method_impl_name(&m, hname), ak);
+                        // a built-in operator over a parametric user type (`x > y` at
+                        // `List Int`) dispatches to its named method (`gt$List` at `Int`)
+                        let named = if is_builtin_op_method(&m) {
+                            builtin_op_named(&m)
+                        } else {
+                            &m
+                        };
+                        let node = (crate::ast::method_impl_name(named, hname), ak);
                         if cands.insert(node.clone()) {
                             queue.push(node);
                         }
@@ -3937,6 +3996,7 @@ impl<'a> Infer<'a> {
                         if is_builtin_op_method(m) || is_division_method(m) {
                             match types.get(*ci) {
                                 Some(Type::Con(n)) if !is_primitive_num(n) => {}
+                                Some(Type::App(..)) if is_builtin_op_method(m) => {}
                                 _ => return false,
                             }
                         }
@@ -3946,7 +4006,9 @@ impl<'a> Infer<'a> {
                         // `Int`, a cand) — available unless that nested spec is invalid.
                         if let Some(Type::App(head, arg)) = cty {
                             if let Type::Con(hname) = head.as_ref() {
-                                let base = crate::ast::method_impl_name(m, hname);
+                                let named =
+                                    if is_builtin_op_method(m) { builtin_op_named(m) } else { m };
+                                let base = crate::ast::method_impl_name(named, hname);
                                 let ak = ty_mangle(arg);
                                 let full = crate::ast::method_impl_name(&base, &ak);
                                 let cand_ok = cands.contains(&(base.clone(), ak.clone()))

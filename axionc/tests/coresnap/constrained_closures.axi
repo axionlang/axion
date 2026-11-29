@@ -222,10 +222,10 @@
         drop y
         drop y : Integer
         drop y : String
-        let _t1 = call delBy$$hoflamc3 x rest  ; Δ{rest y} · moves{rest} · makes List
-        let _t1 = call delBy$$hoflamc3$Float x rest  ; Δ{rest y} · moves{rest} · makes List$Float
-        let _t1 = call delBy$$hoflamc3$Integer x rest  ; Δ{rest y} · moves{rest} · makes List$Integer
-        let _t1 = call delBy$$hoflamc3$P x rest  ; Δ{rest y} · moves{rest} · makes List$P
+        let _t1 = call delBy$$hoflamc2 x rest  ; Δ{rest y} · moves{rest} · makes List
+        let _t1 = call delBy$$hoflamc2$Float x rest  ; Δ{rest y} · moves{rest} · makes List$Float
+        let _t1 = call delBy$$hoflamc2$Integer x rest  ; Δ{rest y} · moves{rest} · makes List$Integer
+        let _t1 = call delBy$$hoflamc2$P x rest  ; Δ{rest y} · moves{rest} · makes List$P
         let _t1 = call delBy$$myEq x rest  ; Δ{rest y} · moves{rest} · makes List
         let _t1 = call delBy$$myEq$P x rest  ; Δ{rest y} · moves{rest} · makes List$P
         let _t1 = call delBy$$myEq$String x rest  ; Δ{rest y} · moves{rest} · makes List$String
@@ -310,29 +310,29 @@
       let _dd3 = rtcall axion_bignum_free _dd2  ; Δ{}
       let _dd3 = rtcall axion_free _dd2  ; Δ{}
       let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-      let _t0 = call hoflamc3 x y  ; Δ{rest y}
-      let _t0 = call hoflamc3$Float x y  ; Δ{rest y}
-      let _t0 = call hoflamc3$Integer x y  ; Δ{rest y}
-      let _t0 = call hoflamc3$P x y  ; Δ{rest y}
-      let _t0 = call hoflamc4 _cap0 y  ; Δ{}
-      let _t0 = call hoflamc4$Integer _cap0 y  ; Δ{}
-      let _t0 = call hoflamc4$P _cap0 y  ; Δ{}
-      let _t0 = call hoflamc4$String _cap0 y  ; Δ{}
+      let _t0 = call hoflamc2 x y  ; Δ{rest y}
+      let _t0 = call hoflamc2$Float x y  ; Δ{rest y}
+      let _t0 = call hoflamc2$Integer x y  ; Δ{rest y}
+      let _t0 = call hoflamc2$P x y  ; Δ{rest y}
+      let _t0 = call hoflamc3 _cap0 y  ; Δ{}
+      let _t0 = call hoflamc3$Integer _cap0 y  ; Δ{}
+      let _t0 = call hoflamc3$P _cap0 y  ; Δ{}
+      let _t0 = call hoflamc3$String _cap0 y  ; Δ{}
+      let _t0 = call hoflamc4 y  ; Δ{}
+      let _t0 = call hoflamc4$P y  ; Δ{}
       let _t0 = call hoflamc5 y  ; Δ{}
-      let _t0 = call hoflamc5$P y  ; Δ{}
       let _t0 = call hoflamc6 y  ; Δ{}
-      let _t0 = call hoflamc7 y  ; Δ{}
-      let _t0 = call hoflamc7$Int y  ; Δ{}
-      let _t0 = call hoflamc7$Integer y  ; Δ{} · makes Integer
+      let _t0 = call hoflamc6$Int y  ; Δ{}
+      let _t0 = call hoflamc6$Integer y  ; Δ{} · makes Integer
       let _t0 = call lenL r  ; Δ{}
       let _t0 = call myEq x y  ; Δ{rest y}
       let _t0 = call myEq$P x y  ; Δ{rest y}
       let _t0 = call myEq$String x y  ; Δ{rest y}
       let _t0 = call sumBig r  ; Δ{} · makes Integer
       let _t0 = call sumI r  ; Δ{}
-      let _t1 = call mapL$$hoflamc7 r  ; Δ{} · makes List
-      let _t1 = call mapL$$hoflamc7$Int r  ; Δ{} · makes List$Int
-      let _t1 = call mapL$$hoflamc7$Integer r  ; Δ{_t0} · makes List$Integer
+      let _t1 = call mapL$$hoflamc6 r  ; Δ{} · makes List
+      let _t1 = call mapL$$hoflamc6$Int r  ; Δ{} · makes List$Int
+      let _t1 = call mapL$$hoflamc6$Integer r  ; Δ{_t0} · makes List$Integer
       let _t1 = if _t0 then
       let _t1 = if _t0 then
       let _t1 = if _t0 then
@@ -350,13 +350,13 @@
       let _t17 = call lenL _t16  ; Δ{_t16}
       let _t18 = call show$Int _t17  ; Δ{} · makes String
       let _t19 = putStrLn _t18  ; Δ{_t18}
-      let _t2 = call countBy$$hoflamc4 _cap0 r  ; Δ{}
-      let _t2 = call countBy$$hoflamc4$Integer _cap0 r  ; Δ{}
-      let _t2 = call countBy$$hoflamc4$P _cap0 r  ; Δ{}
-      let _t2 = call countBy$$hoflamc4$String _cap0 r  ; Δ{}
+      let _t2 = call countBy$$hoflamc3 _cap0 r  ; Δ{}
+      let _t2 = call countBy$$hoflamc3$Integer _cap0 r  ; Δ{}
+      let _t2 = call countBy$$hoflamc3$P _cap0 r  ; Δ{}
+      let _t2 = call countBy$$hoflamc3$String _cap0 r  ; Δ{}
+      let _t2 = call countBy$$hoflamc4 r  ; Δ{}
+      let _t2 = call countBy$$hoflamc4$P r  ; Δ{}
       let _t2 = call countBy$$hoflamc5 r  ; Δ{}
-      let _t2 = call countBy$$hoflamc5$P r  ; Δ{}
-      let _t2 = call countBy$$hoflamc6 r  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret + _t1 _t2  ; Δ{}
       ret + _t1 _t2  ; Δ{}
@@ -597,8 +597,8 @@
   else
   else
   else
-  let _d1000000 = call countBy$$hoflamc6 _t0  ; Δ{_t0}
-  let _d1000000 = call countBy$$hoflamc6 _t0  ; Δ{_t0}
+  let _d1000000 = call countBy$$hoflamc5 _t0  ; Δ{_t0}
+  let _d1000000 = call countBy$$hoflamc5 _t0  ; Δ{_t0}
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
@@ -613,8 +613,8 @@
   let _dd7 = if _dd6 then
   let _dd7 = if _dd6 then
   let _dd7 = if _dd6 then
-  let _t0 = call countBy$$hoflamc5 xs  ; Δ{}
-  let _t0 = call countBy$$hoflamc5$P xs  ; Δ{}
+  let _t0 = call countBy$$hoflamc4 xs  ; Δ{}
+  let _t0 = call countBy$$hoflamc4$P xs  ; Δ{}
   let _t0 = call zipLt xs ys  ; Δ{} · makes List$Bool
   let _t0 = call zipLt$Int xs ys  ; Δ{} · makes List$Bool
   let _t0 = con P 1 0  ; Δ{} · makes P
@@ -653,14 +653,14 @@
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret b  ; Δ{}
-  ret call countBy$$hoflamc4 x xs  ; Δ{}
-  ret call countBy$$hoflamc4$Integer x xs  ; Δ{}
-  ret call countBy$$hoflamc4$P x xs  ; Δ{}
-  ret call countBy$$hoflamc4$String x xs  ; Δ{}
-  ret call delBy$$hoflamc3 x ys  ; Δ{} · makes List
-  ret call delBy$$hoflamc3$Float x ys  ; Δ{} · makes List$Float
-  ret call delBy$$hoflamc3$Integer x ys  ; Δ{} · makes List$Integer
-  ret call delBy$$hoflamc3$P x ys  ; Δ{} · makes List$P
+  ret call countBy$$hoflamc3 x xs  ; Δ{}
+  ret call countBy$$hoflamc3$Integer x xs  ; Δ{}
+  ret call countBy$$hoflamc3$P x xs  ; Δ{}
+  ret call countBy$$hoflamc3$String x xs  ; Δ{}
+  ret call delBy$$hoflamc2 x ys  ; Δ{} · makes List
+  ret call delBy$$hoflamc2$Float x ys  ; Δ{} · makes List$Float
+  ret call delBy$$hoflamc2$Integer x ys  ; Δ{} · makes List$Integer
+  ret call delBy$$hoflamc2$P x ys  ; Δ{} · makes List$P
   ret call delBy$$myEq x ys  ; Δ{} · makes List
   ret call delBy$$myEq$P x ys  ; Δ{} · makes List$P
   ret call delBy$$myEq$String x ys  ; Δ{} · makes List$String
@@ -669,9 +669,9 @@
   ret call eq$P y x  ; Δ{}
   ret call eq$String p q  ; Δ{}
   ret call eq$String y x  ; Δ{}
-  ret call mapL$$hoflamc7 xs  ; Δ{} · makes List
-  ret call mapL$$hoflamc7$Int xs  ; Δ{} · makes List$Int
-  ret call mapL$$hoflamc7$Integer xs  ; Δ{} · makes List$Integer
+  ret call mapL$$hoflamc6 xs  ; Δ{} · makes List
+  ret call mapL$$hoflamc6$Int xs  ; Δ{} · makes List$Int
+  ret call mapL$$hoflamc6$Integer xs  ; Δ{} · makes List$Integer
   ret case _t9 of
   ret case a of
   ret case xs of
@@ -711,13 +711,13 @@ axion_drop_List$P _p  =
 axion_drop_List$String _p  =
 countAll x xs  =
 countAll$P x xs  =
-countBy$$hoflamc4 _cap0 xs  =
-countBy$$hoflamc4$Integer _cap0 xs  =
-countBy$$hoflamc4$P _cap0 xs  =
-countBy$$hoflamc4$String _cap0 xs  =
+countBy$$hoflamc3 _cap0 xs  =
+countBy$$hoflamc3$Integer _cap0 xs  =
+countBy$$hoflamc3$P _cap0 xs  =
+countBy$$hoflamc3$String _cap0 xs  =
+countBy$$hoflamc4 xs  =
+countBy$$hoflamc4$P xs  =
 countBy$$hoflamc5 xs  =
-countBy$$hoflamc5$P xs  =
-countBy$$hoflamc6 xs  =
 countEq x xs  =
 countEq$Integer x xs  =
 countEq$P x xs  =
@@ -725,10 +725,10 @@ countEq$String x xs  =
 dbls xs  =
 dbls$Int xs  =
 dbls$Integer xs  =
-delBy$$hoflamc3 x ys  =
-delBy$$hoflamc3$Float x ys  =
-delBy$$hoflamc3$Integer x ys  =
-delBy$$hoflamc3$P x ys  =
+delBy$$hoflamc2 x ys  =
+delBy$$hoflamc2$Float x ys  =
+delBy$$hoflamc2$Integer x ys  =
+delBy$$hoflamc2$P x ys  =
 delBy$$myEq x ys  =
 delBy$$myEq$P x ys  =
 delBy$$myEq$String x ys  =
@@ -741,25 +741,25 @@ delN$P x ys  =
 delN$String x ys  =
 eq$P a b  =
 eq$String x y  =
-hoflamc3 p q  =
-hoflamc3$Float p q  =
-hoflamc3$Integer p q  =
-hoflamc3$P p q  =
-hoflamc4 x y  =
-hoflamc4$Integer x y  =
-hoflamc4$P x y  =
-hoflamc4$String x y  =
-hoflamc5 y  =
-hoflamc5$P y  =
-hoflamc6 b  =
-hoflamc7 v  =
-hoflamc7$Int v  =
-hoflamc7$Integer v  =
+hoflamc2 p q  =
+hoflamc2$Float p q  =
+hoflamc2$Integer p q  =
+hoflamc2$P p q  =
+hoflamc3 x y  =
+hoflamc3$Integer x y  =
+hoflamc3$P x y  =
+hoflamc3$String x y  =
+hoflamc4 y  =
+hoflamc4$P y  =
+hoflamc5 b  =
+hoflamc6 v  =
+hoflamc6$Int v  =
+hoflamc6$Integer v  =
 lenL xs  =
 main  =
-mapL$$hoflamc7 xs  =
-mapL$$hoflamc7$Int xs  =
-mapL$$hoflamc7$Integer xs  =
+mapL$$hoflamc6 xs  =
+mapL$$hoflamc6$Int xs  =
+mapL$$hoflamc6$Integer xs  =
 myEq p q  =
 myEq$P p q  =
 myEq$String p q  =

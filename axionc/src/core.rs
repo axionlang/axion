@@ -1563,7 +1563,17 @@ fn free_vars(e: &Expr, bound: &HashSet<String>, out: &mut HashSet<String>) {
             }
         }
         Expr::Int(_, _) | Expr::Float(_, _) | Expr::Str(_, _) | Expr::Con(_, _) => {}
-        Expr::App(f, a, _) | Expr::BinOp(_, f, a, _) => {
+        Expr::App(f, a, _) => {
+            free_vars(f, bound, out);
+            free_vars(a, bound, out);
+        }
+        Expr::BinOp(op, f, a, _) => {
+            // an operator resolved to an instance method (`==` over `Box a` → `eq$Box`) is a
+            // call of that top-level function: native candidacy must see it (a `$` name is
+            // never a local, so capture analysis is unaffected)
+            if op.contains('$') {
+                out.insert(op.clone());
+            }
             free_vars(f, bound, out);
             free_vars(a, bound, out);
         }

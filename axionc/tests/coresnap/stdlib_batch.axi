@@ -34,7 +34,7 @@
         Nothing ->
         drop _t1 : Maybe$Int
         let _d1000000 = call incMaybe _t1  ; Δ{_t1} · makes Maybe$Int
-        let _t1 = call findIndex$$hoflamc1$Int _cap0 ys  ; Δ{} · makes Maybe$Int
+        let _t1 = call findIndex$$hoflamc0$Int _cap0 ys  ; Δ{} · makes Maybe$Int
         ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
         ret con Just 0  ; Δ{} · makes Maybe$Int
       drop m
@@ -49,7 +49,7 @@
       let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
       let _t0 = + i 1  ; Δ{}
       let _t0 = call half y  ; Δ{} · makes Maybe$Int
-      let _t0 = call hoflamc1$Int _cap0 y  ; Δ{}
+      let _t0 = call hoflamc0$Int _cap0 y  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = con Nil  ; Δ{x}
       ret + 1 _t0  ; Δ{}
@@ -197,7 +197,7 @@
   ret == x y  ; Δ{}
   ret _d1000000  ; Δ{}
   ret call eq$Int x y  ; Δ{}
-  ret call findIndex$$hoflamc1$Int x xs  ; Δ{} · makes Maybe$Int
+  ret call findIndex$$hoflamc0$Int x xs  ; Δ{} · makes Maybe$Int
   ret call fst _t0  ; Δ{_t0} · moves{_t0}
   ret call minus y x  ; Δ{}
   ret case m of
@@ -225,12 +225,12 @@ const x y  =
 curry$$fst x y  =
 elemIndex$Int x xs  =
 eq$Int x y  =
-findIndex$$hoflamc1$Int _cap0 xs  =
+findIndex$$hoflamc0$Int _cap0 xs  =
 flip$$minus x y  =
 fst p  =
 fst$Int$Int p  =
 half n  =
-hoflamc1$Int x y  =
+hoflamc0$Int x y  =
 id x  =
 idxOr m  =
 incMaybe m  =

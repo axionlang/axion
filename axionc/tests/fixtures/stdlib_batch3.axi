@@ -1,7 +1,6 @@
 -- Prelude breadth batch 3: comparator/predicate HOFs — nubBy, maximumByOr, minimumByOr,
--- scanl1, count. nubBy exercises the closure-capture borrow fix (its inner filter lambda
--- captures both the predicate and the pivot). All leak-free over scalars (verifier + ASan +
--- LSan clean on every backend).
+-- scanl1, count. All leak-free over scalars (verifier + ASan + LSan clean on every backend);
+-- nubBy over heap elements is nub_heap.axi.
 eqi :: Int -> Int -> Bool
 eqi a b = a == b
 
