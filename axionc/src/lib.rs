@@ -6150,7 +6150,7 @@ fn rewrite_expr(e: &mut ast::Expr, fname: &str, res: &Resolutions) {
 /// `[1..100]`/`:`/`.` (which desugar to `range`/`Cons`/`compose`) and `map`
 /// they work without import. `mapM_` is a prelude function too.
 const PRELUDE: &str = "\
-data List a = Nil | Cons a (List a)
+data List a = Nil | Cons a (List a) deriving (Eq, Ord)
 
 -- networking FFI: TCP socket operations (axion_rt.c)
 foreign ax_net_connect :: String -> Int -> Int
@@ -6487,7 +6487,7 @@ rangeFusedSum lo hi acc = if lo > hi then acc
 
 -- standard library v1 -----------------------------------------------------
 
-data Maybe a = Nothing | Just a deriving (Show)
+data Maybe a = Nothing | Just a deriving (Show, Eq, Ord)
 
 data Either a b = Left a | Right b deriving (Show)
 
@@ -6645,7 +6645,8 @@ partition p xs = case xs of
 -- merge sort: n log n on every input (a quicksort pivoting on the head was quadratic on a sorted
 -- list) and stable: equal elements keep their order
 sort :: Ord a => List a %1 -> List a
-sort xs = sortRun (sortLength xs 0) xs
+sort xs = case sortTake (sortLength xs 0) xs of
+  (s, _) -> s
 
 -- its own counter: a user's `length` replaces the prelude one, so sort must not call it
 sortLength :: List a -> Int -> Int
@@ -6653,16 +6654,33 @@ sortLength xs n = case xs of
   Nil -> n
   Cons y ys -> sortLength ys (n + 1)
 
-sortRun :: Ord a => Int -> List a %1 -> List a
-sortRun n xs = if n < 2 then xs else case splitAt (div n 2) xs of
-  (l, r) -> sortMerge (sortRun (div n 2) l) (sortRun (n - div n 2) r)
+-- the first n elements, sorted, and the rest of the list: a split by count that copies nothing
+sortTake :: Ord a => Int -> List a %1 -> (List a, List a)
+sortTake n xs = if n < 2 then sortLeaf n xs else case sortTake (div n 2) xs of
+  (a, r) -> case sortTake (n - div n 2) r of
+    (b, r2) -> (sortMerge a b, r2)
+
+sortLeaf :: Int -> List a %1 -> (List a, List a)
+sortLeaf n xs = if n < 1 then (Nil, xs) else case xs of
+  Nil -> (Nil, Nil)
+  Cons x xt -> (Cons x Nil, xt)
 
 sortMerge :: Ord a => List a %1 -> List a %1 -> List a
 sortMerge xs ys = case xs of
   Nil -> ys
-  Cons x xt -> case ys of
-    Nil -> Cons x xt
-    Cons y yt -> if le x y then Cons x (sortMerge xt (Cons y yt)) else Cons y (sortMerge (Cons x xt) yt)
+  Cons x xt -> sortMergeL x xt ys
+
+-- the merge holds one list's head unpacked, so a step never rebuilds the cell it took apart:
+-- one cell per output element. Ties take the left element first (stable).
+sortMergeL :: Ord a => a -> List a %1 -> List a %1 -> List a
+sortMergeL x xt ys = case ys of
+  Nil -> Cons x xt
+  Cons y yt -> if le x y then Cons x (sortMergeR y yt xt) else Cons y (sortMergeL x xt yt)
+
+sortMergeR :: Ord a => a -> List a %1 -> List a %1 -> List a
+sortMergeR y yt xs = case xs of
+  Nil -> Cons y yt
+  Cons x xt -> if le x y then Cons x (sortMergeR y yt xt) else Cons y (sortMergeL x xt yt)
 
 intersperse :: a -> List a -> List a
 intersperse sep xs = case xs of
@@ -6821,18 +6839,28 @@ on g f x y = g (f x) (f y)
 
 -- `sortBy`: merge sort with a user `<=` predicate, as `sort`: n log n, stable
 sortBy :: (a -> a -> Bool) -> List a %1 -> List a
-sortBy leq xs = sortByRun leq (sortLength xs 0) xs
+sortBy leq xs = case sortByTake leq (sortLength xs 0) xs of
+  (s, _) -> s
 
-sortByRun :: (a -> a -> Bool) -> Int -> List a %1 -> List a
-sortByRun leq n xs = if n < 2 then xs else case splitAt (div n 2) xs of
-  (l, r) -> sortByMerge leq (sortByRun leq (div n 2) l) (sortByRun leq (n - div n 2) r)
+sortByTake :: (a -> a -> Bool) -> Int -> List a %1 -> (List a, List a)
+sortByTake leq n xs = if n < 2 then sortLeaf n xs else case sortByTake leq (div n 2) xs of
+  (a, r) -> case sortByTake leq (n - div n 2) r of
+    (b, r2) -> (sortByMerge leq a b, r2)
 
 sortByMerge :: (a -> a -> Bool) -> List a %1 -> List a %1 -> List a
 sortByMerge leq xs ys = case xs of
   Nil -> ys
-  Cons x xt -> case ys of
-    Nil -> Cons x xt
-    Cons y yt -> if leq x y then Cons x (sortByMerge leq xt (Cons y yt)) else Cons y (sortByMerge leq (Cons x xt) yt)
+  Cons x xt -> sortByMergeL leq x xt ys
+
+sortByMergeL :: (a -> a -> Bool) -> a -> List a %1 -> List a %1 -> List a
+sortByMergeL leq x xt ys = case ys of
+  Nil -> Cons x xt
+  Cons y yt -> if leq x y then Cons x (sortByMergeR leq y yt xt) else Cons y (sortByMergeL leq x xt yt)
+
+sortByMergeR :: (a -> a -> Bool) -> a -> List a %1 -> List a %1 -> List a
+sortByMergeR leq y yt xs = case xs of
+  Nil -> Cons y yt
+  Cons x xt -> if leq x y then Cons x (sortByMergeR leq y yt xt) else Cons y (sortByMergeL leq x xt yt)
 
 -- List extensions (batch 3) — comparator/predicate HOFs. `nubBy`'s inner `filter (\\z -> not
 -- (p y z))` captures both `p` and the pivot `y`, exercising the closure-capture borrow fix.

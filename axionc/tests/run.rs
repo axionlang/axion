@@ -2377,6 +2377,12 @@ fn constrained_function_at_a_parametric_type_dispatches_inside() {
 }
 
 #[test]
+fn lists_and_maybe_are_ordered() {
+    // `List` and `Maybe` derive Eq and Ord, so `sort` orders lists of lists and of Maybe.
+    agree_across_backends("ord_containers.axi", "[[], [2], [2], [2, 0], [3, 1]]\n[Nothing, Just \"a\", Just \"b\"]\n[Nothing, Just [], Just [1], Just [2, 1]]\n[[\"a\"], [\"a\", \"c\"], [\"b\", \"a\"]]\ntrue false true false\ntrue true false\n[3]\n");
+}
+
+#[test]
 fn sort_is_a_stable_merge_sort() {
     // `sort`/`sortBy` merge: n log n on a sorted list too (the head-pivot quicksort was quadratic
     // there), stable on equal keys, heap elements moved through; list `show` and

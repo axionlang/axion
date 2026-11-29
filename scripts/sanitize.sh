@@ -131,6 +131,7 @@ NATIVE=(
   axionc/tests/fixtures/sort_merge.axi
   axionc/tests/fixtures/replicate_heap.axi
   axionc/tests/fixtures/class_spec_parametric.axi
+  axionc/tests/fixtures/ord_containers.axi
   axionc/tests/fixtures/rich_strings.axi
   axionc/tests/fixtures/cond_move_one_branch.axi
   axionc/tests/fixtures/multiclause_con_head.axi
