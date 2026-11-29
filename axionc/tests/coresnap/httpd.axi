@@ -396,8 +396,6 @@
     _ ->
     drop _t0 : String
     drop _t2 : List$String
-    drop _t3 : String
-    drop _t5 : String
     drop _t5 : String
     drop _t7 : String
     drop acc : List$String
@@ -422,7 +420,6 @@
     else
     else
     else
-    let _d1000000 = rtcall axion_strcat _t3 _t5  ; Δ{_t3 _t5} · makes String
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -486,7 +483,7 @@
     let _t5 = - _t3 _t4  ; Δ{}
     let _t5 = == _t4 37  ; Δ{}
     let _t5 = call hexVal _t4  ; Δ{}
-    let _t5 = call toLowerGo s _t4 n  ; Δ{_t3} · makes String
+    let _t5 = call toLowerGo s _t4 n  ; Δ{_t3} · makes List$String
     let _t5 = rtcall axion_substr i _t4 s  ; Δ{} · makes String
     let _t6 = + i 1  ; Δ{}
     let _t6 = + i 1  ; Δ{}
@@ -500,7 +497,6 @@
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret ""  ; Δ{_t1}
-    ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret "."  ; Δ{}
     ret "/"  ; Δ{_t1}
@@ -542,7 +538,6 @@
     ret == e 20  ; Δ{}
     ret == x y  ; Δ{}
     ret > _t2 0  ; Δ{_t1}
-    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret best  ; Δ{}
     ret c  ; Δ{}
     ret call <=$Int c 57  ; Δ{}
@@ -555,6 +550,7 @@
     ret call splitFrom c s _t3 n  ; Δ{_t1} · makes List$String
     ret call wordsFrom s _t2 n  ; Δ{} · makes List$String
     ret call wordsStep s i n  ; Δ{} · makes List$String
+    ret con Cons _t3 _t5  ; Δ{_t3 _t5} · moves{_t3 _t5} · makes List$String
     ret con Just acc  ; Δ{} · makes Maybe$Int
     ret con Left 400  ; Δ{} · makes Either$Int$Int
     ret con Left 400  ; Δ{} · makes Either$Int$List$String
@@ -562,6 +558,7 @@
     ret con Left 405  ; Δ{} · makes Either$Int$String
     ret con Left 505  ; Δ{} · makes Either$Int$String
     ret con Nil  ; Δ{_t1} · makes List$String
+    ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret con Nothing  ; Δ{} · makes Maybe$Int
     ret con Right 0  ; Δ{} · makes Either$Int$Int
@@ -703,6 +700,7 @@
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
+  drop _t1 : List$String
   drop _t1 : String
   drop _t1 : String
   drop _t1 : String
@@ -764,6 +762,7 @@
   else
   let _d1000000 = call concatStr _t8  ; Δ{_t8} · makes String
   let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
+  let _d1000000 = call strConcat _t1  ; Δ{_t1} · makes String
   let _d1000000 = call toLower _t1  ; Δ{_t1} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0} · makes String
   let _d1000000 = rtcall axion_strcat _t1 _t3  ; Δ{_t1 _t3} · makes String
@@ -867,6 +866,7 @@
   let _t1 = call lastIndex 47 s 0 _t0  ; Δ{}
   let _t1 = call readInt _t0  ; Δ{_t0} · makes Maybe$Int
   let _t1 = call readInt _t0  ; Δ{_t0} · makes Maybe$Int
+  let _t1 = call toLowerGo s 0 _t0  ; Δ{} · makes List$String
   let _t1 = call words _t0  ; Δ{_t0} · makes List$String
   let _t1 = if _t0 then
   let _t1 = if _t0 then
@@ -941,6 +941,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
   ret call baseAfter s _t1  ; Δ{} · makes String
   ret call consSplit c s i n _t0  ; Δ{} · makes List$String
@@ -952,7 +953,6 @@
   ret call reverseOnto$String xs _t0  ; Δ{} · makes List$String
   ret call splitFrom c s 0 _t0  ; Δ{} · makes List$String
   ret call strConcat xs  ; Δ{} · makes String
-  ret call toLowerGo s 0 _t0  ; Δ{} · makes String
   ret call wordsFrom s 0 _t0  ; Δ{} · makes List$String
   ret case _t0 of
   ret case _t2 of

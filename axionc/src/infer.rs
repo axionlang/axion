@@ -3767,7 +3767,25 @@ impl<'a> Infer<'a> {
         for s in specs_obls {
             match self.resolve(&s.ty) {
                 // called at a concrete type → seed `(fn, T)` + call-site.
-                Ty::Con(t, _) => seeds.push((s.func.clone(), s.span, s.target.clone(), t)),
+                // A parametric type (`Box Int`) is keyed in full (`Box$Int`, type vector
+                // `[Box Int]`), so the methods inside dispatch to the argument's own instance;
+                // keyed by the head alone, `m$Box` could not resolve the inner `le` at `Int`.
+                Ty::Con(t, args) => {
+                    let full = if args.is_empty() {
+                        None
+                    } else {
+                        ty_to_ast(&self.apply(&s.ty))
+                    };
+                    let key = match full {
+                        Some(full) => {
+                            let k = ty_mangle(&full);
+                            key_types.entry(k.clone()).or_insert_with(|| vec![full]);
+                            k
+                        }
+                        None => t,
+                    };
+                    seeds.push((s.func.clone(), s.span, s.target.clone(), key))
+                }
                 // call over the generic var → rewritten to `$T` when the
                 // caller is specialized (self-recursion is the `g == f` case).
                 Ty::Var(_) => poly_calls
@@ -4065,7 +4083,7 @@ impl<'a> Infer<'a> {
             let mut repls: Vec<Type> = Vec::new();
             let mut mangle_parts: Vec<String> = Vec::new();
             for (_var, path) in &o.vars {
-                let mut sub: Option<Ty> = Some(self.resolve(&o.param_ty));
+                let mut sub: Option<Ty> = Some(self.apply(&o.param_ty));
                 for idx in path {
                     sub = match sub {
                         Some(Ty::Con(_, args)) => args.get(*idx).cloned(),
@@ -4077,7 +4095,10 @@ impl<'a> Infer<'a> {
                     concrete = false;
                     break;
                 };
-                match self.resolve(&sub) {
+                // `apply`, not `resolve`: the arguments of a constructor must be substituted too
+                // (`Maybe String` resolved only at its head read `Maybe ?`, so the call stayed on the
+                // generic body, which neither frees nor copies a heap element it duplicates)
+                match self.apply(&sub) {
                     // A concrete nominal type (`List$Integer`, `String`, user `data`) OR a TUPLE
                     // element (`(String, Int)`): both monomorphize. Tuples were previously dropped
                     // (the old `_` arm bailed), so a `%1` generic-owning consumer (`take`/`drop`/…)
@@ -4155,7 +4176,7 @@ impl<'a> Infer<'a> {
             for o in poly_raw.iter().filter(|o| o.func == plan.src) {
                 let mut repls = Vec::new();
                 for (_var, path) in &o.vars {
-                    let mut sub: Option<Ty> = Some(self.resolve(&o.param_ty));
+                    let mut sub: Option<Ty> = Some(self.apply(&o.param_ty));
                     for idx in path {
                         sub = match sub {
                             Some(Ty::Con(_, args)) => args.get(*idx).cloned(),

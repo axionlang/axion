@@ -21,7 +21,6 @@
 
 
 
-
                                   drop _t23 : List$String
                                   drop _t25 : String
                                   let _d1000000 = putStrLn _t25  ; Δ{_t25}
@@ -71,15 +70,8 @@
         _ ->
         ret 1  ; Δ{}
         ret == c 13  ; Δ{}
-      drop _t0 : String
-      drop _t0 : String
-      drop _t1 : String
-      drop _t1 : String
-      drop _t2 : String
       drop _t4 : String
       else
-      let _d1000000 = rtcall axion_strcat ", " _t2  ; Δ{_t2} · makes String
-      let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
@@ -88,18 +80,13 @@
       let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = call show$String y  ; Δ{} · makes String
-      let _t0 = call show$String z  ; Δ{} · makes String
-      let _t1 = call showListRest$String ys  ; Δ{_t0} · makes String
-      let _t1 = call showListRest$String zs  ; Δ{_t0} · makes String
+      let _t1 = call showListItems$String ys  ; Δ{_t0} · makes List$String
       let _t2 = == c 10  ; Δ{}
-      let _t2 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
       let _t3 = + i 1  ; Δ{}
       let _t3 = + i 1  ; Δ{}
       let _t3 = rtcall axion_str_at 1 "hello"  ; Δ{}
       let _t4 = call show$Int _t3  ; Δ{} · makes String
       let _t5 = putStrLn _t4  ; Δ{_t4}
-      ret ""  ; Δ{}
-      ret ""  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -107,18 +94,16 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 1  ; Δ{}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret call findChar c s _t3 n  ; Δ{}
       ret call wordEnd s _t3 n  ; Δ{}
       ret case _t5 of
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
       ret i  ; Δ{}
       ret i  ; Δ{}
       ret if _t2 then
     Cons y ys ->
     Cons y ys ->
-    Cons z zs ->
-    Nil ->
     Nil ->
     Nil ->
     _ ->
@@ -187,11 +172,11 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  ; Δ{}
-  drop _t0 : String
+  drop _t0 : List$String
   drop _t0 : String
   drop _t1 : String
   drop _t1 : String
+  drop _t2 : String
   else
   else
   else
@@ -201,7 +186,7 @@
   else
   else
   else
-  let _d1000000 = rtcall axion_strcat "[" _t1  ; Δ{_t1} · makes String
+  let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "\"" _t0  ; Δ{_t0} · makes String
   let _dd4 = band _p 1  ; Δ{}
   let _dd5 = if _dd4 then
@@ -216,7 +201,7 @@
   let _t0 = < i n  ; Δ{}
   let _t0 = == c 32  ; Δ{}
   let _t0 = call findChar c s i n  ; Δ{}
-  let _t0 = call showListElems$String xs  ; Δ{} · makes String
+  let _t0 = call showListItems$String xs  ; Δ{} · makes List$String
   let _t0 = rtcall axion_str_at i s  ; Δ{}
   let _t0 = rtcall axion_str_len "hello"  ; Δ{}
   let _t0 = rtcall axion_str_len s  ; Δ{}
@@ -225,7 +210,7 @@
   let _t0 = rtcall axion_strcat s "\""  ; Δ{} · makes String
   let _t1 = call isSpace _t0  ; Δ{}
   let _t1 = call show$Int _t0  ; Δ{} · makes String
-  let _t1 = rtcall axion_strcat _t0 "]"  ; Δ{_t0} · makes String
+  let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_substr i _t0 s  ; Δ{} · makes String
   let _t1 = rtcall axion_substr i _t0 s  ; Δ{} · makes String
   let _t1 = rtcall axion_substr i _t0 s  ; Δ{} · makes String
@@ -233,6 +218,7 @@
   let _t2 = < j n  ; Δ{_t1}
   let _t2 = call wordsFrom s j n  ; Δ{_t1} · makes List$String
   let _t2 = putStrLn _t1  ; Δ{_t1}
+  let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t3 = call linesFrom s _t2 n  ; Δ{_t1} · makes List$String
   let _t4 = if _t2 then
   ret 0  ; Δ{}
@@ -246,7 +232,6 @@
   ret case _t2 of
   ret case xs of
   ret case xs of
-  ret case ys of
   ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$String
   ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
   ret con Cons _t1 _t4  ; Δ{_t1} · moves{_t1} · makes List$String
@@ -274,8 +259,7 @@ main  =
 show$Int x  =
 show$List$String xs  =
 show$String s  =
-showListElems$String xs  =
-showListRest$String ys  =
+showListItems$String xs  =
 splitFrom c s i n  =
 splitOn c s  =
 unwords xs  =

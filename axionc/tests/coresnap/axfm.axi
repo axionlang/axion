@@ -2446,7 +2446,6 @@
     drop _t3 : String
     drop _t3 : String
     drop _t3 : String
-    drop _t3 : String
     drop _t4 : List$String
     drop _t4 : String
     drop _t4 : String
@@ -2464,7 +2463,6 @@
     drop _t4 : String
     drop _t5 : List$String
     drop _t5 : List$String
-    drop _t5 : String
     drop _t5 : String
     drop _t5 : String
     drop _t5 : String
@@ -2679,7 +2677,6 @@
     let _d1000000 = rtcall axion_strcat " " _t2  ; Δ{_t2} · makes String
     let _d1000000 = rtcall axion_strcat " [" _t10  ; Δ{_t10} · makes String
     let _d1000000 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1} · makes String
-    let _d1000000 = rtcall axion_strcat _t3 _t5  ; Δ{_t3 _t5} · makes String
     let _d1000000 = rtcall axion_strcat a _t0  ; Δ{_t0} · makes String
     let _d1000000 = rtcall axion_strcat new _t2  ; Δ{_t2} · makes String
     let _d1000000 = rtcall axion_substr 0 n _t1  ; Δ{_t1} · makes String
@@ -3000,7 +2997,7 @@
     let _t5 = call prefetchCmd cwd sel rows raw cols  ; Δ{} · makes String
     let _t5 = call selPathOf cwd raw sel  ; Δ{} · makes String
     let _t5 = call stTabSgr  ; Δ{_t4 label} · makes String
-    let _t5 = call toLowerGo s _t4 n  ; Δ{_t3} · makes String
+    let _t5 = call toLowerGo s _t4 n  ; Δ{_t3} · makes List$String
     let _t5 = call winPaths cwd sel raw  ; Δ{} · makes String
     let _t5 = con Cons " " _t4  ; Δ{_t2 _t4} · moves{_t4} · makes List$String
     let _t5 = if _t2 then
@@ -3078,7 +3075,6 @@
     let j = call findChar 10 s i n  ; Δ{}
     let j = call findChar 10 s i n  ; Δ{}
     ret " "  ; Δ{}
-    ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
@@ -3187,7 +3183,6 @@
     ret == x y  ; Δ{}
     ret > total 0  ; Δ{tys}
     ret > total 0  ; Δ{tys}
-    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -3346,10 +3341,12 @@
     ret cols  ; Δ{}
     ret comp  ; Δ{}
     ret con Cons _t2 _t5  ; Δ{_t2 _t5} · moves{_t2 _t5} · makes List$String
+    ret con Cons _t3 _t5  ; Δ{_t3 _t5} · moves{_t3 _t5} · makes List$String
     ret con Cons _t3 _t6  ; Δ{_t3 _t6} · moves{_t3 _t6} · makes List$String
     ret con Cons _t5 _t7  ; Δ{_t5 _t7} · moves{_t5 _t7} · makes List$String
     ret con Cons _t8 _t10  ; Δ{_t10 _t8} · moves{_t10 _t8} · makes List$String
     ret con Just acc  ; Δ{} · makes Maybe$Int
+    ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
@@ -4177,6 +4174,7 @@
   drop _t1 : List$String
   drop _t1 : List$String
   drop _t1 : List$String
+  drop _t1 : List$String
   drop _t1 : String
   drop _t1 : String
   drop _t1 : String
@@ -4936,6 +4934,7 @@
   let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
   let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
   let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
+  let _d1000000 = call strConcat _t1  ; Δ{_t1} · makes String
   let _d1000000 = call stripSlash _t1  ; Δ{_t1} · makes String
   let _d1000000 = call tabGoResult cwd sel marked prog hidden rows _t5  ; Δ{_t5}
   let _d1000000 = call trim _t1  ; Δ{_t1} · makes String
@@ -5588,6 +5587,7 @@
   let _t1 = call tabToNl items  ; Δ{_t0} · makes String
   let _t1 = call tabsFile 0  ; Δ{_t0} · makes String
   let _t1 = call tabsFile 0  ; Δ{_t0} · makes String
+  let _t1 = call toLowerGo s 0 _t0  ; Δ{} · makes List$String
   let _t1 = call typesFile 0  ; Δ{_t0} · makes String
   let _t1 = call videoThumbVar  ; Δ{_t0} · makes String
   let _t1 = call windowLines raw start mx  ; Δ{} · makes List$String
@@ -6482,6 +6482,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
@@ -6534,7 +6535,6 @@
   ret call tabScan s 0  ; Δ{}
   ret call tabSwitch cwd sel marked prog hidden rows "-1"  ; Δ{}
   ret call tabSwitch cwd sel marked prog hidden rows "1"  ; Δ{}
-  ret call toLowerGo s 0 _t0  ; Δ{} · makes String
   ret call windowPaths cwd raw _t1 _t3  ; Δ{} · makes String
   ret call wlGo s _t0 _t1 count  ; Δ{} · makes List$String
   ret call wordsFrom s 0 _t0  ; Δ{} · makes List$String

@@ -2123,6 +2123,9 @@ def gen(rng):
     if r < 0.04:
         return gen_reuse(rng)           # a prelude call's argument used again (move-or-copy)
     r = (r - 0.04) / 0.96
+    if r < 0.04:
+        return gen_generic_dup(rng)     # a generic function copying a heap argument, nested types
+    r = (r - 0.04) / 0.96
     if r < 0.08:
         return gen_sharing(rng)         # axmpv's shapes: shared-field updates, branch ownership
     r = (r - 0.08) / 0.92
@@ -2527,15 +2530,75 @@ def gen_reuse(rng):
     main = "\n".join(f"  putStrLn ({c})" for c in calls)
     return "-- fuzz:reuse\n" + "\n\n".join(funs) + f"\n\nmain :: IO ()\nmain = do\n{main}\n"
 
+def gen_generic_dup(rng):
+    """Generic functions that DUPLICATE a heap argument (an identity copy, `replicate`, a pair,
+    chained through other generic functions, under an `Ord` constraint too), called at nested heap
+    types (`List (List Int)`, `Maybe String`, `Box (Box String)`). The owning specialization once
+    read only the head of the type, so `replicate 2 (replicate 3 1)` shared the inner list between
+    cells and freed it twice natively; and a constrained function at `Box Int` was keyed by `Box`
+    alone and lost its inner instance. Every program is safe: a native refusal is a finding."""
+    # empties are typed (`range 1 0`, `drop 1 …`): a bare `[]` / `Nothing` leaves the element type
+    # open, which native lowering does not specialize (the interpreter runs it)
+    tys = [("String", ['"ab"', '"c"', '""']), ("List Int", ["[1, 2]", "range 1 0", "[7]"]),
+           ("Maybe String", ['Just "m"', 'readMaybeS ""']),
+           ("List (List Int)", ["[[1], [2, 3]]", "[range 1 0]"]),
+           ("List String", ['["x", "yz"]', 'drop 1 ["w"]']), ("Box String", ['Box "b"', 'Box ""']),
+           ("Box (Box String)", ['Box (Box "q")']), ("Maybe (List Int)", ["Just [4, 5]", "noInts 0"])]
+    ords = {"String", "Box String", "Box (Box String)"}
+    funs = ["data Box a = Box a deriving (Eq, Ord, Show)",
+            "cp :: a -> a\ncp x = x",
+            "readMaybeS :: String -> Maybe String\nreadMaybeS s = if strLen s > 0 then Just s else Nothing",
+            "noInts :: Int -> Maybe (List Int)\nnoInts n = if n > 0 then Just [n] else Nothing"]
+    gens = []   # (name, kind): kind "list" → a -> List a; "pair" → a -> (a, a); "ord" → needs Ord
+    for i in range(rng.randint(2, 5)):
+        n, k = f"d{i}", rng.randint(1, 3)
+        prev = [g for g, kind in gens if kind == "list"]
+        shape = rng.randint(0, 5)
+        if shape == 0:
+            funs.append(f"{n} :: a -> List a\n{n} x = replicate {k} x")
+            gens.append((n, "list"))
+        elif shape == 1:
+            funs.append(f"{n} :: a -> List a\n{n} x = Cons (cp x) (Cons x Nil)")
+            gens.append((n, "list"))
+        elif shape == 2:
+            funs.append(f"{n} :: a -> (a, a)\n{n} x = (cp x, x)")
+            gens.append((n, "pair"))
+        elif shape == 3 and prev:
+            g, h = rng.choice(prev), rng.choice(prev)
+            funs.append(f"{n} :: a -> List a\n{n} x = append ({g} (cp x)) ({h} x)")
+            gens.append((n, "list"))
+        elif shape == 4:
+            funs.append(f"{n} :: Ord a => a -> a -> List a\n"
+                        f"{n} x y = if le x y then sort (Cons y (Cons (cp x) (Cons x Nil))) else Cons y Nil")
+            gens.append((n, "ord"))
+        else:
+            funs.append(f"{n} :: a -> List a\n{n} x = reverse (replicate {k} (cp x))")
+            gens.append((n, "list"))
+    calls = []
+    for _ in range(rng.randint(3, 7)):
+        g, kind = rng.choice(gens)
+        if kind == "ord":
+            ty, lits = rng.choice([t for t in tys if t[0] in ords])
+            calls.append(f"show ({g} ({rng.choice(lits)}) ({rng.choice(lits)}))")
+            continue
+        ty, lits = rng.choice(tys)
+        v = rng.choice(lits)
+        if kind == "pair":
+            calls.append(f"(case {g} ({v}) of\n    (a, b) -> show a ++ \"|\" ++ show b)")
+        else:
+            calls.append(f"show (length ({g} ({v}))) ++ show ({g} ({v}))")
+    main = "\n".join(f"  putStrLn ({c})" for c in calls)
+    return "-- fuzz:gendup\n" + "\n\n".join(funs) + f"\n\nmain :: IO ()\nmain = do\n{main}\n"
+
 def _safe_by_construction(prog):
     """Generators whose every program is safe value-semantics code: a native AX0910/AX0911 on one is
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
-    `gen_scrutinee`, `gen_reuse`."""
+    `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
-            or "fuzz:reuse" in prog)
+            or "fuzz:reuse" in prog or "fuzz:gendup" in prog)
 
 def run(args, want_bin=None, timeout=HANG_SECS):
     try:

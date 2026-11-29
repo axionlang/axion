@@ -1283,6 +1283,64 @@ pub fn run_cli() -> ExitCode {
             }
         }
     }
+    // `--check` never runs the program, whatever the backend: a native backend still
+    // generates its IR (so a function outside the native subset is reported), then stops.
+    if check_only && matches!(backend, Backend::Cranelift | Backend::Llvm) {
+        // the same entry test the native run makes: a `main` the lowering dropped fails here too
+        let fns = core::lower_with(
+            &module,
+            &inplace,
+            &analysis.makecon_tys,
+            &analysis.array_tys,
+            &analysis.integer_lits,
+            &analysis.consume_native_exempt,
+            &analysis.where_ret_tys,
+            &analysis.where_param_tys,
+            fuse,
+        )
+        .fns;
+        if !fns.iter().any(|f| f.name == "main" && f.params.is_empty()) {
+            eprintln!("'main' must be a native function with no parameters");
+            return ExitCode::FAILURE;
+        }
+        let ir = if backend == Backend::Cranelift {
+            codegen::emit_ir(
+                &module,
+                &inplace,
+                fuse,
+                &analysis.makecon_tys,
+                &analysis.array_tys,
+                &analysis.integer_lits,
+                &analysis.consume_native_exempt,
+                &analysis.where_ret_tys,
+                &analysis.where_param_tys,
+            )
+            .map(drop)
+        } else {
+            llvm::emit_ir(
+                &module,
+                &inplace,
+                fuse,
+                &analysis.makecon_tys,
+                &analysis.array_tys,
+                &analysis.integer_lits,
+                &analysis.consume_native_exempt,
+                &analysis.where_ret_tys,
+                &analysis.where_param_tys,
+            )
+            .map(drop)
+        };
+        if let Err(e) = ir {
+            eprintln!("codegen: {e}");
+            return ExitCode::FAILURE;
+        }
+        if emit == Emit::Text {
+            eprintln!(
+                "ok: {path} compiles (parse + typecheck + linearity + Auto-Drop + native codegen)."
+            );
+        }
+        return ExitCode::SUCCESS;
+    }
     if backend == Backend::Cranelift {
         return match codegen::run(
             &module,
@@ -6116,8 +6174,12 @@ popCount :: Int -> Int
 popCount x = if x == 0 then 0 else 1 + popCount (x .&. (x - 1))
 range :: Int -> Int -> List Int
 range lo hi = if lo > hi then Nil else Cons lo (range (lo + 1) hi)
+-- every cell gets its own copy of a heap element (`replicateElemCopy` hands back a copy of
+-- what it borrows): sharing one would free it once per cell
 replicate :: Int -> a -> List a
-replicate n x = if n < 1 then Nil else Cons x (replicate (n - 1) x)
+replicate n x = if n < 1 then Nil else Cons (replicateElemCopy x) (replicate (n - 1) x)
+replicateElemCopy :: a -> a
+replicateElemCopy x = x
 map :: (a -> b) -> List a -> List b
 map f xs = case xs of
   Nil -> Nil
@@ -6281,14 +6343,15 @@ lowerChar :: Int -> Int
 lowerChar c = if c >= 'A' then (if c <= 'Z' then c + 32 else c) else c
 upperChar :: Int -> Int
 upperChar c = if c >= 'a' then (if c <= 'z' then c - 32 else c) else c
+-- (one piece per byte, joined once: appending each byte to the rest copied it every time)
 toLower :: String -> String
-toLower s = toLowerGo s 0 (strLen s)
-toLowerGo :: String -> Int -> Int -> String
-toLowerGo s i n = if i >= n then \"\" else strAppend (chr (lowerChar (charAt i s))) (toLowerGo s (i + 1) n)
+toLower s = strConcat (toLowerGo s 0 (strLen s))
+toLowerGo :: String -> Int -> Int -> List String
+toLowerGo s i n = if i >= n then Nil else Cons (chr (lowerChar (charAt i s))) (toLowerGo s (i + 1) n)
 toUpper :: String -> String
-toUpper s = toUpperGo s 0 (strLen s)
-toUpperGo :: String -> Int -> Int -> String
-toUpperGo s i n = if i >= n then \"\" else strAppend (chr (upperChar (charAt i s))) (toUpperGo s (i + 1) n)
+toUpper s = strConcat (toUpperGo s 0 (strLen s))
+toUpperGo :: String -> Int -> Int -> List String
+toUpperGo s i n = if i >= n then Nil else Cons (chr (upperChar (charAt i s))) (toUpperGo s (i + 1) n)
 dirName :: String -> String
 dirName s = dirBefore s (lastIndex 47 s 0 (0 - 1))
 dirBefore :: String -> Int -> String
@@ -6384,20 +6447,14 @@ instance Ord String where
 -- `show` (not showArg) so nested constructors aren't parenthesised inside the
 -- brackets, matching Haskell's `show [Just 1, Nothing]` = `[Just 1, Nothing]`.
 -- showArg is the same as show — brackets are self-delimiting, no outer parens.
+-- The elements are shown into a list and joined once (appending each to the rest copied it).
 instance Show a => Show (List a) where
-  show xs = strAppend \"[\" (strAppend (showListElems xs) \"]\")
-  showArg xs = strAppend \"[\" (strAppend (showListElems xs) \"]\")
--- first element with no leading comma; `showListRest` prefixes \", \" before each
--- remaining one. Split this way so neither reconstructs a `Cons` cell (a
--- `showListElems (Cons z zs)` rebuild leaked one cell per element).
-showListElems :: Show a => List a -> String
-showListElems xs = case xs of
-  Nil -> \"\"
-  Cons y ys -> strAppend (show y) (showListRest ys)
-showListRest :: Show a => List a -> String
-showListRest ys = case ys of
-  Nil -> \"\"
-  Cons z zs -> strAppend \", \" (strAppend (show z) (showListRest zs))
+  show xs = strAppend \"[\" (strAppend (strJoin \", \" (showListItems xs)) \"]\")
+  showArg xs = strAppend \"[\" (strAppend (strJoin \", \" (showListItems xs)) \"]\")
+showListItems :: Show a => List a -> List String
+showListItems xs = case xs of
+  Nil -> Nil
+  Cons y ys -> Cons (show y) (showListItems ys)
 maxOr :: Ord a => a -> List a -> a
 maxOr d xs = case xs of
   Nil -> d
@@ -6585,23 +6642,27 @@ partition p xs = case xs of
   Cons y ys -> case partition p ys of
     (l, r) -> if p y then (Cons y l, r) else (l, Cons y r)
 
--- Quicksort. Partitions the tail in ONE pass (`partitionLe`, explicit recursion — no
--- capturing lambda, no second traversal), so it CONSUMES its list exactly once and compiles
--- natively over HEAP element types (String/Integer/…). The old body filtered `ys` twice — a
--- duplication of the heap list no `%1` param can satisfy — so it was rejected by AX0912 over a
--- heap element (`sort$String`). `partitionLe` returns (<=pivot, >pivot); `pivot` is borrowed by
--- the comparisons and then moved into the middle `Cons`.
+-- merge sort: n log n on every input (a quicksort pivoting on the head was quadratic on a sorted
+-- list) and stable: equal elements keep their order
 sort :: Ord a => List a %1 -> List a
-sort xs = case xs of
-  Nil -> Nil
-  Cons y ys -> case partitionLe y ys of
-    (les, gre) -> append (sort les) (Cons y (sort gre))
+sort xs = sortRun (sortLength xs 0) xs
 
-partitionLe :: Ord a => a -> List a %1 -> (List a, List a)
-partitionLe pivot ys = case ys of
-  Nil -> (Nil, Nil)
-  Cons z zs -> case partitionLe pivot zs of
-    (les, gre) -> if le z pivot then (Cons z les, gre) else (les, Cons z gre)
+-- its own counter: a user's `length` replaces the prelude one, so sort must not call it
+sortLength :: List a -> Int -> Int
+sortLength xs n = case xs of
+  Nil -> n
+  Cons y ys -> sortLength ys (n + 1)
+
+sortRun :: Ord a => Int -> List a %1 -> List a
+sortRun n xs = if n < 2 then xs else case splitAt (div n 2) xs of
+  (l, r) -> sortMerge (sortRun (div n 2) l) (sortRun (n - div n 2) r)
+
+sortMerge :: Ord a => List a %1 -> List a %1 -> List a
+sortMerge xs ys = case xs of
+  Nil -> ys
+  Cons x xt -> case ys of
+    Nil -> Cons x xt
+    Cons y yt -> if le x y then Cons x (sortMerge xt (Cons y yt)) else Cons y (sortMerge (Cons x xt) yt)
 
 intersperse :: a -> List a -> List a
 intersperse sep xs = case xs of
@@ -6758,23 +6819,20 @@ comparing f x y = le (f x) (f y)
 on :: (b -> b -> c) -> (a -> b) -> a -> a -> c
 on g f x y = g (f x) (f y)
 
--- `sortBy`: quicksort with a user `<=` predicate (mirrors `sort`, which uses the `Ord` `le`).
--- The partition predicates capture both the comparator `leq` and the pivot `y`; the
--- closure-capture borrow (delta.rs) keeps `y` live to its single consumer `Cons y`, so a
--- named comparator is leak-free.
--- Comparator quicksort — the `partitionBy` twin of `sort`/`partitionLe` (one-pass, no
--- capturing lambda), so it too consumes its list once and reclaims heap elements natively.
+-- `sortBy`: merge sort with a user `<=` predicate, as `sort`: n log n, stable
 sortBy :: (a -> a -> Bool) -> List a %1 -> List a
-sortBy leq xs = case xs of
-  Nil -> Nil
-  Cons y ys -> case partitionBy leq y ys of
-    (les, gre) -> append (sortBy leq les) (Cons y (sortBy leq gre))
+sortBy leq xs = sortByRun leq (sortLength xs 0) xs
 
-partitionBy :: (a -> a -> Bool) -> a -> List a %1 -> (List a, List a)
-partitionBy leq pivot ys = case ys of
-  Nil -> (Nil, Nil)
-  Cons z zs -> case partitionBy leq pivot zs of
-    (les, gre) -> if leq z pivot then (Cons z les, gre) else (les, Cons z gre)
+sortByRun :: (a -> a -> Bool) -> Int -> List a %1 -> List a
+sortByRun leq n xs = if n < 2 then xs else case splitAt (div n 2) xs of
+  (l, r) -> sortByMerge leq (sortByRun leq (div n 2) l) (sortByRun leq (n - div n 2) r)
+
+sortByMerge :: (a -> a -> Bool) -> List a %1 -> List a %1 -> List a
+sortByMerge leq xs ys = case xs of
+  Nil -> ys
+  Cons x xt -> case ys of
+    Nil -> Cons x xt
+    Cons y yt -> if leq x y then Cons x (sortByMerge leq xt (Cons y yt)) else Cons y (sortByMerge leq (Cons x xt) yt)
 
 -- List extensions (batch 3) — comparator/predicate HOFs. `nubBy`'s inner `filter (\\z -> not
 -- (p y z))` captures both `p` and the pivot `y`, exercising the closure-capture borrow fix.

@@ -2354,6 +2354,65 @@ fn strings_are_joined_in_one_allocation() {
 }
 
 #[test]
+fn replicate_copies_a_heap_element_into_every_cell() {
+    // `replicate 2 (replicate 3 1)` shared the inner list between both cells and freed it twice
+    // natively; the owning specialization now resolves the element type in full.
+    agree_across_backends(
+        "replicate_heap.axi",
+        "[[1, 1, 1], [1, 1, 1]]\n42 42 42\nqq\n[Just \"s\", Just \"s\"]\n20\n[]\n",
+    );
+}
+
+#[test]
+fn constrained_function_at_a_parametric_type_dispatches_inside() {
+    // `firstLe :: Ord a => …` at `Box Int` was specialized by the head alone (`firstLe$Box`), so
+    // the derived `le` inside found no instance at `Int` and `main` was dropped.
+    agree_across_backends(
+        "class_spec_parametric.axi",
+        "[Box (Box \"a\"), Box (Box \"b\"), Box (Box \"c\")]\n[Box \"y\", Box \"z\"]\n\
+         [\"a\", \"bb\", \"ccc\"]\n[[Just \"x\"], [Just \"x\"]]\n[Just [1, 2], Just [1, 2]]\n\
+         [Box (Box \"o\"), Box (Box \"o\")]\n[\"s\", \"s\"]\n[[Just [1]], [Just [1]]]\n\
+         Box (Box \"b\")\n[Just \"t\"][Just \"t\"]\nfalse [Box 1, Box 2]\n",
+    );
+}
+
+#[test]
+fn sort_is_a_stable_merge_sort() {
+    // `sort`/`sortBy` merge: n log n on a sorted list too (the head-pivot quicksort was quadratic
+    // there), stable on equal keys, heap elements moved through; list `show` and
+    // `toUpper`/`toLower` join their pieces once.
+    agree_across_backends(
+        "sort_merge.axi",
+        "[1, 1, 2, 3, 4, 5]\n[1, 2, 3, 4, 5, 6, 7, 8, 9]\n[]\n[7]\napple apple fig pear\n\
+         z a1 a2 b1 b2\n5050\nHELLO, WORLD abc def\n",
+    );
+}
+
+#[test]
+fn check_never_runs_the_program_on_any_backend() {
+    // `--check` with a native backend used to fall through to the JIT / build-and-run path, so a
+    // program waiting on stdin hung the check. Every backend must stop after compiling.
+    let p = std::env::temp_dir().join(format!("axion_checkonly_{}.axi", std::process::id()));
+    std::fs::write(&p, "main :: IO ()\nmain = putStrLn \"ran\"\n").unwrap();
+    for backend in ["interp", "cranelift", "llvm"] {
+        let out = axionc()
+            .args(["--check", "--backend", backend])
+            .arg(&p)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "{backend}: {err}");
+        assert!(
+            !String::from_utf8_lossy(&out.stdout).contains("ran"),
+            "{backend} ran the program"
+        );
+        assert!(err.contains("compiles"), "{backend}: {err}");
+    }
+    let _ = std::fs::remove_file(&p);
+}
+
+#[test]
 fn growing_a_string_one_step_at_a_time_is_warned() {
     // AX0921: `x ++ f rest` and `f (acc ++ x)` copy the text built so far at every step. Doubling
     // (`acc ++ acc`) and a list joined once with `strConcat` are not flagged; it is a warning, so

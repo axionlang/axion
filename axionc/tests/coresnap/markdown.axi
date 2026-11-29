@@ -1976,9 +1976,7 @@
     drop _t3 : String
     drop _t3 : String
     drop _t3 : String
-    drop _t3 : String
     drop _t4 : String
-    drop _t5 : String
     drop _t5 : String
     drop _t6 : String
     drop _t6 : String
@@ -2086,7 +2084,6 @@
     let _d1000000 = rtcall axion_strcat " class=\"language-" _t3  ; Δ{_t3} · makes String
     let _d1000000 = rtcall axion_strcat "<img src=\"" _t11  ; Δ{_t11} · makes String
     let _d1000000 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1} · makes String
-    let _d1000000 = rtcall axion_strcat _t3 _t5  ; Δ{_t3 _t5} · makes String
     let _d1000001 = rtcall axion_read_file path  ; Δ{path} · makes String
     let _d1000001 = rtcall axion_strcat "<a href=\"" _t18  ; Δ{_t18} · makes String
     let _d1000002 = rtcall axion_strcat " title=\"" _t3  ; Δ{_t3} · makes String
@@ -2321,7 +2318,7 @@
     let _t5 = call >=$Int d 1  ; Δ{}
     let _t5 = call inline refs text  ; Δ{_t4} · makes String
     let _t5 = call not _t4  ; Δ{}
-    let _t5 = call toLowerGo s _t4 n  ; Δ{_t3} · makes String
+    let _t5 = call toLowerGo s _t4 n  ; Δ{_t3} · makes List$String
     let _t5 = if _t2 then
     let _t6 = + close 1  ; Δ{text}
     let _t6 = - dEnd 2  ; Δ{label r}
@@ -2371,7 +2368,6 @@
     let n$1 = call tagName s _t8  ; Δ{}
     let t = call from _t3 l  ; Δ{} · makes String
     let text = rtcall axion_substr _t3 _t5 s  ; Δ{} · makes String
-    ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
@@ -2489,7 +2485,6 @@
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
@@ -2547,9 +2542,11 @@
     ret call wordsFrom s _t2 n  ; Δ{} · makes List$String
     ret call wordsStep s i n  ; Δ{} · makes List$String
     ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
+    ret con Cons _t3 _t5  ; Δ{_t3 _t5} · moves{_t3 _t5} · makes List$String
     ret con Cons _t3 more  ; Δ{_t3} · moves{_t3} · makes List$Tok
     ret con Just acc  ; Δ{} · makes Maybe$Int
     ret con Marker kind num w _t1  ; Δ{} · makes Marker
+    ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
@@ -3111,6 +3108,7 @@
   drop _t0 : List$String
   drop _t0 : String
   drop _t0 : String
+  drop _t1 : List$String
   drop _t1 : String
   drop _t1 : String
   drop _t1 : String
@@ -3282,6 +3280,7 @@
   let _d1000000 = call rtrim _t1  ; Δ{_t1} · makes String
   let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
   let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
+  let _d1000000 = call strConcat _t1  ; Δ{_t1} · makes String
   let _d1000000 = call strConcat _t2  ; Δ{_t2} · makes String
   let _d1000000 = call strConcat _t2  ; Δ{_t2} · makes String
   let _d1000000 = call strConcat _t2  ; Δ{_t2} · makes String
@@ -3492,6 +3491,7 @@
   let _t1 = call refDefs ls  ; Δ{ls} · moves{ls} · makes Split
   let _t1 = call rtrimEnd s _t0  ; Δ{}
   let _t1 = call strip _t0  ; Δ{_t0} · makes String
+  let _t1 = call toLowerGo s 0 _t0  ; Δ{} · makes List$String
   let _t1 = call tokens refs s 0 0  ; Δ{_t0} · makes List$Tok
   let _t1 = call unescFrom s 0 _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let _t1 = call unwords _t0  ; Δ{_t0} · makes String
@@ -3709,6 +3709,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret call blankFrom s 0  ; Δ{}
@@ -3726,7 +3727,6 @@
   ret call reverseOnto$Tok xs _t0  ; Δ{} · makes List$Tok
   ret call textTok s st e2 _t6  ; Δ{_t6} · moves{_t6} · makes List$Tok
   ret call textTok s st i _t21  ; Δ{_t21} · moves{_t21} · makes List$Tok
-  ret call toLowerGo s 0 _t0  ; Δ{} · makes String
   ret call tokens refs s st _t0  ; Δ{} · makes List$Tok
   ret call unlines ls  ; Δ{} · makes String
   ret call wordsFrom s 0 _t0  ; Δ{} · makes List$String

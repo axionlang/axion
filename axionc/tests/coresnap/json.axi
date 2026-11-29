@@ -48,13 +48,11 @@
 
 
 
-
-
                                 drop acc : List$tuple2$String$Json
                                 drop key : String
                                 let _t18 = tuple key val  ; Δ{kp vp} · makes heap
                                 let _t19 = con Cons _t18 acc  ; Δ{_t18 kp vp} · moves{_t18} · makes List$tuple2$String$Json
-                                let _t20 = call reverse _t19  ; Δ{_t19 kp vp} · moves{_t19} · makes List$tuple2$String$Json
+                                let _t20 = call reverse$(String,Json) _t19  ; Δ{_t19 kp vp} · moves{_t19} · makes List$tuple2$String$Json
                                 let _t21 = con JObj _t20  ; Δ{_t20 kp vp} · moves{_t20} · makes Json
                                 let _t22 = + m 1  ; Δ{_t21 kp vp}
                                 let _t23 = tuple _t21 _t22  ; Δ{_t21 kp vp} · moves{_t21} · makes heap
@@ -243,8 +241,6 @@
       drop xs
       drop xs
       drop xs
-      drop xs
-      drop xs
       else
       else
       else
@@ -286,7 +282,6 @@
       let _t0 = call keyIs _cap0 y  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = call showJson y  ; Δ{} · makes String
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t0 = rtcall axion_str_cmp key k  ; Δ{}
@@ -354,11 +349,9 @@
       ret _d1000002  ; Δ{_d1000002} · moves{_d1000002}
       ret acc  ; Δ{}
       ret acc  ; Δ{}
-      ret acc  ; Δ{}
       ret call any$$keyIs k ms  ; Δ{}
       ret call fieldIn k ms  ; Δ{} · makes String
       ret call litMatch s _t5 lit _t6  ; Δ{}
-      ret call reverseOnto ys _t0  ; Δ{ys} · moves{ys} · makes List
       ret call reverseOnto$(String,Json) ys _t0  ; Δ{ys} · moves{ys} · makes List$tuple2$String$Json
       ret call reverseOnto$Json ys _t0  ; Δ{ys} · moves{ys} · makes List$Json
       ret call strEnd s _t5  ; Δ{}
@@ -393,7 +386,6 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
-    Cons y ys ->
     JArr xs ->
     JBool b ->
     JNull ->
@@ -406,7 +398,6 @@
     Left e ->
     Left e ->
     Left e ->
-    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -655,7 +646,6 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  ; Δ{}
   drop _t0 : List$String
   drop _t0 : List$String
   drop _t0 : String
@@ -737,7 +727,6 @@
   let _t0 = call showMembers ms  ; Δ{} · makes List$String
   let _t0 = con Nil  ; Δ{}
   let _t0 = con Nil  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
   let _t0 = rtcall axion_str_at i s  ; Δ{}
   let _t0 = rtcall axion_str_at i s  ; Δ{}
   let _t0 = rtcall axion_str_at i s  ; Δ{}
@@ -795,7 +784,6 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
-  ret call reverseOnto xs _t0  ; Δ{} · makes List
   ret call reverseOnto$(String,Json) xs _t0  ; Δ{} · makes List$tuple2$String$Json
   ret call reverseOnto$Json xs _t0  ; Δ{} · makes List$Json
   ret case _p0 of
@@ -810,7 +798,6 @@
   ret case v of
   ret case v of
   ret case v of
-  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -869,10 +856,8 @@ pfFrac s i acc place  =
 pfIntEnd s i  =
 pfIntGo s i acc  =
 report src  =
-reverse xs  =
 reverse$(String,Json) xs  =
 reverse$Json xs  =
-reverseOnto xs acc  =
 reverseOnto$(String,Json) xs acc  =
 reverseOnto$Json xs acc  =
 roundtrip src  =

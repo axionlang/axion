@@ -5,6 +5,7 @@
 
 
 
+
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
@@ -27,10 +28,11 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = - n 1  ; Δ{}
-    let _t1 = - n 1  ; Δ{}
+    let _t1 = call replicateElemCopy x  ; Δ{}
+    let _t2 = - n 1  ; Δ{}
     let _t2 = call fib _t1  ; Δ{}
-    let _t2 = call replicate _t1 x  ; Δ{} · makes List
     let _t3 = - n 2  ; Δ{}
+    let _t3 = call replicate _t2 x  ; Δ{} · makes List
     let _t4 = call fib _t3  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
@@ -39,7 +41,7 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret con Cons x _t2  ; Δ{_t2} · moves{_t2}
+    ret con Cons _t1 _t3  ; Δ{_t3} · moves{_t3}
     ret con Nil  ; Δ{}
     ret n  ; Δ{}
   ; Δ{}
@@ -71,10 +73,12 @@
   ret if _t0 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
+  ret x  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 fib n  =
 main  =
 replicate n x  =
+replicateElemCopy x  =
 sum xs  =

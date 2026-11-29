@@ -164,12 +164,7 @@
         ret rest  ; Δ{rest y} · moves{rest}
         ret rest  ; Δ{rest y} · moves{rest}
         ret rest  ; Δ{rest} · moves{rest}
-      drop _t0 : String
-      drop _t0 : String
-      drop _t1 : String
-      drop _t1 : String
       drop _t10 : String
-      drop _t2 : String
       drop _t6 : P
       drop _t7 : P
       drop ys
@@ -185,38 +180,35 @@
       else
       else
       else
-      let _d1000000 = rtcall axion_strcat ", " _t2  ; Δ{_t2} · makes String
-      let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
+      let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$P _dd0  ; Δ{}
+      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
+      let _dd2 = loadraw _p+8  ; Δ{}
       let _dd2 = loadraw _p+8  ; Δ{}
       let _dd3 = rtcall axion_free _dd2  ; Δ{}
+      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
       let _t0 = == x y  ; Δ{}
       let _t0 = call eq$P x y  ; Δ{}
       let _t0 = call hoflamc3 x y  ; Δ{rest y}
       let _t0 = call hoflamc3$Int x y  ; Δ{rest y}
       let _t0 = call show$Int y  ; Δ{} · makes String
-      let _t0 = call show$Int z  ; Δ{} · makes String
       let _t0 = callclo f x y  ; Δ{rest y} · moves{y}
-      let _t1 = call showListRest$Int ys  ; Δ{_t0} · makes String
-      let _t1 = call showListRest$Int zs  ; Δ{_t0} · makes String
+      let _t1 = call showListItems$Int ys  ; Δ{_t0} · makes List$String
       let _t1 = if _t0 then
       let _t1 = if _t0 then
       let _t10 = call show$Int _t9  ; Δ{} · makes String
       let _t11 = putStrLn _t10  ; Δ{_t10}
       let _t2 = call count x rest  ; Δ{}
       let _t2 = call count$P x rest  ; Δ{}
-      let _t2 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
       let _t6 = con P 1 2  ; Δ{} · makes P
       let _t7 = con P 1 3  ; Δ{_t6} · makes P
       let _t8 = call same$P _t6 _t7  ; Δ{_t6 _t7}
       let _t9 = call b2i _t8  ; Δ{}
-      ret ""  ; Δ{}
-      ret ""  ; Δ{}
       ret + _t1 _t2  ; Δ{}
       ret + _t1 _t2  ; Δ{}
       ret 0  ; Δ{}
@@ -227,14 +219,16 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret case _t11 of
       ret case b of
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
+      ret con Nil  ; Δ{} · makes List$String
       ret if _t0 then
       ret if _t0 then
       ret if _t0 then
@@ -246,8 +240,6 @@
     Cons y rest ->
     Cons y rest ->
     Cons y ys ->
-    Cons z zs ->
-    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -260,18 +252,25 @@
     else
     else
     else
+    else
     let _dd2 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
     let _dd3 = if _dd2 then
     let _dd3 = if _dd2 then
     let _dd4 = == _tag 1  ; Δ{}
+    let _dd4 = == _tag 1  ; Δ{}
+    let _dd5 = if _dd4 then
     let _dd5 = if _dd4 then
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
+    let _tag = loadraw _p+0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -317,37 +316,44 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   drop _t0
+  drop _t0 : List$String
   drop _t0 : P
-  drop _t0 : String
   drop _t1 : P
   drop _t1 : String
+  drop _t2 : String
   drop _t4 : String
   else
   else
   else
   else
   else
+  else
   let _d1000000 = call delBy$Int _t0 x ys  ; Δ{_t0} · makes List$Int
-  let _d1000000 = rtcall axion_strcat "[" _t1  ; Δ{_t1} · makes String
+  let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
   let _dd5 = if _dd4 then
   let _dd5 = if _dd4 then
   let _dd6 = band _p 1  ; Δ{}
+  let _dd6 = band _p 1  ; Δ{}
+  let _dd7 = if _dd6 then
   let _dd7 = if _dd6 then
   let _t0 = == x x  ; Δ{}
-  let _t0 = call showListElems$Int xs  ; Δ{} · makes String
+  let _t0 = call showListItems$Int xs  ; Δ{} · makes List$String
   let _t0 = closure lam$1  ; Δ{} · makes Closure
   let _t0 = con P 1 2  ; Δ{} · makes P
   let _t0 = rtcall axion_str_cmp x y  ; Δ{}
   let _t1 = con P 1 3  ; Δ{_t0} · makes P
-  let _t1 = rtcall axion_strcat _t0 "]"  ; Δ{_t0} · makes String
+  let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
   let _t2 = call eq$P _t0 _t1  ; Δ{_t0 _t1}
+  let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t3 = call b2i _t2  ; Δ{}
   let _t4 = call show$Int _t3  ; Δ{} · makes String
   let _t5 = putStrLn _t4  ; Δ{_t4}
   ret + x x  ; Δ{}
+  ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
@@ -375,7 +381,6 @@
   ret case ys of
   ret case ys of
   ret case ys of
-  ret case ys of
   ret if _t0 then
   ret if b then
   ret rtcall axion_array_free _p  ; Δ{}
@@ -387,6 +392,7 @@ axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 axion_drop_List$P _p  =
+axion_drop_List$String _p  =
 b2i b  =
 count x ys  =
 count$P x ys  =
@@ -417,5 +423,4 @@ same$String x y  =
 show$Int x  =
 show$Integer x  =
 show$List$Int xs  =
-showListElems$Int xs  =
-showListRest$Int ys  =
+showListItems$Int xs  =

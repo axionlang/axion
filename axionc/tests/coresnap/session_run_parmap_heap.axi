@@ -9,6 +9,7 @@
 
 
 
+
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
@@ -49,11 +50,12 @@
     let _t1 = + lo 1  ; Δ{}
     let _t1 = + lo 1  ; Δ{}
     let _t1 = + lo 1  ; Δ{}
-    let _t1 = - n 1  ; Δ{}
+    let _t1 = call replicateElemCopy x  ; Δ{}
     let _t2 = + acc lo  ; Δ{}
+    let _t2 = - n 1  ; Δ{}
     let _t2 = call range _t1 hi  ; Δ{} · makes List$Int
-    let _t2 = call replicate _t1 x  ; Δ{} · makes List
     let _t2 = callclo c lo n  ; Δ{}
+    let _t3 = call replicate _t2 x  ; Δ{} · makes List
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
@@ -66,8 +68,8 @@
     ret acc  ; Δ{}
     ret call rangeFused _t1 hi c _t2  ; Δ{}
     ret call rangeFusedSum _t1 hi _t2  ; Δ{}
+    ret con Cons _t1 _t3  ; Δ{_t3} · moves{_t3}
     ret con Cons lo _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
-    ret con Cons x _t2  ; Δ{_t2} · moves{_t2}
     ret con Nil  ; Δ{}
     ret con Nil  ; Δ{} · makes List$Int
     ret n  ; Δ{}
@@ -118,6 +120,7 @@
   ret if _t0 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
+  ret x  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
@@ -128,4 +131,5 @@ range lo hi  =
 rangeFused lo hi c n  =
 rangeFusedSum lo hi acc  =
 replicate n x  =
+replicateElemCopy x  =
 sum xs  =

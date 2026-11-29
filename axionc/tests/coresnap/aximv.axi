@@ -830,9 +830,7 @@
     drop _t2 : List$String
     drop _t2 : String
     drop _t3 : String
-    drop _t3 : String
     drop _t4 : String
-    drop _t5 : String
     drop _t5 : String
     drop _t7 : String
     drop _t9 : String
@@ -862,7 +860,6 @@
     else
     else
     let _d1000000 = call findByBase _t2 _t3 0  ; Δ{_t2 _t3}
-    let _d1000000 = rtcall axion_strcat _t3 _t5  ; Δ{_t3 _t5} · makes String
     let _d1000000 = rtcall axion_strcat _t6 _t9  ; Δ{_t9} · makes String
     let _d1000001 = rtcall axion_strcat _t5 "%"  ; Δ{_t0 _t2 _t3 _t5} · makes String
     let _dd2 = == _tag 1  ; Δ{}
@@ -929,7 +926,7 @@
     let _t4 = rtcall axion_substr 0 _t3 s  ; Δ{} · makes String
     let _t5 = - _t3 _t4  ; Δ{}
     let _t5 = call ctrlHeld md  ; Δ{}
-    let _t5 = call toLowerGo s _t4 n  ; Δ{_t3} · makes String
+    let _t5 = call toLowerGo s _t4 n  ; Δ{_t3} · makes List$String
     let _t5 = rtcall axion_str_cmp _t4 p  ; Δ{_t4}
     let _t5 = showInt z  ; Δ{_t0 _t2 _t3} · makes String
     let _t6 = if _t5 then
@@ -948,7 +945,6 @@
     let glyph = if _t4 then
     let hdr = rtcall axion_buf_new 32  ; Δ{} · makes Buffer
     let tex = ffi SDL_CreateTextureFromSurface ren surf  ; Δ{}
-    ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret "<Right>"  ; Δ{}
@@ -974,7 +970,6 @@
     ret == _t5 0  ; Δ{}
     ret == _t8 0  ; Δ{}
     ret == x y  ; Δ{}
-    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{}
     ret _d1000001  ; Δ{_d1000001 _t0 _t2 _t3} · moves{_d1000001}
@@ -1004,7 +999,9 @@
     ret case _t3 of
     ret case _t8 of
     ret case _t8 of
+    ret con Cons _t3 _t5  ; Δ{_t3 _t5} · moves{_t3 _t5} · makes List$String
     ret con Just acc  ; Δ{} · makes Maybe$Int
+    ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
@@ -1252,6 +1249,7 @@
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
+  drop _t1 : List$String
   drop _t1 : String
   drop _t1 : String
   drop _t1 : String
@@ -1360,6 +1358,7 @@
   let _d1000000 = call runNamed win ren n idx tex tw th z px py rot curPct _t0  ; Δ{_t0}
   let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
   let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
+  let _d1000000 = call strConcat _t1  ; Δ{_t1} · makes String
   let _d1000000 = rtcall axion_strcat "'" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "f=" _t4  ; Δ{_t4} · makes String
   let _d1000000 = rtcall axion_strcat _t0 "/.cache/aximv/filelist"  ; Δ{_t0} · makes String
@@ -1477,6 +1476,7 @@
   let _t1 = call shQuote _t0  ; Δ{_t0} · makes String
   let _t1 = call shQuote _t0  ; Δ{_t0} · makes String
   let _t1 = call substPct cmd "\"$f\""  ; Δ{_t0} · makes String
+  let _t1 = call toLowerGo s 0 _t0  ; Δ{} · makes List$String
   let _t1 = if _t0 then
   let _t1 = if _t0 then
   let _t1 = mod _t0 4  ; Δ{}
@@ -1629,6 +1629,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
@@ -1648,7 +1649,6 @@
   ret call openTry win ren n idx z px py rot n  ; Δ{}
   ret call spGo cmd rep 0  ; Δ{} · makes String
   ret call tabScan s 0  ; Δ{}
-  ret call toLowerGo s 0 _t0  ; Δ{} · makes String
   ret case _t0 of
   ret case _t0 of
   ret case _t0 of
