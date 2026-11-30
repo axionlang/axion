@@ -23,9 +23,11 @@ fn free_port() -> u16 {
         .port()
 }
 
-/// Connect with retry until the server is up (or ~5s elapse).
+/// Connect with retry until the server is up (or 120 s elapse). The time includes compiling the
+/// server, which takes much longer than usual while the rest of the suite loads every core; the
+/// deadline only matters when the server never comes up.
 fn connect_retry(port: u16) -> TcpStream {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         if let Ok(s) = TcpStream::connect(("127.0.0.1", port)) {
             return s;
@@ -64,7 +66,7 @@ fn run_echo_server(backend: &[&str]) {
     let _guard = Kill(child);
 
     let mut s = connect_retry(port);
-    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
     s.write_all(b"hello-axion").unwrap();
     let mut buf = [0u8; 64];
     let n = s.read(&mut buf).unwrap();
@@ -123,7 +125,7 @@ fn native_cranelift_concurrent_echo_server_handles_many_clients() {
     for i in 0..n {
         handles.push(std::thread::spawn(move || {
             let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
             let msg = format!("client-{i}");
             s.write_all(msg.as_bytes()).unwrap();
             let mut buf = [0u8; 64];
@@ -178,7 +180,7 @@ fn native_cranelift_keepalive_echo_server() {
     for c in 0..3 {
         handles.push(std::thread::spawn(move || {
             let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
             // several round-trips on ONE persistent connection (keep-alive).
             for i in 0..5 {
                 let m = format!("c{c}-{i}");

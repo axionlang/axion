@@ -13,6 +13,8 @@
 
 use std::process::Command;
 
+mod common;
+
 fn axionc() -> Command {
     Command::new(env!("CARGO_BIN_EXE_axionc"))
 }
@@ -109,40 +111,28 @@ fn tag_checker_leaves_sound_shapes_clean() {
 /// invariant that must hold before Step 3 flips the checker on as the gate.
 #[test]
 fn tag_checker_zero_false_positives_over_corpus() {
-    let mut flagged = Vec::new();
-    for base in ["tests/fixtures", "../examples", "../examples/pass"] {
-        let dir = format!("{}/{base}", env!("CARGO_MANIFEST_DIR"));
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries {
-            let path = entry.unwrap().path();
-            if path.extension().and_then(|e| e.to_str()) != Some("axi") {
-                continue;
-            }
-            if path.file_name().unwrap() == "recover_partial.axi" {
-                continue; // deliberately malformed — does not lower
-            }
-            let out = axionc()
-                .args(["--emit", "tag-check", path.to_str().unwrap()])
-                .output()
-                .unwrap();
-            let stdout = String::from_utf8_lossy(&out.stdout);
-            if let Some(line) = stdout.lines().find(|l| l.starts_with("tag-check:")) {
-                let n: i64 = line
-                    .split_whitespace()
-                    .nth(1)
-                    .and_then(|n| n.parse().ok())
-                    .unwrap_or(0);
-                if n > 0 {
-                    flagged.push(format!(
-                        "{}: {n}",
-                        path.file_name().unwrap().to_string_lossy()
-                    ));
-                }
-            }
-        }
-    }
+    // `recover_partial.axi` is deliberately malformed — it does not lower
+    let files = common::axi_files(
+        &["tests/fixtures", "../examples", "../examples/pass"],
+        &["recover_partial.axi"],
+    );
+    let flagged: Vec<String> = common::par_map(&files, |path| {
+        let out = axionc()
+            .args(["--emit", "tag-check", path.to_str().unwrap()])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let line = stdout.lines().find(|l| l.starts_with("tag-check:"))?;
+        let n: i64 = line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        (n > 0).then(|| format!("{}: {n}", path.file_name().unwrap().to_string_lossy()))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     assert!(
         flagged.is_empty(),
         "tag-checker false positives on the ASan-clean corpus: {flagged:?}"

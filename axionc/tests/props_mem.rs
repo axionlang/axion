@@ -28,6 +28,8 @@
 
 use std::process::Command;
 
+mod common;
+
 fn axionc() -> Command {
     Command::new(env!("CARGO_BIN_EXE_axionc"))
 }
@@ -172,8 +174,8 @@ fn generated_linear_programs_reclaim_exactly() {
     let dir = std::env::temp_dir().join(format!("axion-propmem-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
 
-    let n = 300u64;
-    for seed in 1..=n {
+    let seeds: Vec<u64> = (1..=300u64).collect();
+    common::par_map(&seeds, |&seed| {
         let src = program(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let path = dir.join(format!("g{seed}.axi"));
         std::fs::write(&path, &src).unwrap();
@@ -216,6 +218,6 @@ fn generated_linear_programs_reclaim_exactly() {
             nres, ires,
             "seed {seed}: native={nres} != interp={ires}\n{src}"
         );
-    }
+    });
     let _ = std::fs::remove_dir_all(&dir);
 }

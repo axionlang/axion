@@ -11,46 +11,46 @@
 
 use std::process::Command;
 
+mod common;
+
 #[test]
 fn cranelift_codegen_reclamation_matches_core_over_the_corpus() {
-    let dir = format!("{}/tests/fixtures", env!("CARGO_MANIFEST_DIR"));
-    let mut checked = 0usize;
-    let mut validated_calls = 0usize;
-    let mut failures = Vec::new();
-
-    for entry in std::fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().and_then(|e| e.to_str()) != Some("axi") {
-            continue;
-        }
+    let files = common::axi_files(&["tests/fixtures"], &[]);
+    // per fixture: None when it does not lower to CLIF, else (validated calls, mismatch report)
+    let results = common::par_map(&files, |path| {
         let out = Command::new(env!("CARGO_BIN_EXE_axionc"))
             .args(["--emit", "codegen-tv-clif"])
-            .arg(&path)
+            .arg(path)
             .output()
             .unwrap();
         // Fixtures that don't lower to CLIF (negative tests, unsupported-in-native) are skipped.
         if !out.status.success() && out.stdout.is_empty() {
-            continue;
+            return None;
         }
         let s = String::from_utf8_lossy(&out.stdout);
         if s.trim().is_empty() {
-            continue;
+            return None;
         }
-        checked += 1;
-        if let Some(n) = s
+        let calls = s
             .lines()
             .next()
             .and_then(|l| l.split_whitespace().nth(1))
             .and_then(|n| n.parse::<usize>().ok())
-        {
-            validated_calls += n;
-        }
-        if s.contains("MISMATCH") {
+            .unwrap_or(0);
+        let mismatch = s.contains("MISMATCH").then(|| {
             let name = path.file_name().unwrap().to_string_lossy().to_string();
             let detail: Vec<&str> = s.lines().filter(|l| l.contains("MISMATCH")).collect();
-            failures.push(format!("{name}:\n    {}", detail.join("\n    ")));
-        }
-    }
+            format!("{name}:\n    {}", detail.join("\n    "))
+        });
+        Some((calls, mismatch))
+    });
+    let checked = results.iter().flatten().count();
+    let validated_calls: usize = results.iter().flatten().map(|(n, _)| n).sum();
+    let failures: Vec<String> = results
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, m)| m)
+        .collect();
 
     assert!(
         failures.is_empty(),

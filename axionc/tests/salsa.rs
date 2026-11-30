@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use axionc::db::{self, AxionDb};
 
+mod common;
+
 /// How many times the `parse` query actually executed (a `WillExecute` event for
 /// the `parse` tracked fn), per the event log.
 fn parse_runs(log: &Arc<Mutex<Vec<String>>>) -> usize {
@@ -145,20 +147,15 @@ fn engine_diagnostics_match_whole_module() {
     // salsa engine's diagnostics (isolated per-decl inference + residual + per-decl
     // linearity + whole-module checks) must equal whole-module `compile_front`
     // EXACTLY — otherwise the isolation predicate is unsound.
-    let dir = format!("{}/tests/fixtures", env!("CARGO_MANIFEST_DIR"));
-    let mut checked = 0;
-    for entry in std::fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().and_then(|e| e.to_str()) != Some("axi") {
-            continue;
-        }
+    let files = common::axi_files(&["tests/fixtures"], &[]);
+    common::par_map(&files, |path| {
         let p = path.to_str().unwrap();
-        let src = std::fs::read_to_string(&path).unwrap();
+        let src = std::fs::read_to_string(path).unwrap();
 
         let whole = axionc::compile_diagnostics(&src, p);
 
         let mut db = AxionDb::default();
-        let file = db.set_file(p, src.clone());
+        let file = db.set_file(p, src);
         let engine = db::diagnostics_of(&db, file);
 
         assert_eq!(
@@ -166,8 +163,8 @@ fn engine_diagnostics_match_whole_module() {
             keys(&engine),
             "engine diagnostics diverge from whole-module for {p}"
         );
-        checked += 1;
-    }
+    });
+    let checked = files.len();
     assert!(
         checked > 20,
         "expected to exercise many fixtures, got {checked}"

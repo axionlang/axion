@@ -56,25 +56,44 @@ verify_refuses() {
   return 1
 }
 
-if [ "${1:-}" = "--snapshot" ]; then
-  n=0; changed=0; refused=0
+# Each fixture is independent, so they run JOBS at a time (default: one per core; AXION_JOBS
+# overrides). A worker prints one status line per fixture (a refusal's details go out in the same
+# single write, so lines of different workers never interleave); the summary is built from them.
+JOBS="${AXION_JOBS:-$(nproc 2>/dev/null || echo 4)}"
+export AXIONC SNAP
+
+# compare mode, one fixture: `DIFF: <f>` when its sorted Core differs from the snapshot
+check_one() {
+  if ! ./"$AXIONC" --emit core "$1" 2>/dev/null | LC_ALL=C sort | cmp -s - "$SNAP/$(basename "$1")"; then
+    echo "DIFF: $1"
+  fi
+}
+
+# snapshot mode, one fixture: `SAME:`, `CHANGED:` (recorded) or `REFUSED:` (kept, with details)
+snap_one() {
+  local f="$1" dest tmp report
+  dest="$SNAP/$(basename "$f")"
   tmp="$(mktemp)"
-  for f in $(inputs); do
-    dest="$SNAP/$(basename "$f")"
-    ./"$AXIONC" --emit core "$f" 2>/dev/null | LC_ALL=C sort > "$tmp"
-    if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then
-      n=$((n + 1))
-      continue
-    fi
-    if verify_refuses "$f"; then
-      echo "REFUSED: $f — its new Core fails the drop-balance verifier (snapshot kept)"
-      refused=$((refused + 1))
-      continue
-    fi
+  ./"$AXIONC" --emit core "$f" 2>/dev/null | LC_ALL=C sort > "$tmp"
+  if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then
+    echo "SAME: $f"
+  elif report=$(verify_refuses "$f"); then
+    printf 'REFUSED: %s — its new Core fails the drop-balance verifier (snapshot kept)\n%s\n' \
+      "$f" "$report"
+  else
     cp "$tmp" "$dest"
-    n=$((n + 1)); changed=$((changed + 1))
-  done
+    echo "CHANGED: $f"
+  fi
   rm -f "$tmp"
+}
+export -f verify_refuses check_one snap_one
+
+if [ "${1:-}" = "--snapshot" ]; then
+  results=$(inputs | xargs -n1 -P "$JOBS" bash -c 'snap_one "$1"' _)
+  changed=$(grep -c "^CHANGED: " <<< "$results")
+  refused=$(grep -c "^REFUSED: " <<< "$results")
+  n=$(( $(grep -c "^SAME: " <<< "$results") + changed ))
+  grep -v "^SAME: \|^CHANGED: " <<< "$results"
   echo "snapshot stored: $n fixtures in $SNAP ($changed changed, each verified clean)"
   if [ "$refused" -gt 0 ]; then
     echo "FAIL: $refused fixture(s) not recorded — fix the compiler, or check with --emit verify"
@@ -83,17 +102,12 @@ if [ "${1:-}" = "--snapshot" ]; then
   exit 0
 fi
 
-fail=0; n=0
-for f in $(inputs); do
-  n=$((n + 1))
-  if ! ./"$AXIONC" --emit core "$f" 2>/dev/null | LC_ALL=C sort | cmp -s - "$SNAP/$(basename "$f")"; then
-    echo "DIFF: $f"
-    fail=1
-  fi
-done
-if [ "$fail" -eq 0 ]; then
+n=$(inputs | wc -l)
+diffs=$(inputs | xargs -n1 -P "$JOBS" bash -c 'check_one "$1"' _ | LC_ALL=C sort)
+if [ -z "$diffs" ]; then
   echo "OK: $n fixtures byte-identical (lines sorted) vs $SNAP"
 else
+  echo "$diffs"
   echo "REGRESSION: differences above — --snapshot only if the change is intended"
   exit 1
 fi

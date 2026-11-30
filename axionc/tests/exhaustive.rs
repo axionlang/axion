@@ -21,6 +21,8 @@
 
 use std::process::Command;
 
+mod common;
+
 /// The largest number of heap locals to enumerate. Branch programs are `(2^k)^2` per k, so the
 /// family size is `Σ_k (2^k + 4^k)`; k=3 ⇒ 98 programs. Since Auto-Drop reclaims a fresh call
 /// result branch-sensitively (2026-11-19), every one is accepted and compiled under ASan — the
@@ -111,13 +113,13 @@ fn verifier_accept_is_sanitizer_sound_over_the_bounded_family() {
     let dir = std::env::temp_dir().join(format!("axion-m4-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
 
-    let (mut accepted, mut rejected, mut sanitized) = (0usize, 0usize, 0usize);
     let progs = programs();
     let total = progs.len();
 
-    for (name, src) in progs {
+    // per program: None when the verifier rejected it, else Some(whether it was sanitizer-run)
+    let verdicts = common::par_map(&progs, |(name, src)| {
         let axi = dir.join(format!("{name}.axi"));
-        std::fs::write(&axi, &src).unwrap();
+        std::fs::write(&axi, src).unwrap();
 
         // `--emit llvm` runs the default-on verifier gate (AX0910/AX0911): success ⇒ ACCEPTED
         // (we get the IR); failure with an AX09xx diagnostic ⇒ a genuine verifier REJECT.
@@ -133,14 +135,12 @@ fn verifier_accept_is_sanitizer_sound_over_the_bounded_family() {
                 err.contains("AX0910") || err.contains("AX0911"),
                 "`{name}` failed for a non-verifier reason (generator bug):\n{err}\n--- src ---\n{src}"
             );
-            rejected += 1;
-            continue;
+            return None;
         }
-        accepted += 1;
 
         // ACCEPTED ⇒ must be runtime-safe. Compile the emitted IR with ASan+LSan and run it.
         if !have_clang {
-            continue;
+            return Some(false);
         }
         let ll = dir.join(format!("{name}.ll"));
         std::fs::write(&ll, &ir.stdout).unwrap();
@@ -178,8 +178,11 @@ fn verifier_accept_is_sanitizer_sound_over_the_bounded_family() {
             "SOUNDNESS VIOLATION: verifier ACCEPTED `{name}` but ASan/LSan reported an error:\n{}\n--- src ---\n{src}",
             String::from_utf8_lossy(&run.stderr)
         );
-        sanitized += 1;
-    }
+        Some(true)
+    });
+    let accepted = verdicts.iter().flatten().count();
+    let rejected = total - accepted;
+    let sanitized = verdicts.iter().flatten().filter(|s| **s).count();
 
     drop(std::fs::remove_dir_all(&dir));
 

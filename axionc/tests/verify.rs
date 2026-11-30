@@ -9,6 +9,8 @@
 
 use std::process::Command;
 
+mod common;
+
 fn axionc() -> Command {
     Command::new(env!("CARGO_BIN_EXE_axionc"))
 }
@@ -17,92 +19,68 @@ fn axionc() -> Command {
 /// the verifier agrees with the ASan corruption gate over the entire clean corpus.
 #[test]
 fn verifier_reports_no_corruption_over_all_fixtures() {
-    let mut checked = 0;
-    let mut failures = Vec::new();
-    let mut leak_fps = Vec::new();
     // `../examples/pass` is included so the real `pass.axi` workload is gated — the fzf-path
     // double-free that slipped through (16ceefb) was in a subdir the sweep didn't cover.
-    for base in ["tests/fixtures", "../examples", "../examples/pass"] {
-        let dir = format!("{}/{base}", env!("CARGO_MANIFEST_DIR"));
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries {
-            let path = entry.unwrap().path();
-            if path.extension().and_then(|e| e.to_str()) != Some("axi") {
-                continue;
-            }
-            // deliberately malformed — it doesn't lower to Core.
-            if path.file_name().unwrap() == "recover_partial.axi" {
-                continue;
-            }
-            // GENUINELY UNSAFE, AX0912-rejected: a polymorphic USER alias-borrower (`grabHead ::
-            // List a -> Maybe a`, param not `%1`) returns a BORROWED heap element embedded in its
-            // owned result, so the caller double-frees. Native compilation is BLOCKED by AX0912, so
-            // this never reaches ASan (it is not ASan-clean — it is unsafe-and-refused). The
-            // verifier CATCHES this class directly (the element-alias interior share), so it is
-            // EXPECTED to report a corruption here — the drop-balance analysis independently
-            // agreeing with AX0912's rejection is the soundness win, not a false positive. Asserted
-            // below. (The prelude's own `head`/`take`/`last`/`drop` mark the list `%1` and so
-            // verify clean — see `structural_borrowers_reclaim.axi`.)
-            if path.file_name().unwrap() == "user_alias_borrow.axi" {
-                continue;
-            }
-            // GENUINELY UNSAFE, drop-verifier-caught: consuming a BORROWED INTERIOR TUPLE field
-            // (`pick` passes a borrowed interior tuple `h` to the consuming `sndof`). The verifier
-            // now tracks borrowed tuple-scrutinee fields (the `CPat::Tuple` arm in `bind_pattern`),
-            // so it reports `DropOfAlias` here — the soundness win (this double-free was previously
-            // unguarded + verifier-blind). `uncons_peel_tuple_reject.axi` is the `uncons`-vehicle
-            // special case of the same class. Auto-Drop now copies the field, so both verify clean
-            // here; without the copy (`AXION_NO_ALIAS_COPY`) the verifier must flag them —
-            // asserted in a dedicated test.
-            let out = axionc()
-                .args(["--emit", "verify", path.to_str().unwrap()])
-                .output()
-                .unwrap();
-            let stdout = String::from_utf8_lossy(&out.stdout);
-            // Key on an actual corruption finding (`FAIL:`), NOT exit status: a rejection
-            // fixture (type error, AX0001, undefined op) fails to compile and never reaches
-            // the verify stage — it prints neither `ok:` nor `FAIL:`, so it is skipped.
-            if stdout.contains("FAIL:") {
-                let detail: Vec<&str> = stdout
-                    .lines()
-                    .filter(|l| {
-                        l.contains("Free") || l.contains("Alias") || l.contains("Unbalanced")
-                    })
-                    .collect();
-                failures.push(format!(
-                    "{}: {}",
-                    path.file_name().unwrap().to_string_lossy(),
-                    detail.join("; ")
-                ));
-            }
-            if stdout.contains("ok:") {
-                checked += 1; // only count fixtures that actually lowered + verified
-            }
-            // LEAK precision: every leak the verifier reports over the (LSan-clean) corpus
-            // must be WHITELISTED (a synthetic session/parmap `*$step` worker — the
-            // documented conservative class). A leak in ordinary code would be a gate-worthy
-            // false positive (the leak analysis is precise, cross-checked by scripts/
-            // sanitize.sh). `Leak: `var` in `func` @span`.
-            for l in stdout
+    // Skipped: `recover_partial.axi` is deliberately malformed — it doesn't lower to Core.
+    // `user_alias_borrow.axi` is GENUINELY UNSAFE, AX0912-rejected: a polymorphic USER
+    // alias-borrower (`grabHead ::
+    // List a -> Maybe a`, param not `%1`) returns a BORROWED heap element embedded in its
+    // owned result, so the caller double-frees. Native compilation is BLOCKED by AX0912, so
+    // this never reaches ASan (it is not ASan-clean — it is unsafe-and-refused). The
+    // verifier CATCHES this class directly (the element-alias interior share), so it is
+    // EXPECTED to report a corruption here — the drop-balance analysis independently
+    // agreeing with AX0912's rejection is the soundness win, not a false positive. Asserted
+    // below. (The prelude's own `head`/`take`/`last`/`drop` mark the list `%1` and so
+    // verify clean — see `structural_borrowers_reclaim.axi`.)
+    let files = common::axi_files(
+        &["tests/fixtures", "../examples", "../examples/pass"],
+        &["recover_partial.axi", "user_alias_borrow.axi"],
+    );
+    // per file: (verified clean, corruption report, gate-worthy leaks)
+    let results = common::par_map(&files, |path| {
+        let out = axionc()
+            .args(["--emit", "verify", path.to_str().unwrap()])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        // Key on an actual corruption finding (`FAIL:`), NOT exit status: a rejection
+        // fixture (type error, AX0001, undefined op) fails to compile and never reaches
+        // the verify stage — it prints neither `ok:` nor `FAIL:`, so it is skipped.
+        let name = path.file_name().unwrap().to_string_lossy();
+        let failure = stdout.contains("FAIL:").then(|| {
+            let detail: Vec<&str> = stdout
                 .lines()
-                .filter(|l| l.trim_start().starts_with("Leak:"))
-            {
+                .filter(|l| l.contains("Free") || l.contains("Alias") || l.contains("Unbalanced"))
+                .collect();
+            format!("{name}: {}", detail.join("; "))
+        });
+        // LEAK precision: every leak the verifier reports over the (LSan-clean) corpus
+        // must be WHITELISTED (a synthetic session/parmap `*$step` worker — the
+        // documented conservative class). A leak in ordinary code would be a gate-worthy
+        // false positive (the leak analysis is precise, cross-checked by scripts/
+        // sanitize.sh). `Leak: `var` in `func` @span`.
+        let leaks: Vec<String> = stdout
+            .lines()
+            .filter(|l| l.trim_start().starts_with("Leak:"))
+            .filter(|l| {
                 let func = l
                     .split(" in `")
                     .nth(1)
                     .and_then(|s| s.split('`').next())
                     .unwrap_or("");
-                if !func.ends_with("$step") {
-                    leak_fps.push(format!(
-                        "{}: {}",
-                        path.file_name().unwrap().to_string_lossy(),
-                        l.trim()
-                    ));
-                }
-            }
-        }
+                !func.ends_with("$step")
+            })
+            .map(|l| format!("{name}: {}", l.trim()))
+            .collect();
+        // only fixtures that actually lowered + verified count
+        (stdout.contains("ok:"), failure, leaks)
+    });
+    let checked = results.iter().filter(|(ok, _, _)| *ok).count();
+    let mut failures = Vec::new();
+    let mut leak_fps = Vec::new();
+    for (_, failure, leaks) in results {
+        failures.extend(failure);
+        leak_fps.extend(leaks);
     }
     assert!(checked > 100, "expected many fixtures, verified {checked}");
     assert!(

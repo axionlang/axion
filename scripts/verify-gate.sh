@@ -32,8 +32,15 @@ fi
 
 inputs() { ls axionc/tests/fixtures/*.axi examples/*.axi 2>/dev/null; }
 
-ok=0; skipped=0; fail=0
-for f in $(inputs); do
+# Each fixture is independent, so they run JOBS at a time (default: one per core; AXION_JOBS
+# overrides). A worker prints `OK`, `SKIP`, `LEAK` (verified, with a gate-worthy leak) or `CORRUPT`
+# and the fixture, then its findings, in one single write (so the lines of different workers never
+# interleave).
+JOBS="${AXION_JOBS:-$(nproc 2>/dev/null || echo 4)}"
+export AXIONC
+
+verify_one() {
+  local f="$1" out report="" l func
   # Deliberate negative fixtures, skipped to match `tests/verify.rs`:
   #   · recover_partial.axi     — malformed; never lowers to Core.
   #   · user_alias_borrow.axi   — a hand-written element-aliasing borrower; the verifier is
@@ -43,29 +50,41 @@ for f in $(inputs); do
   #   fixture now: Auto-Drop copies the borrowed field they consume.)
   case "$(basename "$f")" in
     recover_partial.axi | user_alias_borrow.axi)
-      skipped=$((skipped + 1)); continue ;;
+      echo "SKIP $f"; return ;;
   esac
 
   out=$("$AXIONC" --emit verify "$f" 2>&1)
   if echo "$out" | grep -q "^FAIL:"; then
-    echo "✗ $f: corruption:"
-    echo "$out" | grep -E "Free|Alias|Unbalanced|WrongDropKey|^FAIL:" | head -5
-    fail=1
+    printf 'CORRUPT %s\n✗ %s: corruption:\n%s\n' "$f" "$f" \
+      "$(echo "$out" | grep -E "Free|Alias|Unbalanced|WrongDropKey|^FAIL:" | head -5)"
   elif echo "$out" | grep -q "^ok:"; then
-    ok=$((ok + 1))
     # a leak in ordinary code is gate-worthy; only synthetic `*$step` workers are exempt.
     while IFS= read -r l; do
       func=$(echo "$l" | sed -n 's/.* in `\([^`]*\)`.*/\1/p')
       case "$func" in
         *'$step') ;; # whitelisted (hand-rolled session/parmap memory)
-        *) echo "✗ $f: gate-worthy leak: $l"; fail=1 ;;
+        *) report+="✗ $f: gate-worthy leak: $l"$'\n' ;;
       esac
     done < <(echo "$out" | grep "^Leak:")
+    if [ -n "$report" ]; then
+      printf 'LEAK %s\n%s' "$f" "$report"
+    else
+      echo "OK $f"
+    fi
   else
     # rejection fixture (front-end error) — the verifier never runs on it.
-    skipped=$((skipped + 1))
+    echo "SKIP $f"
   fi
-done
+}
+export -f verify_one
+
+results=$(inputs | xargs -n1 -P "$JOBS" bash -c 'verify_one "$1"' _)
+grep -v "^OK \|^SKIP \|^LEAK \|^CORRUPT " <<< "$results"
+# a fixture with a leak still verified, so it counts with the clean ones
+ok=$(grep -c "^OK \|^LEAK " <<< "$results")
+skipped=$(grep -c "^SKIP " <<< "$results")
+fail=0
+grep -q "^LEAK \|^CORRUPT " <<< "$results" && fail=1
 
 echo "---"
 if [ "$fail" -eq 0 ]; then
