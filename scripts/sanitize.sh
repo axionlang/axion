@@ -139,6 +139,8 @@ NATIVE=(
   axionc/tests/fixtures/integer_eq_ord.axi
   axionc/tests/fixtures/tuple_eq_ord.axi
   axionc/tests/fixtures/multi_constraint.axi
+  axionc/tests/fixtures/borrowed_interior_return.axi
+  axionc/tests/fixtures/map_set.axi
   axionc/tests/fixtures/array_heap_elem_generic.axi
   axionc/tests/fixtures/sort_array.axi
   axionc/tests/fixtures/cmp_parametric.axi

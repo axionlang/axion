@@ -1784,6 +1784,7 @@ pub fn analyze_module(
     // Δ-view — to what a program actually uses, so adding an unused prelude function
     // no longer perturbs every fixture.
     dce_functions(&mut module, &user_fns);
+    prune_unused_prelude_datas(&mut module);
     phase_mark(&format!("dce ({} functions left)", module.funcs.len()));
     (module, analysis)
 }
@@ -2051,6 +2052,90 @@ fn dce_functions(module: &mut ast::Module, roots: &std::collections::HashSet<Str
         }
     }
     module.funcs.retain(|f| reachable.contains(&f.name));
+}
+
+/// Prelude `data` types that no built-in produces: a value of one exists only if a constructor of
+/// it is written in the program, so when DCE left none (and no signature names it), the type and
+/// its generated destructor are dropped (every program used to carry `axion_drop_Map`).
+const PRUNABLE_PRELUDE_DATAS: [&str; 2] = ["Map", "Set"];
+
+fn prune_unused_prelude_datas(module: &mut ast::Module) {
+    use std::collections::HashSet;
+    fn type_names(t: &ast::Type, out: &mut HashSet<String>) {
+        match t {
+            ast::Type::Con(n) => {
+                out.insert(n.clone());
+            }
+            ast::Type::App(f, a) => {
+                type_names(f, out);
+                type_names(a, out);
+            }
+            ast::Type::Arrow { from, to, .. } => {
+                type_names(from, out);
+                type_names(to, out);
+            }
+            ast::Type::Tuple(ts) => ts.iter().for_each(|x| type_names(x, out)),
+            _ => {}
+        }
+    }
+    fn con_names(e: &ast::Expr, out: &mut HashSet<String>) {
+        match e {
+            ast::Expr::Con(n, _) | ast::Expr::RecordCon(n, _, _) => {
+                out.insert(n.clone());
+            }
+            _ => {}
+        }
+        for_each_subexpr(e, &mut |x| con_names(x, out));
+    }
+    fn func_names(f: &ast::Func, out: &mut HashSet<String>) {
+        if let Some(sig) = &f.sig {
+            type_names(sig, out);
+        }
+        for c in &f.clauses {
+            match &c.body {
+                ast::Body::Plain(e) => con_names(e, out),
+                ast::Body::Guarded(arms) => {
+                    for (g, r) in arms {
+                        con_names(g, out);
+                        con_names(r, out);
+                    }
+                }
+            }
+            c.wher.iter().for_each(|w| func_names(w, out));
+        }
+    }
+    let mut used = HashSet::new();
+    module.funcs.iter().for_each(|f| func_names(f, &mut used));
+    // a constructor in the code keeps its type; a kept type keeps the types of its fields
+    let mut keep: HashSet<String> = module
+        .datas
+        .iter()
+        .filter(|d| {
+            !PRUNABLE_PRELUDE_DATAS.contains(&d.name.as_str())
+                || used.contains(&d.name)
+                || d.cons.iter().any(|c| used.contains(&c.name))
+        })
+        .map(|d| d.name.clone())
+        .collect();
+    loop {
+        let mut more = HashSet::new();
+        for d in module.datas.iter().filter(|d| keep.contains(&d.name)) {
+            for c in &d.cons {
+                for fl in &c.fields {
+                    type_names(&fl.ty, &mut more);
+                }
+            }
+        }
+        let before = keep.len();
+        keep.extend(
+            more.into_iter()
+                .filter(|n| module.datas.iter().any(|d| &d.name == n)),
+        );
+        if keep.len() == before {
+            break;
+        }
+    }
+    module.datas.retain(|d| keep.contains(&d.name));
 }
 
 /// Collects the top-level function names a function's body references — walking
@@ -5240,7 +5325,7 @@ fn arm_field_escapes(
     };
     let escapes = |b: &str, body: &ast::Expr| {
         if embed_only {
-            embedded_in_ctor(b, body)
+            embedded_rebuilding(b, body)
         } else {
             escapes_via_result(b, body)
         }
@@ -5284,6 +5369,45 @@ fn embedded_in_ctor(name: &str, e: &ast::Expr) -> bool {
         ast::Expr::If(_, t, el, _) => embedded_in_ctor(name, t) || embedded_in_ctor(name, el),
         ast::Expr::Case(_, arms, _) => arms.iter().any(|(_, b)| embedded_in_ctor(name, b)),
         ast::Expr::Let(_, body, _) => embedded_in_ctor(name, body),
+        _ => false,
+    }
+}
+
+/// `true` if `name` is embedded in a constructor/tuple/record that REBUILDS a structure: one
+/// whose other components are anything but literals: a call (`Cons y (keep ys)`), the rest of
+/// the input (`dropWhile`'s `Cons y ys`) or an accumulator (`Cons t acc`). That is the `filter`/
+/// view shape, where moving every element beats copying it, so Rule A makes the param `%1`. A
+/// WRAP of the field alone (`Just v`, `Cons v Nil`) is not: it takes one element out, like
+/// returning it, so the param stays borrowed and Auto-Drop copies the element (`lookup` over a
+/// map keeps the map usable).
+fn embedded_rebuilding(name: &str, e: &ast::Expr) -> bool {
+    let is_var = |x: &ast::Expr| matches!(x, ast::Expr::Var(n, _) if n == name);
+    let simple = |x: &ast::Expr| {
+        is_var(x)
+            || matches!(
+                x,
+                ast::Expr::Con(..) | ast::Expr::Int(..) | ast::Expr::Float(..) | ast::Expr::Str(..)
+            )
+    };
+    match e {
+        ast::Expr::App(_, _, _) => {
+            let (head, args) = core::spine(e);
+            let here = matches!(head, ast::Expr::Con(_, _))
+                && args.iter().any(|a| is_var(a))
+                && !args.iter().all(|a| simple(a));
+            here || args.iter().any(|a| embedded_rebuilding(name, a))
+        }
+        ast::Expr::Tuple(es, _) => {
+            (es.iter().any(&is_var) && !es.iter().all(&simple))
+                || es.iter().any(|x| embedded_rebuilding(name, x))
+        }
+        ast::Expr::RecordCon(_, fs, _) => {
+            (fs.iter().any(|(_, x)| is_var(x)) && !fs.iter().all(|(_, x)| simple(x)))
+                || fs.iter().any(|(_, x)| embedded_rebuilding(name, x))
+        }
+        ast::Expr::If(_, t, el, _) => embedded_rebuilding(name, t) || embedded_rebuilding(name, el),
+        ast::Expr::Case(_, arms, _) => arms.iter().any(|(_, b)| embedded_rebuilding(name, b)),
+        ast::Expr::Let(_, body, _) => embedded_rebuilding(name, body),
         _ => false,
     }
 }
@@ -7473,6 +7597,144 @@ consBoth a b ab = case ab of
 
 zip3 :: List a -> List b -> List c -> List (a, b, c)
 zip3 xs ys zs = zipWith3 (\\a b c -> (a, b, c)) xs ys zs
+
+-- `Map k v`: a finite map ordered by its keys (`Ord k`), as an AVL tree (each node holds its
+-- height; the two subtrees of a node differ in height by at most one), so `mapInsert`,
+-- `mapLookup` and `mapDelete` take O(log n). Updates consume the map (`%1`) and return the new
+-- one; lookups borrow it and return a copy of the value, so the map stays usable.
+-- `Set a` is a `Map a Int` whose values are unused. Helpers call no shadowable name, and the
+-- constructors (`MapTip`, `MapBin`, `MkSet`) keep out of the names a program picks (`Tip`).
+data Map k v = MapTip | MapBin Int k v (Map k v) (Map k v)
+mapEmpty :: Map k v
+mapEmpty = MapTip
+mapSingleton :: k -> v -> Map k v
+mapSingleton k v = MapBin 1 k v MapTip MapTip
+mapHeight :: Map k v -> Int
+mapHeight m = case m of
+  MapTip -> 0
+  MapBin h _ _ _ _ -> h
+mapNode :: k -> v -> Map k v %1 -> Map k v %1 -> Map k v
+mapNode k v l r =
+  let hl = mapHeight l in
+  let hr = mapHeight r in
+  MapBin (1 + (if hl < hr then hr else hl)) k v l r
+-- rebuilds a node whose subtrees may differ in height by two, with one or two rotations
+mapBalance :: k -> v -> Map k v %1 -> Map k v %1 -> Map k v
+mapBalance k v l r =
+  let hl = mapHeight l in
+  let hr = mapHeight r in
+  if hr + 1 < hl then mapRotR k v l r else if hl + 1 < hr then mapRotL k v l r else mapNode k v l r
+mapRotR :: k -> v -> Map k v %1 -> Map k v %1 -> Map k v
+mapRotR k v l r = case l of
+  MapTip -> mapNode k v MapTip r
+  MapBin _ lk lv ll lr -> if mapHeight ll < mapHeight lr then mapRotRL k v lk lv ll lr r else mapNode lk lv ll (mapNode k v lr r)
+mapRotRL :: k -> v -> k -> v -> Map k v %1 -> Map k v %1 -> Map k v %1 -> Map k v
+mapRotRL k v lk lv ll lr r = case lr of
+  MapTip -> mapNode lk lv ll (mapNode k v MapTip r)
+  MapBin _ mk mv ml mr -> mapNode mk mv (mapNode lk lv ll ml) (mapNode k v mr r)
+mapRotL :: k -> v -> Map k v %1 -> Map k v %1 -> Map k v
+mapRotL k v l r = case r of
+  MapTip -> mapNode k v l MapTip
+  MapBin _ rk rv rl rr -> if mapHeight rr < mapHeight rl then mapRotLR k v rk rv l rl rr else mapNode rk rv (mapNode k v l rl) rr
+mapRotLR :: k -> v -> k -> v -> Map k v %1 -> Map k v %1 -> Map k v %1 -> Map k v
+mapRotLR k v rk rv l rl rr = case rl of
+  MapTip -> mapNode rk rv (mapNode k v l MapTip) rr
+  MapBin _ mk mv ml mr -> mapNode mk mv (mapNode k v l ml) (mapNode rk rv mr rr)
+-- adds a binding, replacing the value of a key already present
+mapInsert :: Ord k => k -> v -> Map k v %1 -> Map k v
+mapInsert k v m = case m of
+  MapTip -> MapBin 1 k v MapTip MapTip
+  MapBin h k2 v2 l r ->
+    if k < k2 then mapBalance k2 v2 (mapInsert k v l) r
+    else if k2 < k then mapBalance k2 v2 l (mapInsert k v r)
+    else MapBin h k v l r
+mapLookup :: Ord k => k -> Map k v -> Maybe v
+mapLookup k m = case m of
+  MapTip -> Nothing
+  MapBin _ k2 v l r -> if k < k2 then mapLookup k l else if k2 < k then mapLookup k r else Just v
+mapMember :: Ord k => k -> Map k v -> Bool
+mapMember k m = case m of
+  MapTip -> False
+  MapBin _ k2 _ l r -> if k < k2 then mapMember k l else if k2 < k then mapMember k r else True
+-- removes a key (the map unchanged if absent)
+mapDelete :: Ord k => k -> Map k v %1 -> Map k v
+mapDelete k m = case m of
+  MapTip -> MapTip
+  MapBin _ k2 v l r ->
+    if k < k2 then mapBalance k2 v (mapDelete k l) r
+    else if k2 < k then mapBalance k2 v l (mapDelete k r)
+    else mapGlue l r
+-- joins two balanced trees, every key of `l` below every key of `r`
+mapGlue :: Map k v %1 -> Map k v %1 -> Map k v
+mapGlue l r = case mapDeleteMin r of
+  Nothing -> l
+  Just t -> case t of
+    (k, v, r2) -> mapBalance k v l r2
+mapDeleteMin :: Map k v %1 -> Maybe (k, v, Map k v)
+mapDeleteMin m = case m of
+  MapTip -> Nothing
+  MapBin _ k v l r -> case l of
+    MapTip -> Just (k, v, r)
+    MapBin lh lk lv ll lr -> case mapDeleteMin (MapBin lh lk lv ll lr) of
+      Nothing -> Just (k, v, r)
+      Just t -> case t of
+        (mk, mv, l2) -> Just (mk, mv, mapBalance k v l2 r)
+mapSize :: Map k v -> Int
+mapSize m = case m of
+  MapTip -> 0
+  MapBin _ _ _ l r -> mapSize l + 1 + mapSize r
+-- the bindings in ascending key order
+mapToList :: Map k v -> List (k, v)
+mapToList m = mapToListAcc m Nil
+mapToListAcc :: Map k v -> List (k, v) %1 -> List (k, v)
+mapToListAcc m acc = case m of
+  MapTip -> acc
+  MapBin _ k v l r -> mapToListAcc l (Cons (k, v) (mapToListAcc r acc))
+mapKeys :: Map k v -> List k
+mapKeys m = mapKeysAcc m Nil
+mapKeysAcc :: Map k v -> List k %1 -> List k
+mapKeysAcc m acc = case m of
+  MapTip -> acc
+  MapBin _ k _ l r -> mapKeysAcc l (Cons k (mapKeysAcc r acc))
+mapElems :: Map k v -> List v
+mapElems m = mapElemsAcc m Nil
+mapElemsAcc :: Map k v -> List v %1 -> List v
+mapElemsAcc m acc = case m of
+  MapTip -> acc
+  MapBin _ _ v l r -> mapElemsAcc l (Cons v (mapElemsAcc r acc))
+-- a later binding of the same key wins
+mapFromList :: Ord k => List (k, v) %1 -> Map k v
+mapFromList xs = mapFromListAcc xs MapTip
+mapFromListAcc :: Ord k => List (k, v) %1 -> Map k v %1 -> Map k v
+mapFromListAcc xs m = case xs of
+  Nil -> m
+  Cons p rest -> case p of
+    (k, v) -> mapFromListAcc rest (mapInsert k v m)
+data Set a = MkSet (Map a Int)
+setEmpty :: Set a
+setEmpty = MkSet MapTip
+setInsert :: Ord a => a -> Set a %1 -> Set a
+setInsert x s = case s of
+  MkSet m -> MkSet (mapInsert x 0 m)
+setMember :: Ord a => a -> Set a -> Bool
+setMember x s = case s of
+  MkSet m -> mapMember x m
+setDelete :: Ord a => a -> Set a %1 -> Set a
+setDelete x s = case s of
+  MkSet m -> MkSet (mapDelete x m)
+setSize :: Set a -> Int
+setSize s = case s of
+  MkSet m -> mapSize m
+-- the elements in ascending order
+setToList :: Set a -> List a
+setToList s = case s of
+  MkSet m -> mapKeys m
+setFromList :: Ord a => List a %1 -> Set a
+setFromList xs = setFromListAcc xs (MkSet MapTip)
+setFromListAcc :: Ord a => List a %1 -> Set a %1 -> Set a
+setFromListAcc xs s = case xs of
+  Nil -> s
+  Cons x rest -> setFromListAcc rest (setInsert x s)
 ";
 
 /// Lowers the typeclass instances: each method of each `instance`

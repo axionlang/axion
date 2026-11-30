@@ -2202,9 +2202,97 @@ def gen_tuple_cmp(rng):
     lines.insert(1, f"-- expect-out: {'|'.join(out)}")
     return "\n".join(lines) + "\n"
 
-def check_exact(prog, src):
+def gen_map(rng):
+    """The prelude `Map`/`Set` (AVL trees) at heap and scalar key/value types: a random sequence of
+    inserts and deletes, then lookups, membership, size and the ordered bindings, plus a user
+    `getOr` (a constrained function returning a value out of the borrowed map, or its owned
+    default). Lookups copy values out of a map that stays live, so a wrong clone (a borrowed value
+    returned uncopied) double-frees under ASan; the generator computes every result in Python
+    (`check_exact`) so wrong answers are caught too."""
+    kk, vk = rng.choice("IS"), rng.choice("IS")
+    keys = {"I": [0, 1, 2, 5, 7, 9, 11, 13], "S": ["", "a", "b", "ab", "ba", "c", "ca"]}[kk]
+    K, V = {"I": "Int", "S": "String"}[kk], {"I": "Int", "S": "String"}[vk]
+
+    def kexpr(k):
+        if kk == "I":
+            return str(k)
+        return f'("{k}" ++ "")' if rng.random() < 0.5 else f'"{k}"'
+
+    def ktext(k):
+        return str(k)
+
+    def vgen():
+        n = rng.randint(0, 99)
+        if vk == "I":
+            return str(n), n
+        return f'("v" ++ "{n}")', f"v{n}"
+
+    model = {}
+    lines = ["-- fuzz:exact", "-- fuzz:asan", "",
+             "getOr :: Ord k => k -> v -> Map k v -> v",
+             "getOr k d m = case mapLookup k m of",
+             "  Just v -> v",
+             "  Nothing -> d", "",
+             f"showV :: Maybe {V} -> String",
+             "showV m = case m of",
+             "  Just v -> " + ("show v" if vk == "I" else "v"),
+             '  Nothing -> "-"', "",
+             f"pairT :: ({K}, {V}) -> String",
+             "pairT p = case p of",
+             "  (k, v) -> " + ("show k" if kk == "I" else "k") + ' ++ ":" ++ '
+             + ("show v" if vk == "I" else "v"), "",
+             "main :: IO ()", "main = do", "  let m0 = mapEmpty"]
+    n = 0
+    for _ in range(rng.randint(3, 25)):
+        k = rng.choice(keys)
+        if rng.random() < 0.7:
+            e, v = vgen()
+            lines.append(f"  let m{n + 1} = mapInsert {kexpr(k)} {e} m{n}")
+            model[k] = v
+        else:
+            lines.append(f"  let m{n + 1} = mapDelete {kexpr(k)} m{n}")
+            model.pop(k, None)
+        n += 1
+    m = f"m{n}"
+    out = []
+    show_v = lambda v: str(v)
+    for k in rng.sample(keys, min(4, len(keys))):
+        lines.append(f"  putStrLn (showV (mapLookup {kexpr(k)} {m}))")
+        out.append(show_v(model[k]) if k in model else "-")
+        lines.append(f"  putStrLn (show (mapMember {kexpr(k)} {m}))")
+        out.append("true" if k in model else "false")
+    k = rng.choice(keys)
+    d_e, d_v = vgen()
+    lines.append(f"  putStrLn (showV (Just (getOr {kexpr(k)} {d_e} {m})))")
+    out.append(show_v(model.get(k, d_v)))
+    lines.append(f"  putStrLn (show (mapSize {m}))")
+    out.append(str(len(model)))
+    lines.append(f'  putStrLn (strJoin "," (map pairT (mapToList {m})))')
+    out.append(",".join(f"{ktext(k)}:{show_v(model[k])}" for k in sorted(model)))
+    # a Set over the keys inserted, minus one
+    ks = [rng.choice(keys) for _ in range(rng.randint(0, 6))]
+    gone = rng.choice(keys)
+    lst = "Nil"
+    for k in reversed(ks):
+        lst = f"Cons {kexpr(k)} ({lst})"
+    lines.append(f"  let s = setDelete {kexpr(gone)} (setFromList ({lst}))")
+    rest = sorted(set(ks) - {gone})
+    lines.append(f"  putStrLn (show (setSize s))")
+    out.append(str(len(rest)))
+    lines.append("  putStrLn (show (setMember " + kexpr(ks[0] if ks else gone) + " s))")
+    out.append("true" if (ks[0] if ks else gone) in rest else "false")
+    if kk == "I":
+        lines.append("  putStrLn (show (setToList s))")
+        out.append("[" + ", ".join(str(k) for k in rest) + "]")
+    else:
+        lines.append('  putStrLn (strJoin "," (setToList s))')
+        out.append(",".join(rest))
+    lines.insert(2, f"-- expect-out: {'|'.join(out)}")
+    return "\n".join(lines) + "\n"
+
+def check_exact(prog, src, work=None):
     """A program whose output the generator computed (`-- expect-out: l1|l2|…`): every backend
-    must print exactly those lines and exit 0."""
+    must print exactly those lines and exit 0. With `-- fuzz:asan` it also runs under ASan/LSan."""
     want = re.search(r"-- expect-out: (.*)", prog).group(1).split("|")
     for be in ([], ["--backend", "cranelift"], ["--release"]):
         rc, o, e = run([AXIONC, *be, str(src)])
@@ -2213,6 +2301,8 @@ def check_exact(prog, src):
         if rc != 0 or o.splitlines() != want:
             return ("divergence", f"{be or 'interp'}: expected {want}; got rc={rc} "
                                   f"out={o.splitlines()}\n{(o + e)[-600:]}")
+    if work is not None and "fuzz:asan" in prog:
+        return asan_run(src, work, "\n".join(want) + "\n")
     return ("ok", None)
 
 def check_contracts(prog, src):
@@ -2319,7 +2409,9 @@ def gen(rng):
         return gen_nested_patterns(rng) # nested patterns → nested cases (match compilation)
     if r < 0.19:
         return gen_tuple_cmp(rng)       # tuple Eq/Ord + several constraints, exact oracle
-    r = (r - 0.19) / 0.81               # the rest keep their relative weights
+    if r < 0.21:
+        return gen_map(rng)             # prelude Map/Set at heap/scalar types, exact oracle
+    r = (r - 0.21) / 0.79               # the rest keep their relative weights
     if r < 0.10:
         return gen_arena(rng)           # native-only
     if r < 0.26:
@@ -2842,7 +2934,7 @@ def check(prog, work):
     src = work / "p.axi"
     src.write_text(prog)
     if "fuzz:exact" in prog:
-        return check_exact(prog, src)
+        return check_exact(prog, src, work)
     if "fuzz:contracts" in prog:
         return check_contracts(prog, src)
     if "fuzz:capwrite" in prog:

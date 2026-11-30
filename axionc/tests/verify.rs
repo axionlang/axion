@@ -23,8 +23,8 @@ fn verifier_reports_no_corruption_over_all_fixtures() {
     // double-free that slipped through (16ceefb) was in a subdir the sweep didn't cover.
     // Skipped: `recover_partial.axi` is deliberately malformed — it doesn't lower to Core.
     // `user_alias_borrow.axi` is GENUINELY UNSAFE, AX0912-rejected: a polymorphic USER
-    // alias-borrower (`grabHead ::
-    // List a -> Maybe a`, param not `%1`) returns a BORROWED heap element embedded in its
+    // alias-borrower in two type variables (`grabHeads :: List a -> List b -> Maybe (a, b)`,
+    // params not `%1`, so not cloned per type) returns BORROWED heap elements embedded in its
     // owned result, so the caller double-frees. Native compilation is BLOCKED by AX0912, so
     // this never reaches ASan (it is not ASan-clean — it is unsafe-and-refused). The
     // verifier CATCHES this class directly (the element-alias interior share), so it is
@@ -104,7 +104,7 @@ fn verifier_reports_no_corruption_over_all_fixtures() {
 /// OWNED result, so the caller frees the input AND the aliasing result → a double-free of the
 /// shared element. AX0912 rejects this at the front-end, but the drop-balance verifier is the
 /// independent soundness net and must ALSO catch it. The interprocedural element-alias summary
-/// (`grabHead` → borrows the param's interior) fires only for a BORROWED (not moved) heap-typed
+/// (`grabHeads` → borrows the param's interior) fires only for a BORROWED (not moved) heap-typed
 /// arg — so genuine consumers (`head`/`take`/`last`/`uncons`, which MOVE the list `%1` and return
 /// a fresh owned part) stay clean. Asserts the verifier reports corruption here (`FAIL:`).
 #[test]

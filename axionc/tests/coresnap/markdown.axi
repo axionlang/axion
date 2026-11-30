@@ -404,9 +404,9 @@
             drop l : String
             drop l : String
             drop l : String
-            drop l : String
             drop m
             drop m
+            drop rest : List$String
             drop t : String
             drop t : String
             drop t : String
@@ -421,7 +421,7 @@
             else
             else
             else
-            let _d1000000 = call fenced ind t rest  ; Δ{l rest t} · moves{rest} · makes List$Block
+            let _d1000000 = call fenced ind t rest  ; Δ{l rest t} · makes List$Block
             let _d1000000 = call startsList t  ; Δ{t}
             let _rcl2000003 = call finishList kind start tight acc _t5  ; Δ{_t5} · moves{_t5} · makes List$Block
             let _t0 = 1  ; Δ{}
@@ -433,7 +433,7 @@
             let _t11 = == c 91  ; Δ{}
             let _t12 = + i 1  ; Δ{}
             let _t12 = == depth 0  ; Δ{}
-            let _t12 = call dedent ind l  ; Δ{after body l} · makes String
+            let _t12 = call dedent ind l  ; Δ{after body} · makes String
             let _t13 = - depth 1  ; Δ{}
             let _t13 = call indentOf inner  ; Δ{l rest}
             let _t13 = con Cons _t12 body  ; Δ{_t12 after body} · moves{_t12 body} · makes List$String
@@ -592,7 +592,7 @@
           else
           else
           let _d1000000 = call from 2 t  ; Δ{l rest t} · makes String
-          let _d1000000 = call isBlank _t8  ; Δ{_t8 l rest}
+          let _d1000000 = call isBlank _t8  ; Δ{_t8}
           let _d1000000 = loadraw r+0  ; Δ{d r t}
           let _d1000000 = rtcall axion_strcat "<ol start=\"" _t28  ; Δ{_t28} · makes String
           let _d1000001 = call from 1 t  ; Δ{l rest t} · makes String
@@ -669,10 +669,10 @@
           let _t7 = == c 95  ; Δ{}
           let _t7 = > _t6 0  ; Δ{l rest t}
           let _t7 = call itemGo col _t6 rest  ; Δ{l rest} · moves{rest} · makes Split
-          let _t7 = call runLen t 0 c  ; Δ{l rest t}
+          let _t7 = call runLen t 0 c  ; Δ{t}
           let _t8 = + i 1  ; Δ{}
           let _t8 = + w 1  ; Δ{}
-          let _t8 = call from _t7 t  ; Δ{l rest t} · makes String
+          let _t8 = call from _t7 t  ; Δ{t} · makes String
           let _t8 = con Cons t inner  ; Δ{rest t} · moves{t} · makes List$Tok
           let _t8 = if nl then
           let _t9 = + i 1  ; Δ{}
@@ -690,7 +690,7 @@
           ret 0  ; Δ{l m rest t}
           ret 0  ; Δ{l rest}
           ret 0  ; Δ{l rest}
-          ret 0  ; Δ{l rest}
+          ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
@@ -714,7 +714,7 @@
           ret == c 95  ; Δ{}
           ret _d1000000  ; Δ{_d1000000 l rest} · moves{_d1000000}
           ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-          ret _d1000000  ; Δ{l rest}
+          ret _d1000000  ; Δ{}
           ret _d1000001  ; Δ{_d1000001 l rest} · moves{_d1000001}
           ret _rcl2000001  ; Δ{_rcl2000001} · moves{_rcl2000001}
           ret call <=$Int c 126  ; Δ{}
@@ -786,6 +786,7 @@
         _ ->
         _ ->
         _ ->
+        drop $borrowcopy1 : List$String
         drop _t0 : Marker
         drop _t10 : String
         drop _t14 : String
@@ -798,7 +799,6 @@
         drop acc : List$List$Block
         drop body : List$String
         drop body : List$String
-        drop l : String
         drop l : String
         drop l : String
         drop m : Marker
@@ -844,6 +844,8 @@
         else
         else
         else
+        let $borrowcopy0 = call axion_copy_List$String rest  ; Δ{_t10} · makes List$String
+        let $borrowcopy1 = call axion_copy_List$String rest  ; Δ{} · makes List$String
         let _rcl2000004 = call finishList kind start tight acc _t14  ; Δ{_t14} · moves{_t14} · makes List$Block
         let _t1 = call indentOf l  ; Δ{}
         let _t1 = call indentOf m  ; Δ{}
@@ -853,8 +855,8 @@
         let _t10 = call hexDigit _t9  ; Δ{} · makes String
         let _t10 = call not _t9  ; Δ{l rest}
         let _t10 = call parseBlocks rest  ; Δ{_t9 l rest} · moves{rest} · makes List$Block
-        let _t10 = con Nil  ; Δ{rest} · makes List$String
-        let _t11 = call fenceBody c n ind rest  ; Δ{l rest} · moves{rest} · makes Split
+        let _t10 = con Nil  ; Δ{} · makes List$String
+        let _t11 = call fenceBody c n ind $borrowcopy1  ; Δ{$borrowcopy1} · makes Split
         let _t11 = call indentOf l  ; Δ{l rest}
         let _t11 = call interrupts l  ; Δ{l rest}
         let _t11 = div c 16  ; Δ{_t10}
@@ -913,7 +915,7 @@
         let _t5 = call codeLines rest  ; Δ{l rest} · moves{rest} · makes Split
         let _t5 = call hasChar 96 _t4  ; Δ{_t4}
         let _t5 = call joinLines body  ; Δ{_t4 body tail} · makes String
-        let _t5 = call runLen t 0 c  ; Δ{l rest t}
+        let _t5 = call runLen t 0 c  ; Δ{t}
         let _t5 = con Nil  ; Δ{l rest} · makes List$String
         let _t5 = if _t4 then
         let _t5 = if _t4 then
@@ -923,7 +925,7 @@
         let _t6 = + w 1  ; Δ{}
         let _t6 = - n 1  ; Δ{}
         let _t6 = == c 43  ; Δ{}
-        let _t6 = call >=$Int _t5 n  ; Δ{l rest t}
+        let _t6 = call >=$Int _t5 n  ; Δ{t}
         let _t6 = call >=$Int c 123  ; Δ{}
         let _t6 = call isAlnum c  ; Δ{}
         let _t6 = call mod3 cOrig  ; Δ{}
@@ -977,8 +979,8 @@
         ret 0  ; Δ{l m rest t}
         ret 0  ; Δ{l rest t}
         ret 0  ; Δ{l rest t}
-        ret 0  ; Δ{l rest}
         ret 0  ; Δ{s}
+        ret 0  ; Δ{}
         ret 0  ; Δ{}
         ret 0  ; Δ{}
         ret 0  ; Δ{}
@@ -1061,7 +1063,7 @@
         ret con Cons _t9 _t10  ; Δ{_t10 _t9} · moves{_t10 _t9} · makes List$Block
         ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$String
         ret con Marker kind num w _t6  ; Δ{} · makes Marker
-        ret con Split _t10 rest  ; Δ{_t10 rest} · moves{_t10 rest} · makes Split
+        ret con Split _t10 $borrowcopy0  ; Δ{$borrowcopy0 _t10} · moves{$borrowcopy0 _t10} · makes Split
         ret con Split _t5 _t6  ; Δ{_t5 _t6} · moves{_t5 _t6} · makes Split
         ret con Split _t8 _t9  ; Δ{_t8 _t9} · moves{_t8 _t9} · makes Split
         ret e  ; Δ{}
@@ -1135,8 +1137,6 @@
       drop inner : List$Tok
       drop l : String
       drop label : String
-      drop ls
-      drop ls
       drop ls
       drop ls
       drop ls
@@ -1413,7 +1413,7 @@
       let _t2 = == use 2  ; Δ{inner outer}
       let _t2 = call indentOf l  ; Δ{l rest t}
       let _t2 = call indentOf l  ; Δ{l rest}
-      let _t2 = call indentOf l  ; Δ{l rest}
+      let _t2 = call indentOf l  ; Δ{}
       let _t2 = call isBlank _t1  ; Δ{_t0 _t1}
       let _t2 = call isBlank l  ; Δ{l rest}
       let _t2 = call isBlank l  ; Δ{l rest}
@@ -1457,7 +1457,7 @@
       let _t3 = call codeText body  ; Δ{after body info} · makes String
       let _t3 = call indentFrom s w  ; Δ{}
       let _t3 = call indentOf l  ; Δ{l rest t}
-      let _t3 = call indentOf l  ; Δ{l rest t}
+      let _t3 = call indentOf l  ; Δ{t}
       let _t3 = call not _t2  ; Δ{_t0}
       let _t3 = call renderToks inner  ; Δ{inner outer} · makes String
       let _t3 = con BQuote _t2  ; Δ{_t2 rest} · moves{_t2} · makes Block
@@ -1485,7 +1485,7 @@
       let _t4 = + i 1  ; Δ{}
       let _t4 = - col _t3  ; Δ{}
       let _t4 = < _t3 4  ; Δ{l rest t}
-      let _t4 = < _t3 4  ; Δ{l rest t}
+      let _t4 = < _t3 4  ; Δ{t}
       let _t4 = == c 62  ; Δ{}
       let _t4 = call >=$Int c 91  ; Δ{}
       let _t4 = call >=$Int c 97  ; Δ{}
@@ -1569,7 +1569,7 @@
       let t = call from _t0 l  ; Δ{l rest} · makes String
       let t = call from _t1 l  ; Δ{l rest} · makes String
       let t = call from _t2 l  ; Δ{l rest} · makes String
-      let t = call from _t2 l  ; Δ{l rest} · makes String
+      let t = call from _t2 l  ; Δ{} · makes String
       let t = call from ind l  ; Δ{l rest} · makes String
       let tag = if _t2 then
       let tail = call parseBlocks rest  ; Δ{body refs} · makes List$Block
@@ -2657,7 +2657,7 @@
   ; Δ{_t1 l rest}
   ; Δ{_t1 rest}
   ; Δ{_t10}
-  ; Δ{_t11 l}
+  ; Δ{_t11}
   ; Δ{_t14 l}
   ; Δ{_t16 l}
   ; Δ{_t1}
@@ -2694,9 +2694,6 @@
   ; Δ{l rest t}
   ; Δ{l rest t}
   ; Δ{l rest t}
-  ; Δ{l rest t}
-  ; Δ{l rest t}
-  ; Δ{l rest}
   ; Δ{l rest}
   ; Δ{l rest}
   ; Δ{l rest}
@@ -2738,7 +2735,10 @@
   ; Δ{t}
   ; Δ{t}
   ; Δ{t}
+  ; Δ{t}
+  ; Δ{t}
   ; Δ{y ys}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}

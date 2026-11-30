@@ -2248,6 +2248,28 @@ fn tuples_have_eq_and_ord() {
 }
 
 #[test]
+fn borrowed_interiors_are_returned_as_copies() {
+    // a generic function returning a piece of a container it borrows (`lookup`, a tree `find`,
+    // one reached through another generic function) is cloned per heap type, and the clone copies
+    // the piece out, so the container stays usable and nothing is freed twice
+    agree_across_backends(
+        "borrowed_interior_return.axi",
+        "two!\nnone\nv1\nnone\n20\nx1\nx1\nA\nC\nnone\n",
+    );
+}
+
+#[test]
+fn prelude_map_and_set() {
+    // the AVL `Map`/`Set` at heap and scalar key and value types, lookups after updates and
+    // deletes, conversions in key order
+    agree_across_backends(
+        "map_set.axi",
+        "2\n1\nnone\nbe=2 not=1 or=1 to=2\n101\n153\ntrue\n99\nnone\n194\n[1, 2, 3]\nQ\n\
+         F,Q\n3\ntrue\nfig,kiwi,plum\n[1, 3, 5, 9]\n",
+    );
+}
+
+#[test]
 fn functions_with_several_constraints_are_specialized() {
     // `(Eq a, Show a) =>` and `(Show a, Show b) =>` functions are specialized per call, also when
     // they call another constrained function; a missing instance of either class is AX0404.
@@ -2963,9 +2985,9 @@ fn uncons_safe_tuple_read_compiles() {
 #[test]
 fn user_polymorphic_alias_borrower_is_rejected_ax0912() {
     // The fail-closed backstop remains for HAND-WRITTEN offenders: a polymorphic user function
-    // that destructures a BORROWED list (no `%1`) and returns a heap element embedded in its
-    // result aliases that element. Over a heap instantiation the native backend is refused with
-    // AX0912 (the fix is to mark the param `%1`, as the prelude does). Interp runs it → `a`.
+    // that destructures BORROWED lists (no `%1`) and returns heap elements embedded in its
+    // result, in two type variables (so it is not cloned per type), aliases those elements. Over
+    // heap instantiations the native backend is refused with AX0912. Interp runs it → `ac`.
     let fx = fixture("user_alias_borrow.axi");
     for backend in [
         vec!["--release".into(), fx.clone()],
@@ -2983,7 +3005,7 @@ fn user_polymorphic_alias_borrower_is_rejected_ax0912() {
         );
     }
     let out = axionc().arg(&fx).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "a\n");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "ac\n");
 }
 
 #[test]

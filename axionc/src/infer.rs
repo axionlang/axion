@@ -17,7 +17,9 @@ use std::collections::{HashMap, HashSet};
 
 /// Per constrained function, one `(constraint var, dispatch)` entry per constraint
 /// — the dispatch is `(param index, nested?)` or `None` if no param carries the var.
-type ConstraintMeta = HashMap<String, Vec<(String, Option<(usize, bool)>)>>;
+/// A constraint variable's dispatch: the parameter index and the var's path inside it.
+type Dispatch = Option<(usize, Vec<usize>)>;
+type ConstraintMeta = HashMap<String, Vec<(String, Dispatch)>>;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Ty {
@@ -150,6 +152,24 @@ struct Infer<'a> {
     owned_meta: HashMap<String, OwnedParamMeta>,
     /// uses of generic-owning functions, for monomorphization.
     own_obligations: Vec<OwnObl>,
+    /// `(function, param index)` entries of `owned_meta` that are there because the param is a
+    /// container BORROWED by the function whose type variable is also in the result (`lookupI ::
+    /// Int -> List (Int, v) -> Maybe v`): the generic body returns the table's own element, and
+    /// only a clone at the concrete type copies it. Specialized only at heap types.
+    interior_params: HashSet<(String, usize)>,
+    /// the same shape in a CONSTRAINED function (`lookup :: Eq k => k -> List (k, v) -> Maybe v`):
+    /// (param index, paths of its one non-constraint variable). Its class clone (`lookup$String`)
+    /// is cloned again at the value type (`lookup$String$String`).
+    /// The bool: the param is owned (`%1`), so the clone is made at a scalar type too.
+    class_interior: HashMap<String, (usize, VarPaths, bool)>,
+    class_interior_obls: Vec<OwnObl>,
+    /// for the functions above (`owned_meta`, `class_interior`): each signature variable's
+    /// inference type in the body, so a clone's substitution can be carried into the calls it
+    /// makes (`firstOf$String` calls `grabHead$String`)
+    sig_var_tys: HashMap<String, HashMap<String, Ty>>,
+    /// functions whose signature has no type variable (`main`): a type variable left free in
+    /// their body stands for no caller's type, so the owning specializer may default it
+    mono_fns: HashSet<String>,
     /// classes with a declared constraint in the scope of the function being inferred.
     cur_constraints: Vec<String>,
     /// name of the function being inferred (key of the resolutions, with the span).
@@ -253,7 +273,9 @@ struct SpecObl {
 /// owned parameter's type var resolves to a concrete type at the call-site, `f`
 /// is specialized to that type, so the parameter's drop-type key resolves and
 /// Per-parameter type-variable info: `(param_index, [(var_name, path)])`.
-type OwnedParamMeta = Vec<(usize, Vec<(String, Vec<usize>)>)>;
+/// Each type variable of a type with its position path (`var_paths`).
+type VarPaths = Vec<(String, Vec<usize>)>;
+type OwnedParamMeta = Vec<(usize, VarPaths)>;
 
 /// the body deep-drops through the monomorphized destructor.
 struct OwnObl {
@@ -261,7 +283,8 @@ struct OwnObl {
     vars: Vec<(String, Vec<usize>)>, // (var_name, path) for each type var
     param_ty: Ty,                    // the inferred type of the owned `%1` parameter at this use
     span: Span,
-    func: String, // function where the use occurs (caller)
+    func: String,   // function where the use occurs (caller)
+    interior: bool, // a borrowed-container param (`interior_params`), not an owned one
 }
 
 /// The inference result for monomorphization: the direct rewrites
@@ -621,6 +644,11 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         refs_unspec: HashSet::new(),
         owned_meta: HashMap::new(),
         own_obligations: Vec::new(),
+        interior_params: HashSet::new(),
+        class_interior: HashMap::new(),
+        class_interior_obls: Vec::new(),
+        sig_var_tys: HashMap::new(),
+        mono_fns: HashSet::new(),
         cur_constraints: Vec::new(),
         cur_fn: String::new(),
         con_ret_tys: HashMap::new(),
@@ -781,18 +809,20 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         if f.constraints.is_empty() {
             continue;
         }
-        let meta: Vec<(String, Option<(usize, bool)>)> = f
+        let meta: Vec<(String, Dispatch)> = f
             .constraints
             .iter()
             .map(|(_, cvar)| {
                 let idx = f.sig.as_ref().and_then(|s| {
                     s.param_types().iter().enumerate().find_map(|(i, p)| {
                         if matches!(p, Type::Var(v) if v == cvar) {
-                            Some((i, false)) // the parameter IS the constraint var
-                        } else if type_contains_var(p, cvar) {
-                            Some((i, true)) // nested, e.g. `Maybe a` / `List a`
+                            Some((i, Vec::new())) // the parameter IS the constraint var
                         } else {
-                            None
+                            // nested (`Maybe a`, `List (k, v)`): where the var sits inside it
+                            var_paths(p)
+                                .into_iter()
+                                .find(|(v, _)| v == cvar)
+                                .map(|(_, path)| (i, path))
                         }
                     })
                 });
@@ -809,12 +839,72 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
     // monomorphized per concrete call-site type (`dropList$P`). Multi-var
     // params and constrained functions are excluded (see `owned_meta`).
     for f in &module.funcs {
-        if !f.constraints.is_empty() {
-            continue;
-        }
         let Some(sig) = &f.sig else { continue };
+        let mut sv = HashSet::new();
+        type_vars(sig, &mut sv);
+        if sv.is_empty() {
+            inf.mono_fns.insert(f.name.clone());
+        }
         let mults = sig.param_mults();
         let ptypes = sig.param_types();
+        // the type variables of the result, for the borrowed-interior params below
+        let mut res_vars = HashSet::new();
+        type_vars(sig_result(sig), &mut res_vars);
+        let has_lambda = f.clauses.iter().any(clause_has_lambda);
+        // a param that is a container the function only BORROWS (not `%1`, not a bare var) whose
+        // type variable is also in the result: the generic body can return the container's own
+        // element (`Just b`), which the caller then frees along with the container
+        let interior: OwnedParamMeta = ptypes
+            .iter()
+            .enumerate()
+            .filter(|(i, p)| !matches!(p, Type::Var(_)) && mults.get(*i) != Some(&Mult::One))
+            .filter_map(|(i, p)| {
+                let vs: Vec<_> = var_paths(p)
+                    .into_iter()
+                    .filter(|(v, _)| res_vars.contains(v))
+                    .collect();
+                (!vs.is_empty()).then_some((i, vs))
+            })
+            .collect();
+        if !f.constraints.is_empty() {
+            // constrained: its class clone fixes only the constraint variables. When exactly one
+            // other variable sits in an owned (`%1`) param (`insertT :: Ord k => … Tree k v %1
+            // -> …`, whose clone could not free its `v`s) or in a borrowed container returned
+            // from, the class clone is cloned again at that variable's type
+            let cvars: HashSet<&String> = f.constraints.iter().map(|(_, v)| v).collect();
+            let owned_params: OwnedParamMeta = ptypes
+                .iter()
+                .enumerate()
+                .filter(|(i, p)| !matches!(p, Type::Var(_)) && mults.get(*i) == Some(&Mult::One))
+                .map(|(i, p)| (i, var_paths(p)))
+                .collect();
+            let mut names: Vec<&String> = interior
+                .iter()
+                .chain(owned_params.iter())
+                .flat_map(|(_, vs)| vs.iter().map(|(v, _)| v))
+                .filter(|v| !cvars.contains(v))
+                .collect();
+            names.sort();
+            names.dedup();
+            if let ([v], false) = (names.as_slice(), has_lambda) {
+                let v = (*v).clone();
+                let find = |ps: &OwnedParamMeta| {
+                    ps.iter().find_map(|(i, vs)| {
+                        vs.iter().find(|(x, _)| *x == v).map(|e| (*i, e.clone()))
+                    })
+                };
+                // an owned param first: then even a scalar `v` is cloned (the generic body
+                // cannot be native while it owns a `v`)
+                if let Some((i, vs)) = find(&owned_params) {
+                    inf.class_interior
+                        .insert(f.name.clone(), (i, vec![vs], true));
+                } else if let Some((i, vs)) = find(&interior) {
+                    inf.class_interior
+                        .insert(f.name.clone(), (i, vec![vs], false));
+                }
+            }
+            continue;
+        }
         let mut owned = Vec::new();
         let mut bare = Vec::new();
         for (i, p) in ptypes.iter().enumerate() {
@@ -846,8 +936,24 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         names.dedup();
         // not when the body holds a lambda: lambdas are lifted by span, and a clone duplicates
         // the spans (the lifted lambda would not match the clone)
-        if names.len() == 1 && !f.clauses.iter().any(clause_has_lambda) {
+        // the borrowed-interior params, under the same one-variable rule (counting the owned
+        // ones): the clone substitutes that variable
+        let mut all: Vec<String> = names.iter().map(|n| (*n).clone()).collect();
+        all.extend(
+            interior
+                .iter()
+                .flat_map(|(_, vs)| vs.iter().map(|(v, _)| v.clone())),
+        );
+        all.sort();
+        all.dedup();
+        if names.len() == 1 && !has_lambda {
             owned.extend(bare);
+        }
+        if all.len() == 1 && !has_lambda {
+            for (i, vs) in interior {
+                inf.interior_params.insert((f.name.clone(), i));
+                owned.push((i, vs));
+            }
         }
         if !owned.is_empty() {
             inf.owned_meta.insert(f.name.clone(), owned);
@@ -1018,6 +1124,13 @@ impl Infer<'_> {
                 self.cvar_ivars.insert(f.name.clone(), ivars);
             }
         }
+        if self.owned_meta.contains_key(&f.name) || self.class_interior.contains_key(&f.name) {
+            if let (Some(sig), Some(decl)) = (&f.sig, &declared) {
+                let mut binding = HashMap::new();
+                bind_sig_vars(sig, decl, &mut binding);
+                self.sig_var_tys.insert(f.name.clone(), binding);
+            }
+        }
         let inferred = self.infer_func(env, f, expected);
         if let Some(d) = &declared {
             self.unify(&inferred, d, f.span);
@@ -1047,6 +1160,50 @@ impl Infer<'_> {
                     .collect::<Option<Vec<_>>>()?,
             )),
         }
+    }
+
+    /// The substitution `subs` (signature variable name → type) of a clone of `f`, keyed by the
+    /// inference variables of `f`'s body (`sig_var_tys`), for [`Self::subst_to_ast`].
+    fn clone_subst(&self, f: &str, subs: &[(String, Type)]) -> HashMap<u32, Type> {
+        let mut m = HashMap::new();
+        if let Some(b) = self.sig_var_tys.get(f) {
+            for (name, t) in subs {
+                if let Some(id) = b.get(name).and_then(|ty| var_id(&self.resolve(ty))) {
+                    m.insert(id, t.clone());
+                }
+            }
+        }
+        m
+    }
+
+    /// The substitution of a class spec or clone `plan`, keyed by the inference variables of its
+    /// source's body: its signature variables (`sig_var_tys`) and its constraint variables.
+    fn plan_ids(&self, plan: &SpecPlan) -> HashMap<u32, Type> {
+        let mut m = self.clone_subst(&plan.src, &plan.subs);
+        for (id, n) in self.cvar_name_map(&plan.src).unwrap_or_default() {
+            if let Some((_, t)) = plan.subs.iter().find(|(v, _)| *v == n) {
+                m.entry(id).or_insert_with(|| t.clone());
+            }
+        }
+        m
+    }
+
+    /// The type found along `path` inside the obligation's parameter type.
+    fn obl_var_ty(&self, o: &OwnObl, path: &[usize]) -> Option<Ty> {
+        self.ty_at_path(&o.param_ty, path)
+    }
+
+    /// The type found along a `var_paths` path inside `t` (`t` itself for an empty path).
+    fn ty_at_path(&self, t: &Ty, path: &[usize]) -> Option<Ty> {
+        let mut sub: Option<Ty> = Some(self.apply(t));
+        for idx in path {
+            sub = match sub {
+                Some(Ty::Con(_, args)) => args.get(*idx).cloned(),
+                Some(Ty::Tuple(ts)) => ts.get(*idx).cloned(),
+                _ => None,
+            };
+        }
+        sub
     }
 
     /// For constrained function `f`, the map from each constraint var's inference-var
@@ -1273,7 +1430,7 @@ impl Infer<'_> {
         mono.user_lits = user_lits;
         // Phase B (generic-owning corner): the owning-generic specializations
         // (`dropList$P`), merged with the typeclass ones.
-        let owning = inf.discharge_owning(&mut mono.specs);
+        let owning = inf.discharge_owning(&mut mono.specs, &mono.resolutions);
         mono.resolutions.extend(owning.resolutions);
         mono.specs.extend(owning.specs);
         // Both sources iterate hash maps; a fixed order keeps the emitted clones (and the
@@ -1509,15 +1666,24 @@ pub fn builtin_op_str(op: &str) -> &'static str {
     }
 }
 
-/// Whether the type variable `var` occurs anywhere in the (surface) type `t`.
-fn type_contains_var(t: &Type, var: &str) -> bool {
-    match t {
-        Type::Var(v) => v == var,
-        Type::App(f, a) => type_contains_var(f, var) || type_contains_var(a, var),
-        Type::Arrow { from, to, .. } => type_contains_var(from, var) || type_contains_var(to, var),
-        Type::Tuple(ts) => ts.iter().any(|x| type_contains_var(x, var)),
-        _ => false,
+/// The one type every function value is cloned at: a closure cell (`Int -> Int`), since a
+/// generic body cannot look inside an `a` and all closures are the same cell at run time.
+fn closure_cell_ty() -> Type {
+    Type::Arrow {
+        mult: Mult::Many,
+        from: Box::new(Type::Con("Int".into())),
+        to: Box::new(Type::Con("Int".into())),
     }
+}
+
+/// A scalar type (`Int`, `Float`, `Bool`, `Char`): a value with nothing to free or copy.
+fn is_scalar_ast(t: &Type) -> bool {
+    matches!(t, Type::Con(n) if matches!(n.as_str(), "Int" | "Float" | "Bool" | "Char"))
+}
+
+/// A built-in comparison (`== < >`) at `String`, which resolves to its `#str` operator.
+fn is_str_cmp(m: &str, t: Option<&Type>) -> bool {
+    matches!(m, "==" | "<" | ">") && matches!(t, Some(Type::Con(n)) if n == "String")
 }
 
 /// The type variables (by name) occurring in the surface type `t`.
@@ -1586,20 +1752,38 @@ fn clause_has_lambda(c: &Clause) -> bool {
         .any(|w| w.clauses.iter().any(clause_has_lambda))
 }
 
+/// The result type of a signature (past every top-level arrow).
+fn sig_result(mut t: &Type) -> &Type {
+    while let Type::Arrow { to, .. } = t {
+        t = to;
+    }
+    t
+}
+
 fn var_paths(t: &Type) -> Vec<(String, Vec<usize>)> {
     fn walk(t: &Type, var: &str, acc: &mut Vec<usize>) -> Option<Vec<usize>> {
         match t {
             Type::Var(v) if v == var => Some(acc.clone()),
-            Type::App(f, a) => {
-                // search the argument (as before — it matches the `Ty::Con`
-                // argument list), and then the head for nested vars.
-                acc.push(0);
-                if let Some(r) = walk(a, var, acc) {
-                    acc.pop();
-                    return Some(r);
+            Type::App(..) => {
+                // `T a b` is `App(App(T, a), b)`: flatten the spine so each argument gets its
+                // index in the `Ty::Con` argument list (`k` is 0 and `v` is 1 in `Map k v`; both
+                // used to be 0, so `v` read `k`'s type)
+                let mut args = Vec::new();
+                let mut head = t;
+                while let Type::App(f, a) = head {
+                    args.push(a.as_ref());
+                    head = f;
                 }
-                acc.pop();
-                walk(f, var, acc)
+                args.reverse();
+                for (i, a) in args.into_iter().enumerate() {
+                    acc.push(i);
+                    if let Some(r) = walk(a, var, acc) {
+                        acc.pop();
+                        return Some(r);
+                    }
+                    acc.pop();
+                }
+                None
             }
             Type::Tuple(ts) => {
                 for (i, x) in ts.iter().enumerate() {
@@ -4455,6 +4639,12 @@ impl<'a> Infer<'a> {
                         // (Int/Float/Integer, resolved by the fast rewrite). Over a USER type
                         // they dispatch through its instance method, so fall through to the
                         // normal availability check (`+$Complex` must exist).
+                        // `== < >` over String are the byte-wise `#str` comparisons (there is no
+                        // `lt$String` impl to find: without this the spec was invalid and the
+                        // generic body compared the two string POINTERS natively)
+                        if is_str_cmp(m, types.get(*ci)) {
+                            return false;
+                        }
                         if is_builtin_op_method(m) || is_division_method(m) {
                             match types.get(*ci) {
                                 Some(Type::Con(n)) if !is_primitive_num(n) => {}
@@ -4545,7 +4735,9 @@ impl<'a> Infer<'a> {
                     // own ops (`+.`, `==#I` — an Integer is a boxed bignum, so the Int operator
                     // would compare pointers); Int keeps the operator. A USER type dispatches to
                     // its instance method (`+$Complex`, `eq$P`).
-                    if ti == "Float" {
+                    if is_str_cmp(m, types.get(*ci)) {
+                        rewrites.insert(*sp, builtin_op_str(m).into());
+                    } else if ti == "Float" {
                         rewrites.insert(*sp, builtin_op_float(m).into());
                     } else if ti == "Integer" {
                         rewrites.insert(*sp, builtin_op_integer(m).into());
@@ -4633,7 +4825,11 @@ impl<'a> Infer<'a> {
     /// constrained-function pipeline): `dropList$P` has the concrete parameter
     /// `List P %1`, whose key resolves to the specialized destructor
     /// `axion_drop_List$P`.
-    fn discharge_owning(&mut self, class_specs: &mut [SpecPlan]) -> Mono {
+    fn discharge_owning(
+        &mut self,
+        class_specs: &mut [SpecPlan],
+        class_res: &HashMap<(String, Span), String>,
+    ) -> Mono {
         use std::collections::{HashMap as Map, HashSet as Set};
         // per caller: polymorphic owning calls (span → target) — rewritten to
         // `$T` when the caller is specialized.
@@ -4642,12 +4838,22 @@ impl<'a> Infer<'a> {
         // call site.  The combined mangle of all repl types is the spec name.
         let mut seeds: Vec<(String, Span, String, Vec<Type>)> = Vec::new();
         let obls = std::mem::take(&mut self.own_obligations);
+        // A variable left free at a call in a monomorphic function (`let m0 = mapEmpty`, which
+        // `let` generalizes, then `mapDelete "a" m0`) has no value of its type anywhere (by
+        // parametricity), so it defaults to `Int`, as constructor types do; without it the call
+        // stayed generic and `main` was not native.
+        let own_vars = self.signature_vars();
         let mut poly_raw: Vec<OwnObl> = Vec::new();
+        // per caller: borrowed-interior calls at a type of the caller's variables (span, callee,
+        // the callee variable's type in the caller's body)
+        let mut poly_interior: Map<String, Vec<(Span, String, Ty)>> = Map::new();
+        let mut scalar_interior: Vec<(String, Span, String, Vec<Type>)> = Vec::new();
         for o in obls {
             // resolve each type var along its positional path → concrete Ty
             let mut concrete = true;
             let mut repls: Vec<Type> = Vec::new();
             let mut mangle_parts: Vec<String> = Vec::new();
+            let mut all_scalar = true;
             for (_var, path) in &o.vars {
                 let mut sub: Option<Ty> = Some(self.apply(&o.param_ty));
                 for idx in path {
@@ -4657,13 +4863,17 @@ impl<'a> Infer<'a> {
                         _ => None,
                     };
                 }
-                let Some(sub) = sub else {
+                let Some(mut sub) = sub else {
                     concrete = false;
                     break;
                 };
+                if self.mono_fns.contains(&o.func) {
+                    sub = default_free_vars(&self.apply(&sub), &own_vars);
+                }
                 // `apply`, not `resolve`: the arguments of a constructor must be substituted too
                 // (`Maybe String` resolved only at its head read `Maybe ?`, so the call stayed on the
                 // generic body, which neither frees nor copies a heap element it duplicates)
+                all_scalar &= self.is_scalar_elem(&self.apply(&sub));
                 match self.apply(&sub) {
                     // A concrete nominal type (`List$Integer`, `String`, user `data`) OR a TUPLE
                     // element (`(String, Int)`): both monomorphize. Tuples were previously dropped
@@ -4712,14 +4922,65 @@ impl<'a> Infer<'a> {
                     continue;
                 }
             }
+            // a borrowed-interior param at a scalar returns a plain value: the generic body is right,
+            // unless it calls owning generics (decided once every call is known, below)
+            if o.interior && concrete && all_scalar {
+                scalar_interior.push((o.func.clone(), o.span, o.target.clone(), repls));
+                continue;
+            }
             if concrete && !repls.is_empty() {
                 seeds.push((o.func.clone(), o.span, o.target.clone(), repls));
+            } else if o.interior && o.func != o.target {
+                // a borrowed-interior call at a type built from ANOTHER generic function's
+                // variables (`firstOf xs = grabHead xs`): each clone of the caller maps it through
+                // its own substitution (`firstOf$String` calls `grabHead$String`). Left generic,
+                // the clone would return the list's own element.
+                if let Some(t) = o.vars.first().and_then(|(_, p)| self.obl_var_ty(&o, p)) {
+                    poly_interior.entry(o.func.clone()).or_default().push((
+                        o.span,
+                        o.target.clone(),
+                        t,
+                    ));
+                }
+                poly_raw.push(o);
             } else {
                 poly_owns
                     .entry(o.func.clone())
                     .or_default()
                     .push((o.span, o.target.clone()));
                 poly_raw.push(o);
+            }
+        }
+        // A borrowed-interior call at a scalar still needs the clone when the callee reaches an
+        // owning generic (`mapKeys` at `Int` calls `mapKeysAcc`, which owns a `List k`): the
+        // generic body of such a callee is not native. Computed as a fixpoint over the calls.
+        let mut needs: Set<String> = self
+            .owned_meta
+            .iter()
+            .filter(|(f, es)| {
+                poly_owns.contains_key(*f)
+                    || es
+                        .iter()
+                        .any(|(i, _)| !self.interior_params.contains(&((*f).clone(), *i)))
+            })
+            .map(|(f, _)| f.clone())
+            .collect();
+        loop {
+            let more: Vec<String> = poly_interior
+                .iter()
+                .filter(|(f, calls)| {
+                    !needs.contains(*f) && calls.iter().any(|(_, g, _)| needs.contains(g))
+                })
+                .map(|(f, _)| f.clone())
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            needs.extend(more);
+        }
+        for (caller, span, target, repls) in scalar_interior {
+            if needs.contains(&target) {
+                seeds.push((caller, span, target, repls));
             }
         }
         // A CLASS specialization (`delE$Int`, from `discharge_obligations`) of a function that
@@ -4758,14 +5019,159 @@ impl<'a> Infer<'a> {
                         }
                     }
                 }
-                // a bare var at a scalar needs no owning clone (nothing to free)
+                // a bare var (or a borrowed interior) at a scalar needs no clone
                 let bare = o.vars.len() == 1 && o.vars[0].1.is_empty();
-                let scalar = bare && repls.first().is_some_and(
-                    |t| matches!(t, Type::Con(n) if matches!(n.as_str(), "Int" | "Float" | "Bool")),
-                );
+                let scalar = (bare || (o.interior && !needs.contains(&o.target)))
+                    && repls.iter().all(is_scalar_ast);
                 if !repls.is_empty() && !scalar {
                     class_seeds.push((pi, o.span, o.target.clone(), repls.clone()));
                     seeds.push((plan.name.clone(), o.span, o.target.clone(), repls));
+                }
+            }
+        }
+        // A constrained function returning a borrowed container's element (`lookup :: Eq k => k
+        // -> List (k, v) -> Maybe v`), or owning a `%1` value holding a non-constraint variable
+        // (`insertT :: Ord k => k -> v -> Tree k v %1 -> …`): its class clone (`lookup$String`)
+        // still has `v` generic, so it returns the table's own value (or cannot free its `v`s).
+        // At a call whose `v` is known, clone the class clone again with `v` substituted
+        // (`lookup$String$String`), whose Auto-Drop copies the value out; its self-calls follow,
+        // and so do its calls to generic-owning functions (seeded here, rewritten below).
+        let mut class_clones: Vec<SpecPlan> = Vec::new();
+        let mut clone_res: Vec<((String, Span), String)> = Vec::new();
+        let mut clone_seeds: Vec<(usize, Span, String, Vec<Type>)> = Vec::new();
+        // the call sites: in a concrete caller (rewritten through `resolutions`), or inside a
+        // class spec / clone of a generic caller (`mapFromListAcc$String` calling `mapInsert`,
+        // rewritten in that plan) — the latter grow as clones are made, so iterate to a fixpoint
+        #[derive(Clone, Copy, PartialEq)]
+        enum Site {
+            Direct,
+            Spec(usize),
+            Clone(usize),
+        }
+        let obls = std::mem::take(&mut self.class_interior_obls);
+        let mut done: Set<(usize, String)> = Set::new(); // (obligation, plan name or "")
+        loop {
+            type Work = (usize, Site, String, Option<Map<u32, Type>>);
+            let mut work: Vec<Work> = Vec::new();
+            for (oi, o) in obls.iter().enumerate() {
+                if let Some(base) = class_res.get(&(o.func.clone(), o.span)) {
+                    if done.insert((oi, String::new())) {
+                        work.push((oi, Site::Direct, base.clone(), None));
+                    }
+                }
+                let plans = class_specs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| (Site::Spec(i), p))
+                    .chain(
+                        class_clones
+                            .iter()
+                            .enumerate()
+                            .map(|(i, p)| (Site::Clone(i), p)),
+                    );
+                for (site, plan) in plans {
+                    if plan.src != o.func {
+                        continue;
+                    }
+                    let Some(base) = plan.rewrites.get(&o.span) else {
+                        continue;
+                    };
+                    if done.insert((oi, plan.name.clone())) {
+                        work.push((oi, site, base.clone(), Some(self.plan_ids(plan))));
+                    }
+                }
+            }
+            if work.is_empty() {
+                break;
+            }
+            for (oi, site, base, ids) in work {
+                let o = &obls[oi];
+                // the class spec of the callee at its constraint types (a call already at a
+                // clone, like a clone's own self-call, needs nothing)
+                let Some(plan) = class_specs.iter().find(|p| p.name == base) else {
+                    continue;
+                };
+                let Some((var, path)) = o.vars.first() else {
+                    continue;
+                };
+                let Some(t) = self.obl_var_ty(o, path) else {
+                    continue;
+                };
+                let t = if ids.is_none() && self.mono_fns.contains(&o.func) {
+                    default_free_vars(&self.apply(&t), &own_vars)
+                } else {
+                    t
+                };
+                let repl = match &ids {
+                    None => match self.apply(&t) {
+                        Ty::Fun(..) => Some(closure_cell_ty()),
+                        other => ty_to_ast(&other),
+                    },
+                    Some(ids) => self.subst_to_ast(&t, ids).map(|a| {
+                        if matches!(a, Type::Arrow { .. }) {
+                            closure_cell_ty()
+                        } else {
+                            a
+                        }
+                    }),
+                };
+                let Some(repl) = repl else {
+                    continue;
+                };
+                if o.interior && is_scalar_ast(&repl) {
+                    continue;
+                }
+                let name = format!("{base}${}", ty_mangle(&repl));
+                if !class_clones.iter().any(|c| c.name == name) {
+                    let mut subs = plan.subs.clone();
+                    subs.push((var.clone(), repl));
+                    let rewrites = plan
+                        .rewrites
+                        .iter()
+                        .map(|(sp, g)| (*sp, if *g == base { name.clone() } else { g.clone() }))
+                        .collect();
+                    let ids = self.clone_subst(&plan.src, &subs);
+                    let ci = class_clones.len();
+                    for c in poly_raw.iter().filter(|c| c.func == plan.src) {
+                        let repls: Option<Vec<Type>> = c
+                            .vars
+                            .iter()
+                            .map(|(_, p)| {
+                                self.obl_var_ty(c, p)
+                                    .and_then(|t| self.subst_to_ast(&t, &ids))
+                            })
+                            .collect();
+                        let Some(repls) = repls.filter(|r| !r.is_empty()) else {
+                            continue;
+                        };
+                        let bare = c.vars.len() == 1 && c.vars[0].1.is_empty();
+                        if (bare || (c.interior && !needs.contains(&c.target)))
+                            && repls.iter().all(is_scalar_ast)
+                        {
+                            continue;
+                        }
+                        clone_seeds.push((ci, c.span, c.target.clone(), repls.clone()));
+                        seeds.push((name.clone(), c.span, c.target.clone(), repls));
+                    }
+                    class_clones.push(SpecPlan {
+                        src: plan.src.clone(),
+                        name: name.clone(),
+                        subs,
+                        rewrites,
+                    });
+                }
+                match site {
+                    Site::Direct => clone_res.push(((o.func.clone(), o.span), name)),
+                    Site::Spec(i) => {
+                        if let Some(p) = class_specs.get_mut(i) {
+                            p.rewrites.insert(o.span, name);
+                        }
+                    }
+                    Site::Clone(i) => {
+                        if let Some(p) = class_clones.get_mut(i) {
+                            p.rewrites.insert(o.span, name);
+                        }
+                    }
                 }
             }
         }
@@ -4787,12 +5193,41 @@ impl<'a> Infer<'a> {
                 queue.push((f.clone(), repls.clone()));
             }
         }
+        // the substitution of the clone of `f` at `repls` (its owned/interior variable)
+        let subs_for = |f: &str, repls: &[Type]| -> Vec<(String, Type)> {
+            self.owned_meta
+                .get(f)
+                .and_then(|v| v.first())
+                .map(|(_, vars)| vars.as_slice())
+                .unwrap_or(&[])
+                .iter()
+                .zip(repls.iter())
+                .map(|((var, _), repl)| (var.clone(), repl.clone()))
+                .collect()
+        };
+        // a borrowed-interior call in the clone of `f` at `repls`: the callee's type there, when
+        // it is a heap type (a scalar needs no clone)
+        let interior_target = |f: &str, repls: &[Type], g: &str, t: &Ty| -> Option<Type> {
+            let ids = self.clone_subst(f, &subs_for(f, repls));
+            self.subst_to_ast(t, &ids)
+                .filter(|t| !is_scalar_ast(t) || needs.contains(g))
+        };
         while let Some((f, repls)) = queue.pop() {
             for (_, g) in poly_owns.get(&f).into_iter().flatten() {
                 let m = mangled(&repls);
                 if cands.insert((g.clone(), m.clone())) {
                     all_repls.insert(m, repls.clone());
                     queue.push((g.clone(), repls.clone()));
+                }
+            }
+            for (_, g, t) in poly_interior.get(&f).into_iter().flatten() {
+                if let Some(gt) = interior_target(&f, &repls, g, t) {
+                    let gr = vec![gt];
+                    let m = mangled(&gr);
+                    if cands.insert((g.clone(), m.clone())) {
+                        all_repls.insert(m, gr.clone());
+                        queue.push((g.clone(), gr));
+                    }
                 }
             }
         }
@@ -4805,16 +5240,16 @@ impl<'a> Infer<'a> {
             for (sp, g) in poly_owns.get(f).into_iter().flatten() {
                 rewrites.insert(*sp, format!("{g}${m}"));
             }
-            let subs = self
-                .owned_meta
-                .get(f)
-                .and_then(|v| v.first())
-                .map(|(_, vars)| vars.as_slice())
-                .unwrap_or(&[]) // line 1375 area, will be fixed
-                .iter()
-                .zip(all_repls.get(m).into_iter().flat_map(|r| r.iter()))
-                .map(|((var, _), repl)| (var.clone(), repl.clone()))
-                .collect();
+            let repls = all_repls.get(m).cloned().unwrap_or_default();
+            for (sp, g, t) in poly_interior.get(f).into_iter().flatten() {
+                if let Some(gt) = interior_target(f, &repls, g, t) {
+                    let gm = mangled(&[gt]);
+                    if cands.contains(&(g.clone(), gm.clone())) {
+                        rewrites.insert(*sp, format!("{g}${gm}"));
+                    }
+                }
+            }
+            let subs = subs_for(f, &repls);
             specs.push(SpecPlan {
                 src: f.clone(),
                 name: format!("{f}${m}"),
@@ -4837,6 +5272,16 @@ impl<'a> Infer<'a> {
                 resolutions.insert((caller, span), format!("{f}${m}"));
             }
         }
+        for (ci, span, f, repls) in clone_seeds {
+            let m = mangled(&repls);
+            if cands.contains(&(f.clone(), m.clone())) {
+                if let Some(plan) = class_clones.get_mut(ci) {
+                    plan.rewrites.insert(span, format!("{f}${m}"));
+                }
+            }
+        }
+        specs.extend(class_clones);
+        resolutions.extend(clone_res);
 
         Mono {
             resolutions,
@@ -5320,22 +5765,14 @@ impl<'a> Infer<'a> {
                     .constrained_meta
                     .get(n)
                     .filter(|m| m.len() == 1)
-                    .map(|m| m[0].1)
+                    .map(|m| m[0].1.clone())
                 {
                     match disp {
-                        Some((i, nested)) => {
-                            // the dispatch type is the param (`a`) or, when nested,
-                            // its type argument (`Maybe a` → `a`).
-                            let dispatch = nth_param(&ty, i).and_then(|p| {
-                                if nested {
-                                    match self.resolve(&p) {
-                                        Ty::Con(_, args) => args.into_iter().next(),
-                                        _ => None,
-                                    }
-                                } else {
-                                    Some(p)
-                                }
-                            });
+                        Some((i, path)) => {
+                            // the dispatch type is the param (`a`) or, when nested, the type
+                            // at the var's place inside it (`Maybe a`, `List (k, v)` → `k`)
+                            let dispatch =
+                                nth_param(&ty, i).and_then(|p| self.ty_at_path(&p, &path));
                             if let Some(d) = dispatch {
                                 self.spec_obligations.push(SpecObl {
                                     target: n.clone(),
@@ -5363,16 +5800,9 @@ impl<'a> Infer<'a> {
                     let tys: Option<Vec<Ty>> = meta
                         .iter()
                         .map(|(_, d)| {
-                            let (i, nested) = (*d)?;
-                            let p = nth_param(&ty, i)?;
-                            if nested {
-                                match self.resolve(&p) {
-                                    Ty::Con(_, args) => args.into_iter().next(),
-                                    _ => None,
-                                }
-                            } else {
-                                Some(p)
-                            }
+                            let (i, path) = d.as_ref()?;
+                            let p = nth_param(&ty, *i)?;
+                            self.ty_at_path(&p, path)
                         })
                         .collect();
                     if let Some(tys) = tys {
@@ -5389,14 +5819,28 @@ impl<'a> Infer<'a> {
                 if let Some(owned) = self.owned_meta.get(n).cloned() {
                     for (i, vars) in owned {
                         if let Some(pt) = nth_param(&ty, i) {
+                            let interior = self.interior_params.contains(&(n.clone(), i));
                             self.own_obligations.push(OwnObl {
                                 target: n.clone(),
                                 vars,
                                 param_ty: pt,
                                 span: *span,
                                 func: self.cur_fn.clone(),
+                                interior,
                             });
                         }
+                    }
+                }
+                if let Some((i, vars, owned)) = self.class_interior.get(n).cloned() {
+                    if let Some(pt) = nth_param(&ty, i) {
+                        self.class_interior_obls.push(OwnObl {
+                            target: n.clone(),
+                            vars,
+                            param_ty: pt,
+                            span: *span,
+                            func: self.cur_fn.clone(),
+                            interior: !owned,
+                        });
                     }
                 }
                 ty

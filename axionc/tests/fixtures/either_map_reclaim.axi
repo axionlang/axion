@@ -6,13 +6,14 @@
 -- `Right` arm's SCALAR `Int` payload was dropped as a bogus `Int$Int` container = a bad free /
 -- double-free on the native backends (interp reclaims via Rust `Drop`, so it — and the drop
 -- verifier — silently passed). Fixed to resolve the field's own type PARAMETER first, like the
--- `consumed_elem_key` twin. Covers a scalar (Int) and a heap (String) `Left` payload.
-mapRi :: Either Int Int -> Either Int Int
+-- `consumed_elem_key` twin. Covers a scalar (Int) and a heap (String) `Left` payload. The params
+-- are `%1` so the functions consume their argument (a pass-through wrap alone would borrow it).
+mapRi :: Either Int Int %1 -> Either Int Int
 mapRi e = case e of
   Right y -> Right (y + 1)
   Left x -> Left x
 
-mapRs :: Either String Int -> Either String Int
+mapRs :: Either String Int %1 -> Either String Int
 mapRs e = case e of
   Right y -> Right (y + 1)
   Left s -> Left s

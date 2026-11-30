@@ -129,7 +129,7 @@
                       drop _t20 : List$Int
                       drop _t21 : String
                       let _t19 = call es  ; Δ{} · makes List$Either$Int$Int
-                      let _t20 = call rights _t19  ; Δ{_t19} · makes List$Int
+                      let _t20 = call rights$Int _t19  ; Δ{_t19} · makes List$Int
                       let _t21 = call show$List$Int _t20  ; Δ{_t20} · makes String
                       let _t22 = putStrLn _t21  ; Δ{_t21}
                       ret case _t22 of
@@ -138,7 +138,7 @@
                   drop _t16 : List$Int
                   drop _t17 : String
                   let _t15 = call es  ; Δ{} · makes List$Either$Int$Int
-                  let _t16 = call lefts _t15  ; Δ{_t15} · makes List$Int
+                  let _t16 = call lefts$Int _t15  ; Δ{_t15} · makes List$Int
                   let _t17 = call show$List$Int _t16  ; Δ{_t16} · makes String
                   let _t18 = putStrLn _t17  ; Δ{_t17}
                   ret case _t18 of
@@ -158,17 +158,17 @@
           drop e
           else
           let _t0 = call eq$String x y  ; Δ{}
-          let _t0 = call lefts es  ; Δ{} · makes List
-          let _t0 = call rights es  ; Δ{} · makes List
+          let _t0 = call lefts$Int es  ; Δ{} · makes List$Int
+          let _t0 = call rights$Int es  ; Δ{} · makes List$Int
           let _t0 = con Cons x ls  ; Δ{p x} · moves{x}
           let _t1 = con Cons y rs  ; Δ{p y} · moves{y}
           let _t10 = showInt _t9  ; Δ{_t8} · makes String
           let _t11 = putStrLn _t10  ; Δ{_t10}
           let _t8 = call r8  ; Δ{} · makes Either$Int$Int
-          let _t9 = call fromLeft 99 _t8  ; Δ{_t8}
+          let _t9 = call fromLeft$Int 99 _t8  ; Δ{_t8}
           ret 0  ; Δ{}
-          ret call lefts es  ; Δ{} · makes List
-          ret call rights es  ; Δ{} · makes List
+          ret call lefts$Int es  ; Δ{} · makes List$Int
+          ret call rights$Int es  ; Δ{} · makes List$Int
           ret case _t11 of
           ret con Cons x _t0  ; Δ{_t0} · moves{_t0}
           ret con Cons y _t0  ; Δ{_t0} · moves{_t0}
@@ -248,7 +248,7 @@
       let _t4 = call r8  ; Δ{} · makes Either$Int$Int
       let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
       let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
-      let _t5 = call fromRight 0 _t4  ; Δ{_t4}
+      let _t5 = call fromRight$Int 0 _t4  ; Δ{_t4}
       let _t6 = showInt _t5  ; Δ{_t4} · makes String
       let _t7 = putStrLn _t6  ; Δ{_t6}
       ret "EQ"  ; Δ{}
@@ -472,7 +472,7 @@
   let _t0 = con Left 1  ; Δ{} · makes Either$Int$Int
   let _t0 = con Nil  ; Δ{}
   let _t0 = rtcall axion_str_cmp x y  ; Δ{}
-  let _t1 = call fromLeft 0 _t0  ; Δ{_t0}
+  let _t1 = call fromLeft$Int 0 _t0  ; Δ{_t0}
   let _t1 = call reverse$String ys  ; Δ{_t0} · makes List$String
   let _t1 = con Right 2  ; Δ{_t0} · makes Either$Int$Int
   let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
@@ -550,9 +550,9 @@ compare$Int x y  =
 consEither$Int$Int e p  =
 eq$String x y  =
 es  =
-fromLeft d e  =
+fromLeft$Int d e  =
 fromLeft$String d e  =
-fromRight d e  =
+fromRight$Int d e  =
 hoflam10 x  =
 hoflam12 x  =
 hoflam14 x  =
@@ -560,7 +560,7 @@ isPrefixOf$String xs ys  =
 isSuffixOf$String xs ys  =
 l7  =
 le$Int x y  =
-lefts xs  =
+lefts$Int xs  =
 ls  =
 main  =
 mapLeft$$hoflam10 e  =
@@ -570,7 +570,7 @@ partitionEithers$Int$Int xs  =
 r8  =
 reverse$String xs  =
 reverseOnto$String xs acc  =
-rights xs  =
+rights$Int xs  =
 show$(Int,Int) p  =
 show$(List$Int,List$Int) p  =
 show$Bool x  =

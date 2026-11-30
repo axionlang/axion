@@ -118,26 +118,29 @@ fn a_callee_returning_into_a_lent_argument_is_not_trusted() {
     let cases: [(&str, &str, bool); 5] = [
         (
             "ident",
-            "idL :: List a -> List a\nidL xs = xs\n\
-             main :: IO ()\nmain =\n  let l = Cons \"a\" (Cons \"b\" Nil) in\n  \
-             case idL l of\n    Nil -> putStrLn \"none\"\n    Cons x _ -> putStrLn x\n",
+            // two type variables in each of these: not cloned per type (a one-variable passthrough
+            // or getter is, and its clone copies, so its caller would be in the fragment)
+            "idL :: List (a, b) -> List (a, b)\nidL xs = xs\n\
+             main :: IO ()\nmain =\n  let l = Cons (\"a\", \"b\") Nil in\n  \
+             case idL l of\n    Nil -> putStrLn \"none\"\n    Cons p _ -> case p of\n      \
+             (x, _) -> putStrLn x\n",
             false,
         ),
         (
             "via_let",
-            "grab :: List a -> Maybe a\ngrab xs = case xs of\n  Nil -> Nothing\n  \
+            "grab :: List (a, b) -> Maybe (a, b)\ngrab xs = case xs of\n  Nil -> Nothing\n  \
              Cons y ys -> let z = y in Just z\n\
-             via :: List a -> Maybe a\nvia xs = grab xs\n\
-             main :: IO ()\nmain = case via (Cons \"a\" (Cons \"b\" Nil)) of\n  \
-             Nothing -> putStrLn \"none\"\n  Just x -> putStrLn x\n",
+             via :: List (a, b) -> Maybe (a, b)\nvia xs = grab xs\n\
+             main :: IO ()\nmain = case via (Cons (\"a\", \"b\") Nil) of\n  \
+             Nothing -> putStrLn \"none\"\n  Just p -> case p of\n    (x, _) -> putStrLn x\n",
             false,
         ),
         (
             "one_branch",
-            "pick :: Bool -> List a -> Maybe a\npick b xs = if b then Nothing else case xs of\n  \
+            "pick :: Bool -> List (a, b) -> Maybe (a, b)\npick b xs = if b then Nothing else case xs of\n  \
              Nil -> Nothing\n  Cons y _ -> Just y\n\
-             main :: IO ()\nmain = case pick False (Cons \"a\" Nil) of\n  \
-             Nothing -> putStrLn \"none\"\n  Just x -> putStrLn x\n",
+             main :: IO ()\nmain = case pick False (Cons (\"a\", \"b\") Nil) of\n  \
+             Nothing -> putStrLn \"none\"\n  Just p -> case p of\n    (x, _) -> putStrLn x\n",
             false,
         ),
         (

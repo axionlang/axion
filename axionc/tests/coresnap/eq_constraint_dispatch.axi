@@ -33,7 +33,6 @@
 
 
 
-
                                                   drop _t78 : List$Int
                                                   drop _t79 : String
                                                   let _d1000000 = putStrLn _t79  ; Δ{_t79}
@@ -371,7 +370,6 @@
   ret call eq$Int eta$1 eta$2  ; Δ{}
   ret call eq$Int eta$4 eta$5  ; Δ{}
   ret call eq$P x y  ; Δ{}
-  ret call eq$String x y  ; Δ{}
   ret case _t5 of
   ret case a of
   ret case xs of
@@ -407,7 +405,6 @@ delL$Int x ys  =
 dropOne$Int x ys  =
 eq$Int x y  =
 eq$P a b  =
-eq$String x y  =
 firstOut$Int x ys  =
 hoflamc2 p q  =
 hoflamc2$Int p q  =

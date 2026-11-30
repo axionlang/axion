@@ -118,7 +118,7 @@
   let _t22 = rtcall axion_str_len _t21  ; Δ{_t21}
   let _t23 = + _t19 _t22  ; Δ{}
   let _t24 = con Left 4  ; Δ{} · makes Either$Int$Int
-  let _t25 = call fromLeft 3 _t24  ; Δ{_t24}
+  let _t25 = call fromLeft$Int 3 _t24  ; Δ{_t24}
   let _t3 = showInt 1  ; Δ{} · makes String
   let _t4 = showInt 123  ; Δ{_t3} · makes String
   let _t5 = con Left _t4  ; Δ{_t3 _t4} · moves{_t4} · makes Either$String$Int
@@ -152,7 +152,7 @@ axion_drop_Either$String _p  =
 axion_drop_Either$String$Int _p  =
 axion_drop_Either$String$String _p  =
 axion_drop_List _p  =
-fromLeft d e  =
+fromLeft$Int d e  =
 fromLeft$String d e  =
 fromRight$String d e  =
 main  =

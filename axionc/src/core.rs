@@ -1379,7 +1379,10 @@ fn owning_generic_var(f: &ast::Func) -> Option<String> {
         }
         // heap-shaped owned params only (bare vars/arrows are i64, not owned)
         if is_heap_shaped(p) && ty_has_var(p) {
-            return Some(f.name.clone());
+            // the variable, for the AX0916 note (`generic in \`a\``)
+            let mut vs = HashSet::new();
+            crate::infer::type_vars(p, &mut vs);
+            return vs.into_iter().min();
         }
     }
     None
@@ -6937,7 +6940,8 @@ pub fn lower_with(
     let owning_generics: HashSet<String> = module
         .funcs
         .iter()
-        .filter_map(owning_generic_var)
+        .filter(|f| owning_generic_var(f).is_some())
+        .map(|f| f.name.clone())
         .filter(|n| !consume_exempt.contains(n))
         .collect();
 

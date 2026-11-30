@@ -66,7 +66,6 @@
 
 
 
-
                                               drop _t105 : List$String
                                               drop _t107 : String
                                               let _d1000000 = putStrLn _t107  ; Δ{_t107}
@@ -618,7 +617,8 @@
   let _t0 = call zipLt xs ys  ; Δ{} · makes List$Bool
   let _t0 = call zipLt$Int xs ys  ; Δ{} · makes List$Bool
   let _t0 = con P 1 0  ; Δ{} · makes P
-  let _t0 = rtcall axion_str_cmp x y  ; Δ{}
+  let _t0 = rtcall axion_str_cmp p q  ; Δ{}
+  let _t0 = rtcall axion_str_cmp y x  ; Δ{}
   let _t1 = == x x  ; Δ{}
   let _t1 = call eq$P x x  ; Δ{}
   let _t1 = con P 1 5  ; Δ{_t0} · makes P
@@ -646,6 +646,7 @@
   ret 1  ; Δ{}
   ret 1  ; Δ{}
   ret == _t0 0  ; Δ{}
+  ret == _t0 0  ; Δ{}
   ret == p q  ; Δ{}
   ret == p q  ; Δ{}
   ret == y x  ; Δ{}
@@ -667,8 +668,6 @@
   ret call eq$P p q  ; Δ{}
   ret call eq$P p q  ; Δ{}
   ret call eq$P y x  ; Δ{}
-  ret call eq$String p q  ; Δ{}
-  ret call eq$String y x  ; Δ{}
   ret call mapL$$hoflamc6 xs  ; Δ{} · makes List
   ret call mapL$$hoflamc6$Int xs  ; Δ{} · makes List$Int
   ret call mapL$$hoflamc6$Integer xs  ; Δ{} · makes List$Integer
@@ -740,7 +739,6 @@ delN x ys  =
 delN$P x ys  =
 delN$String x ys  =
 eq$P a b  =
-eq$String x y  =
 hoflamc2 p q  =
 hoflamc2$Float p q  =
 hoflamc2$Integer p q  =

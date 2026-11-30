@@ -437,6 +437,41 @@ Native specialization currently covers a **single** type parameter (`Maybe`,
 `List`, …); multi-parameter types (`Either a b`) derive and run in the
 interpreter, but do not yet compile natively.
 
+### 17. `Map` and `Set` — ordered collections
+
+```haskell
+count :: List String %1 -> Map String Int %1 -> Map String Int
+count ws m = case ws of
+  Nil -> m
+  Cons w rest -> case mapLookup w m of
+    Nothing -> count rest (mapInsert w 1 m)
+    Just n -> count rest (mapInsert w (n + 1) m)
+
+main :: IO ()
+main = do
+  let m = count ["to", "be", "or", "not", "to", "be"] mapEmpty
+  putStrLn (show (mapLookup "to" m))                 -- → Just 2
+  putStrLn (show (setToList (setFromList [3, 1, 3]))) -- → [1, 3]
+```
+```sh
+$AX --release axionc/tests/fixtures/map_set.axi
+```
+The prelude's `Map k v` is a balanced search tree ordered by the key's `Ord` instance:
+`mapInsert`, `mapLookup`, `mapMember` and `mapDelete` take O(log n), and `mapSize`,
+`mapToList`, `mapKeys`, `mapElems` and `mapFromList` convert to and from lists (in key order).
+Updates consume the map (`%1`) and return the new one. Lookups borrow it: `mapLookup` returns a
+*copy* of the value, so the map stays usable after any number of lookups. `Set a`
+(`setInsert`, `setMember`, `setDelete`, `setSize`, `setToList`, `setFromList`) is a map whose
+values are unused. Both compile natively at any key and value types (`Map String String`,
+`Map Int (List Int)`, …).
+
+The same rule holds for your own generic functions: one that returns a piece of a container it
+only borrows (`lookup :: Eq k => k -> List (k, v) -> Maybe v`, `firstOf :: List a -> Maybe a`)
+is compiled once per heap type it is used at, and that copy hands back a copy of the piece. A
+function returning pieces of two type variables at once (`List a -> List b -> Maybe (a, b)`)
+is not cloned per type, and the native build refuses it at heap types (`AX0912`); mark its
+parameters `%1` to consume the containers instead.
+
 ---
 
 ## Where to go next
