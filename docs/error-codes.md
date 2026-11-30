@@ -325,8 +325,10 @@ The `AX04xx` band covers the static coherence of typeclasses, emitted by
 - **`AX0403`** — duplicate instance: two `instance C T` for the same (class, type)
   pair, which would make method resolution ambiguous.
 - **`AX0404`** — method over a concrete type without an instance: `eq` over
-  `String` without `instance Eq String`. Checked at the use site, with type
-  information from inference.
+  `String` without `instance Eq String`, or a call to a constrained function at
+  such a type (`elemBy :: Eq a => …` over a `data T` with no `Eq`). Checked at the
+  use site, with type information from inference. (Tuples are not checked yet: a
+  tuple has no `Eq`/`Ord`, and that fails at run time.)
 - **`AX0405`** — method over a polymorphic type without a declared constraint: a
   function applying a method to a generic `a` must declare `C a =>` in its
   signature.

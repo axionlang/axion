@@ -3895,7 +3895,42 @@ impl<'a> Infer<'a> {
         // and polymorphic calls (transitive, for the constraint var).
         let mut seeds: Vec<(String, Span, String, String)> = Vec::new(); // caller,span,fn,T
         let specs_obls = std::mem::take(&mut self.spec_obligations);
+        let constraint_class: Map<&str, &str> = module
+            .funcs
+            .iter()
+            .filter(|f| f.constraints.len() == 1)
+            .map(|f| (f.name.as_str(), f.constraints[0].0.as_str()))
+            .collect();
         for s in specs_obls {
+            // a constrained function called at a concrete type without the instance it needs
+            // (`elemBy` at a `data T` with no `Eq`) is AX0404, as a direct method use is. It used
+            // to type-check and then fail at run time ("no instance of method 'eq'"). `Show` and
+            // the numeric classes are left out: tuples and multi-parameter data get a synthesized
+            // `show`, and primitives get the numeric operations without a declared instance.
+            if let (Ty::Con(head, _), Some(class)) =
+                (self.resolve(&s.ty), constraint_class.get(s.target.as_str()))
+            {
+                let builtin = matches!(*class, "Show" | "Num" | "Division" | "Integral");
+                if !builtin && !instances.contains(&(class.to_string(), head.clone())) {
+                    self.diags.push(
+                        Diagnostic::error(
+                            "AX0404",
+                            format!("no instance of `{class}` for `{head}`"),
+                        )
+                        .label(
+                            s.span.0,
+                            s.span.1,
+                            format!("`{}` needs `{class}` here", s.target),
+                        )
+                        .with_help(format!(
+                            "`{}` requires `{class}` of its argument's type: declare \
+                             `instance {class} {head}`, or add `deriving ({class})` to `{head}`.",
+                            s.target
+                        )),
+                    );
+                    continue;
+                }
+            }
             match self.resolve(&s.ty) {
                 // called at a concrete type → seed `(fn, T)` + call-site.
                 // A parametric type (`Box Int`) is keyed in full (`Box$Int`, type vector
@@ -4775,6 +4810,8 @@ impl<'a> Infer<'a> {
         if funcs.is_empty() {
             return env.clone();
         }
+        // the number literals of this group's bodies are the entries pushed from here on
+        let lit_mark = self.int_lit_vars.len();
         // monomorphic phase: each name gets a fresh var
         let mut mono_env = env.clone();
         let mut vars = HashMap::new();
@@ -4798,7 +4835,20 @@ impl<'a> Infer<'a> {
             // function throughout where-inference (only set per top-level decl), matching the
             // lowering's single-level `f.name${w.name}` key. `let`-groups (`is_where=false`)
             // are not lifted this way, so they are skipped.
-            let scheme = self.generalize(env, &t);
+            let mut scheme = self.generalize(env, &t);
+            // Monomorphism restriction for number literals: a binding with no parameters
+            // (`let n = 5`, `let a = newArray 3 [1]`) is a value computed once, so it has one
+            // type. Generalizing it over its literal's type variable would let each use pick a
+            // different numeric type for the same value (`n` as `Int` here, `Integer` there,
+            // which ran with the wrong representation) or leave every use's type unfixed. The
+            // uses decide its type instead, and a literal nothing fixes defaults to `Int`.
+            if f.clauses.iter().all(|c| c.pats.is_empty()) && !scheme.vars.is_empty() {
+                let mut lit_fv = HashSet::new();
+                for (_, v) in &self.int_lit_vars[lit_mark..] {
+                    free_vars(&self.apply(v), &mut lit_fv);
+                }
+                scheme.vars.retain(|q| !lit_fv.contains(q));
+            }
             if is_where {
                 let mangled = format!("{}${}", self.cur_fn, f.name);
                 self.where_ret_tys.insert(mangled.clone(), t.clone());

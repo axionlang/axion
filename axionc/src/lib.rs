@@ -1696,6 +1696,7 @@ pub fn analyze_module(
             user_fns.remove(&f.name);
         }
     }
+    sign_unsigned_user_fns(&mut module, &own_fns);
     specialize_array_elems(&mut module, &user_fns);
     let mut analysis = check::check_with(&module, diags, &caller_view);
     analysis.consume_native_exempt = consume_exempt;
@@ -1726,6 +1727,32 @@ pub fn analyze_module(
     // no longer perturbs every fixture.
     dce_functions(&mut module, &user_fns);
     (module, analysis)
+}
+
+/// Give each of the user's top-level functions written without a signature the signature
+/// inference found for it, when that type is fully concrete. Native lowering only compiles
+/// signed functions, so an unsigned helper (`dup x = Cons x (Cons x Nil)`) used to drop every
+/// function that calls it, `main` included, from the native build. A top-level function without
+/// a signature is not generalized, so its inferred type is the single type the program uses it
+/// at, and the signature restricts nothing. Every arrow is unrestricted, which is how the checker
+/// already treats an unsigned function's parameters. One whose type still has a variable (never
+/// used, or used only where nothing fixes it) stays unsigned and interpreted, as before.
+fn sign_unsigned_user_fns(module: &mut ast::Module, own: &std::collections::HashSet<String>) {
+    if !module
+        .funcs
+        .iter()
+        .any(|f| f.sig.is_none() && own.contains(&f.name))
+    {
+        return;
+    }
+    let inferred = infer::infer_unsigned_sigs(module);
+    for f in &mut module.funcs {
+        if f.sig.is_none() && own.contains(&f.name) {
+            if let Some(ty) = inferred.get(&f.name) {
+                f.sig = Some(ty.clone());
+            }
+        }
+    }
 }
 
 /// Array-element specialization. A native array copies an element in and out at the element's
@@ -6587,6 +6614,12 @@ instance Eq String where
   eq x y = x == y
 instance Ord String where
   le x y = if x < y then True else x == y
+-- Integer Eq/Ord: `==`/`<` are wired over Integer (the arbitrary-precision runtime), so
+-- elemBy/nub/sort/maxOr/lookup work over Integer like over Int.
+instance Eq Integer where
+  eq x y = x == y
+instance Ord Integer where
+  le x y = if x < y then True else x == y
 -- `<=` and `>=` (precedence 4, like `<`/`>`) in terms of the `Ord` method `le` (≤),
 -- so they are polymorphic over every `Ord` instance and any `deriving Ord` type.
 (<=) :: Ord a => a -> a -> Bool
@@ -8484,9 +8517,10 @@ pub fn explain_text(code: &str) -> Option<&'static str> {
         }
         "AX0404" => {
             "AX0404 — method over a concrete type without an instance. A class\n\
-             method used over a type T requires 'instance C T'. Declare the missing\n\
-             instance, or use a type that already has one (use-site constraint\n\
-             checking)."
+             method used over a type T requires 'instance C T', and so does a call\n\
+             to a constrained function ('elemBy :: Eq a => …' at T needs 'Eq T').\n\
+             Declare the missing instance (or 'deriving (C)'), or use a type that\n\
+             already has one (use-site constraint checking)."
         }
         "AX0405" => {
             "AX0405 — method used over a polymorphic type without a constraint. If a\n\

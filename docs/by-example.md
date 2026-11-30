@@ -44,6 +44,13 @@ $AX examples/02_fib.axi            # → 832040   (fib 30)
 `examples/02_fib.axi` also shows `fibFast` with an accumulator in `where` (the
 functional "loop", O(n)).
 
+Signatures are optional on top-level functions. A function without one is not
+generalized: it gets the one type the program uses it at (`dup x = Cons x (Cons x Nil)`
+used on `Int` is `Int -> List Int`), and compiles natively with that type. Write a
+signature to make a function polymorphic. Likewise a binding with no parameters
+(`let n = 5`) has one type, fixed by its uses: `n` used as an `Integer` is an
+`Integer`, and using it as both an `Int` and an `Integer` is a type error.
+
 ### 3. FizzBuzz — guards, `mod`, ranges, composition, `mapM_`
 
 ```haskell

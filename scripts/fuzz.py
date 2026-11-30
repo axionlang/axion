@@ -1534,8 +1534,9 @@ def _ha_types():
         "S": ("String", "mS", lambda rng, i: rng.choice([f'"{"x" * rng.randint(0, 3)}"',
                                                          f"show {i}", f'strAppend "a" (show {i})'])),
         "I": ("Integer", "mI", lambda rng, i: rng.choice([f"fromInt {i}", f"fromInt {i} * fromInt 1000"])),
-        # (no `[]`: a `let`-bound array is generalized before its literals default, so a later
-        # `setArray a i []` gets an element type nothing fixes — natively refused, AX0914)
+        # (no `[]`: `let a = newArray n []` is still generalized over the empty list's element
+        # type, so a use gets an element type nothing fixes — natively refused, AX0914. A
+        # literal's type no longer generalizes, but `[]` holds no literal)
         "L": ("List Int", "mL", lambda rng, i: rng.choice([f"[{i}, {i}]", f"[{i}]", f"[1, {i}, 3]"])),
         "T": ("(String, Int)", "mT", lambda rng, i: f"(show {i}, {i})"),
         "M": ("Maybe String", "mM", lambda rng, i: rng.choice([f"Just (show {i})", "Nothing"])),
@@ -1615,17 +1616,22 @@ def gen_generic_array(rng):
         "revG a i j = if i >= j then a else revG (swapG a i j) (i + 1) (j - 1)\n"
         f"sumA :: Array {T} -> Int -> Int -> Int\n"
         f"sumA a i n = if i >= n then 0 else {meas} (getArray a i) + sumA a (i + 1) n\n"
-        # pins the element type: a `let`-bound array of literals (`[3]`, `(s, 3)`) is otherwise
-        # generalized before its literals default, and each use gets an element type nothing
-        # fixes (AX0914, a separate gap)
+        # pins the element type with a signature. Used half the time: without it the uses fix
+        # the element type of a `let`-bound array of literals (`[3]`, `(s, 3)`), because a
+        # binding with no parameters is not generalized over its literals' type
         f"pin :: Array {T} %1 -> Array {T}\npin a = a\n"
     )
+    use_pin = rng.random() < 0.5
+
+    def pin(e):
+        return f"(pin ({e}))" if use_pin else f"({e})"
+
     init = lit(rng, rng.randint(0, 9))
     while init == "Nothing":
         init = lit(rng, rng.randint(0, 9))
-    lines = [f"  let a0 = pin ({rng.choice(['fillG', 'newArray'])} {n} ({init}))"]
+    lines = [f"  let a0 = {pin(rng.choice(['fillG', 'newArray']) + f' {n} ({init})')}"]
     cur = "a0"
-    sortable = key in ("S", "L")         # (no `Ord Integer` instance)
+    sortable = key in ("S", "L", "I")
     for j in range(rng.randint(1, 6)):
         nxt = f"a{j + 1}"
         t = rng.randint(0, 4 if sortable else 3)
@@ -1637,7 +1643,7 @@ def gen_generic_array(rng):
         elif t == 2:
             e = f"revG {cur} 0 {n - 1}"
         elif t == 3:
-            e = f"copyG {cur} (pin (fillG {n} ({init}))) 0 {rng.randint(0, n)}"
+            e = f"copyG {cur} {pin(f'fillG {n} ({init})')} 0 {rng.randint(0, n)}"
         else:
             e = f"sortArray {cur}"
         lines.append(f"  let {nxt} = {e}")

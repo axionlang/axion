@@ -134,6 +134,9 @@ NATIVE=(
   axionc/tests/fixtures/ord_containers.axi
   axionc/tests/fixtures/nub_heap.axi
   axionc/tests/fixtures/array_generic_heap.axi
+  axionc/tests/fixtures/unsigned_fns_native.axi
+  axionc/tests/fixtures/let_literal_mono.axi
+  axionc/tests/fixtures/integer_eq_ord.axi
   axionc/tests/fixtures/array_heap_elem_generic.axi
   axionc/tests/fixtures/sort_array.axi
   axionc/tests/fixtures/cmp_parametric.axi

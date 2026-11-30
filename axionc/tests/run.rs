@@ -2122,6 +2122,61 @@ fn generic_array_functions_at_heap_types_run_natively() {
 }
 
 #[test]
+fn unsigned_top_level_functions_compile_natively() {
+    // A top-level function without a signature gets the concrete signature inference found for
+    // it, so it and its callers compile natively instead of dropping native `main`.
+    agree_across_backends(
+        "unsigned_fns_native.axi",
+        "42\nhello, axion!\nk=3\neven\na\nw\n9\n",
+    );
+}
+
+#[test]
+fn let_bound_literals_have_one_type() {
+    // A binding with no parameters is not generalized over its number literals' type: its uses
+    // fix it (`Integer`, or an array's element type), and using one value at two numeric types
+    // is a type error instead of a run-time failure.
+    agree_across_backends(
+        "let_literal_mono.axi",
+        "500000000000000000000\n7000000000000\n2\n1\n10\n",
+    );
+    let fx = fixture("let_literal_mono_reject.axi");
+    for flags in [vec![], vec!["--release"]] {
+        let out = axionc().args(&flags).arg(&fx).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{flags:?} must reject: {err}");
+        assert!(
+            err.contains("AX0200") && err.contains("Int vs Integer"),
+            "{flags:?}: {err}"
+        );
+        assert!(out.stdout.is_empty(), "{flags:?} must not run");
+    }
+}
+
+#[test]
+fn integer_has_eq_and_ord_instances() {
+    agree_across_backends(
+        "integer_eq_ord.axi",
+        "true\ntrue\nfalse\n300000000000000000000\n100000000000000000000\n\
+         [100000000000000000000, 100000000000000000001]\n\
+         [100000000000000000000, 200000000000000000000, 300000000000000000000]\n\
+         99999999999999999993\n500000000000000000000\ntrue\ntrue\n\
+         [Acct \"a\" 100000000000000000000, Acct \"a\" 900000000000000000000, \
+         Acct \"b\" 100000000000000000000]\ntrue\ntrue\n",
+    );
+    // a constrained function at a type without the instance is a compile-time AX0404
+    let fx = fixture("constrained_no_instance_reject.axi");
+    let out = axionc().arg(&fx).output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "must reject: {err}");
+    assert!(
+        err.contains("AX0404") && err.contains("no instance of `Eq` for `T`"),
+        "{err}"
+    );
+    assert!(out.stdout.is_empty(), "must not run");
+}
+
+#[test]
 fn refine_proven_arithmetic_is_nsw_and_unsigned_in_llvm() {
     // `refine` proves `x + 7` cannot overflow and `(x + 7) mod 1000000` has a dividend >= 0: the
     // LLVM backend emits `add nsw` and `urem`. Unproven arithmetic (`wrapsTop`, `(0 - 7) mod 3`)
