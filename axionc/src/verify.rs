@@ -2297,6 +2297,7 @@ mod tests {
             recinfo: RecordInfo::default(),
             param_keys: std::collections::HashMap::new(),
             param_leaf: std::collections::HashMap::new(),
+            not_native: std::collections::HashMap::new(),
         })
     }
 
@@ -2538,6 +2539,7 @@ mod tests {
                     .into_iter()
                     .collect(),
                 param_leaf: std::collections::HashMap::new(),
+                not_native: std::collections::HashMap::new(),
             })
         };
         let fs = run(2);

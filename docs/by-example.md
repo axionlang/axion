@@ -395,7 +395,11 @@ $AX --release examples/06_typeclasses.axi         # → 6
 to the instance (`eq$Int`), which LLVM inlines — **zero-cost abstraction, à la
 Rust** (measured: the `dispatch` benchmark ≈ C/Rust, [`docs/benchmarks.md`](benchmarks.md)).
 Coherence is checked statically: missing instance, extra method, use without an
-instance → `AX0400`–`AX0405`.
+instance → `AX0400`–`AX0405` — also a call to a constrained function (`elemBy`, `sort`) at a
+type without the instance. Functions with several constraints (`(Eq a, Show a) => …`) are
+specialized the same way, per call. Tuples have `Eq`, `Ord` and `Show` whenever their
+components do: `(1, "a") < (1, "b")` compares component by component, and `sort`/`nub`/`elemBy`
+work over lists of pairs.
 
 ### 16. `deriving (Eq, Ord, Show)` — instances for free
 

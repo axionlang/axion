@@ -137,6 +137,8 @@ NATIVE=(
   axionc/tests/fixtures/unsigned_fns_native.axi
   axionc/tests/fixtures/let_literal_mono.axi
   axionc/tests/fixtures/integer_eq_ord.axi
+  axionc/tests/fixtures/tuple_eq_ord.axi
+  axionc/tests/fixtures/multi_constraint.axi
   axionc/tests/fixtures/array_heap_elem_generic.axi
   axionc/tests/fixtures/sort_array.axi
   axionc/tests/fixtures/cmp_parametric.axi

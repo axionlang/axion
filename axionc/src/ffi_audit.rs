@@ -130,7 +130,7 @@ fn signature(t: &Type) -> String {
     parts.join(" -> ")
 }
 
-fn fmt_type(t: &Type) -> String {
+pub fn fmt_type(t: &Type) -> String {
     match t {
         Type::Con(n) | Type::Var(n) => n.clone(),
         Type::Unit => "()".to_string(),

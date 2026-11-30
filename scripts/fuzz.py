@@ -2132,6 +2132,89 @@ def gen_contracts(rng):
     prog.insert(2, f"-- expect-fail: {fail or 'none'}")
     return "\n".join(prog) + "\n"
 
+def gen_tuple_cmp(rng):
+    """Tuple `Eq`/`Ord` (the synthesized `eq$(…)`, `le$(…)`, `lt$(…)`, `gt$(…)`) and the class-based
+    prelude functions over lists of tuples (sort, nub, elemBy, maxOr), plus a function with two
+    constraints (`(Eq t, Show t) =>`). The interpreter and the native code run the SAME synthesized
+    comparisons, so a wrong one (a lexicographic step the wrong way round) would agree with itself:
+    the generator computes every result in Python and each backend must print exactly that
+    (`check_exact`). Components: Int, String, Integer (beyond 64 bits), a nested pair."""
+    kinds = rng.sample(["I", "S", "N", "P"], rng.randint(2, 3))
+    big = 10 ** 20
+
+    def ty(k):
+        return {"I": "Int", "S": "String", "N": "Integer", "P": "(Int, String)"}[k]
+
+    def val(k):
+        """(Axion expression, Python value, Axion `show` text) of a random component."""
+        if k == "I":
+            v = rng.randint(-3, 3)
+            return (f"(0 - {-v})" if v < 0 else str(v)), v, str(v)
+        if k == "S":
+            v = rng.choice(["", "a", "b", "ab", "ba"])
+            return f'"{v}"', v, f'"{v}"'
+        if k == "N":
+            v = big + rng.randint(-2, 2)
+            return str(v), v, str(v)
+        i, iv, isn = val("I")
+        s_, sv, ssn = val("S")
+        return f"({i}, {s_})", (iv, sv), f"({isn}, {ssn})"
+
+    def tup():
+        parts = [val(k) for k in kinds]
+        return ("(" + ", ".join(p[0] for p in parts) + ")", tuple(p[1] for p in parts),
+                "(" + ", ".join(p[2] for p in parts) + ")")
+
+    T = "(" + ", ".join(ty(k) for k in kinds) + ")"
+    a, b = tup(), tup()
+    if rng.random() < 0.3:
+        b = a                                  # equal tuples hit the `eq`/`le` both ways
+    xs = [tup() for _ in range(rng.randint(0, 5))]
+    if xs and rng.random() < 0.4:
+        xs.append(rng.choice(xs))              # duplicates for nub / stability
+    shows = {v: sh for _, v, sh in [a, b, *xs]}
+    show_list = lambda vs: "[" + ", ".join(shows[v] for v in vs) + "]"
+    lst = "Nil"
+    for e, _, _ in reversed(xs):
+        lst = f"Cons {e} ({lst})"
+    lines = ["-- fuzz:exact", "", f"ta :: {T}", f"ta = {a[0]}", f"tb :: {T}", f"tb = {b[0]}",
+             f"txs :: List {T}", f"txs = {lst}", "",
+             "describe :: (Eq t, Show t) => t -> t -> String",
+             'describe x y = if x == y then show x ++ " twice" else show x ++ " / " ++ show y', "",
+             "main :: IO ()", "main = do"]
+    out = []
+    av, bv = a[1], b[1]
+    for op, f in [("==", av == bv), ("/=", av != bv), ("<", av < bv), ("<=", av <= bv),
+                  (">", av > bv), (">=", av >= bv)]:
+        lines.append(f"  putStrLn (show (ta {op} tb))")
+        out.append("true" if f else "false")
+    vs = [v for _, v, _ in xs]
+    lines.append("  putStrLn (show (sort txs))")
+    out.append(show_list(sorted(vs)))
+    lines.append("  putStrLn (show (nub txs))")
+    out.append(show_list(list(dict.fromkeys(vs))))
+    lines.append("  putStrLn (show (elemBy ta txs))")
+    out.append("true" if av in vs else "false")
+    lines.append("  putStrLn (show (maxOr ta txs))")
+    out.append(shows[max([av, *vs])])
+    lines.append("  putStrLn (describe ta tb)")
+    out.append(f"{a[2]} twice" if av == bv else f"{a[2]} / {b[2]}")
+    lines.insert(1, f"-- expect-out: {'|'.join(out)}")
+    return "\n".join(lines) + "\n"
+
+def check_exact(prog, src):
+    """A program whose output the generator computed (`-- expect-out: l1|l2|…`): every backend
+    must print exactly those lines and exit 0."""
+    want = re.search(r"-- expect-out: (.*)", prog).group(1).split("|")
+    for be in ([], ["--backend", "cranelift"], ["--release"]):
+        rc, o, e = run([AXIONC, *be, str(src)])
+        if rc == HANG_RC:
+            return ("hang", f"{be} exceeded {HANG_SECS}s")
+        if rc != 0 or o.splitlines() != want:
+            return ("divergence", f"{be or 'interp'}: expected {want}; got rc={rc} "
+                                  f"out={o.splitlines()}\n{(o + e)[-600:]}")
+    return ("ok", None)
+
 def check_contracts(prog, src):
     """The exact oracle of `gen_contracts`, on every backend."""
     want = re.search(r"-- expect-out: (.*)", prog).group(1)
@@ -2234,7 +2317,9 @@ def gen(rng):
         return gen_nowrap(rng)          # refine-proven `nsw` / unsigned division (LLVM)
     if r < 0.17:
         return gen_nested_patterns(rng) # nested patterns → nested cases (match compilation)
-    r = (r - 0.17) / 0.83               # the rest keep their relative weights
+    if r < 0.19:
+        return gen_tuple_cmp(rng)       # tuple Eq/Ord + several constraints, exact oracle
+    r = (r - 0.19) / 0.81               # the rest keep their relative weights
     if r < 0.10:
         return gen_arena(rng)           # native-only
     if r < 0.26:
@@ -2756,6 +2841,8 @@ def asan_run(src, work, oracle_out):
 def check(prog, work):
     src = work / "p.axi"
     src.write_text(prog)
+    if "fuzz:exact" in prog:
+        return check_exact(prog, src)
     if "fuzz:contracts" in prog:
         return check_contracts(prog, src)
     if "fuzz:capwrite" in prog:

@@ -1269,30 +1269,61 @@ impl RecordInfo {
     }
 }
 
+/// Why a top-level function is left out of the native build (`Lowered::not_native`). When
+/// `main` depends on such a function, the native build reports the chain down to this reason
+/// (AX0916) instead of only saying that `main` is not native.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NotNative {
+    /// written without a signature, and inference found no single concrete type for it
+    NoSignature,
+    /// a parameter of a type the native backends do not represent
+    ParamType(Type),
+    /// a result of a type the native backends do not represent
+    ResultType(Type),
+    /// uses a class method that no instance resolved (dispatch would be dynamic)
+    CallsMethod(String),
+    /// generic, and owns (`%1`) a heap value whose element type is the type variable
+    OwningGeneric(String),
+    /// calls a function that is itself left out
+    Calls(String),
+}
+
 /// Native candidate: all parameters and the return are `i64`-representable,
 /// and the body calls no typeclass method (which is interp-only when unresolved
 /// — dispatch is dynamic, no native symbol). Without this, generic prelude
 /// functions like `maxOr`/`nub` (i64-ok signature, but calling `le`/`eq`)
 /// would pass the filter and blow up in codegen with an unbound symbol.
+/// `Ok(arity)` for a candidate, else why it is not one.
 fn top_candidate(
     f: &ast::Func,
     data_types: &HashSet<String>,
     methods: &HashSet<String>,
-) -> Option<usize> {
-    let sig = f.sig.as_ref()?;
-    let ok = sig.param_types().iter().all(|t| native_ty(t, data_types))
-        && native_ty(result_type(sig), data_types)
-        && !calls_method(f, methods);
-    ok.then(|| f.clauses.first().map(|c| c.pats.len()).unwrap_or(0))
+) -> Result<usize, NotNative> {
+    let sig = f.sig.as_ref().ok_or(NotNative::NoSignature)?;
+    if let Some(t) = sig
+        .param_types()
+        .into_iter()
+        .find(|t| !native_ty(t, data_types))
+    {
+        return Err(NotNative::ParamType(t.clone()));
+    }
+    if !native_ty(result_type(sig), data_types) {
+        return Err(NotNative::ResultType(result_type(sig).clone()));
+    }
+    if let Some(m) = called_method(f, methods) {
+        return Err(NotNative::CallsMethod(m));
+    }
+    Ok(f.clauses.first().map(|c| c.pats.len()).unwrap_or(0))
 }
 
-/// True if some body (clause, guard or `where`) references a typeclass method
-/// name — in which case the function is not natively compilable.
-fn calls_method(f: &ast::Func, methods: &HashSet<String>) -> bool {
+/// The first (by name) typeclass method some body (clause, guard or `where`) references —
+/// in which case the function is not natively compilable.
+fn called_method(f: &ast::Func, methods: &HashSet<String>) -> Option<String> {
     if methods.is_empty() {
-        return false;
+        return None;
     }
     let mut fv = HashSet::new();
+    let mut found: Vec<String> = Vec::new();
     for c in &f.clauses {
         match &c.body {
             Body::Plain(e) => free_vars(e, &HashSet::new(), &mut fv),
@@ -1304,12 +1335,11 @@ fn calls_method(f: &ast::Func, methods: &HashSet<String>) -> bool {
             }
         }
         for w in &c.wher {
-            if calls_method(w, methods) {
-                return true;
-            }
+            found.extend(called_method(w, methods));
         }
     }
-    fv.iter().any(|n| methods.contains(n))
+    found.extend(fv.into_iter().filter(|n| methods.contains(n)));
+    found.into_iter().min()
 }
 
 /// True if the type contains a type variable anywhere.
@@ -5255,7 +5285,7 @@ impl SessGen<'_> {
         binds.push((
             t.clone(),
             Rhs::Op(Op::Unsupported(
-                "session value outside the native subset".into(),
+                "a session value outside the native subset".into(),
             )),
         ));
         Atom::Var(t)
@@ -6487,6 +6517,9 @@ pub struct Lowered {
     /// else `None`. The verifier tracks a MOVED-IN parameter of such a type as owned, so storing
     /// it twice (`dup$String x = (x, x)`, a generic body specialized at a heap type) is caught.
     pub param_leaf: HashMap<String, Vec<Option<String>>>,
+    /// Each top-level function left out of the native build, and why (`NotNative`). The native
+    /// build reads it to explain a `main` that is not native (AX0916).
+    pub not_native: HashMap<String, NotNative>,
 }
 
 /// Stream-fusion pass: rewrites producer→consumer chains on `List`
@@ -6915,16 +6948,24 @@ pub fn lower_with(
     // codegen with an unbound symbol. It excludes it gracefully (falls back to the
     // interp) instead of aborting.
     let func_set: HashSet<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
-    let mut native_ok: HashMap<String, usize> = module
-        .funcs
-        .iter()
-        .filter_map(|f| {
-            if owning_generics.contains(&f.name) {
-                return None;
+    // why each function left out of the native build is left out (`Lowered::not_native`)
+    let mut not_native: HashMap<String, NotNative> = HashMap::new();
+    let mut native_ok: HashMap<String, usize> = HashMap::new();
+    for f in &module.funcs {
+        if owning_generics.contains(&f.name) {
+            let var = owning_generic_var(f).unwrap_or_default();
+            not_native.insert(f.name.clone(), NotNative::OwningGeneric(var));
+            continue;
+        }
+        match top_candidate(f, &data_types, &methods) {
+            Ok(arity) => {
+                native_ok.insert(f.name.clone(), arity);
             }
-            top_candidate(f, &data_types, &methods).map(|a| (f.name.clone(), a))
-        })
-        .collect();
+            Err(why) => {
+                not_native.insert(f.name.clone(), why);
+            }
+        }
+    }
     // §9: `parMap` worker names are compiled to their own state machines
     // (`<worker>$step`), not as normal native functions — so a reference to one does
     // NOT disqualify the referring function from native candidacy.
@@ -6954,18 +6995,24 @@ pub fn lower_with(
             }
             let mut refs = HashSet::new();
             body_refs(f, &mut refs);
-            if refs.iter().any(|g| {
-                func_set.contains(g.as_str())
-                    && !native_ok.contains_key(g)
-                    && !parmap_worker_names.contains(g)
-            }) {
-                remove = Some(f.name.clone());
+            // the first such callee by name, so the reported chain is deterministic
+            if let Some(g) = refs
+                .iter()
+                .filter(|g| {
+                    func_set.contains(g.as_str())
+                        && !native_ok.contains_key(*g)
+                        && !parmap_worker_names.contains(*g)
+                })
+                .min()
+            {
+                remove = Some((f.name.clone(), g.clone()));
                 break;
             }
         }
         match remove {
-            Some(n) => {
+            Some((n, g)) => {
                 native_ok.remove(&n);
+                not_native.insert(n, NotNative::Calls(g));
             }
             None => break,
         }
@@ -8385,6 +8432,7 @@ pub fn lower_with(
         recinfo,
         param_keys,
         param_leaf,
+        not_native,
     }
 }
 
@@ -9347,6 +9395,22 @@ fn own_escaping_closures(
         );
     }
     owning
+}
+
+/// The first construct in `t` the native backends cannot compile (an `Op::Unsupported`), with
+/// the span of the binding that holds it: reported as AX0918 before any backend runs.
+pub fn first_unsupported(t: &Term) -> Option<(String, Span)> {
+    let in_rhs = |rhs: &Rhs, sp: Span| match rhs {
+        Rhs::Op(Op::Unsupported(m)) => Some((m.clone(), sp)),
+        Rhs::Op(_) => None,
+        Rhs::If(_, a, b) => first_unsupported(a).or_else(|| first_unsupported(b)),
+        Rhs::Case(_, arms) => arms.iter().find_map(|(_, b)| first_unsupported(b)),
+    };
+    match t {
+        Term::Let(_, rhs, sp, body) => in_rhs(rhs, *sp).or_else(|| first_unsupported(body)),
+        Term::Drop(_, _, _, _, body) => first_unsupported(body),
+        Term::Ret(rhs, sp) => in_rhs(rhs, *sp),
+    }
 }
 
 fn collect_let_ops(t: &Term, out: &mut HashMap<String, Op>) {

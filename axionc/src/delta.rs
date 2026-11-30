@@ -2252,6 +2252,7 @@ mod tests {
             recinfo: l.recinfo,
             param_keys: l.param_keys,
             param_leaf: std::collections::HashMap::new(),
+            not_native: std::collections::HashMap::new(),
         };
         crate::verify::verify(&lw)
     }

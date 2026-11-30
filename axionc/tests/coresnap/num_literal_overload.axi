@@ -6,6 +6,7 @@
 
 
 
+
           let _t0 = * an bd  ; Δ{}
           let _t1 = * bn ad  ; Δ{}
           let _t2 = + _t0 _t1  ; Δ{}
@@ -65,12 +66,14 @@
   let _t4 = putStrLn _t3  ; Δ{_t3}
   ret 0  ; Δ{}
   ret call addR a b  ; Δ{} · makes Rational
+  ret call addR a b  ; Δ{} · makes Rational
   ret case _t4 of
   ret case a of
   ret case r of
   ret con Rational 1 2  ; Δ{} · makes Rational
   ret con Rational n 1  ; Δ{} · makes Rational
   ret rtcall axion_array_free _p  ; Δ{}
+*$Rational a b  =
 +$Rational a b  =
 addR a b  =
 axion_drop_Array _p  =

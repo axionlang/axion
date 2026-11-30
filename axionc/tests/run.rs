@@ -2177,6 +2177,104 @@ fn integer_has_eq_and_ord_instances() {
 }
 
 #[test]
+fn a_native_build_explains_why_main_is_not_native() {
+    // AX0916: the chain from `main` to the function outside the native subset, its reason, and
+    // the call in the user's code; AX0917: no `main` at all; AX0918: a construct native code
+    // does not compile yet. The interpreter runs the first.
+    let cases: [(&str, &[&str]); 3] = [
+        (
+            "native_main_explained_reject.axi",
+            &[
+                "error[AX0916]",
+                "`main` → `report` → `isEmptyList` → `countNone`",
+                "`countNone` has no signature",
+                "native_main_explained_reject.axi:6:1",
+            ],
+        ),
+        ("drop_ok.axi", &["error[AX0917]", "there is no `main`"]),
+        (
+            "frac_join.axi",
+            &["error[AX0918]", "fractional ownership", "frac_join.axi:"],
+        ),
+    ];
+    for (fx, needles) in cases {
+        for backend in [vec!["--release"], vec!["--backend", "cranelift"]] {
+            let out = axionc().args(&backend).arg(fixture(fx)).output().unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{fx} {backend:?} must fail: {err}");
+            for n in needles {
+                assert!(
+                    err.contains(n),
+                    "{fx} {backend:?}: missing {n:?} in:\n{err}"
+                );
+            }
+            assert!(!err.contains("must be a native function"), "{fx}: {err}");
+        }
+    }
+    let out = axionc()
+        .arg(fixture("native_main_explained_reject.axi"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "the interpreter runs it");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "yes\n");
+}
+
+#[test]
+fn tuples_have_eq_and_ord() {
+    // `==`/`<`/… over tuples compare the components (natively they compared addresses), and the
+    // class-based prelude functions work over pairs; a component without the instance is AX0404.
+    agree_across_backends(
+        "tuple_eq_ord.axi",
+        "true\ntrue\ntrue\nfalse\n[(1, \"a\"), (1, \"b\"), (3, \"c\"), (3, \"c\")]\n\
+         [(3, \"c\"), (1, \"b\"), (1, \"a\")]\n(3, \"c\")\ntrue\ntrue\ntrue\ntrue\nfalse\n\
+         true\ntrue\n",
+    );
+    let out = axionc()
+        .args(["--check", &fixture("tuple_eq_missing_reject.axi")])
+        .output()
+        .unwrap();
+    // `--check` reports on stdout
+    let err = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!out.status.success(), "{err}");
+    assert_eq!(
+        err.matches("no instance of `Eq` for `T`").count(),
+        2,
+        "{err}"
+    );
+}
+
+#[test]
+fn functions_with_several_constraints_are_specialized() {
+    // `(Eq a, Show a) =>` and `(Show a, Show b) =>` functions are specialized per call, also when
+    // they call another constrained function; a missing instance of either class is AX0404.
+    agree_across_backends(
+        "multi_constraint.axi",
+        "Red twice\nP \"a\" 1 and P \"a\" 2\n\
+         100000000000000000000 and 100000000000000000001\nBlue\nP \"z\" 1\n[\"a\", \"b\"]\n\
+         1/\"x\"\n",
+    );
+    let out = axionc()
+        .args(["--check", &fixture("multi_constraint_missing_reject.axi")])
+        .output()
+        .unwrap();
+    // `--check` reports on stdout
+    let err = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!out.status.success(), "{err}");
+    assert!(
+        err.contains("AX0404") && err.contains("`tag` needs `Eq` here"),
+        "{err}"
+    );
+}
+
+#[test]
 fn refine_proven_arithmetic_is_nsw_and_unsigned_in_llvm() {
     // `refine` proves `x + 7` cannot overflow and `(x + 7) mod 1000000` has a dividend >= 0: the
     // LLVM backend emits `add nsw` and `urem`. Unproven arithmetic (`wrapsTop`, `(0 - 7) mod 3`)
@@ -3848,7 +3946,7 @@ fn explain_covers_every_emitted_code() {
     // code is rejected. (Regression guard for the newly-added 0202/0203/0411/0500/09xx.)
     for code in [
         "AX0001", "AX0002", "AX0101", "AX0202", "AX0203", "AX0204", "AX0411", "AX0500", "AX0900",
-        "AX0901", "AX0920",
+        "AX0901", "AX0916", "AX0917", "AX0918", "AX0920",
     ] {
         let out = axionc().args(["--explain", code]).output().unwrap();
         assert!(out.status.success(), "--explain {code} should succeed");

@@ -937,6 +937,31 @@ pub fn run_cli() -> ExitCode {
     // NOT make the program safe, it only silences the gate). Interp is not gated — it does
     // no manual reclamation. The `--emit core/drops/delta/verify` inspection modes returned
     // earlier, so they are unaffected.
+    // A native build compiles from `main`: when the lowering left `main` out (it, or something
+    // it calls, is outside the native subset), say why, down to the function and the reason
+    // (AX0916), or that there is no `main` at all (AX0917). Not for `--emit llvm`/`clif`, which
+    // print the IR of whatever is native, `main` or not.
+    if native_build && !matches!(emit, Emit::Clif | Emit::Llvm) {
+        let lowered = core::lower_with(
+            &module,
+            &inplace,
+            &analysis.makecon_tys,
+            &analysis.array_tys,
+            &analysis.integer_lits,
+            &analysis.consume_native_exempt,
+            &analysis.where_ret_tys,
+            &analysis.where_param_tys,
+            fuse,
+        );
+        if let Some(d) = native_entry_problem(&module, &lowered, &src) {
+            eprint!("{}", d.render(&path, &src, &lines));
+            return ExitCode::FAILURE;
+        }
+        if let Some(d) = native_unsupported(&module, &lowered) {
+            eprint!("{}", d.render(&path, &src, &lines));
+            return ExitCode::FAILURE;
+        }
+    }
     if !no_verify && native_build {
         // Interim guard (pending the arrow-ownership arc): reject an element-aliasing
         // borrower (`filter`/`take`/…) instantiated at a HEAP element type — the native
@@ -1943,9 +1968,27 @@ fn rename_uses_in_func(
 /// function's body (`++` → `append`; a backtick-infix's operator IS the callee).
 /// If `range` survives, the always-on stream-fusion pass may introduce
 /// `rangeFused`/`rangeFusedSum` at lowering time, so those are kept too.
+/// A kept function that still uses a class method by name (`show x` in a function that was not
+/// specialized) dispatches at run time to the instance of the argument's type, so every instance
+/// implementation of that method (`show$Int`, `show$List`, …) is kept as well: removing them made
+/// the interpreter fail with "no instance of method 'show' for type Int".
 fn dce_functions(module: &mut ast::Module, roots: &std::collections::HashSet<String>) {
     use std::collections::HashSet;
     let present: HashSet<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
+    let methods: HashSet<&str> = module
+        .classes
+        .iter()
+        .flat_map(|c| c.methods.iter().map(|(m, _)| m.as_str()))
+        .collect();
+    // method → its instance implementations (`m$Head`, one `$`)
+    let mut impls: std::collections::HashMap<&str, Vec<String>> = std::collections::HashMap::new();
+    for f in &module.funcs {
+        if let Some((m, head)) = f.name.split_once('$') {
+            if methods.contains(m) && !head.is_empty() && !head.contains('$') {
+                impls.entry(m).or_default().push(f.name.clone());
+            }
+        }
+    }
     let refs_of: std::collections::HashMap<String, HashSet<String>> = module
         .funcs
         .iter()
@@ -1964,11 +2007,37 @@ fn dce_functions(module: &mut ast::Module, roots: &std::collections::HashSet<Str
     let mut queue: Vec<String> = reachable.iter().cloned().collect();
     // fusion targets become reachable the moment `range` is (see doc comment).
     let mut fusion_added = false;
+    // the functions that can run: the roots without constraints, and whatever a function that
+    // can run calls or uses. A method use inside one of these dispatches at run time, unlike one
+    // inside a constrained root that only exists because the user wrote it (every call to it went
+    // to a specialized copy, and its calls to itself do not make it run)
+    let constrained: HashSet<&str> = module
+        .funcs
+        .iter()
+        .filter(|f| !f.constraints.is_empty())
+        .map(|f| f.name.as_str())
+        .collect();
+    let mut called: HashSet<String> = reachable
+        .iter()
+        .filter(|r| !constrained.contains(r.as_str()))
+        .cloned()
+        .collect();
     while let Some(n) = queue.pop() {
+        let n_called = called.contains(&n);
         if let Some(rs) = refs_of.get(&n) {
             for r in rs {
-                if reachable.insert(r.clone()) {
+                let newly_called = n_called && called.insert(r.clone());
+                // a function reached before it was known to run is scanned again once it is
+                if reachable.insert(r.clone()) || (newly_called && refs_of.contains_key(r)) {
                     queue.push(r.clone());
+                }
+                if n_called {
+                    for i in impls.get(r.as_str()).into_iter().flatten() {
+                        if reachable.insert(i.clone()) {
+                            called.insert(i.clone());
+                            queue.push(i.clone());
+                        }
+                    }
                 }
             }
         }
@@ -4860,6 +4929,174 @@ fn container_elem_is_heap(ty: &ast::Type) -> bool {
 /// relaxation would ship a miscompile. A safe narrowing needs a view-vs-rebuild predicate that also
 /// holds for USER functions (the risky part); the real fix is to close the monomorphizer residual.
 /// Kept intact deliberately. See docs/backend.md + the flagship finding in examples/json.axi.
+/// Why a native build has no native `main` to start from, or `None` when it has one. `main`
+/// missing from the program is AX0917. `main` left out by the lowering is AX0916: the chain of
+/// calls from `main` down to the function that is not native (`Lowered::not_native`) and its
+/// reason, labelled in the user's file at the last function of the chain the user wrote, at its
+/// call to the next one.
+fn native_entry_problem(
+    module: &ast::Module,
+    lowered: &core::Lowered,
+    src: &str,
+) -> Option<Diagnostic> {
+    use core::NotNative;
+    if lowered
+        .fns
+        .iter()
+        .any(|f| f.name == "main" && f.params.is_empty())
+    {
+        return None;
+    }
+    let interp_note = "The interpreter (`axionc <file>`) runs this program as is.";
+    let Some(main) = module.funcs.iter().find(|f| f.name == "main") else {
+        return Some(
+            Diagnostic::error("AX0917", "there is no `main` to compile").with_help(
+                "a native build starts at `main :: IO ()` (or `main :: Int`), which this file \
+                 does not define: it is a library (import it from a program), or `main` is \
+                 missing.",
+            ),
+        );
+    };
+    // follow `main`'s calls down to the function that is not native for its own reason
+    let mut chain = vec!["main".to_string()];
+    let mut why = None;
+    loop {
+        let cur = chain.last().map_or("main", String::as_str);
+        match lowered.not_native.get(cur) {
+            Some(NotNative::Calls(g)) if !chain.contains(g) => chain.push(g.clone()),
+            Some(r) => {
+                why = Some(r.clone());
+                break;
+            }
+            None => break,
+        }
+    }
+    // a function's name as the user wrote it (a clone `f$$p` / `f$arr$T` / `f$T` is `f`)
+    let base = |n: &str| n.split('$').next().unwrap_or(n).to_string();
+    let last = chain.last().map_or("main", String::as_str);
+    let reason = match &why {
+        None if main.clauses.first().is_some_and(|c| !c.pats.is_empty()) => {
+            "`main` takes parameters; a native `main` takes none".to_string()
+        }
+        None => format!("`{}` is not in the native subset", base(last)),
+        Some(NotNative::NoSignature) => format!(
+            "`{}` has no signature, and its type is not one concrete type (it is used at several \
+             types, or at none that fixes it); give it a signature",
+            base(last)
+        ),
+        Some(NotNative::ParamType(t)) => format!(
+            "`{}` takes a `{}`, which native code does not represent",
+            base(last),
+            ffi_audit::fmt_type(t)
+        ),
+        Some(NotNative::ResultType(t)) => format!(
+            "`{}` returns a `{}`, which native code does not represent",
+            base(last),
+            ffi_audit::fmt_type(t)
+        ),
+        Some(NotNative::CallsMethod(m)) => format!(
+            "`{}` uses the class method `{m}` at a type it was not specialized for, so no \
+             implementation of `{m}` can be chosen for it",
+            base(last)
+        ),
+        Some(NotNative::OwningGeneric(v)) => format!(
+            "`{}` is generic in `{v}` and owns (`%1`) a value holding `{v}`s, and nothing here \
+             fixes `{v}` to one type",
+            base(last)
+        ),
+        Some(NotNative::Calls(g)) => format!("`{}` calls itself through `{}`", base(last), base(g)),
+    };
+    let path_text = chain
+        .iter()
+        .map(|n| format!("`{}`", base(n)))
+        .collect::<Vec<_>>()
+        .join(" → ");
+    // the deepest function of the chain written in the user's file, and the span to label in it
+    let in_user_file = |sp: ast::Span| sp.0 / diag::CLONE_SPAN_STRIDE < diag::STRUCT_SPAN_BAND;
+    let (at, next) = chain
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(i, n)| {
+            let f = module.funcs.iter().find(|f| &f.name == n)?;
+            in_user_file(f.span).then(|| (f, chain.get(i + 1)))
+        })
+        .unwrap_or((main, chain.get(1)));
+    let (start, end) = (
+        at.span.0 % diag::CLONE_SPAN_STRIDE,
+        at.span.1 % diag::CLONE_SPAN_STRIDE,
+    );
+    let label = next.and_then(|callee| {
+        let word = base(callee);
+        let text = src.get(start..end.min(src.len()))?;
+        let is_ident = |c: char| c.is_alphanumeric() || c == '_' || c == '\'';
+        text.match_indices(word.as_str()).find_map(|(i, _)| {
+            let before = text.get(..i).and_then(|t| t.chars().next_back());
+            let after = text.get(i + word.len()..).and_then(|t| t.chars().next());
+            (!before.is_some_and(is_ident) && !after.is_some_and(is_ident))
+                .then(|| (at.span.0 + i, at.span.0 + i + word.len()))
+        })
+    });
+    let (l0, l1) = label.unwrap_or((at.span.0, at.span.0 + base(&at.name).len()));
+    let label_text = match next {
+        Some(callee) if label.is_some() => {
+            format!("`{}` is not compiled natively", base(callee))
+        }
+        _ => format!("`{}` is not compiled natively", base(&at.name)),
+    };
+    Some(
+        Diagnostic::error("AX0916", "`main` cannot be compiled natively")
+            .label(l0, l1, label_text)
+            .with_help(format!(
+                "a native build compiles `main` and everything it calls: {path_text}. {reason}.{}",
+                // the interpreter dispatches a method at run time, but with no instance of the
+                // type it has no implementation either
+                if matches!(why, Some(NotNative::CallsMethod(_))) {
+                    " The interpreter (`axionc <file>`) runs it only if every type the method \
+                     meets at run time has an instance."
+                        .to_string()
+                } else {
+                    format!(" {interp_note}")
+                }
+            )),
+    )
+}
+
+/// AX0918: a construct the native backends do not compile yet (a session value outside the
+/// native subset, fractional ownership), labelled where it is used when that is in the user's
+/// file, else at the function that uses it. `None` when the native build can compile everything.
+fn native_unsupported(module: &ast::Module, lowered: &core::Lowered) -> Option<Diagnostic> {
+    let in_user_file = |sp: ast::Span| {
+        sp != core::NO_SPAN && sp.0 / diag::CLONE_SPAN_STRIDE < diag::STRUCT_SPAN_BAND
+    };
+    let (f, (what, sp)) = lowered
+        .fns
+        .iter()
+        .find_map(|f| Some((f, core::first_unsupported(&f.body)?)))?;
+    // a lifted local (`f$w`) or lambda belongs to the top-level function it came from
+    let base = f.name.split('$').next().unwrap_or(&f.name);
+    let span = if in_user_file(sp) {
+        Some(sp)
+    } else {
+        module
+            .funcs
+            .iter()
+            .find(|g| g.name == base)
+            .map(|g| (g.span.0, g.span.0 + base.len()))
+            .filter(|s| in_user_file(*s))
+    };
+    let d = Diagnostic::error("AX0918", format!("{what} is not compiled natively yet")).with_help(
+        format!(
+            "`{base}` uses {what}, which the native backends do not compile yet. The interpreter \
+         (`axionc <file>`) runs this program as is."
+        ),
+    );
+    Some(match span {
+        Some((a, b)) => d.label(a, b, "used here"),
+        None => d,
+    })
+}
+
 fn heap_alias_violations(
     module: &ast::Module,
     makecon_tys: &std::collections::HashMap<ast::Span, ast::Type>,
@@ -8711,6 +8948,24 @@ pub fn explain_text(code: &str) -> Option<&'static str> {
              partially applied). Its kernel has to be visible where it is called, so\n\
              that it can be checked for effects (AX0800): write `parFor a (\\i x -> …)`\n\
              or `parFor a kernel`. See docs/parallel.md."
+        }
+        "AX0916" => {
+            "AX0916 — `main` cannot be compiled natively. A native build compiles `main`\n\
+             and every function it calls; one of them is outside the native subset. The\n\
+             message shows the chain of calls from `main` to that function and why it\n\
+             is outside: no signature and no single concrete type (give it one), a type\n\
+             native code does not represent, or a class method used at a type with no\n\
+             instance (a tuple has no `Eq`/`Ord`). The interpreter runs the program."
+        }
+        "AX0917" => {
+            "AX0917 — there is no `main` to compile. A native build starts at\n\
+             `main :: IO ()` (or `main :: Int`). A file without one is a library: import\n\
+             it from a program."
+        }
+        "AX0918" => {
+            "AX0918 — a construct the native backends do not compile yet: a session value\n\
+             outside the native subset, or fractional ownership (`split` into `%0.5`\n\
+             halves). The interpreter runs the program."
         }
         "AX0915" => {
             "AX0915 — a SIMD vector cannot go here natively. A vector (F64x2, F64x4,\n\

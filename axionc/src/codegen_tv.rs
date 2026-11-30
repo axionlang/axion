@@ -406,6 +406,7 @@ mod tests {
             recinfo: RecordInfo::default(),
             param_keys: HashMap::new(),
             param_leaf: std::collections::HashMap::new(),
+            not_native: std::collections::HashMap::new(),
         }
     }
 
@@ -471,6 +472,7 @@ mod tests {
             recinfo: RecordInfo::default(),
             param_keys: HashMap::new(),
             param_leaf: std::collections::HashMap::new(),
+            not_native: std::collections::HashMap::new(),
         };
         // destructor IR present → matches
         let ir_ok = "define i64 @\"ax_axion_drop_Foo\"(i64 %_p) {\nentry:\n  call void @axion_free(i64 %_p)\n  ret i64 0\n}\n";

@@ -123,6 +123,10 @@ struct Infer<'a> {
     case_uses: Vec<(Ty, Vec<Pat>, Span)>,
     /// uses of constrained functions, for monomorphization.
     spec_obligations: Vec<SpecObl>,
+    /// Uses of a function with SEVERAL constraints: the type of each constraint's variable at
+    /// the use, in the order of the constraints (`describe :: (Eq a, Show a) => …` at `Int` →
+    /// `[Int, Int]`), specialized like a single-constraint use (`describe$Int$Int`).
+    multi_spec_obligations: Vec<(String, Vec<Ty>, Span, String)>,
     /// constrained function → one entry per constraint `(constraint var, dispatch)`,
     /// in constraint order. The dispatch is the param index carrying the constraint
     /// var and whether the var is NESTED (`Maybe a` → the element is the param's
@@ -611,6 +615,7 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         data_cons: HashMap::new(),
         case_uses: Vec::new(),
         spec_obligations: Vec::new(),
+        multi_spec_obligations: Vec::new(),
         constrained_meta: HashMap::new(),
         cvar_ivars: HashMap::new(),
         refs_unspec: HashSet::new(),
@@ -1806,6 +1811,7 @@ fn class_field_method(class: &str) -> &'static str {
 #[derive(Default)]
 struct SynthNeeds {
     tuples: Vec<Vec<Type>>,                     // tuple shapes → `show$(…)`
+    tuple_eqord: Vec<(String, Vec<Type>)>,      // (Eq|Ord, tuple shape) → `eq$(…)` / `le$(…)`…
     datas: Vec<(String, String, Vec<Type>)>,    // (class, data, args) → `<m>$Name$…`
     seeds: Vec<(String, Span, String, String)>, // extra method_seeds (parametric parts)
     key_types: Vec<(String, Type)>,             // extra key_types entries
@@ -1924,9 +1930,12 @@ impl SynthNeeds {
         decls: &HashMap<&str, &DataDecl>,
         instances: &std::collections::HashSet<(String, String)>,
     ) -> bool {
+        if let Type::Tuple(comps) = ty {
+            return self.note_eqord_tuple(class, comps, span, decls, instances);
+        }
         let (head, args) = flatten_app_ty(ty);
         let Some(h) = head else {
-            // a tuple (or bare var): no Eq/Ord instance exists for it.
+            // a bare type variable: no Eq/Ord instance can be chosen for it.
             self.missing.push((class.into(), ty.clone(), span));
             return false;
         };
@@ -1959,6 +1968,39 @@ impl SynthNeeds {
         ok
     }
 
+    /// Ensure `class` (`Eq` or `Ord`) for the tuple of `comps`: `eq$(…)`, or `le$(…)` with the
+    /// strict `lt$(…)`/`gt$(…)` that `<`/`>` dispatch to. A tuple compares component by
+    /// component (lexicographically for `Ord`), so every component needs the instance; a
+    /// component without one is recorded (AX0404) and nothing is synthesized.
+    fn note_eqord_tuple(
+        &mut self,
+        class: &str,
+        comps: &[Type],
+        span: Span,
+        decls: &HashMap<&str, &DataDecl>,
+        instances: &std::collections::HashSet<(String, String)>,
+    ) -> bool {
+        if self
+            .tuple_eqord
+            .iter()
+            .any(|(c, t)| c == class && t == comps)
+        {
+            return true;
+        }
+        self.tuple_eqord.push((class.into(), comps.to_vec()));
+        let mut ok = true;
+        for c in comps {
+            if !self.note_eqord_field(class, c, span, decls, instances) {
+                ok = false;
+            }
+        }
+        if !ok {
+            self.tuple_eqord
+                .retain(|(c, t)| !(c == class && t == comps));
+        }
+        ok
+    }
+
     fn has_data(&self, class: &str, name: &str, args: &[Type]) -> bool {
         self.datas
             .iter()
@@ -1974,6 +2016,17 @@ impl SynthNeeds {
             let k = ty_mangle(&Type::Tuple(c.clone()));
             s.insert(format!("show${k}"));
             s.insert(format!("showArg${k}"));
+        }
+        for (class, comps) in &self.tuple_eqord {
+            let k = ty_mangle(&Type::Tuple(comps.clone()));
+            let methods: &[&str] = if class == "Eq" {
+                &["eq"]
+            } else {
+                &["le", "lt", "gt"]
+            };
+            for m in methods {
+                s.insert(format!("{m}${k}"));
+            }
         }
         for (class, n, a) in &self.datas {
             let k = data_show_key(n, a);
@@ -2046,6 +2099,63 @@ fn synth_show_funcs(needs: &SynthNeeds, decls: &HashMap<&str, &DataDecl>) -> Vec
             case.clone(),
         ));
         out.push(mk(format!("showArg${k}"), vec!["p"], sig, case));
+    }
+
+    // tuples, `Eq`: `eq$(…) x y = case x of (a0, …) -> case y of (b0, …) -> eq$T0 a0 b0 && …`;
+    // `Ord`: `le$(…)`, lexicographic over the components, and the strict `lt$(…) x y` (not
+    // `y <= x`) and `gt$(…) x y` (not `x <= y`) that `<`/`>` dispatch to.
+    for (class, comps) in &needs.tuple_eqord {
+        let from = Type::Tuple(comps.clone());
+        let k = ty_mangle(&from);
+        let avs: Vec<String> = (0..comps.len()).map(|i| format!("a{i}")).collect();
+        let bvs: Vec<String> = (0..comps.len()).map(|i| format!("b{i}")).collect();
+        let tpat =
+            |vs: &[String]| Pat::Tuple(vs.iter().map(|v| Pat::Var(v.clone(), SP)).collect(), SP);
+        let both = |body: Expr| {
+            let inner = Expr::Case(Box::new(var("y")), vec![(tpat(&bvs), body)], SP);
+            Expr::Case(Box::new(var("x")), vec![(tpat(&avs), inner)], SP)
+        };
+        let ife = |c: Expr, t: Expr, e: Expr| Expr::If(Box::new(c), Box::new(t), Box::new(e), SP);
+        let f_ = || Expr::Con("False".into(), SP);
+        let t_ = || Expr::Con("True".into(), SP);
+        let sig = arrow(from.clone(), arrow(from.clone(), Type::Con("Bool".into())));
+        let n = comps.len();
+        if class == "Eq" {
+            let mut conj = t_();
+            for i in (0..n).rev() {
+                let call = sapp2(&show_impl_name("eq", &comps[i]), var(&avs[i]), var(&bvs[i]));
+                conj = if i == n - 1 {
+                    call
+                } else {
+                    ife(call, conj, f_())
+                };
+            }
+            out.push(mk(format!("eq${k}"), vec!["x", "y"], sig, both(conj)));
+        } else {
+            let mut lexi = t_();
+            for i in (0..n).rev() {
+                let le = |p: &str, q: &str| sapp2(&show_impl_name("le", &comps[i]), var(p), var(q));
+                lexi = if i == n - 1 {
+                    le(&avs[i], &bvs[i])
+                } else {
+                    ife(
+                        le(&avs[i], &bvs[i]),
+                        ife(le(&bvs[i], &avs[i]), lexi, t_()),
+                        f_(),
+                    )
+                };
+            }
+            let le_k = format!("le${k}");
+            out.push(mk(le_k.clone(), vec!["x", "y"], sig.clone(), both(lexi)));
+            let not_le = |p: &str, q: &str| ife(sapp2(&le_k, var(p), var(q)), f_(), t_());
+            out.push(mk(
+                format!("lt${k}"),
+                vec!["x", "y"],
+                sig.clone(),
+                not_le("y", "x"),
+            ));
+            out.push(mk(format!("gt${k}"), vec!["x", "y"], sig, not_le("x", "y")));
+        }
     }
 
     // multi-param data, re-derived monomorphically from the data decl with each
@@ -2208,6 +2318,19 @@ fn synth_show_funcs(needs: &SynthNeeds, decls: &HashMap<&str, &DataDecl>) -> Vec
         }
     }
     out
+}
+
+/// The specialization key a constrained call inside the spec keyed `t` takes: the same key, or,
+/// in a function with several constraints, the type of the constraint the call is at (`ci`).
+/// A parametric type's own key gets its type vector (`key_types`) where it is first needed.
+fn callee_key(key_types: &HashMap<String, Vec<Type>>, t: &str, ci: Option<usize>) -> String {
+    let Some(i) = ci else {
+        return t.to_string();
+    };
+    key_types
+        .get(t)
+        .and_then(|v| v.get(i))
+        .map_or_else(|| t.to_string(), ty_mangle)
 }
 
 /// The `idx`-th parameter type of an arrow chain (`a -> b -> c` @ 1 → b).
@@ -3633,7 +3756,10 @@ impl<'a> Infer<'a> {
         // spec). This is what makes a RECURSIVE hand-written instance — including
         // recursion THROUGH a container — specialize natively.
         let mut poly_con_methods: Map<String, Vec<(Span, String, Type)>> = Map::new();
-        let mut poly_calls: Map<String, Vec<(Span, String)>> = Map::new();
+        // per constrained function: its calls to constrained functions at its constraint vars
+        // (span, callee, and — in a function with several constraints — which constraint's var
+        // the call is at, so the callee is specialized at that constraint's type)
+        let mut poly_calls: Map<String, Vec<(Span, String, Option<usize>)>> = Map::new();
         // data decls by name, and the accumulator of concrete tuple / multi-param
         // shapes the program shows (each synthesized monomorphically post-inference).
         let decls: HashMap<&str, &DataDecl> =
@@ -3929,7 +4055,114 @@ impl<'a> Infer<'a> {
                         show_needs.note_tuple(&comps, &decls);
                     }
                 }
+                // `==`/`eq` and `<`/`>`/`le` over a TUPLE → the synthesized `eq$(…)` and
+                // `lt$(…)`/`gt$(…)`/`le$(…)`, when every component has the instance (else AX0404
+                // for that component). Unresolved, the interpreter stopped ("does not apply to
+                // tuple and tuple") and native code compared the two tuples' addresses.
+                Ty::Tuple(ts)
+                    if matches!(
+                        (o.class.as_str(), o.method.as_str()),
+                        ("Ord", "==" | "<" | ">") | ("Eq", "eq") | ("Ord", "le")
+                    ) =>
+                {
+                    let class = if matches!(o.method.as_str(), "==" | "eq") {
+                        "Eq"
+                    } else {
+                        "Ord"
+                    };
+                    let comps: Option<Vec<Type>> =
+                        ts.iter().map(|t| ty_to_ast(&self.apply(t))).collect();
+                    if let Some(comps) = comps {
+                        if show_needs.note_eqord_tuple(class, &comps, o.span, &decls, &instances) {
+                            let m = match o.method.as_str() {
+                                "==" | "eq" => "eq",
+                                "<" => "lt",
+                                ">" => "gt",
+                                _ => "le",
+                            };
+                            resolutions.insert(
+                                (o.func.clone(), o.span),
+                                show_impl_name(m, &Type::Tuple(comps)),
+                            );
+                        }
+                    }
+                }
                 _ => {}
+            }
+        }
+
+        // a constrained function called at a TUPLE type (`elemBy (1, "a") ps`, `sort` over pairs)
+        // is specialized at that tuple like at any other type (below); here, before the merge,
+        // the tuple's instance of the constraint's class is noted (`eq$(…)`, `le$(…)`, `show$(…)`)
+        // so it is synthesized, or a component without it is reported (AX0404)
+        let constraint_class: Map<String, String> = module
+            .funcs
+            .iter()
+            .filter(|f| f.constraints.len() == 1)
+            .map(|f| (f.name.clone(), f.constraints[0].0.clone()))
+            .collect();
+        let mut tuple_spec_ok: Set<Span> = Set::new();
+        for so in &self.spec_obligations {
+            let Ty::Tuple(ts) = self.resolve(&so.ty) else {
+                continue;
+            };
+            let Some(class) = constraint_class.get(&so.target) else {
+                continue;
+            };
+            let Some(comps) = ts
+                .iter()
+                .map(|t| ty_to_ast(&self.apply(t)))
+                .collect::<Option<Vec<Type>>>()
+            else {
+                continue;
+            };
+            let ok = match class.as_str() {
+                "Eq" | "Ord" => {
+                    show_needs.note_eqord_tuple(class, &comps, so.span, &decls, &instances)
+                }
+                "Show" => {
+                    show_needs.note_tuple(&comps, &decls);
+                    true
+                }
+                _ => false,
+            };
+            if ok {
+                tuple_spec_ok.insert(so.span);
+            }
+        }
+        // the same for a function with several constraints called with a tuple for one of them
+        let mut multi_tuple_ok: Set<Span> = Set::new();
+        for (target, tys, span, _) in &self.multi_spec_obligations {
+            let Some(callee) = module.funcs.iter().find(|f| &f.name == target) else {
+                continue;
+            };
+            let (mut any_tuple, mut ok) = (false, true);
+            for ((class, _), t) in callee.constraints.iter().zip(tys) {
+                let Ty::Tuple(ts) = self.resolve(t) else {
+                    continue;
+                };
+                any_tuple = true;
+                let Some(comps) = ts
+                    .iter()
+                    .map(|t| ty_to_ast(&self.apply(t)))
+                    .collect::<Option<Vec<Type>>>()
+                else {
+                    ok = false;
+                    continue;
+                };
+                ok &= match class.as_str() {
+                    "Eq" | "Ord" => {
+                        show_needs.note_eqord_tuple(class, &comps, *span, &decls, &instances)
+                    }
+                    "Show" => {
+                        show_needs.note_tuple(&comps, &decls);
+                        true
+                    }
+                    _ => false,
+                };
+            }
+            if any_tuple && ok {
+                multi_tuple_ok.insert(*span);
             }
         }
 
@@ -3947,13 +4180,20 @@ impl<'a> Infer<'a> {
         // a multi-param `Eq`/`Ord` field whose type has no instance of that class:
         // report it (instead of silently mis-dispatching to `==`/`<`).
         for (class, ty, span) in std::mem::take(&mut show_needs.missing) {
-            let name = flatten_app_ty(&ty).0.unwrap_or("?");
+            let name = flatten_app_ty(&ty)
+                .0
+                .map_or_else(|| crate::ffi_audit::fmt_type(&ty), str::to_string);
             self.diags.push(
                 Diagnostic::error("AX0404", format!("no instance of `{class}` for `{name}`"))
-                    .label(span.0, span.1, "derived here, over a field of this type")
+                    .label(
+                        span.0,
+                        span.1,
+                        "compared here, through a field or tuple component of this type",
+                    )
                     .with_help(format!(
-                        "a field of a `deriving ({class})` type needs `{class} {name}` \
-                     — declare it, or drop `{class}` from the deriving clause.",
+                        "a tuple, or a `deriving ({class})` type, compares its components or \
+                         fields, so each needs `{class} {name}` — declare it (or derive it), or \
+                         drop `{class}` from the deriving clause.",
                     )),
             );
         }
@@ -3963,12 +4203,6 @@ impl<'a> Infer<'a> {
         // and polymorphic calls (transitive, for the constraint var).
         let mut seeds: Vec<(String, Span, String, String)> = Vec::new(); // caller,span,fn,T
         let specs_obls = std::mem::take(&mut self.spec_obligations);
-        let constraint_class: Map<&str, &str> = module
-            .funcs
-            .iter()
-            .filter(|f| f.constraints.len() == 1)
-            .map(|f| (f.name.as_str(), f.constraints[0].0.as_str()))
-            .collect();
         for s in specs_obls {
             // a constrained function called at a concrete type without the instance it needs
             // (`elemBy` at a `data T` with no `Eq`) is AX0404, as a direct method use is. It used
@@ -3978,7 +4212,8 @@ impl<'a> Infer<'a> {
             if let (Ty::Con(head, _), Some(class)) =
                 (self.resolve(&s.ty), constraint_class.get(s.target.as_str()))
             {
-                let builtin = matches!(*class, "Show" | "Num" | "Division" | "Integral");
+                let class = class.as_str();
+                let builtin = matches!(class, "Show" | "Num" | "Division" | "Integral");
                 if !builtin && !instances.contains(&(class.to_string(), head.clone())) {
                     self.diags.push(
                         Diagnostic::error(
@@ -4020,13 +4255,80 @@ impl<'a> Infer<'a> {
                     };
                     seeds.push((s.func.clone(), s.span, s.target.clone(), key))
                 }
+                // called at a tuple whose instance was noted above → seed `(fn, (T0,T1))`,
+                // keyed by the tuple's mangle, the key the synthesized `eq$(…)`/`le$(…)` use
+                Ty::Tuple(_) if tuple_spec_ok.contains(&s.span) => {
+                    if let Some(full) = ty_to_ast(&self.apply(&s.ty)) {
+                        let k = ty_mangle(&full);
+                        key_types.entry(k.clone()).or_insert_with(|| vec![full]);
+                        seeds.push((s.func.clone(), s.span, s.target.clone(), k));
+                    }
+                }
                 // call over the generic var → rewritten to `$T` when the
-                // caller is specialized (self-recursion is the `g == f` case).
-                Ty::Var(_) => poly_calls
-                    .entry(s.func.clone())
-                    .or_default()
-                    .push((s.span, s.target.clone())),
+                // caller is specialized (self-recursion is the `g == f` case). In a caller with
+                // several constraints, record which constraint's var the call is at.
+                Ty::Var(_) => {
+                    let ci = self
+                        .cvar_ivars
+                        .get(&s.func)
+                        .filter(|v| v.len() > 1)
+                        .and_then(|ivars| {
+                            let d = var_id(&self.resolve(&s.ty))?;
+                            ivars
+                                .iter()
+                                .position(|iv| var_id(&self.resolve(iv)) == Some(d))
+                        });
+                    poly_calls.entry(s.func.clone()).or_default().push((
+                        s.span,
+                        s.target.clone(),
+                        ci,
+                    ));
+                }
                 _ => {}
+            }
+        }
+        // uses of functions with several constraints, at concrete named types: seeded like a
+        // single-constraint use, keyed by every constraint's type (`describe$Int$Int`), once
+        // each constraint has its instance (else AX0404, as for a single constraint). A use at
+        // a type variable or a tuple stays generic.
+        for (target, tys, span, func) in std::mem::take(&mut self.multi_spec_obligations) {
+            let Some(callee) = module.funcs.iter().find(|f| f.name == target) else {
+                continue;
+            };
+            let Some(tys) = tys
+                .iter()
+                .map(|t| match self.resolve(t) {
+                    Ty::Con(..) => ty_to_ast(&self.apply(t)),
+                    Ty::Tuple(_) if multi_tuple_ok.contains(&span) => ty_to_ast(&self.apply(t)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<Type>>>()
+            else {
+                continue;
+            };
+            let mut ok = tys.len() == callee.constraints.len();
+            for ((class, _), t) in callee.constraints.iter().zip(&tys) {
+                if matches!(t, Type::Tuple(_)) {
+                    continue; // its instance was noted (and synthesized) above
+                }
+                let builtin = matches!(class.as_str(), "Show" | "Num" | "Division" | "Integral");
+                let head = flatten_app_ty(t).0.unwrap_or_default().to_string();
+                if !builtin && !instances.contains(&(class.clone(), head.clone())) {
+                    self.diags.push(
+                        Diagnostic::error("AX0404", format!("no instance of `{class}` for `{head}`"))
+                            .label(span.0, span.1, format!("`{target}` needs `{class}` here"))
+                            .with_help(format!(
+                                "`{target}` requires `{class}` of this argument's type: declare \
+                                 `instance {class} {head}`, or add `deriving ({class})` to `{head}`."
+                            )),
+                    );
+                    ok = false;
+                }
+            }
+            if ok {
+                let key = tys.iter().map(ty_mangle).collect::<Vec<_>>().join("$");
+                key_types.entry(key.clone()).or_insert_with(|| tys.clone());
+                seeds.push((func, span, target, key));
             }
         }
         // method uses over a parametric instance seed the impl's specialization.
@@ -4047,8 +4349,12 @@ impl<'a> Infer<'a> {
             // transitive: `(f, T)` pulls `(g, T)` for each constrained call in `f`
             // (single-constraint / self-recursion → same key; a multi-constraint
             // function's non-self calls are rejected as unspecializable in validity).
-            for (_, g) in poly_calls.get(&f).into_iter().flatten() {
-                let node = (g.clone(), t.clone());
+            for (_, g, ci) in poly_calls.get(&f).into_iter().flatten() {
+                // the callee's key is that constraint's whole type: keep its vector
+                if let Some(ty) = ci.and_then(|i| key_types.get(&t)?.get(i).cloned()) {
+                    key_types.entry(ty_mangle(&ty)).or_insert_with(|| vec![ty]);
+                }
+                let node = (g.clone(), callee_key(&key_types, &t, *ci));
                 if cands.insert(node.clone()) {
                     queue.push(node);
                 }
@@ -4135,8 +4441,12 @@ impl<'a> Infer<'a> {
                 // full vector for), or a multi-constraint fn makes a non-self
                 // constrained call (whose cvar mapping we don't track).
                 let cannot = ncvars == 0 || ncvars != types.len();
-                let multi_bad_call =
-                    ncvars > 1 && poly_calls.get(f).into_iter().flatten().any(|(_, g)| g != f);
+                let multi_bad_call = ncvars > 1
+                    && poly_calls
+                        .get(f)
+                        .into_iter()
+                        .flatten()
+                        .any(|(_, g, ci)| g != f && ci.is_none());
                 let bad = self.refs_unspec.contains(f)
                     || cannot
                     || multi_bad_call
@@ -4183,7 +4493,9 @@ impl<'a> Infer<'a> {
                         .get(f)
                         .into_iter()
                         .flatten()
-                        .any(|(_, g)| invalid.contains(&(g.clone(), t.clone())))
+                        .any(|(_, g, ci)| {
+                            invalid.contains(&(g.clone(), callee_key(&key_types, t, *ci)))
+                        })
                     // a cvar-built method use (`show xs` : Lst a) needs its
                     // `m$<substituted type>` spec available (a cand — often the self
                     // spec — a real func, or a synthesized one).
@@ -4251,10 +4563,13 @@ impl<'a> Infer<'a> {
                     rewrites.insert(*sp, crate::ast::method_impl_name(m, &ti));
                 }
             }
-            for (sp, g) in poly_calls.get(f).into_iter().flatten() {
-                // only self-recursion / same-cvar calls reach here (validity rejected
-                // the rest) → the callee takes the same key.
-                rewrites.insert(*sp, crate::ast::method_impl_name(g, t));
+            for (sp, g, ci) in poly_calls.get(f).into_iter().flatten() {
+                // self-recursion / same-cvar calls take the same key; in a function with
+                // several constraints, the key of the constraint the call is at
+                rewrites.insert(
+                    *sp,
+                    crate::ast::method_impl_name(g, &callee_key(&key_types, t, *ci)),
+                );
             }
             let cnames = cvar_names(&self.constrained_meta, f);
             for (sp, m, ta) in poly_con_methods.get(f).into_iter().flatten() {
@@ -5035,6 +5350,38 @@ impl<'a> Infer<'a> {
                         None => {
                             self.refs_unspec.insert(self.cur_fn.clone());
                         }
+                    }
+                }
+                // a use of a function with several constraints: the type of each constraint's
+                // variable here, specialized together once they are all concrete (discharge)
+                if let Some(meta) = self
+                    .constrained_meta
+                    .get(n)
+                    .filter(|m| m.len() > 1)
+                    .cloned()
+                {
+                    let tys: Option<Vec<Ty>> = meta
+                        .iter()
+                        .map(|(_, d)| {
+                            let (i, nested) = (*d)?;
+                            let p = nth_param(&ty, i)?;
+                            if nested {
+                                match self.resolve(&p) {
+                                    Ty::Con(_, args) => args.into_iter().next(),
+                                    _ => None,
+                                }
+                            } else {
+                                Some(p)
+                            }
+                        })
+                        .collect();
+                    if let Some(tys) = tys {
+                        self.multi_spec_obligations.push((
+                            n.clone(),
+                            tys,
+                            *span,
+                            self.cur_fn.clone(),
+                        ));
                     }
                 }
                 // use of a GENERIC-OWNING function (Phase B): collect the owning
