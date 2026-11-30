@@ -28,7 +28,8 @@ Two generators cover what the drop verifier does NOT model, so the ASan leg is t
 `gen_closure_values` (closures as values — returned, stored in Maybe/lists/tuples, duplicated,
 passed through generic code, read back out, called repeatedly; each cell must have exactly one
 owner) and `gen_heap_array` (arrays of heap elements: copies in and out, frees of replaced and
-dropped elements). Run one alone with `--only closure_values` / `--only heap_array`.
+dropped elements), and `gen_generic_array` (generic `Array a` functions cloned at heap element
+types). Run one alone with `--only closure_values` / `--only heap_array`.
 
 `gen_closure_values` and `gen_sharing` (`--only sharing`) programs are safe by construction (see
 `_safe_by_construction`). `gen_sharing` builds the ownership shapes the axmpv flagship broke: record
@@ -1593,6 +1594,94 @@ def gen_heap_array(rng):
         lines.append(f"  putStrLn (show (lenC {cur}))")
     return HEAP_ARRAY_PRE + helpers + "main :: IO ()\nmain = do\n" + "\n".join(lines) + "\n"
 
+def gen_generic_array(rng):
+    """GENERIC array functions (`Array a`) used at heap element types: each use is cloned at its
+    concrete type (`swapG$arr$String`), and the generic helpers a clone calls are cloned in
+    turn. Shapes: a generic swap / copy-across / fill / read chain, the prelude `sortArray` on
+    an element type with `Ord`, a generic function calling another generic one. Every program
+    prints Ints: interp == native, ASan/LSan-clean."""
+    key, (T, meas, lit) = rng.choice(sorted(_ha_types().items()))
+    if " " in T and not T.startswith("("):
+        T = f"({T})"
+    n = rng.randint(1, 20)
+    helpers = (
+        "swapG :: Array a %1 -> Int -> Int -> Array a\n"
+        "swapG a i j = let x = getArray a i in let y = getArray a j in setArray (setArray a i y) j x\n"
+        "readG :: Array a -> Int -> a\nreadG a i = getArray a i\n"
+        "fillG :: Int -> a -> Array a\nfillG k x = newArray k x\n"
+        "copyG :: Array a -> Array a %1 -> Int -> Int -> Array a\n"
+        "copyG src dst i k = if i >= k then dst else copyG src (setArray dst i (getArray src i)) (i + 1) k\n"
+        "revG :: Array a %1 -> Int -> Int -> Array a\n"
+        "revG a i j = if i >= j then a else revG (swapG a i j) (i + 1) (j - 1)\n"
+        f"sumA :: Array {T} -> Int -> Int -> Int\n"
+        f"sumA a i n = if i >= n then 0 else {meas} (getArray a i) + sumA a (i + 1) n\n"
+        # pins the element type: a `let`-bound array of literals (`[3]`, `(s, 3)`) is otherwise
+        # generalized before its literals default, and each use gets an element type nothing
+        # fixes (AX0914, a separate gap)
+        f"pin :: Array {T} %1 -> Array {T}\npin a = a\n"
+    )
+    init = lit(rng, rng.randint(0, 9))
+    while init == "Nothing":
+        init = lit(rng, rng.randint(0, 9))
+    lines = [f"  let a0 = pin ({rng.choice(['fillG', 'newArray'])} {n} ({init}))"]
+    cur = "a0"
+    sortable = key in ("S", "L")         # (no `Ord Integer` instance)
+    for j in range(rng.randint(1, 6)):
+        nxt = f"a{j + 1}"
+        t = rng.randint(0, 4 if sortable else 3)
+        i, k = rng.randint(0, n - 1), rng.randint(0, n - 1)
+        if t == 0:
+            e = f"setArray {cur} {i} ({lit(rng, rng.randint(0, 99))})"
+        elif t == 1:
+            e = f"swapG {cur} {i} {k}"
+        elif t == 2:
+            e = f"revG {cur} 0 {n - 1}"
+        elif t == 3:
+            e = f"copyG {cur} (pin (fillG {n} ({init}))) 0 {rng.randint(0, n)}"
+        else:
+            e = f"sortArray {cur}"
+        lines.append(f"  let {nxt} = {e}")
+        cur = nxt
+    for _ in range(rng.randint(1, 4)):
+        idx = rng.randint(0, n - 1)
+        e = rng.choice([f"{meas} (readG {cur} {idx}) + {meas} (readG {cur} {idx})",
+                        f"sumA {cur} 0 {n}", f"lenArray {cur}"])
+        lines.append(f"  putStrLn (show ({e}))")
+    return ("-- fuzz:generic-arrays\n" + HEAP_ARRAY_PRE.split("\n", 1)[1] + helpers
+            + "main :: IO ()\nmain = do\n" + "\n".join(lines) + "\n")
+
+def gen_nowrap(rng):
+    """Arithmetic that `refine` proves cannot overflow (`+ - *` → LLVM `nsw`) or divides a
+    dividend >= 0 by a constant > 0 (`div`/`mod` → `udiv`/`urem`): refined functions over a range
+    (often at the edge of Int), with `if` guards adding facts, called at the range's ends and
+    inside it. Interp == native checks the result; `AXION_CHECK_NOWRAP=1` turns each proven fact
+    into a run-time trap to audit the proofs themselves."""
+    big = 9223372036854775807
+    lo, hi = rng.choice([(0, 100), (-50, 50), (0, 1000000), (big - 1000, big - 10),
+                         (-big + 10, -big + 1000), (0, big // 4), (-1000, 0), (1, 3037000499)])
+    def expr(d):
+        r = rng.random()
+        if d == 0 or r < 0.25:
+            return rng.choice(["x", "x", str(rng.randint(-9, 9))])
+        if r < 0.75:
+            op = rng.choice(["+", "-", "*", "+", "-"])
+            c = rng.choice([1, 2, 7, 10, 1000, rng.randint(1, 99)])
+            return f"({expr(d - 1)} {op} {c})"
+        if r < 0.9:
+            op = rng.choice(["mod", "div"])
+            k = rng.choice([2, 3, 10, 1000000, rng.randint(1, 50)])
+            return f"({expr(d - 1)} `{op}` {k})"
+        t = rng.randint(lo, hi)
+        return f"(if x < {t} then {expr(d - 1)} else {expr(d - 1)})"
+    fns, calls = [], []
+    for j in range(rng.randint(1, 3)):
+        pre = rng.choice(["", f"if x >= {rng.randint(lo, hi)} then 0 else "])
+        fns.append(f"f{j} :: {{x:Int | {lo} <= x && x <= {hi}}} -> Int\n"
+                   f"f{j} x = {pre}{expr(rng.randint(1, 4))}\n")
+        for v in sorted({lo, hi, rng.randint(lo, hi), rng.randint(lo, hi)}):
+            calls.append(f"  putStrLn (showInt (f{j} ({v})))")
+    return "-- fuzz:nowrap\n" + "\n".join(fns) + "\nmain :: IO ()\nmain = do\n" + "\n".join(calls) + "\n"
+
 LOCALS_PRE = """-- fuzz:locals
 lenL :: List String -> Int
 lenL xs = case xs of
@@ -2131,11 +2220,15 @@ def gen(rng):
     r = (r - 0.08) / 0.92
     if r < 0.06:
         return gen_closure_values(rng)  # closures as values: owned, copied, stored, returned
-    if r < 0.10:
+    if r < 0.08:
         return gen_heap_array(rng)      # arrays of heap elements: copies in/out, frees
-    if r < 0.15:
+    if r < 0.10:
+        return gen_generic_array(rng)   # generic `Array a` functions cloned at heap types
+    if r < 0.12:
+        return gen_nowrap(rng)          # refine-proven `nsw` / unsigned division (LLVM)
+    if r < 0.17:
         return gen_nested_patterns(rng) # nested patterns → nested cases (match compilation)
-    r = (r - 0.15) / 0.85               # the rest keep their relative weights
+    r = (r - 0.17) / 0.83               # the rest keep their relative weights
     if r < 0.10:
         return gen_arena(rng)           # native-only
     if r < 0.26:

@@ -441,10 +441,20 @@ pub struct Outcome {
     pub dynamic: crate::contracts::Dynamic,
     /// every contract obligation met, proven or not
     pub obligations: Vec<crate::contracts::Obligation>,
+    /// `+ - *` applications proven not to overflow, and `div`/`mod` ones proven to have a
+    /// dividend `>= 0` and a constant divisor `> 0`, by (span, operator): the LLVM backend emits
+    /// them `nsw` / unsigned (`nowrap_ops`)
+    pub nowrap: HashSet<(Span, String)>,
 }
 
 struct Checker<'a> {
     refs: HashMap<String, &'a Refinement>,
+    /// operator applications proven safe for `nsw` / unsigned division each time they were
+    /// read, and those read at least once without that proof (`Outcome::nowrap`)
+    nowrap: HashSet<(Span, String)>,
+    wraps: HashSet<(Span, String)>,
+    /// set by `walk` for the operands of an arithmetic operator it already read as a whole
+    under_arith: bool,
     /// top-level function → its parameter types and result type
     sigs: HashMap<String, (Vec<Type>, Type)>,
     /// display name and lower bound of each atom (a length's upper bound is `LEN_MAX`)
@@ -809,7 +819,7 @@ impl Checker<'_> {
                 Some(Bind::Int(l)) => Some(l.clone()),
                 _ => None,
             },
-            Expr::BinOp(op, a, b, _) if matches!(op.as_str(), "+" | "-" | "*") => {
+            Expr::BinOp(op, a, b, sp) if matches!(op.as_str(), "+" | "-" | "*") => {
                 let ta = self.term(cx, a, side)?;
                 let tb = self.term(cx, b, side)?;
                 let math = match op.as_str() {
@@ -824,14 +834,27 @@ impl Checker<'_> {
                 let mut facts = cx.facts.clone();
                 facts.extend(side.iter().cloned());
                 match math {
-                    Some(m) if self.in_range(&facts, &m) => Some(m),
-                    _ => Some(Lin::atom(self.fresh(&show(e), MIN))),
+                    Some(m) if self.in_range(&facts, &m) => {
+                        self.nowrap.insert((*sp, op.clone()));
+                        Some(m)
+                    }
+                    _ => {
+                        self.wraps.insert((*sp, op.clone()));
+                        Some(Lin::atom(self.fresh(&show(e), MIN)))
+                    }
                 }
             }
-            Expr::BinOp(op, a, b, _) if matches!(op.as_str(), "div" | "mod" | "/" | "rem") => {
+            Expr::BinOp(op, a, b, sp) if matches!(op.as_str(), "div" | "mod" | "/" | "rem") => {
                 let ta = self.term(cx, a, side)?;
                 let tb = self.term(cx, b, side)?;
                 let q = self.fresh(&show(e), MIN);
+                // the Core operator (an Int `/` is `div` there; `rem` is not a primitive)
+                let core_op = match op.as_str() {
+                    "/" | "div" => Some("div"),
+                    "mod" => Some("mod"),
+                    _ => None,
+                };
+                let mut unsigned = false;
                 // `x op k` with `x >= 0` and a constant `k > 0`: floor and truncating division
                 // agree there (every backend), so `k*q <= x <= k*q + k - 1` for the quotient
                 // and `0 <= r <= k - 1` for the remainder
@@ -839,6 +862,7 @@ impl Checker<'_> {
                     let mut facts = cx.facts.clone();
                     facts.extend(side.iter().cloned());
                     if self.prove(&facts, &Formula::Ge(ta.clone())) {
+                        unsigned = true;
                         let ql = Lin::atom(q);
                         if op == "mod" || op == "rem" {
                             side.push(ql.clone());
@@ -854,6 +878,14 @@ impl Checker<'_> {
                                 side.push(hi);
                             }
                         }
+                    }
+                }
+                if let Some(o) = core_op {
+                    let key = (*sp, o.to_string());
+                    if unsigned {
+                        self.nowrap.insert(key);
+                    } else {
+                        self.wraps.insert(key);
                     }
                 }
                 Some(Lin::atom(q))
@@ -1075,6 +1107,7 @@ impl Checker<'_> {
 
     /// Check every refined call and array access in `e`.
     fn walk(&mut self, cx: &Cx, e: &Expr) {
+        let parent_arith = std::mem::replace(&mut self.under_arith, false);
         match e {
             Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) => {}
             Expr::Var(v, sp) => {
@@ -1148,6 +1181,17 @@ impl Checker<'_> {
                 if self.tot.is_some() {
                     self.tot_binop(cx, op, b, *sp);
                 }
+                // the top of an arithmetic expression is read as a value once, which records
+                // what is proven about each of its operators (`nowrap`); its operands are not
+                // read again
+                let arith = self.tot.is_none()
+                    && matches!(op.as_str(), "+" | "-" | "*" | "div" | "mod" | "/");
+                // (with no fact on the path, nothing about a variable can be proven)
+                if arith && !parent_arith && !cx.facts.is_empty() {
+                    let mut side = Vec::new();
+                    let _ = self.term(cx, e, &mut side);
+                }
+                self.under_arith = arith;
                 self.walk(cx, a);
                 let (t, f) = self.cond(cx, a);
                 let cb = match op.as_str() {
@@ -1155,6 +1199,7 @@ impl Checker<'_> {
                     "||" => Self::with_facts(cx, f),
                     _ => cx.clone(),
                 };
+                self.under_arith = arith;
                 self.walk(&cb, b);
             }
             Expr::If(c, t, f, _) => {
@@ -1880,6 +1925,9 @@ pub fn check_full(
         atoms: Vec::new(),
         diags,
         proven: HashSet::new(),
+        nowrap: HashSet::new(),
+        wraps: HashSet::new(),
+        under_arith: false,
         user: module.funcs.iter().map(|f| f.name.clone()).collect(),
         certs: std::cell::RefCell::new(collect.then(Vec::new)),
         tot: None,
@@ -1898,7 +1946,9 @@ pub fn check_full(
         }
     }
     let certs = ck.certs.take().unwrap_or_default();
+    let nowrap = ck.nowrap.difference(&ck.wraps).cloned().collect();
     Outcome {
+        nowrap,
         proven: ck.proven,
         certs,
         dynamic: ck.dynamic,
@@ -2960,6 +3010,9 @@ pub fn total_walk(module: &Module, needed: &HashSet<String>, mut tw: TotWalk) ->
         atoms: Vec::new(),
         diags: &mut scratch,
         proven: HashSet::new(),
+        nowrap: HashSet::new(),
+        wraps: HashSet::new(),
+        under_arith: false,
         user: module.funcs.iter().map(|f| f.name.clone()).collect(),
         certs: std::cell::RefCell::new(TOTAL_CERTS.with(|c| c.borrow().is_some()).then(Vec::new)),
         tot: Some(tw),

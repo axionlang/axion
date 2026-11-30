@@ -101,6 +101,13 @@ struct Infer<'a> {
     /// ownership, so a HEAP element must be rejected there (AX0914). Resolved in
     /// `heap_array_elems`.
     arr_elems: Vec<(Ty, Span)>,
+    /// Each use of a generic binding by name: use span → (name, its instantiated type). An
+    /// AX0914 site reached through a generic function at a concrete element type is clonable
+    /// there (`array_spec_sites`).
+    inst_sites: HashMap<Span, (String, Ty)>,
+    /// The use spans `heap_array_elems` found where a generic function is instantiated at a
+    /// concrete, copyable element type (a clone at that type would compile natively).
+    clonable_array_uses: Vec<Span>,
     /// Each use of a generic binding: (scheme var → the fresh var it was instantiated to, use
     /// span). Traces an element type that is still a type variable at `newArray`/`setArray`
     /// out to the call sites that fix it.
@@ -203,6 +210,9 @@ pub struct Mono {
     /// Spans where a HEAP value is put into an `Array` (directly, or through a generic function
     /// instantiated at a heap type), with the element type shown: rejected natively (AX0914).
     pub heap_array_elems: Vec<(Span, String)>,
+    /// The AX0914 sites a clone removes: a use of the generic function `name` at a span where
+    /// its type is fully concrete (`type`) and its array elements are copyable there.
+    pub array_spec_sites: Vec<(Span, String, Type)>,
     /// Phase 1b: integer-literal spans that resolved to `Integer` (rewritten `fromInt n`).
     pub integer_lits: std::collections::HashSet<Span>,
     /// Phase 1b: integer-literal (EXPRESSION) spans that resolved to a USER numeric type with a
@@ -252,6 +262,21 @@ pub struct SpecPlan {
 pub fn infer(module: &Module, diags: &mut Diagnostics) -> Mono {
     let (mut inf, env) = setup(module, diags);
     for f in &module.funcs {
+        inf.check_body(&env, f);
+    }
+    inf.finish(module)
+}
+
+/// Inference over ONLY the functions in `names` (with every callee among them), against the
+/// whole module's signature environment: the array-element specialization (`lib.rs`) re-infers
+/// what the program reaches, not the whole prelude, in each of its rounds.
+pub fn infer_reachable(
+    module: &Module,
+    names: &std::collections::HashSet<String>,
+    diags: &mut Diagnostics,
+) -> Mono {
+    let (mut inf, env) = setup(module, diags);
+    for f in module.funcs.iter().filter(|f| names.contains(&f.name)) {
         inf.check_body(&env, f);
     }
     inf.finish(module)
@@ -530,6 +555,8 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         con_ret_tys: HashMap::new(),
         array_ret_tys: HashMap::new(),
         arr_elems: Vec::new(),
+        inst_sites: HashMap::new(),
+        clonable_array_uses: Vec::new(),
         inst_uses: Vec::new(),
         body_insts: Vec::new(),
         call_ret_tys: HashMap::new(),
@@ -774,6 +801,7 @@ fn empty_module() -> Module {
         level_ceiling: None,
         refinements: Vec::new(),
         bounds_proven: Vec::new(),
+        nowrap_ops: Vec::new(),
         total: Vec::new(),
         contracts: Vec::new(),
     }
@@ -1042,8 +1070,12 @@ impl Infer<'_> {
             let mut vars = HashSet::new();
             free_vars(&t, &mut vars);
             if !self.is_scalar_elem(&t) && !matches!(t, Ty::Var(_)) {
-                if !(direct && vars.is_empty() && self.copyable_elem(&t, &mut HashSet::new())) {
+                let copyable = vars.is_empty() && self.copyable_elem(&t, &mut HashSet::new());
+                if !(direct && copyable) {
                     out.push((sp, show_ty(&t)));
+                    if !direct && copyable {
+                        self.clonable_array_uses.push(sp);
+                    }
                 }
                 continue;
             }
@@ -1201,6 +1233,23 @@ impl Infer<'_> {
             })
             .collect();
         mono.heap_array_elems = inf.heap_array_elems();
+        let mut sites: Vec<(Span, String, Type)> = Vec::new();
+        for sp in std::mem::take(&mut inf.clonable_array_uses) {
+            let Some((name, ty)) = inf.inst_sites.get(&sp).cloned() else {
+                continue;
+            };
+            let ty = inf.apply(&ty);
+            let mut vars = HashSet::new();
+            free_vars(&ty, &mut vars);
+            if vars.is_empty() {
+                if let Some(t) = ty_to_ast_sig(&ty) {
+                    sites.push((sp, name, t));
+                }
+            }
+        }
+        sites.sort_by_key(|(sp, ..)| *sp);
+        sites.dedup_by_key(|(sp, ..)| *sp);
+        mono.array_spec_sites = sites;
         // `where`-local return types: reify each to its concrete RESULT type (peel the
         // parameter arrows) so the lowering can key a call to a heap-returning local. Only
         // ground result types survive `ty_to_ast` (a polymorphic local returning a bare
@@ -1578,7 +1627,7 @@ fn ty_to_ast_sig(t: &Ty) -> Option<Type> {
 /// The spec-name mangle of a substitution type: `P` → `P`, `Maybe P` →
 /// `Maybe$P`. Matches the destructor-key mangling (`mono_key`, core.rs) so the
 /// names stay readable (`dropList$Maybe$P` ↔ `axion_drop_List$Maybe$P`).
-fn ty_mangle(t: &Type) -> String {
+pub fn ty_mangle(t: &Type) -> String {
     match t {
         Type::Arrow { .. } => "Closure".to_string(),
         Type::Con(n) => n.clone(),
@@ -4148,6 +4197,7 @@ impl<'a> Infer<'a> {
             makecon_tys: HashMap::new(),
             array_tys: HashMap::new(),
             heap_array_elems: Vec::new(),
+            array_spec_sites: Vec::new(),
             integer_lits: std::collections::HashSet::new(),
             user_lits: std::collections::HashMap::new(),
             synth_shows: synth_show_funcs(&show_needs, &decls),
@@ -4376,6 +4426,7 @@ impl<'a> Infer<'a> {
             makecon_tys: HashMap::new(),
             array_tys: HashMap::new(),
             heap_array_elems: Vec::new(),
+            array_spec_sites: Vec::new(),
             integer_lits: std::collections::HashSet::new(),
             user_lits: std::collections::HashMap::new(),
             synth_shows: Vec::new(),
@@ -4784,6 +4835,7 @@ impl<'a> Infer<'a> {
                                 self.where_insts.push((w.clone(), map.clone()));
                             }
                             self.inst_uses.push((map, *span));
+                            self.inst_sites.insert(*span, (n.clone(), ty.clone()));
                         }
                         ty
                     }

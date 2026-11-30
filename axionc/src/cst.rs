@@ -2802,6 +2802,7 @@ fn lower_module(cst: &SyntaxNode) -> Option<crate::ast::Module> {
         level_ceiling: None,
         refinements,
         bounds_proven: Vec::new(),
+        nowrap_ops: Vec::new(),
         total: Vec::new(),
         contracts: Vec::new(),
     };

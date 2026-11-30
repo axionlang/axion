@@ -187,10 +187,11 @@ Pinned by: `user_alias_borrow.axi`, `filter_heap_reject.axi` (now accepted)
 ### R18. A native array of heap values needs a concrete element type
 
 A native `Array` of heap values has value semantics (reads copy) at a concrete element type. A
-generic `Array a` used at a heap type, or an array of values that cannot be copied, is
-**AX0914**; the interpreter runs it.
+generic function over `Array a` (with a signature) used at a heap type is cloned at that type.
+An array of values that cannot be copied, or one whose element type stays generic where it is
+used, is **AX0914**; the interpreter runs it.
 
-Pinned by: `array_heap_elem_reject.axi`
+Pinned by: `array_closure_elem_reject.axi`, `array_heap_elem_generic.axi`
 
 ## 7. What is checked
 

@@ -73,16 +73,21 @@ and copiers; their call-site ownership is fixed (`new`/`get` borrow everything, 
 consumes the array and borrows the element), so the drop verifier checks every user
 function that uses them. Fixture: `array_heap_elems.axi` (3 backends, leak-gated).
 
-A native build still refuses an array operation (`error[AX0914]`) when its element type is not
-a concrete copyable type **at the operation itself**:
+A generic function doing array operations on `Array a` (`fill :: Int -> a -> Array a`, the
+prelude `sortArray`) needs the element's concrete type at each operation. Where such a function
+is used at a concrete heap type, the native build clones it at that type
+(`fill$arr$List$Int`, `sortArray$arr$String`: a concrete signature, the use calls the clone),
+and the generic helpers the clone calls are cloned in turn. Fixtures:
+`array_heap_elem_generic.axi`, `array_generic_heap.axi`.
 
-- the type is only known through a generic function (`fill :: Int -> a -> Array a` called at
-  `List Int`): the error points at the call that fixes the type. Give the function a concrete
-  signature (`Array String` rather than `Array a`);
+A native build still refuses an array operation (`error[AX0914]`) when:
+
 - the element cannot be copied: a closure, an `Array`, a `Buffer` or a handle, or a type
-  holding one.
+  holding one (`array_closure_elem_reject.axi`);
+- the type is only known through a generic function with no signature, or the function is
+  still generic where it is called. Give it a signature.
 
-The interpreter runs any element type. Fixture: `array_heap_elem_reject.axi`.
+The interpreter runs any element type.
 
 ## Imperative block
 
@@ -142,5 +147,5 @@ limitation shared with `Buffer` operations.
 - **No bulk operations.** No `fill`, `copy`, or `iota` — each element must be
   individually set/read.
 - **Heap elements are copied.** Reading or storing a heap element copies it (see above):
-  an array of large values pays a copy per access. Generic code over `Array a` instantiated at
-  a heap type, and arrays of closures/arrays/handles, are refused natively (AX0914).
+  an array of large values pays a copy per access. Generic code over `Array a` used at a heap
+  type is cloned at that type; arrays of closures/arrays/handles are refused natively (AX0914).

@@ -312,6 +312,14 @@ pub fn emit_ir(
         let ret = if *ret_float { "double" } else { "i64" };
         out.push_str(&format!("declare {ret} @{name}({params})\n"));
     }
+    if nowrap_audit() {
+        out.push_str(
+            "declare {i64, i1} @llvm.sadd.with.overflow.i64(i64, i64)\n\
+             declare {i64, i1} @llvm.ssub.with.overflow.i64(i64, i64)\n\
+             declare {i64, i1} @llvm.smul.with.overflow.i64(i64, i64)\n\
+             declare void @llvm.trap()\n",
+        );
+    }
     out.push_str("@.fmt = private unnamed_addr constant [5 x i8] c\"%ld\\0A\\00\"\n");
     if main_bool {
         out.push_str("@.sfmt = private unnamed_addr constant [4 x i8] c\"%s\\0A\\00\"\n");
@@ -341,9 +349,10 @@ pub fn emit_ir(
         .iter()
         .map(|f| (f.name.clone(), f.params.len()))
         .collect();
+    let nowrap: HashSet<(Span, String)> = module.nowrap_ops.iter().cloned().collect();
     for f in &fns {
         out.push_str(&emit_fn(
-            f, &records, &strings, &drop_keys, &fn_arity, &sigs,
+            f, &records, &strings, &drop_keys, &fn_arity, &sigs, &nowrap,
         )?);
         out.push('\n');
     }
@@ -676,8 +685,11 @@ fn emit_fn(
     drop_keys: &HashSet<String>,
     fn_arity: &HashMap<String, usize>,
     sigs: &crate::simd::Sigs,
+    nowrap: &HashSet<(Span, String)>,
 ) -> Result<String, String> {
     let mut e = Emit {
+        nowrap,
+        span: (0, 0),
         out: String::new(),
         ssa: 0,
         blk: 0,
@@ -738,6 +750,14 @@ fn emit_fn(
     Ok(format!("{header}{}  ret {ret}\n}}\n", e.out))
 }
 
+/// `AXION_CHECK_NOWRAP=1`: the operations `refine` proved safe for `nsw` / unsigned division are
+/// emitted with a run-time check of that fact instead (a trap when it fails), to audit the proofs
+/// over a corpus or a fuzz run.
+fn nowrap_audit() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("AXION_CHECK_NOWRAP").is_some())
+}
+
 /// State of emitting a function.
 struct Emit<'a> {
     out: String,
@@ -753,6 +773,11 @@ struct Emit<'a> {
     sigs: &'a crate::simd::Sigs,
     /// the SSA values that are vectors, with their type (every other value is an `i64`)
     vt: HashMap<String, crate::simd::VTy>,
+    /// the operator applications `refine` proved safe for `nsw` / unsigned division, by
+    /// (span, operator) (`ast::Module::nowrap_ops`)
+    nowrap: &'a HashSet<(Span, String)>,
+    /// the span of the `let`/`ret` being emitted
+    span: Span,
 }
 
 impl Emit<'_> {
@@ -931,6 +956,38 @@ impl Emit<'_> {
         self.out.push_str(l);
         self.out.push_str(":\n");
         self.cur_block = l.to_string();
+    }
+
+    /// `AXION_CHECK_NOWRAP` audit of one proven operation: `+ - *` must not overflow, a
+    /// `div`/`mod` must have a dividend `>= 0` and a divisor `> 0`; a trap otherwise.
+    fn audit_nowrap(&mut self, o: &str, x: &str, y: &str) {
+        let bad = self.val();
+        match o {
+            "+" | "-" | "*" => {
+                let f = match o {
+                    "+" => "sadd",
+                    "-" => "ssub",
+                    _ => "smul",
+                };
+                let p = self.val();
+                self.ins(&format!(
+                    "{p} = call {{i64, i1}} @llvm.{f}.with.overflow.i64(i64 {x}, i64 {y})"
+                ));
+                self.ins(&format!("{bad} = extractvalue {{i64, i1}} {p}, 1"));
+            }
+            _ => {
+                let (a, b) = (self.val(), self.val());
+                self.ins(&format!("{a} = icmp slt i64 {x}, 0"));
+                self.ins(&format!("{b} = icmp sle i64 {y}, 0"));
+                self.ins(&format!("{bad} = or i1 {a}, {b}"));
+            }
+        }
+        let (trap, ok) = (self.label("nowrapfail"), self.label("nowrapok"));
+        self.ins(&format!("br i1 {bad}, label %{trap}, label %{ok}"));
+        self.block(&trap);
+        self.ins("call void @llvm.trap()");
+        self.ins("unreachable");
+        self.block(&ok);
     }
 
     /// `load i64` from `base + off` (base is an i64-pointer).
@@ -1165,7 +1222,8 @@ impl Emit<'_> {
 
     fn term(&mut self, t: &Term) -> Result<String, String> {
         match t {
-            Term::Let(x, rhs, _, body) => {
+            Term::Let(x, rhs, sp, body) => {
+                self.span = *sp;
                 let v = self.rhs(rhs)?;
                 self.scope.insert(x.clone(), v);
                 self.term(body)
@@ -1215,7 +1273,10 @@ impl Emit<'_> {
                 }
                 self.term(body)
             }
-            Term::Ret(rhs, _) => self.rhs(rhs),
+            Term::Ret(rhs, sp) => {
+                self.span = *sp;
+                self.rhs(rhs)
+            }
         }
     }
 
@@ -1377,13 +1438,33 @@ impl Emit<'_> {
                 // `mod` is the remainder of the truncated `div` (the sign of the dividend; `urem` for
                 // a positive constant divisor was wrong for a negative dividend). LLVM
                 // strength-reduces a constant `srem` itself.
+                // proven by `refine`: no overflow (`nsw`), or a dividend >= 0 over a constant
+                // divisor > 0, where the truncating and unsigned division agree
+                let proven =
+                    self.span.1 > self.span.0 && self.nowrap.contains(&(self.span, o.clone()));
+                // audit mode (`AXION_CHECK_NOWRAP=1`): each proven fact is checked at run time
+                // instead (trap when it does not hold), and the plain operation is emitted
+                if proven && nowrap_audit() {
+                    self.audit_nowrap(o, &x, &y);
+                    if o == "div" || o == "mod" {
+                        return Ok(self.int_div(o == "div", &x, &y));
+                    }
+                }
+                let proven = proven && !nowrap_audit();
                 if o == "div" || o == "mod" {
+                    if proven {
+                        let r = self.val();
+                        let ins = if o == "div" { "udiv" } else { "urem" };
+                        self.ins(&format!("{r} = {ins} i64 {x}, {y}"));
+                        return Ok(r);
+                    }
                     return Ok(self.int_div(o == "div", &x, &y));
                 }
+                let nsw = if proven { " nsw" } else { "" };
                 let (expr, is_cmp) = match o.as_str() {
-                    "+" => (format!("add i64 {x}, {y}"), false),
-                    "-" => (format!("sub i64 {x}, {y}"), false),
-                    "*" => (format!("mul i64 {x}, {y}"), false),
+                    "+" => (format!("add{nsw} i64 {x}, {y}"), false),
+                    "-" => (format!("sub{nsw} i64 {x}, {y}"), false),
+                    "*" => (format!("mul{nsw} i64 {x}, {y}"), false),
                     "band" | ".&." => (format!("and i64 {x}, {y}"), false),
                     ".|." => (format!("or i64 {x}, {y}"), false),
                     "xor" => (format!("xor i64 {x}, {y}"), false),

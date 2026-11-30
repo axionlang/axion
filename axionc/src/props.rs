@@ -182,6 +182,7 @@ fn wrap(ty: GTy, e: Expr) -> Module {
         level_ceiling: None,
         refinements: Vec::new(),
         bounds_proven: Vec::new(),
+        nowrap_ops: Vec::new(),
         total: Vec::new(),
         contracts: Vec::new(),
     }

@@ -2110,24 +2110,66 @@ fn socket_ops_borrow_their_string_arguments() {
 }
 
 #[test]
-fn array_of_heap_elements_is_rejected_natively() {
-    // An Array of heap values double-freed natively (each slot holds the same pointer, and each
-    // consuming read freed it) while the drop verifier saw nothing: array elements are raw words.
-    // Both native backends now refuse with AX0914, also through a generic wrapper; the
-    // interpreter still runs it.
-    let fx = fixture("array_heap_elem_reject.axi");
+fn generic_array_functions_at_heap_types_run_natively() {
+    // A generic function doing array operations (`fill :: Int -> a -> Array a`, `sortArray`) used
+    // at a heap element type is cloned at that type, so its array operations copy elements in
+    // and out (it used to be AX0914). The clone's own generic helpers are cloned too.
+    agree_across_backends("array_heap_elem_generic.axi", "4\n");
+    agree_across_backends(
+        "array_generic_heap.axi",
+        "apple fig pear\nx\nb:2\na:9 b:1 c:0\n40\n",
+    );
+}
+
+#[test]
+fn refine_proven_arithmetic_is_nsw_and_unsigned_in_llvm() {
+    // `refine` proves `x + 7` cannot overflow and `(x + 7) mod 1000000` has a dividend >= 0: the
+    // LLVM backend emits `add nsw` and `urem`. Unproven arithmetic (`wrapsTop`, `(0 - 7) mod 3`)
+    // stays plain, and every backend prints the same results, also with each proven fact
+    // checked at run time (`AXION_CHECK_NOWRAP=1`, a trap if one fails).
+    let expected = "7003\n20\n63\n807\n-9223372036854775802\n-1\n";
+    agree_across_backends("nowrap_proven.axi", expected);
+    let fx = fixture("nowrap_proven.axi");
+    let ir = axionc().args(["--emit", "llvm", &fx]).output().unwrap();
+    let ir = String::from_utf8_lossy(&ir.stdout);
+    assert!(ir.contains("add nsw i64 %arg0, 7"), "{ir}");
+    assert!(ir.contains("urem i64"), "{ir}");
+    assert!(ir.contains("udiv i64 %arg0, 2"), "{ir}");
+    assert_eq!(
+        ir.matches(" nsw ").count() + ir.matches("= urem ").count() + ir.matches("= udiv ").count(),
+        6,
+        "{ir}"
+    );
+    let out = axionc()
+        .env("AXION_CHECK_NOWRAP", "1")
+        .args(["--release", &fx])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
+}
+
+#[test]
+fn array_of_closures_is_rejected_natively() {
+    // A closure cannot be copied in and out of a native array: AX0914 on both native backends,
+    // also through a generic function; the interpreter runs it.
+    let fx = fixture("array_closure_elem_reject.axi");
     for flags in [vec!["--release"], vec!["--backend", "cranelift"]] {
         let out = axionc().args(&flags).arg(&fx).output().unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{flags:?} must reject: {err}");
         assert!(
-            err.contains("AX0914") && err.contains("List Int"),
+            err.contains("AX0914") && err.contains("Int -> Int"),
             "{flags:?}: {err}"
         );
     }
     let out = axionc().arg(&fx).output().unwrap();
     assert!(out.status.success());
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "4\n");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "42\n");
 }
 
 #[test]

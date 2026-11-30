@@ -133,6 +133,8 @@ NATIVE=(
   axionc/tests/fixtures/class_spec_parametric.axi
   axionc/tests/fixtures/ord_containers.axi
   axionc/tests/fixtures/nub_heap.axi
+  axionc/tests/fixtures/array_generic_heap.axi
+  axionc/tests/fixtures/array_heap_elem_generic.axi
   axionc/tests/fixtures/sort_array.axi
   axionc/tests/fixtures/cmp_parametric.axi
   axionc/tests/fixtures/rich_strings.axi

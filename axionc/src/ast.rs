@@ -554,6 +554,10 @@ pub struct Module {
     /// Spans of the `getArray`/`setArray` applications `refine::check` proved in bounds; the
     /// native lowering emits them without their bounds check (`refine::apply_proven`).
     pub bounds_proven: Vec<Span>,
+    /// The `+ - *` applications `refine::check` proved not to overflow, and the `div`/`mod` ones
+    /// it proved to have a dividend `>= 0` and a constant divisor `> 0`, by (span, Core
+    /// operator): the LLVM backend emits them `nsw` and unsigned (`udiv`/`urem`).
+    pub nowrap_ops: Vec<(Span, String)>,
     /// Functions declared total by `{-# TOTAL f g #-}` (`total.rs`), with the pragma's span.
     pub total: Vec<(String, Span)>,
     /// `{-# CONTRACT f requires … ensures … #-}` pragmas (`contracts.rs`).

@@ -74,6 +74,24 @@ wraps k = if k >= 0 then next (k + 1) else 0     -- AX0600: k + 1 wraps when k i
 is refused, while `i + 1` with `i < lenArray a` is fine: array lengths are below 2^61 (an array
 whose size does not fit memory is never created).
 
+What is proven about overflow is also used by the LLVM backend (`--release`). An `Int` `+`, `-`
+or `*` proven not to overflow is emitted `nsw`, and a `div`/`mod` whose dividend is proven `>= 0`
+over a constant divisor `> 0` is emitted as the unsigned `udiv`/`urem` (the truncating and the
+unsigned division agree there). This lets LLVM reason about ranges the way it does for C, where
+signed overflow is undefined: with
+
+```haskell
+step :: {x:Int | 0 <= x && x < 1000000} -> {r:Int | 0 <= r && r < 1000000}
+step x = (x + 7) `mod` 1000000
+```
+
+the `dispatch` benchmark kernel runs as fast as C (462 ms vs 473; 560 ms unrefined). Any user
+function counts, refined or not: a guard is a fact (`if n > 0 then … n - 1 …`). An operation is
+marked only when it was proven every time the checker read it. Cranelift ignores the marks. To
+audit the proofs, `AXION_CHECK_NOWRAP=1` emits each marked operation with a run-time check of its
+fact instead (a trap when it fails); `scripts/fuzz.py --only nowrap` generates such arithmetic at
+the edges of `Int`. Fixture: `nowrap_proven.axi`.
+
 ## What is guaranteed
 
 Refinements are checked on every backend (the interpreter too) and are erased afterwards; a

@@ -1001,9 +1001,9 @@ pub fn run_cli() -> ExitCode {
                      and out when it is read, and frees the ones it replaces or drops. That \
                      needs the element's concrete type at the `newArray`/`getArray`/`setArray` \
                      itself, and a type that can be copied: scalars, String, Integer, tuples and \
-                     `data` types made of those. Give the function doing the array operation a \
-                     concrete signature (`Array String` rather than `Array a`), or keep \
-                     closures/arrays/handles in a List. The interpreter (`axionc <file>`) runs \
+                     `data` types made of those. A generic function WITH a signature is cloned at \
+                     each such type it is used at; give the function doing the array operation \
+                     a signature, or keep closures/arrays/handles in a List. The interpreter (`axionc <file>`) runs \
                      this program as is.",
                 );
                 eprint!("{}", d.render(&path, &src, &lines));
@@ -1696,6 +1696,7 @@ pub fn analyze_module(
             user_fns.remove(&f.name);
         }
     }
+    specialize_array_elems(&mut module, &user_fns);
     let mut analysis = check::check_with(&module, diags, &caller_view);
     analysis.consume_native_exempt = consume_exempt;
     // Inference returns the monomorphic method resolutions (use span →
@@ -1725,6 +1726,155 @@ pub fn analyze_module(
     // no longer perturbs every fixture.
     dce_functions(&mut module, &user_fns);
     (module, analysis)
+}
+
+/// Array-element specialization. A native array copies an element in and out at the element's
+/// concrete type, so a generic function doing array operations on `Array a` cannot be compiled
+/// once for every `a`: at a heap element type it is AX0914. Where such a function is used at a
+/// concrete, copyable element type (`sortArray` on `Array String`), it is cloned at that type
+/// instead (`sortArray$arr$String`, a concrete signature, its own span band) and the use calls
+/// the clone. Inference is re-run until no such use is left, so the generic helpers a clone
+/// calls (`sortArrSwap`) are cloned in the next round. Only runs when a function reachable from
+/// the program has an `Array` of a type variable in its signature; its inference diagnostics
+/// are discarded (the main inference reports on the final module).
+fn specialize_array_elems(module: &mut ast::Module, roots: &std::collections::HashSet<String>) {
+    use std::collections::{HashMap, HashSet};
+    if std::env::var_os("AXION_NO_SPECIALIZE").is_some() || !reaches_generic_array(module, roots) {
+        return;
+    }
+    let mut band = module
+        .funcs
+        .iter()
+        .map(|f| f.span.0 / diag::CLONE_SPAN_STRIDE)
+        .filter(|b| *b < diag::STRUCT_SPAN_BAND)
+        .max()
+        .unwrap_or(0);
+    let mut made: HashSet<String> = HashSet::new();
+    for _ in 0..16 {
+        let mut scratch = Diagnostics::new();
+        let reach = reachable_funcs(module, roots);
+        let mono = infer::infer_reachable(module, &reach, &mut scratch);
+        let mut renames: HashMap<ast::Span, (String, String)> = HashMap::new();
+        let mut new_funcs = Vec::new();
+        for (sp, name, ty) in mono.array_spec_sites {
+            let Some(src) = module.funcs.iter().find(|f| f.name == name) else {
+                continue;
+            };
+            let Some(sig) = &src.sig else {
+                continue;
+            };
+            let mut subs: HashMap<String, ast::Type> = HashMap::new();
+            if !match_type(sig, &ty, &mut subs) || subs.is_empty() {
+                continue;
+            }
+            let mut vars: Vec<&String> = subs.keys().collect();
+            vars.sort();
+            let key: Vec<String> = vars.iter().map(|v| infer::ty_mangle(&subs[*v])).collect();
+            let clone_name = format!("{name}$arr${}", key.join("$"));
+            if made.insert(clone_name.clone()) {
+                band += 1;
+                let mut c = src.clone();
+                c.name = clone_name.clone();
+                c.sig = Some(subst_type(sig, &subs));
+                c.constraints.retain(|(_, v)| !subs.contains_key(v));
+                offset_func_spans(&mut c, band * diag::CLONE_SPAN_STRIDE);
+                new_funcs.push(c);
+            }
+            renames.insert(sp, (name, clone_name));
+        }
+        if renames.is_empty() {
+            return;
+        }
+        module.funcs.extend(new_funcs);
+        for f in &mut module.funcs {
+            rename_uses_in_func(f, &renames, &HashSet::new());
+        }
+    }
+}
+
+/// Whether a function reachable from `roots` has an `Array` of a type variable in its signature.
+fn reaches_generic_array(module: &ast::Module, roots: &std::collections::HashSet<String>) -> bool {
+    fn generic_array(t: &ast::Type) -> bool {
+        match t {
+            ast::Type::App(f, a) => {
+                (matches!(f.as_ref(), ast::Type::Con(n) if n == "Array")
+                    && matches!(a.as_ref(), ast::Type::Var(_)))
+                    || generic_array(f)
+                    || generic_array(a)
+            }
+            ast::Type::Arrow { from, to, .. } => generic_array(from) || generic_array(to),
+            ast::Type::Tuple(ts) => ts.iter().any(generic_array),
+            _ => false,
+        }
+    }
+    let reach = reachable_funcs(module, roots);
+    module
+        .funcs
+        .iter()
+        .any(|f| reach.contains(&f.name) && f.sig.as_ref().is_some_and(generic_array))
+}
+
+/// The functions reachable from `roots` (by name, through every body's references).
+fn reachable_funcs(
+    module: &ast::Module,
+    roots: &std::collections::HashSet<String>,
+) -> std::collections::HashSet<String> {
+    let by_name: std::collections::HashMap<&str, &ast::Func> =
+        module.funcs.iter().map(|f| (f.name.as_str(), f)).collect();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut queue: Vec<String> = roots.iter().cloned().collect();
+    while let Some(n) = queue.pop() {
+        let Some(f) = by_name.get(n.as_str()) else {
+            continue;
+        };
+        if !seen.insert(n) {
+            continue;
+        }
+        let mut refs = std::collections::HashSet::new();
+        collect_func_refs(f, &mut refs);
+        queue.extend(refs);
+    }
+    seen
+}
+
+/// Renames the uses at the given spans (`span → (name, new name)`) that still refer to the
+/// top-level function `name` (not to a local of that name).
+fn rename_uses_in_func(
+    f: &mut ast::Func,
+    renames: &std::collections::HashMap<ast::Span, (String, String)>,
+    bound: &std::collections::HashSet<String>,
+) {
+    fn go(
+        e: &mut ast::Expr,
+        renames: &std::collections::HashMap<ast::Span, (String, String)>,
+        bound: &std::collections::HashSet<String>,
+    ) {
+        if let ast::Expr::Var(n, sp) = e {
+            if let Some((old, new)) = renames.get(sp) {
+                if n == old && !bound.contains(n) {
+                    *n = new.clone();
+                }
+            }
+        }
+        for_each_subexpr_scoped_mut(e, bound, &mut |sub, b| go(sub, renames, b));
+    }
+    for c in &mut f.clauses {
+        let mut b = bound.clone();
+        c.pats.iter().for_each(|p| pat_bound(p, &mut b));
+        b.extend(c.wher.iter().map(|w| w.name.clone()));
+        match &mut c.body {
+            ast::Body::Plain(e) => go(e, renames, &b),
+            ast::Body::Guarded(gs) => {
+                for (g, r) in gs {
+                    go(g, renames, &b);
+                    go(r, renames, &b);
+                }
+            }
+        }
+        for w in &mut c.wher {
+            rename_uses_in_func(w, renames, &b);
+        }
+    }
 }
 
 /// Removes functions unreachable from the user's own top-level functions
@@ -1900,6 +2050,9 @@ pub fn prepare_for_check_with(
     let mut proven: Vec<ast::Span> = refined.proven.into_iter().collect();
     proven.sort_unstable();
     module.bounds_proven = proven;
+    let mut nowrap: Vec<(ast::Span, String)> = refined.nowrap.into_iter().collect();
+    nowrap.sort_unstable();
+    module.nowrap_ops = nowrap;
     inject_prelude(&mut module);
     // `foreign struct` → generated constructor + selector functions, and `S { f = e }` record
     // construction → a positional call. Runs after the prelude (so `newBuffer`/`peek`/`poke` are
@@ -6874,8 +7027,8 @@ sortByMergeR leq y yt xs = case xs of
 -- `sortArray`: sorts an `Array` in place, ascending. An introsort, like C++ `std::sort`:
 -- quicksort around a median of three, insertion sort below 17 elements, and heapsort once
 -- the recursion gets 2·log2 n deep, so the worst case stays n log n. Not stable (equal
--- elements may swap; `sort` on a List is stable). Native over scalar elements (Int, Float,
--- Bool, …); an array of a heap type is AX0914 natively, as for any generic array function.
+-- elements may swap; `sort` on a List is stable). At a heap element type (String, a record)
+-- it runs natively as a clone at that type, like any generic array function.
 -- Prelude helpers call no shadowable name (no `not`, no `length`).
 sortArray :: Ord a => Array a %1 -> Array a
 sortArray a = let n = lenArray a in sortArrIntro a 0 n (sortArrDepth n 0)
@@ -8416,11 +8569,13 @@ pub fn explain_text(code: &str) -> Option<&'static str> {
              fields) owns its elements: `newArray` and `setArray` store copies,\n\
              `getArray` returns a copy, `setArray` frees the element it replaces, and\n\
              dropping the array frees every element. That needs the element's concrete\n\
-             type at the operation itself. It is refused when the type is only known\n\
-             through a generic function (`fill :: Int -> a -> Array a` called at a heap\n\
-             type: the error points at that call), or when the element cannot be copied\n\
-             (a closure, an Array, a Buffer or a handle, or a type holding one). Give the\n\
-             function a concrete signature, or keep such values in a List. Scalar\n\
+             type at the operation itself. A generic function with a signature\n\
+             (`fill :: Int -> a -> Array a`) is cloned at each heap type it is used at, so\n\
+             that works. It is refused when the element cannot be copied (a closure, an\n\
+             Array, a Buffer or a handle, or a type holding one), or when the type is only\n\
+             known through a generic function WITHOUT a signature, or one still generic\n\
+             where it is called. Keep such values in a List, or give the function a\n\
+             signature. Scalar\n\
              elements (Int, Float, Bool, Char, field-less `data`) are stored as is. The\n\
              interpreter runs the program unchanged."
         }
