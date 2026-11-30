@@ -1502,6 +1502,30 @@ fn scan_level_pragma(src: &str, diags: &mut Diagnostics) -> Option<u8> {
     }
 }
 
+/// `AXION_TIMINGS=1`: prints, on stderr, the time each front-end phase took (the time since the
+/// previous mark on this thread). A profile without a profiler; off, it costs one cached check.
+pub fn phase_mark(label: &str) {
+    use std::cell::Cell;
+    use std::time::Instant;
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    thread_local! {
+        static LAST: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+    if !*ON.get_or_init(|| std::env::var_os("AXION_TIMINGS").is_some()) {
+        return;
+    }
+    let now = Instant::now();
+    LAST.with(|last| {
+        if let Some(prev) = last.get() {
+            eprintln!(
+                "[timing] {:>8.1} ms  {label}",
+                (now - prev).as_secs_f64() * 1000.0
+            );
+        }
+        last.set(Some(now));
+    });
+}
+
 /// All whole-module front-end diagnostics for a source. The reference the salsa
 /// engine's incremental decomposition (`crate::db`) is differential-tested against.
 pub fn compile_diagnostics(src: &str, path: &str) -> Vec<Diagnostic> {
@@ -1522,7 +1546,10 @@ pub fn compile_front(
     // Two stages, split so the salsa engine can memoize them independently
     // (`crate::db`): `parse_source` depends only on THIS file's text; the
     // downstream `analyze_module` also depends on the prelude and imports.
-    match parse_source(src, diags) {
+    phase_mark("start");
+    let parsed = parse_source(src, diags);
+    phase_mark("parse");
+    match parsed {
         Some(module) => {
             let (module, analysis) = analyze_module(module, path, diags);
             (Some(module), analysis)
@@ -1671,6 +1698,7 @@ pub fn analyze_module(
         module.funcs.iter().map(|f| f.name.clone()).collect();
     let own_fns = user_fns.clone();
     let (mut module, consume_exempt, caller_view) = prepare_for_check(module, path, diags);
+    phase_mark("prepare (end)");
     // A user higher-order function that specialization cloned (`keepWith` → `keepWith$$gt2`) is
     // no longer a root by itself: its clones replace it at every call site whose closure was
     // known. It stays only if something still references it (a call with an unknown closure,
@@ -1697,18 +1725,23 @@ pub fn analyze_module(
         }
     }
     sign_unsigned_user_fns(&mut module, &own_fns);
+    phase_mark("sign unsigned functions");
     specialize_array_elems(&mut module, &user_fns);
+    phase_mark("array-element specialization");
     let mut analysis = check::check_with(&module, diags, &caller_view);
+    phase_mark("linearity check");
     analysis.consume_native_exempt = consume_exempt;
     // Inference returns the monomorphic method resolutions (use span →
     // concrete instance implementation). We rewrite them as direct
     // calls (`eq 3 3` → `eq$Int 3 3`): monomorphization — the use
     // stops being a method (dynamic dispatch) and now compiles natively.
     let mono = infer::infer(&module, diags);
+    phase_mark("type inference");
     resolve_methods(&mut module, &mono.resolutions);
     strbuild::warn_quadratic_appends(&module, &own_fns, diags);
     rewrite_int_lits(&mut module, &mono.integer_lits, &mono.user_lits);
     materialize_specs(&mut module, &mono.specs);
+    phase_mark("method resolution + specs");
     // Monomorphic `show`/`showArg` synthesized for tuples and multi-param derived
     // data (no usable nominal instance to specialize). Injected after
     // inference/specialization; `insert_drops` (core lowering) reclaims the cell +
@@ -1726,6 +1759,7 @@ pub fn analyze_module(
     // Δ-view — to what a program actually uses, so adding an unused prelude function
     // no longer perturbs every fixture.
     dce_functions(&mut module, &user_fns);
+    phase_mark(&format!("dce ({} functions left)", module.funcs.len()));
     (module, analysis)
 }
 
@@ -2066,6 +2100,7 @@ pub fn prepare_for_check_with(
     specialize: bool,
 ) -> PreparedModule {
     resolve_imports_with(&mut module, path, diags, resolve);
+    phase_mark("imports");
     // integer refinements (`refine.rs`): every refined call proven, over the program and its
     // imports (a call to an imported refined function too), before the prelude is added. The
     // editor engine (`db::processed_module`) reports them through this same path.
@@ -2080,7 +2115,12 @@ pub fn prepare_for_check_with(
     let mut nowrap: Vec<(ast::Span, String)> = refined.nowrap.into_iter().collect();
     nowrap.sort_unstable();
     module.nowrap_ops = nowrap;
+    phase_mark("refinements + contracts");
     inject_prelude(&mut module);
+    phase_mark(&format!(
+        "inject prelude ({} functions)",
+        module.funcs.len()
+    ));
     // `foreign struct` → generated constructor + selector functions, and `S { f = e }` record
     // construction → a positional call. Runs after the prelude (so `newBuffer`/`peek`/`poke` are
     // present) and before everything that walks bodies.
@@ -2088,6 +2128,7 @@ pub fn prepare_for_check_with(
     expand_foreign_enums(&mut module);
     derive_instances(&mut module, diags);
     lower_classes(&mut module);
+    phase_mark("foreign structs, deriving, classes");
     // Rewrite infix uses of USER-DEFINED operators (`a <= b`, `x <+> y`, backtick calls)
     // into ordinary application, so a polymorphic operator's body is instantiated and
     // monomorphized exactly like a normal call. Runs after the prelude/classes are merged
@@ -2101,6 +2142,7 @@ pub fn prepare_for_check_with(
     // prelude functions take theirs (they are generic, so their result could not be copied
     // where it is stored), and `x` could not be used again.
     inline_tuple_accessors(&mut module);
+    phase_mark("operator/string/tuple desugaring");
     // A reused argument of a prelude function that takes ownership (`reverse xs`, then `xs`
     // again) is given a copy (`copyreuse`): before consume inference, so the enclosing function
     // only reads that variable.
@@ -2112,11 +2154,13 @@ pub fn prepare_for_check_with(
     // Local functions in `let` → `where`-locals taking their captured variables, so the native
     // backends compile them (see `letlift`).
     letlift::lift_let_functions(&mut module);
+    phase_mark("copyreuse + let lifting");
     // Totality (`{-# TOTAL f #-}`, `total.rs`): here, where the batch and the editor pipelines
     // share the module (before higher-order specialization, which only the batch one does).
     total::check(&module, diags);
     // Parallel loops (`parFor`, `par.rs`): a kernel must have no effects.
     par::check(&module, diags);
+    phase_mark("totality + parFor checks");
     // Infer `%1` (consumed) ownership for a signature param whose extracted heap
     // element escapes via the result (`head`/`append`/`reverse`) or whose whole heap value
     // is embedded into the result (`pairUp`, Rule A′). Runs BEFORE the linear checker and
@@ -2133,6 +2177,7 @@ pub fn prepare_for_check_with(
     let mut consume_exempt = infer_consumed_ownership(&mut module);
     // a parameter owned anyway keeps no copy of its last use (`copyreuse`)
     copyreuse::unwrap_owned_param_copies(&mut module, &param_copies);
+    phase_mark("consume inference");
     // Higher-order specialization: clone each HOF per its statically-known top-level-function
     // closure argument (`foldr addI` → `foldr$$addI`), so the dynamic `callclo` becomes a
     // direct call and the existing per-callee ownership analysis computes the correct
@@ -2144,7 +2189,9 @@ pub fn prepare_for_check_with(
     if specialize {
         wrap_builtin_closure_args(&mut module);
         caller_view = specialize_hofs(&mut module, &written_mults);
+        phase_mark("higher-order specialization");
         consume_exempt.extend(infer_consumed_ownership(&mut module));
+        phase_mark("consume inference (clones)");
         // A caller of a clone counts a `%1` wherever the generic HOF had one OR the clone's own
         // re-inference added one: never laxer than the engine's view of the generic call.
         for f in &module.funcs {

@@ -33,7 +33,69 @@ struct Scheme {
     ty: Ty,
 }
 
-type Env = HashMap<String, Scheme>;
+/// The typing environment: name → type scheme. The globals (built-ins, constructors, every
+/// top-level function) are built once by `setup` and then shared by every scope (`freeze`); a
+/// scope only copies its own locals. It used to be one map copied whole at every clause, `where`
+/// and `let`, hundreds of global entries each time, which was most of what inference cost.
+#[derive(Clone, Default)]
+struct Env {
+    globals: std::rc::Rc<HashMap<String, Scheme>>,
+    /// the global schemes with free type variables (top-level functions without a signature,
+    /// typed by their uses): `generalize` must not quantify over those variables
+    open_globals: std::rc::Rc<[(String, Scheme)]>,
+    locals: HashMap<String, Scheme>,
+}
+
+impl Env {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    /// A local shadows a global of the same name.
+    fn get(&self, name: &str) -> Option<&Scheme> {
+        self.locals.get(name).or_else(|| self.globals.get(name))
+    }
+
+    fn insert(&mut self, name: String, scheme: Scheme) {
+        self.locals.insert(name, scheme);
+    }
+
+    /// Every binding made so far becomes a shared global (`setup`, once the environment holds
+    /// the built-ins, the constructors and the top-level functions).
+    fn freeze(self) -> Self {
+        let mut globals = (*self.globals).clone();
+        globals.extend(self.locals);
+        let mut open: Vec<(String, Scheme)> = globals
+            .iter()
+            .filter(|(_, s)| {
+                let mut fv = HashSet::new();
+                free_vars(&s.ty, &mut fv);
+                s.vars.iter().for_each(|q| {
+                    fv.remove(q);
+                });
+                !fv.is_empty()
+            })
+            .map(|(n, s)| (n.clone(), s.clone()))
+            .collect();
+        open.sort_by(|a, b| a.0.cmp(&b.0));
+        Self {
+            globals: std::rc::Rc::new(globals),
+            open_globals: open.into(),
+            locals: HashMap::new(),
+        }
+    }
+
+    /// The schemes that can hold free type variables: the locals, and the open globals that no
+    /// local shadows (the others are closed, so they cannot hold one).
+    fn open_schemes(&self) -> impl Iterator<Item = &Scheme> {
+        self.locals.values().chain(
+            self.open_globals
+                .iter()
+                .filter(|(n, _)| !self.locals.contains_key(n))
+                .map(|(_, s)| s),
+        )
+    }
+}
 /// The arms an or-pattern expanded to: their shared body span and the names they bind.
 type OrArmKey = (Span, Vec<String>);
 
@@ -261,10 +323,14 @@ pub struct SpecPlan {
 /// inference for a SUBSET of functions (`crate::db`).
 pub fn infer(module: &Module, diags: &mut Diagnostics) -> Mono {
     let (mut inf, env) = setup(module, diags);
+    crate::phase_mark("  inference: setup");
     for f in &module.funcs {
         inf.check_body(&env, f);
     }
-    inf.finish(module)
+    crate::phase_mark("  inference: bodies");
+    let m = inf.finish(module);
+    crate::phase_mark("  inference: finish");
+    m
 }
 
 /// Inference over ONLY the functions in `names` (with every callee among them), against the
@@ -784,7 +850,7 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
     }
 
     let _ = placeholders; // built above for the (now-removed) vestigial use
-    (inf, env)
+    (inf, env.freeze())
 }
 
 fn empty_module() -> Module {
@@ -814,7 +880,7 @@ pub fn builtin_names() -> Vec<String> {
     let mut diags = Diagnostics::default();
     let module = empty_module();
     let (mut inf, _) = setup(&module, &mut diags);
-    let mut v: Vec<String> = inf.base_env().into_keys().collect();
+    let mut v: Vec<String> = inf.base_env().locals.into_keys().collect();
     v.sort();
     v
 }
@@ -841,6 +907,7 @@ pub fn builtin_sigs() -> HashMap<String, Type> {
     let module = empty_module();
     let (mut inf, _) = setup(&module, &mut diags);
     inf.base_env()
+        .locals
         .into_iter()
         .filter_map(|(n, sch)| Some((n, conv(&sch.ty)?)))
         .collect()
@@ -852,6 +919,7 @@ pub fn builtin_arities() -> HashMap<String, usize> {
     let module = empty_module();
     let (mut inf, _) = setup(&module, &mut diags);
     inf.base_env()
+        .locals
         .into_iter()
         .map(|(name, sch)| {
             let mut n = 0;
@@ -872,7 +940,7 @@ pub fn builtin_param_types() -> HashMap<String, Vec<Type>> {
     let module = empty_module();
     let (mut inf, _) = setup(&module, &mut diags);
     let mut out = HashMap::new();
-    for (name, sch) in inf.base_env() {
+    for (name, sch) in inf.base_env().locals {
         let mut ty = sch.ty;
         let mut ps = Vec::new();
         while let Ty::Fun(a, b) = ty {
@@ -4669,7 +4737,7 @@ impl<'a> Infer<'a> {
     fn generalize(&self, env: &Env, ty: &Ty) -> Scheme {
         let ty = self.apply(ty);
         let mut env_vars = HashSet::new();
-        for s in env.values() {
+        for s in env.open_schemes() {
             let applied = self.apply(&s.ty);
             let mut fv = HashSet::new();
             free_vars(&applied, &mut fv);
