@@ -57,6 +57,7 @@ fn merge_vals(rets: &[Val]) -> Val {
         dead: None,
         key,
         moved_in: false,
+        share_key: None,
     }
 }
 
@@ -155,6 +156,11 @@ struct Val {
     /// without a `%1` drop obligation here: this function may hand it on, but only ONCE. A
     /// second move gives two owners the same allocation (a double free).
     moved_in: bool,
+    /// the value's full mono type key when known, for the element-SHARING analysis only
+    /// (`field_shares`): a field of an owned scrutinee gets it from the scrutinee's key even where
+    /// `key` stays `None` (no tagged reclaimer), so sharing is followed through nested values
+    /// (`Just p`, then `(x, y)` out of `p`). Never used for reclamation.
+    share_key: Option<String>,
 }
 
 type State = HashMap<String, Val>;
@@ -756,6 +762,7 @@ fn run_fn(
         poly_borrowed: HashSet::new(),
         elem_sink,
         deep_freed: HashSet::new(),
+        contents_freed: HashSet::new(),
         shares: HashMap::new(),
     };
     // the whole body is in function-EXIT (tail) position: a `ret` reached here is a real
@@ -802,6 +809,10 @@ struct Verifier<'a> {
     /// values freed by a FULL keyed (deep) drop — not a shell free, not a skip-destructor that
     /// leaves shared slots alone (see the reverse double-free check in `do_drop`)
     deep_freed: HashSet<String>,
+    /// owners part of whose contents a deep drop already freed (a value sharing their elements,
+    /// freed in a `case` arm that has since closed): freeing the owner deeply afterwards frees
+    /// those elements again. Unlike the per-state `borrows`, it survives the arm's scope.
+    contents_freed: HashSet<String>,
     /// by-copy update result → (its base, the field indices they share) — CHECK pass only
     shares: HashMap<String, (String, Vec<usize>)>,
     f: &'a str,
@@ -941,6 +952,7 @@ impl Verifier<'_> {
                                     dead: None,
                                     key: None,
                                     moved_in: false,
+                                    share_key: None,
                                 },
                             );
                         }
@@ -1116,6 +1128,38 @@ impl Verifier<'_> {
 
     /// `v` (owned, live) leaves: if it is a field binder of the current arm, its slot of the
     /// scrutinee is no longer the scrutinee's to free.
+    /// What a field taken out of an OWNED scrutinee may share: the owners the scrutinee borrows
+    /// from (a call result its callee's summary says embeds an argument's element, `Just v` out of
+    /// a generic `lookup`) whose contents include the field's own heap type. A field of a type the
+    /// owner does not hold (a fresh error `String` out of a list of `Int` pairs) shares nothing.
+    fn field_shares(
+        &self,
+        fkey: Option<&str>,
+        scrut_borrows: &HashSet<String>,
+        st: &State,
+    ) -> HashSet<String> {
+        if self.mode.poly_elem {
+            return HashSet::new();
+        }
+        let Some(fk) = fkey else {
+            return HashSet::new();
+        };
+        let Some(fheap) = self.recinfo.heap_subkeys(fk, false) else {
+            return HashSet::new();
+        };
+        scrut_borrows
+            .iter()
+            .filter(|w| !w.contains("#shared"))
+            .filter(|w| {
+                st.get(w.as_str())
+                    .and_then(|wv| wv.key.as_deref())
+                    .and_then(|k| self.recinfo.heap_subkeys(k, true))
+                    .is_some_and(|inner| !inner.is_disjoint(&fheap))
+            })
+            .cloned()
+            .collect()
+    }
+
     fn note_field_gone(&mut self, v: &str, st: &State) {
         if !st.get(v).is_some_and(|val| val.owned && val.dead.is_none()) {
             return;
@@ -1329,6 +1373,7 @@ impl Verifier<'_> {
                     dead: None,
                     key: None,
                     moved_in: false,
+                    share_key: None,
                 };
             }
         }
@@ -1342,6 +1387,7 @@ impl Verifier<'_> {
                     dead: None,
                     key: None,
                     moved_in: false,
+                    share_key: None,
                 };
             }
             return st.get(src).cloned().unwrap_or_default();
@@ -1368,6 +1414,7 @@ impl Verifier<'_> {
                             dead: None,
                             key: None,
                             moved_in: false,
+                            share_key: None,
                         };
                     }
                 }
@@ -1431,6 +1478,7 @@ impl Verifier<'_> {
                     dead: None,
                     key: None,
                     moved_in: false,
+                    share_key: None,
                 };
             }
         }
@@ -1446,6 +1494,7 @@ impl Verifier<'_> {
                 dead: None,
                 key: Some("Closure".into()),
                 moved_in: false,
+                share_key: None,
             };
         }
         if let Op::MakeClosure { captures, .. } = op {
@@ -1466,6 +1515,7 @@ impl Verifier<'_> {
                 dead: None,
                 key: Some("Closure".into()),
                 moved_in: false,
+                share_key: None,
             };
         }
         let mut inherited: HashSet<String> = HashSet::new();
@@ -1521,24 +1571,38 @@ impl Verifier<'_> {
                 .is_some_and(|k| {
                     key_elem_is_heap(k) || (!k.contains('$') && self.recinfo.needs_deep_drop(k))
                 });
-            if heap_elem {
+            // In the SUMMARY pass (`poly_elem`) the share is recorded whatever the element type:
+            // a generic wrapper (`both xs ys = grabHeads xs ys`) has no concrete key, yet it hands
+            // its caller the same shared elements — without this its summary was empty and the
+            // caller's double free went unseen. Concrete call sites still apply the heap gate.
+            if heap_elem || self.mode.poly_elem {
                 if let Some(params) = self.elem_aliases.get(g) {
                     for &i in params {
                         if let Some(Atom::Var(v)) = args.get(i) {
-                            // an argument whose own key says every element is an unboxed scalar
-                            // (`List$Int` into `map mkP`, `Either$Int$Int`) has no heap element
-                            // to share.
-                            if st
-                                .get(v)
-                                .and_then(|val| val.key.as_deref())
-                                .is_some_and(|k| {
-                                    k.contains('$')
-                                        && k.split('$')
-                                            .skip(1)
-                                            .all(|e| matches!(e, "Int" | "Float" | "Bool" | "Char"))
-                                })
-                            {
-                                continue;
+                            // a shared heap value has a type found BOTH inside the argument and in
+                            // the result: an argument whose elements hold no heap type the result
+                            // has (`List$Int` into `map mkP`; `unzip` over `List$tuple2$Int$Int`,
+                            // whose result shares only the `Int`s) shares nothing with it
+                            if !self.mode.poly_elem {
+                                let arg_heap = st
+                                    .get(v)
+                                    .and_then(|val| val.key.as_deref())
+                                    .and_then(|k| self.recinfo.heap_subkeys(k, true));
+                                let res_heap = e
+                                    .produces
+                                    .as_ref()
+                                    .and_then(|r| r.key.as_deref())
+                                    .and_then(|k| self.recinfo.heap_subkeys(k, false));
+                                // (an argument holding no heap value at all shares nothing,
+                                // whatever the result holds)
+                                let nothing_shared = match (&arg_heap, &res_heap) {
+                                    (Some(a), _) if a.is_empty() => true,
+                                    (Some(a), Some(r)) => a.is_disjoint(r),
+                                    _ => false,
+                                };
+                                if nothing_shared {
+                                    continue;
+                                }
                             }
                             // ONLY when the arg is BORROWED by the call, not MOVED. A moved arg
                             // (`tail`/`last`/`uncons`: `moves{xs}`) transfers ownership to the
@@ -1567,6 +1631,7 @@ impl Verifier<'_> {
                     dead: None,
                     key: None,
                     moved_in: false,
+                    share_key: None,
                 };
             }
         }
@@ -1577,15 +1642,22 @@ impl Verifier<'_> {
                 dead: None,
                 key: res.key.clone(),
                 moved_in: false,
+                share_key: None,
             };
         }
         // A constructor with no concrete produce key (a POLYMORPHIC `Cons y ys` in a generic
         // function) still EMBEDS its borrowed operands — keep the inherited borrows so the
         // element-alias summary sees the share (`take` returns a list embedding a borrowed
         // element). Not owned here (unknown key); the concrete call site supplies ownership.
+        // …and so does a CALL whose result type is unresolved here (`ret call go k ps` in a
+        // generic wrapper): it hands on the elements its callee's summary says it shares, or a
+        // chain of wrappers (`w0` → `w0$go` → `b2`) lost the share at the first link.
         if self.mode.poly_elem
             && !inherited.is_empty()
-            && matches!(op, Op::MakeCon { .. } | Op::MakeTuple(_))
+            && matches!(
+                op,
+                Op::MakeCon { .. } | Op::MakeTuple(_) | Op::CallDirect(..)
+            )
         {
             return Val {
                 owned: false,
@@ -1593,6 +1665,7 @@ impl Verifier<'_> {
                 dead: None,
                 key: None,
                 moved_in: false,
+                share_key: None,
             };
         }
         Val::default()
@@ -1680,8 +1753,29 @@ impl Verifier<'_> {
                                     .iter()
                                     .any(|w| w.starts_with(&format!("{x}#shared"))))
                     });
-                    if dbl || dbl_rev {
+                    let dbl_contents = self.contents_freed.contains(x);
+                    if dbl || dbl_rev || dbl_contents {
                         self.finding(Cat::DoubleFree, x, sp);
+                    }
+                    // freeing `x` deeply frees what it shares with the owners it borrows from
+                    if !self.mode.poly_elem {
+                        let owners: Vec<String> = st
+                            .get(x)
+                            .map(|v| {
+                                v.borrows
+                                    .iter()
+                                    .filter(|w| {
+                                        !w.contains("#shared") && !own_skip.contains(w.as_str())
+                                    })
+                                    .filter(|w| {
+                                        st.get(w.as_str())
+                                            .is_some_and(|wv| wv.owned && wv.dead.is_none())
+                                    })
+                                    .cloned()
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        self.contents_freed.extend(owners);
                     }
                 }
                 // drop-key cross-check: a value KNOWN to be a boxed `Integer`/`String` must be
@@ -1974,6 +2068,10 @@ impl Verifier<'_> {
         // the scrutinee's own reclaim key (known only when it was locally PRODUCED — a param has
         // no key here), so a poly field can resolve to its tagged reclaimer for the drop-key check.
         let scrut_key = st.get(scrut).and_then(|v| v.key.clone());
+        // the key the sharing analysis reads (the reclaim key, else the derived full key)
+        let scrut_share = st
+            .get(scrut)
+            .and_then(|v| v.key.clone().or_else(|| v.share_key.clone()));
         // The scrutinee's OWN borrow set, so an interior field inherits it transitively: a field `h`
         // of a borrowed tuple `p` that is itself an interior of a borrowed param `m` must carry `m`
         // in its borrows, or `consume`'s `borrowed_params` membership test (which only knows the
@@ -2042,11 +2140,17 @@ impl Verifier<'_> {
                     let fkey = scrut_key
                         .as_deref()
                         .and_then(|sk| self.recinfo.field_tagged_key(con, i, sk));
+                    let share_key = scrut_share
+                        .as_deref()
+                        .and_then(|sk| self.recinfo.field_full_key(con, i, sk));
+                    let borrows = self.field_shares(share_key.as_deref(), &scrut_borrows, st);
                     st.insert(
                         n.clone(),
                         Val {
                             owned: true,
                             key: fkey,
+                            borrows,
+                            share_key,
                             ..Default::default()
                         },
                     );
@@ -2088,6 +2192,33 @@ impl Verifier<'_> {
             // OWNED tuple's heap fields are tracked like a constructor's — owned, children of the
             // scrutinee — when its key segments (a scalar field then is not heap, so no false
             // positive); an unsegmented key leaves them untracked as before.
+            if scrut_owned && scrut_key.is_none() && !self.mode.poly_elem {
+                // no reclaim key: the fields stay untracked for reclamation, but a field that may
+                // share an owner's contents is followed for that (`(x, y)` out of a `Just p` whose
+                // `p` came from a generic `lookup`)
+                let share_keys = scrut_share
+                    .as_deref()
+                    .and_then(|k| self.recinfo.split_tuple_key(k, subs.len()));
+                if let Some(ks) = share_keys {
+                    for (i, sp) in subs.iter().enumerate() {
+                        let CPat::Var(n) = sp else { continue };
+                        let borrows =
+                            self.field_shares(ks.get(i).map(String::as_str), &scrut_borrows, st);
+                        if !borrows.is_empty() {
+                            st.insert(
+                                n.clone(),
+                                Val {
+                                    owned: true,
+                                    borrows,
+                                    share_key: ks.get(i).cloned(),
+                                    ..Default::default()
+                                },
+                            );
+                            self.leak_exempt.insert(n.clone());
+                        }
+                    }
+                }
+            }
             if scrut_owned {
                 let field_keys = scrut_key
                     .as_deref()
@@ -2101,11 +2232,15 @@ impl Verifier<'_> {
                         else {
                             continue;
                         };
+                        let share_key = ks.get(i).cloned();
+                        let borrows = self.field_shares(share_key.as_deref(), &scrut_borrows, st);
                         st.insert(
                             n.clone(),
                             Val {
                                 owned: true,
                                 key: cls,
+                                borrows,
+                                share_key,
                                 ..Default::default()
                             },
                         );

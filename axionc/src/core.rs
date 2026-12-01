@@ -817,6 +817,10 @@ impl RecordInfo {
                     // where the field is read twice.)
                     if let Type::Arrow { .. } = &f.ty {
                         slots.push((r.field_offset(&c.name, i), f.ty.clone()));
+                    } else if matches!(f.ty, Type::Tuple(_)) && !ty_has_var(&f.ty) {
+                        // a concrete tuple field (`Entry (String, Int) Int`): its own heap cell,
+                        // freed through the tuple's mono destructor (`axion_drop_tuple2$String$Int`)
+                        slots.push((r.field_offset(&c.name, i), f.ty.clone()));
                     } else if let Some(h) = f.ty.head_con() {
                         if data_names.contains(h) || h == "String" || h == "Integer" {
                             // store the FULL field type (not just the head), so the
@@ -937,6 +941,64 @@ impl RecordInfo {
         Some(key)
     }
 
+    /// The HEAP types occurring in a mono key, as full sub-keys: `List$tuple2$Int$String` →
+    /// {`List$tuple2$Int$String`, `tuple2$Int$String`, `String`} (scalars and enums left out).
+    /// `inner` leaves out the key itself (only what its values contain). `None` when the key does
+    /// not segment (unknown arity) or holds a type whose contents its key does not show (a record):
+    /// callers then stay conservative.
+    pub fn heap_subkeys(&self, key: &str, inner: bool) -> Option<HashSet<String>> {
+        let toks: Vec<&str> = key.split('$').collect();
+        let mut out = HashSet::new();
+        let mut pos = 0usize;
+        self.collect_subkeys(&toks, &mut pos, &mut out)?;
+        if pos != toks.len() {
+            return None;
+        }
+        if inner {
+            out.remove(key);
+        }
+        Some(out)
+    }
+
+    fn collect_subkeys(
+        &self,
+        toks: &[&str],
+        pos: &mut usize,
+        out: &mut HashSet<String>,
+    ) -> Option<String> {
+        let head = *toks.get(*pos)?;
+        *pos += 1;
+        let arity = match head
+            .strip_prefix("tuple")
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            Some(n) => n,
+            None => self.type_arity.get(head).copied().unwrap_or(0),
+        };
+        let mut key = head.to_string();
+        for _ in 0..arity {
+            key.push('$');
+            key.push_str(&self.collect_subkeys(toks, pos, out)?);
+        }
+        let scalar = matches!(head, "Int" | "Float" | "Bool" | "Char")
+            || (arity == 0 && self.enum_types.contains(head));
+        // only types whose fields are exactly their parameters (or themselves) show their whole
+        // contents in the key; a record (`R` with a `String` field) hides them: unknown
+        let transparent = scalar
+            || head.starts_with("tuple")
+            || matches!(
+                head,
+                "List" | "Maybe" | "Either" | "Map" | "Set" | "String" | "Integer" | "Closure"
+            );
+        if !transparent {
+            return None;
+        }
+        if !scalar {
+            out.insert(key.clone());
+        }
+        Some(key)
+    }
+
     /// Classifies one tuple element mono sub-key for reclamation (see `tuple_elem_drops`). The key
     /// may be MULTI-TOKEN — a nested container instantiation (`List$Integer`) routes to its own
     /// mono destructor (`axion_drop_List$Integer`, seeded alongside the tuple), which frees the
@@ -1008,6 +1070,14 @@ impl RecordInfo {
                 matches!(e.as_str(), "Int" | "Float" | "Bool" | "Char")
                     || self.enum_types.contains(&e)
             })
+    }
+
+    /// The full mono key of polymorphic field `fi` of `con` under the scrutinee's instantiation
+    /// (`Just`'s field of `Maybe$tuple2$List$Int$Int` → `tuple2$List$Int$Int`), `None` if unknown.
+    pub fn field_full_key(&self, con: &str, fi: usize, scrut_key: &str) -> Option<String> {
+        let param_idx = *self.con_field_param.get(con)?.get(&fi)?;
+        let (_, args) = self.split_mono_key(scrut_key)?;
+        args.get(param_idx).cloned()
     }
 
     /// The TAGGED reclaimer (`"Integer"` → `axion_bignum_free`, `"String"` → `axion_str_drop`) a
@@ -1286,6 +1356,68 @@ pub enum NotNative {
     OwningGeneric(String),
     /// calls a function that is itself left out
     Calls(String),
+    /// holds a lambda taking a heap value of a generic type (`\\z -> … z`, `z : List a`): a
+    /// closure owns its arguments, and a generic one has no destructor to free them with
+    GenericLambdaParam(Type),
+}
+
+/// The type of a lambda parameter in `f` that is a heap value of a generic type (`List a`,
+/// `Maybe a`, `(a, Int)`). A closure call hands its arguments to the closure (the closure ABI),
+/// which frees them; at such a type the lifted lambda has no destructor, so it frees nothing and
+/// the value its caller handed over leaked (verifier-silent: a moved-in parameter carries no drop
+/// obligation). Such a function stays out of native code, like a generic owning function.
+fn generic_heap_lambda_param(f: &ast::Func, makecon_tys: &HashMap<Span, Type>) -> Option<Type> {
+    fn walk(e: &Expr, mk: &HashMap<Span, Type>, out: &mut Option<Type>) {
+        if out.is_some() {
+            return;
+        }
+        if let Expr::Lam(pats, _, _) = e {
+            for p in pats {
+                if let Pat::Var(_, sp) = p {
+                    if let Some(t) = mk.get(sp) {
+                        if is_heap_shaped(t) && ty_has_var(t) {
+                            *out = Some(t.clone());
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        crate::for_each_subexpr(e, &mut |x| walk(x, mk, out));
+    }
+    fn func(f: &ast::Func, mk: &HashMap<Span, Type>, out: &mut Option<Type>) {
+        for c in &f.clauses {
+            match &c.body {
+                Body::Plain(e) => walk(e, mk, out),
+                Body::Guarded(arms) => {
+                    for (g, r) in arms {
+                        walk(g, mk, out);
+                        walk(r, mk, out);
+                    }
+                }
+            }
+            c.wher.iter().for_each(|w| func(w, mk, out));
+        }
+    }
+    // inference variables (`?3895`) read as `a`, `b`, … in the note
+    fn tidy(t: &Type, names: &mut Vec<String>) -> Type {
+        match t {
+            Type::Var(v) => {
+                let i = names.iter().position(|n| n == v).unwrap_or_else(|| {
+                    names.push(v.clone());
+                    names.len() - 1
+                });
+                let letter = (b'a' + u8::try_from(i % 26).unwrap_or(0)) as char;
+                Type::Var(letter.to_string())
+            }
+            Type::App(a, b) => Type::App(Box::new(tidy(a, names)), Box::new(tidy(b, names))),
+            Type::Tuple(ts) => Type::Tuple(ts.iter().map(|x| tidy(x, names)).collect()),
+            other => other.clone(),
+        }
+    }
+    let mut out = None;
+    func(f, makecon_tys, &mut out);
+    out.map(|t| tidy(&t, &mut Vec::new()))
 }
 
 /// Native candidate: all parameters and the return are `i64`-representable,
@@ -6959,6 +7091,10 @@ pub fn lower_with(
         if owning_generics.contains(&f.name) {
             let var = owning_generic_var(f).unwrap_or_default();
             not_native.insert(f.name.clone(), NotNative::OwningGeneric(var));
+            continue;
+        }
+        if let Some(t) = generic_heap_lambda_param(f, makecon_tys) {
+            not_native.insert(f.name.clone(), NotNative::GenericLambdaParam(t));
             continue;
         }
         match top_candidate(f, &data_types, &methods) {

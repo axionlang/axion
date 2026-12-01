@@ -2259,6 +2259,25 @@ fn borrowed_interiors_are_returned_as_copies() {
 }
 
 #[test]
+fn tuple_types_as_constructor_fields() {
+    // `data Entry = Entry (String, Int) Int` (and parametric / nested tuple fields) parse in both
+    // parsers, and a concrete tuple field is freed with its constructor (it had no drop slot)
+    agree_across_backends("tuple_fields.axi", "key\n7\n8\n9\na+b\nxy\n");
+}
+
+#[test]
+fn user_ord_and_integral_instances() {
+    // a user `Ord` drives the comparisons, `compare`/`max`/`min`, `sort` and `Map` order;
+    // `Ordering` compares; a user `Integral` serves `div`/`mod`, through a constrained function too
+    agree_across_backends(
+        "user_ord.axi",
+        "true\ntrue\ntrue\na,ab,bb,ccc\nz,long\ntrue\nab\nc\n12\npear\ntrue\n\
+         [LT, LT, EQ, GT]\n",
+    );
+    agree_across_backends("user_integral_constrained.axi", "3\n2\n6\n6\n");
+}
+
+#[test]
 fn prelude_map_and_set() {
     // the AVL `Map`/`Set` at heap and scalar key and value types, lookups after updates and
     // deletes, conversions in key order

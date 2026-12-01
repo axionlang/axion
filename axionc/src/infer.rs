@@ -1534,6 +1534,14 @@ impl Infer<'_> {
             let resolved = inf.apply(&ty);
             if let Some(ast) = ty_to_ast(&resolved) {
                 mono.makecon_tys.entry(sp).or_insert(ast);
+            } else if let Some(ast) = ty_to_ast_vars(&resolved) {
+                // a GENERIC heap type (`List a`): recorded with its variables, which no
+                // destructor key accepts (`mono_key` declines a variable), so the lowering is
+                // unchanged — native candidacy reads it to keep such a lambda out
+                // (`core::generic_heap_lambda_param`: the closure would own what it cannot free)
+                if !matches!(ast, Type::Var(_)) {
+                    mono.makecon_tys.entry(sp).or_insert(ast);
+                }
             }
         }
         mono
@@ -1838,6 +1846,24 @@ fn ty_to_ast(t: &Ty) -> Option<Type> {
     match t {
         Ty::Fun(..) => None,
         _ => ty_to_ast_nested(t),
+    }
+}
+
+/// [`ty_to_ast_nested`] that keeps an unresolved variable as `Type::Var("?N")` (no function types).
+fn ty_to_ast_vars(t: &Ty) -> Option<Type> {
+    match t {
+        Ty::Con(n, args) => {
+            let mut x = Type::Con(n.clone());
+            for a in args {
+                x = Type::App(Box::new(x), Box::new(ty_to_ast_vars(a)?));
+            }
+            Some(x)
+        }
+        Ty::Tuple(ts) => Some(Type::Tuple(
+            ts.iter().map(ty_to_ast_vars).collect::<Option<Vec<_>>>()?,
+        )),
+        Ty::Var(v) => Some(Type::Var(format!("?{v}"))),
+        Ty::Fun(..) => None,
     }
 }
 

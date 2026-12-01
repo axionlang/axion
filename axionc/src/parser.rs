@@ -857,6 +857,16 @@ impl<'a> Parser<'a> {
                     } else {
                         Mult::Many
                     };
+                    // a tuple field `(String, Int)`: the components, as in any other type
+                    let t = if self.at(&Tok::Comma) {
+                        let mut ts = vec![t];
+                        while self.eat(&Tok::Comma) {
+                            ts.push(self.plain(Parser::parse_type)?);
+                        }
+                        Type::Tuple(ts)
+                    } else {
+                        t
+                    };
                     self.expect(&Tok::RParen, "')' in the field type")?;
                     (t, m)
                 } else {

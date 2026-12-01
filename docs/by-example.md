@@ -88,6 +88,7 @@ $AX axionc/tests/fixtures/parametric_data.axi        # → 49
 ```
 Constructors generalize (`Some :: forall a. a -> Maybe a`). Runs on all three
 executors: `$AX --backend cranelift …` (Cranelift), `$AX --release …` (LLVM).
+A field can be a tuple, written in place: `data Entry = Entry (String, Int) Int`.
 
 Patterns nest, natively too: `Just (Rect w h)`, `Cons a (Cons b _)`, `Just (0, y)`, `Just 0`.
 Arms are tried top to bottom, so a specific arm can come before a general one for the same
@@ -399,7 +400,9 @@ instance → `AX0400`–`AX0405` — also a call to a constrained function (`ele
 type without the instance. Functions with several constraints (`(Eq a, Show a) => …`) are
 specialized the same way, per call. Tuples have `Eq`, `Ord` and `Show` whenever their
 components do: `(1, "a") < (1, "b")` compares component by component, and `sort`/`nub`/`elemBy`
-work over lists of pairs.
+work over lists of pairs. An `instance Ord T where le a b = …` is all an ordering needs:
+`<`, `<=`, `>`, `>=`, `compare` (whose `Ordering` result itself compares), `max`, `min`, `sort`
+and the keys of a `Map` all follow it; `instance Integral T` likewise gives `T` its `div`/`mod`.
 
 ### 16. `deriving (Eq, Ord, Show)` — instances for free
 

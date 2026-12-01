@@ -2411,7 +2411,9 @@ def gen(rng):
         return gen_tuple_cmp(rng)       # tuple Eq/Ord + several constraints, exact oracle
     if r < 0.21:
         return gen_map(rng)             # prelude Map/Set at heap/scalar types, exact oracle
-    r = (r - 0.21) / 0.79               # the rest keep their relative weights
+    if r < 0.23:
+        return gen_wrappers(rng)        # borrowed pieces through generic wrappers (verifier net)
+    r = (r - 0.23) / 0.77               # the rest keep their relative weights
     if r < 0.10:
         return gen_arena(rng)           # native-only
     if r < 0.26:
@@ -2866,6 +2868,84 @@ def gen_generic_dup(rng):
     main = "\n".join(f"  putStrLn ({c})" for c in calls)
     return "-- fuzz:gendup\n" + "\n\n".join(funs) + f"\n\nmain :: IO ()\nmain = do\n{main}\n"
 
+def gen_wrappers(rng):
+    """Generic BORROWERS (a function returning a piece of a container it only borrows: the element
+    bare, in `Just`, or two pieces in a pair) reached through generic WRAPPERS (a direct call, a
+    `let`, an `if`, a lambda, a `where`), called at heap types with the container used again after
+    the call. One-variable borrowers are cloned per type and copy the piece out; the others (two
+    type variables, a lambda in the way) must be refused natively (AX0910/AX0912/AX0916): a
+    wrapper that hides the alias from the verifier double-frees or leaks under ASan."""
+    funs = []
+    borrowers = []   # (name, n_lists, ret) ret: "bare" | "maybe" | "pair"
+    for i in range(rng.randint(1, 3)):
+        n = f"b{i}"
+        shape = rng.randint(0, 3)
+        if shape == 0:
+            funs.append(f"{n} :: List a -> Maybe a\n{n} xs = case xs of\n  Nil -> Nothing\n"
+                        f"  Cons y _ -> Just y")
+            borrowers.append((n, 1, "maybe"))
+        elif shape == 1:
+            funs.append(f"{n} :: a -> List a -> a\n{n} d xs = case xs of\n  Nil -> d\n"
+                        f"  Cons y _ -> y")
+            borrowers.append((n, 1, "dflt"))
+        elif shape == 2:
+            funs.append(f"{n} :: List a -> List b -> Maybe (a, b)\n{n} xs ys = case xs of\n"
+                        f"  Nil -> Nothing\n  Cons x _ -> case ys of\n    Nil -> Nothing\n"
+                        f"    Cons y _ -> Just (x, y)")
+            borrowers.append((n, 2, "pair"))
+        else:
+            funs.append(f"{n} :: Int -> List (Int, a) -> Maybe a\n{n} k ps = case ps of\n"
+                        f"  Nil -> Nothing\n  Cons p rest -> case p of\n"
+                        f"    (j, v) -> if j == k then Just v else {n} k rest")
+            borrowers.append((n, 1, "assoc"))
+    # wrappers: each calls a borrower (or an earlier wrapper) with the same shape
+    callables = list(borrowers)
+    for i in range(rng.randint(0, 2)):
+        g, nl, ret = rng.choice(callables)
+        n = f"w{i}"
+        sig = {"maybe": "List a -> Maybe a", "dflt": "a -> List a -> a",
+               "pair": "List a -> List b -> Maybe (a, b)", "assoc": "Int -> List (Int, a) -> Maybe a"}[ret]
+        ps = {"maybe": "xs", "dflt": "d xs", "pair": "xs ys", "assoc": "k ps"}[ret]
+        how = rng.randint(0, 4)
+        if how == 0:
+            body = f"{g} {ps}"
+        elif how == 1:
+            body = f"let r = {g} {ps} in r"
+        elif how == 2:
+            body = f"if 1 > 0 then {g} {ps} else {g} {ps}"
+        elif how == 3:
+            lam_ps = " ".join(f"z{j}" for j in range(len(ps.split())))
+            body = f"(\\{lam_ps} -> {g} {lam_ps}) {ps}"
+        else:
+            body = f"go {ps}\n  where\n    go {ps} = {g} {ps}"
+        funs.append(f"{n} :: {sig}\n{n} {ps} = {body}")
+        callables.append((n, nl, ret))
+    ty = rng.choice(["String", "List Int"])
+    def val(i):
+        return f'("s{i}" ++ "")' if ty == "String" else f"[{i}, {i + 1}]"
+    def text(x):
+        return x if ty == "String" else f"show {x}"
+    lines = []
+    for c in range(rng.randint(1, 3)):
+        g, nl, ret = rng.choice(callables)
+        lines.append(f"  let l{c} = [{val(c)}, {val(c + 10)}]")
+        if ret == "maybe":
+            lines.append(f"  putStrLn (case {g} l{c} of\n    Nothing -> \"-\"\n    Just x -> {text('x')})")
+        elif ret == "dflt":
+            lines.append(f"  putStrLn ({text(f'({g} {val(99)} l{c})')})")
+        elif ret == "assoc":
+            lines.append(f"  let a{c} = [(1, {val(c)}), (2, {val(c + 20)})]")
+            lines.append(f"  putStrLn (case {g} 2 a{c} of\n    Nothing -> \"-\"\n    Just x -> {text('x')})")
+            lines.append(f"  putStrLn (show (length a{c}))")
+        else:
+            lines.append(f"  let m{c} = [{val(c + 30)}]")
+            lines.append(f"  putStrLn (case {g} l{c} m{c} of\n    Nothing -> \"-\"\n    Just p -> case p of\n"
+                         f"      (x, y) -> {text('x')} ++ {text('y')})")
+            lines.append(f"  putStrLn (show (length m{c}))")
+        lines.append(f"  putStrLn (show (length l{c}))")
+    return ("-- fuzz:wrappers\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
+            + "\n".join(lines) + "\n")
+
 def _safe_by_construction(prog):
     """Generators whose every program is safe value-semantics code: a native AX0910/AX0911 on one is
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
@@ -2985,6 +3065,8 @@ def check(prog, work):
             return ("biax0910", ec[-600:])
         if "AX0912" in ec:
             return ("ax0912", None)            # expected: the heap-alias guard
+        if "fuzz:wrappers" in prog and "AX0916" in ec:
+            return ("ax0916", None)            # expected: a generic lambda owning a heap value
         if "AX0910" in ec:
             # the drop-balance verifier SOUNDLY rejected an unsound-to-compile shape (e.g. consuming
             # a borrowed interior tuple field — the interpreter is memory-safe via Rust Drop, so it

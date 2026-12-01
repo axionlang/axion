@@ -5090,6 +5090,12 @@ fn native_entry_problem(
             base(last)
         ),
         Some(NotNative::Calls(g)) => format!("`{}` calls itself through `{}`", base(last), base(g)),
+        Some(NotNative::GenericLambdaParam(t)) => format!(
+            "`{}` holds a lambda taking a `{}`: a closure owns what it is given, and at a generic \
+             type it has no way to free it",
+            base(last),
+            ffi_audit::fmt_type(t)
+        ),
     };
     let path_text = chain
         .iter()
@@ -7094,7 +7100,7 @@ data Maybe a = Nothing | Just a deriving (Show, Eq, Ord)
 
 data Either a b = Left a | Right b deriving (Show)
 
-data Ordering = LT | EQ | GT deriving (Show)
+data Ordering = LT | EQ | GT deriving (Show, Eq, Ord)
 
 -- Trit: the balanced-ternary three-state enum (spec §10.A). An ordinary N=3
 -- sum type (the ternary analogue of `Ordering`): TMinus = -1, TZero = 0,
@@ -7202,6 +7208,11 @@ mapRight f e = case e of
 
 compare :: Ord a => a -> a -> Ordering
 compare x y = if le x y then (if le y x then EQ else LT) else GT
+-- the larger / smaller of two values (the second one when they are equal / the first one)
+max :: Ord a => a -> a -> a
+max x y = if le x y then y else x
+min :: Ord a => a -> a -> a
+min x y = if le x y then x else y
 
 swap :: (a, b) -> (b, a)
 swap p = case p of

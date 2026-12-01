@@ -832,3 +832,178 @@ fn verifier_refuses_a_base_freed_before_its_update_result() {
         );
     }
 }
+
+/// A generic function that returns pieces of a container it only BORROWS, reached through other
+/// generic functions (a plain wrapper, a `where`-local, one holding a lambda, a lookup of the value
+/// in a list of pairs, a pair of lists nested in `Just`), at heap types: the caller's container
+/// and the result share elements. These compiled natively and double-freed (the call summaries
+/// lost the sharing at an unresolved result type, and a field taken out of the result in a `case`
+/// arm forgot it); the verifier must report each one.
+#[test]
+fn sharing_through_generic_wrappers_is_caught() {
+    let cases: [(&str, &str); 5] = [
+        (
+            "wrapper_two_vars",
+            "grabHeads :: List a -> List b -> Maybe (a, b)
+grabHeads xs ys = case xs of
+  Nil -> Nothing
+  Cons x _ -> case ys of
+    Nil -> Nothing
+    Cons y _ -> Just (x, y)
+
+both :: List a -> List b -> Maybe (a, b)
+both xs ys = grabHeads xs ys
+
+main :: IO ()
+main = case both (Cons (\"a\" ++ \"\") Nil) (Cons (\"c\" ++ \"\") Nil) of
+  Nothing -> putStrLn \"none\"
+  Just p -> case p of
+    (x, y) -> putStrLn (x ++ y)
+",
+        ),
+        (
+            "where_wrapper",
+            "b0 :: List a -> List b -> Maybe (a, b)
+b0 xs ys = case xs of
+  Nil -> Nothing
+  Cons x _ -> case ys of
+    Nil -> Nothing
+    Cons y _ -> Just (x, y)
+
+w0 :: List a -> List b -> Maybe (a, b)
+w0 xs ys = go xs ys
+  where
+    go xs ys = b0 xs ys
+
+main :: IO ()
+main = do
+  let l = [(\"s0\" ++ \"\")]
+  let m = [(\"s1\" ++ \"\")]
+  putStrLn (case w0 l m of
+    Nothing -> \"-\"
+    Just p -> case p of
+      (x, y) -> x ++ y)
+  putStrLn (show (length l))
+",
+        ),
+        (
+            "lambda_in_wrapper",
+            "grabHead :: List a -> Maybe a
+grabHead xs = case xs of
+  Nil -> Nothing
+  Cons y ys -> Just y
+
+firstOf :: List a -> Maybe a
+firstOf xs = let f = \\n -> n + 1 in if f 1 > 0 then grabHead xs else Nothing
+
+main :: IO ()
+main = case firstOf (Cons (\"a\" ++ \"\") (Cons \"b\" Nil)) of
+  Nothing -> putStrLn \"none\"
+  Just x -> putStrLn x
+",
+        ),
+        (
+            "tuple_in_list_lookup",
+            "b2 :: Int -> List (Int, a) -> Maybe a
+b2 k ps = case ps of
+  Nil -> Nothing
+  Cons p rest -> case p of
+    (j, v) -> if j == k then Just v else b2 k rest
+
+w0 :: Int -> List (Int, a) -> Maybe a
+w0 k ps = let f = \\n -> n in b2 (f k) ps
+
+main :: IO ()
+main = do
+  let a0 = [(1, (\"s0\" ++ \"\")), (2, (\"s20\" ++ \"\"))]
+  putStrLn (case w0 2 a0 of
+    Nothing -> \"-\"
+    Just x -> x)
+  putStrLn (show (length a0))
+",
+        ),
+        (
+            "nested_pair",
+            "-- fuzz:wrappers
+b0 :: Int -> List (Int, a) -> Maybe a
+b0 k ps = case ps of
+  Nil -> Nothing
+  Cons p rest -> case p of
+    (j, v) -> if j == k then Just v else b0 k rest
+
+b1 :: List a -> List b -> Maybe (a, b)
+b1 xs ys = case xs of
+  Nil -> Nothing
+  Cons x _ -> case ys of
+    Nil -> Nothing
+    Cons y _ -> Just (x, y)
+
+b2 :: Int -> List (Int, a) -> Maybe a
+b2 k ps = case ps of
+  Nil -> Nothing
+  Cons p rest -> case p of
+    (j, v) -> if j == k then Just v else b2 k rest
+
+w0 :: List a -> List b -> Maybe (a, b)
+w0 xs ys = b1 xs ys
+
+main :: IO ()
+main = do
+  let l0 = [[0, 1], [10, 11]]
+  let m0 = [[30, 31]]
+  putStrLn (case w0 l0 m0 of
+    Nothing -> \"-\"
+    Just p -> case p of
+      (x, y) -> show x ++ show y)
+  putStrLn (show (length m0))
+  putStrLn (show (length l0))
+",
+        ),
+    ];
+    for (name, src) in cases {
+        let path = std::env::temp_dir().join(format!("axion_verify_wrapper_{name}.axi"));
+        std::fs::write(&path, src).unwrap();
+        let out = axionc()
+            .args(["--emit", "verify", path.to_str().unwrap()])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            text.contains("FAIL:"),
+            "{name}: the verifier must catch it, got:
+{text}"
+        );
+    }
+    // a lambda taking a generic heap value would own what it cannot free: refused (AX0916)
+    let path = std::env::temp_dir().join("axion_verify_wrapper_generic_lambda.axi");
+    std::fs::write(
+        &path,
+        "grabHead :: List a -> Maybe a
+grabHead xs = case xs of
+  Nil -> Nothing
+  Cons y ys -> Just y
+
+firstOf :: List a -> Maybe a
+firstOf xs = (\\z -> grabHead z) xs
+
+main :: IO ()
+main = case firstOf (Cons (\"a\" ++ \"\") (Cons \"b\" Nil)) of
+  Nothing -> putStrLn \"none\"
+  Just x -> putStrLn x
+",
+    )
+    .unwrap();
+    let out = axionc()
+        .args(["--check", "--release", path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !out.status.success() && text.contains("AX0916") && text.contains("holds a lambda"),
+        "{text}"
+    );
+}

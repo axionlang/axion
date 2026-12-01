@@ -1681,16 +1681,28 @@ impl ExprParser<'_> {
         self.b.finish_node();
     }
 
-    /// `atype [%mult]` or `( btype [%mult] )`.
+    /// `atype [%mult]`, `( btype [%mult] )` or a tuple `( type , type … )`.
     fn positional_field(&mut self) {
         self.b.start_node(FIELD.into());
         if matches!(self.cur(), Some(Tok::LParen)) {
+            let cp = self.b.checkpoint();
             self.bump(); // (
             self.field_type();
             if matches!(self.cur(), Some(Tok::Mult(_))) {
                 self.bump();
             }
+            // a tuple field `(String, Int)`: its components, wrapped as a tuple type
+            let mut tuple = false;
+            while matches!(self.cur(), Some(Tok::Comma)) {
+                tuple = true;
+                self.bump();
+                self.type_();
+            }
             self.expect_tok(&Tok::RParen);
+            if tuple {
+                self.b.start_node_at(cp, TYPE_TUPLE.into());
+                self.b.finish_node();
+            }
         } else {
             self.atype();
             if matches!(self.cur(), Some(Tok::Mult(_))) {

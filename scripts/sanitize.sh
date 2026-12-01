@@ -141,6 +141,9 @@ NATIVE=(
   axionc/tests/fixtures/multi_constraint.axi
   axionc/tests/fixtures/borrowed_interior_return.axi
   axionc/tests/fixtures/map_set.axi
+  axionc/tests/fixtures/tuple_fields.axi
+  axionc/tests/fixtures/user_ord.axi
+  axionc/tests/fixtures/user_integral_constrained.axi
   axionc/tests/fixtures/array_heap_elem_generic.axi
   axionc/tests/fixtures/sort_array.axi
   axionc/tests/fixtures/cmp_parametric.axi
