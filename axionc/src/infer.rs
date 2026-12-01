@@ -2989,6 +2989,10 @@ impl<'a> Infer<'a> {
             mono(Ty::Fun(Box::new(int()), Box::new(int()))), // dummy Int → 1 if a SIGWINCH arrived since last call, else 0
         );
         env.insert(
+            "stdinClosed".into(),
+            mono(Ty::Fun(Box::new(int()), Box::new(int()))), // dummy Int → 1 once a key read found stdin ended
+        );
+        env.insert(
             "chr".into(),
             mono(Ty::Fun(Box::new(int()), Box::new(string()))), // byte → 1-char String (inverse of charAt)
         );

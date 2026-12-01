@@ -2852,6 +2852,18 @@ pub unsafe extern "C" fn axion_resized(_unused: i64) -> i64 {
     }
 }
 
+/// Set once stdin has ENDED: EOF on a pipe or file, or the terminal hung up (`POLLHUP`/`POLLERR`, a
+/// `read` of 0 or `EIO`). Sticky: input never comes back. Read by `axion_stdin_closed`.
+static STDIN_EOF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `stdinClosed _` — 1 once a key read has found stdin ended (EOF, or the terminal gone), else 0. A
+/// TUI's idle loop checks it after `readKeyTimeout` returns `""`, since then `""` will never turn
+/// into a key: without it the loop polled a dead terminal forever.
+#[no_mangle]
+pub unsafe extern "C" fn axion_stdin_closed(_unused: i64) -> i64 {
+    i64::from(STDIN_EOF.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// Was the last syscall interrupted by a signal (`EINTR`)? Used so a `SIGWINCH` (terminal resize)
 /// interrupts the key-read instead of being swallowed — `std`'s buffered `Stdin` hides `EINTR`, so the
 /// key reads go through raw `libc::read` on fd 0 (and thus keep NO userspace buffer: every byte comes
@@ -2887,6 +2899,7 @@ unsafe fn read_key_impl() -> i64 {
     if n == 1 {
         alloc_str(&b)
     } else {
+        STDIN_EOF.store(true, std::sync::atomic::Ordering::Relaxed);
         alloc_str(b"") // EOF
     }
 }
@@ -2946,30 +2959,51 @@ unsafe fn read_key_timeout_impl(ms: i64) -> i64 {
     // Poll stdin AND the SIGWINCH self-pipe (if open). A resize writes the pipe → `poll` wakes here
     // (then the caller checks `resized`); a key makes stdin readable; neither → the timeout fires.
     let n = if wfd >= 0 { 2 } else { 1 };
+    let start = std::time::Instant::now();
     libc::poll(pfds.as_mut_ptr(), n, to);
     // Drain any resize bytes so the next wait doesn't fire on a stale one (the `resized` flag carries it).
     if wfd >= 0 && (pfds[1].revents & libc::POLLIN) != 0 {
         let mut drain = [0u8; 64];
         while libc::read(wfd, drain.as_mut_ptr() as *mut libc::c_void, drain.len()) > 0 {}
     }
+    // a broken self-pipe would make every later `poll` return at once: stop watching it
+    if wfd >= 0 && (pfds[1].revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)) != 0 {
+        WINCH_RFD.store(-1, std::sync::atomic::Ordering::Relaxed);
+    }
+    let gone = libc::POLLHUP | libc::POLLERR | libc::POLLNVAL;
     let mut b = [0u8; 1];
-    let got = if (pfds[0].revents & libc::POLLIN) != 0 {
-        libc::read(0, b.as_mut_ptr() as *mut libc::c_void, 1)
+    let (got, ended) = if (pfds[0].revents & libc::POLLIN) != 0 {
+        let r = libc::read(0, b.as_mut_ptr() as *mut libc::c_void, 1);
+        // 0 bytes from a readable fd is EOF; an error other than EINTR/EAGAIN is a dead terminal (EIO)
+        (r, r == 0 || (r < 0 && !eintr() && !eagain()))
     } else {
-        0 // timeout, resize wake, EOF, or error — "no key"
+        // timeout or resize wake ("no key"), or a hung-up terminal
+        (0, (pfds[0].revents & gone) != 0)
     };
     if is_tty {
         libc::tcsetattr(0, libc::TCSANOW, &saved);
     }
     if got == 1 {
-        alloc_str(&b)
-    } else {
-        alloc_str(b"") // timeout, EOF, or resize wake
+        return alloc_str(&b);
     }
+    if ended {
+        // Input is gone for good, so `poll` will return at once from now on. Mark it (`stdinClosed`)
+        // and still take the full timeout: `readKeyTimeout ms` never reports "no key" sooner than
+        // `ms`, so a loop that only waits for keys idles instead of spinning a core at 100%.
+        STDIN_EOF.store(true, std::sync::atomic::Ordering::Relaxed);
+        let left = std::time::Duration::from_millis(ms as u64).saturating_sub(start.elapsed());
+        std::thread::sleep(left);
+    }
+    alloc_str(b"") // timeout, EOF, or resize wake
+}
+
+/// Was the last syscall's error `EAGAIN` (no data on a non-blocking fd — not an end of input)?
+unsafe fn eagain() -> bool {
+    std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
 }
 
 /// `readKeyTimeout ms` — one raw keypress as a 1-char String, or `""` if none arrives within `ms`
-/// milliseconds (also `""` at EOF). Unlike `readKey`'s ignored placeholder, `ms` is a real value —
+/// milliseconds (also `""` at EOF, after the same wait; `stdinClosed` tells the two apart). Unlike `readKey`'s ignored placeholder, `ms` is a real value —
 /// it lets a TUI disambiguate a lone `Esc` from an arrow sequence without blocking.
 #[no_mangle]
 pub unsafe extern "C" fn axion_read_key_timeout(ms: i64) -> i64 {
@@ -3328,6 +3362,7 @@ pub fn runtime_symbols() -> Vec<(&'static str, *const u8)> {
         ("axion_read_secret", axion_read_secret as *const u8),
         ("axion_read_key", axion_read_key as *const u8),
         ("axion_resized", axion_resized as *const u8),
+        ("axion_stdin_closed", axion_stdin_closed as *const u8),
         ("axion_chr", axion_chr as *const u8),
         ("axion_rename", axion_rename as *const u8),
         ("axion_run", axion_run as *const u8),

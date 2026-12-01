@@ -1613,9 +1613,12 @@ dispatchWait cwd sel marked prog hidden rows cols raw poff key =
 -- new size (same as `e`); otherwise it was a plain poll timeout, so keep waiting. Because the resize
 -- RAISES SIGWINCH (which interrupts the key-wait immediately, see axion-rt `install_winch`), the redraw is
 -- INSTANT — and idle ticks cost nothing (just the cheap flag read, no `stty` probe unless actually resized).
+-- If the terminal is GONE (closed window whose SIGHUP did not reach us, stdin ended), no key will ever
+-- come: quit as `q` does instead of idling on as an orphan.
 resizeCheck :: String -> Int -> String -> String -> Int -> Int -> Int -> String -> Int -> IO ()
 resizeCheck cwd sel marked prog hidden rows cols raw poff =
-  if resized 0 == 0
+  if stdinClosed 0 == 1 then quit cwd
+  else if resized 0 == 0
   then pollKey cwd sel marked prog hidden rows cols raw poff
   else reloop cwd (clampSel sel (countLines raw)) marked prog hidden (termRows 0)
 

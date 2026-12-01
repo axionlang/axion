@@ -139,6 +139,7 @@ pub const RT_TABLE: &[RtEntry] = &[
     e("axion_rename", B, Scalar),
     e("axion_exit", B, Scalar),
     e("axion_resized", B, Scalar),
+    e("axion_stdin_closed", B, Scalar),
     // --- files (an fd or -errno) ---
     e("axion_file_open", B, Scalar),
     e("axion_file_errno", B, Scalar),
@@ -363,6 +364,7 @@ pub const SURFACE: &[(&str, &str)] = &[
     ("readKey", "axion_read_key"),
     ("readKeyTimeout", "axion_read_key_timeout"),
     ("resized", "axion_resized"),
+    ("stdinClosed", "axion_stdin_closed"),
     ("randHex", "axion_rand_hex"),
     ("exitWith", "axion_exit"),
     ("contractFailed", "axion_contract_fail"),

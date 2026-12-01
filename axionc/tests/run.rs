@@ -2287,6 +2287,37 @@ fn tuple_list_elements_through_hand_written_functions() {
 }
 
 #[test]
+fn key_reads_after_stdin_ended_do_not_spin() {
+    // with stdin closed, `readKeyTimeout` returns "" and `stdinClosed` says why; the six reads
+    // still take their 100 ms each (a key-waiting loop on a dead terminal used to spin at 100%)
+    let fx = fixture("stdin_closed.axi");
+    for backend in [vec![], vec!["--backend", "cranelift"], vec!["--release"]] {
+        let start = std::time::Instant::now();
+        let out = axionc()
+            .args(&backend)
+            .arg(&fx)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let took = start.elapsed();
+        assert!(
+            out.status.success(),
+            "{backend:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "0\n0\n0\n1\n",
+            "{backend:?}"
+        );
+        assert!(
+            took >= std::time::Duration::from_millis(550),
+            "{backend:?}: six timed reads took only {took:?}"
+        );
+    }
+}
+
+#[test]
 fn user_ord_and_integral_instances() {
     // a user `Ord` drives the comparisons, `compare`/`max`/`min`, `sort` and `Map` order;
     // `Ordering` compares; a user `Integral` serves `div`/`mod`, through a constrained function too

@@ -660,6 +660,7 @@ fn sess_builtin_rt(name: &str) -> Option<(&'static str, usize)> {
         "readKey" => ("axion_read_key", 1),
         "readKeyTimeout" => ("axion_read_key_timeout", 1),
         "resized" => ("axion_resized", 1),
+        "stdinClosed" => ("axion_stdin_closed", 1),
         "chr" => ("axion_chr", 1),
         "randHex" => ("axion_rand_hex", 1),
         "exitWith" => ("axion_exit", 1),
@@ -2544,6 +2545,9 @@ impl Lower<'_> {
             }
             if name == "resized" && args.len() == 1 {
                 return self.rtcall("axion_resized", &args, true, buf);
+            }
+            if name == "stdinClosed" && args.len() == 1 {
+                return self.rtcall("axion_stdin_closed", &args, true, buf);
             }
             if name == "chr" && args.len() == 1 {
                 return self.rtcall("axion_chr", &args, true, buf);

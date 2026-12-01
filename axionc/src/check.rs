@@ -159,6 +159,7 @@ pub fn is_effectful(name: &str) -> bool {
             | "readKey"
             | "readKeyTimeout"
             | "resized"
+            | "stdinClosed"
             | "exitWith"
             | "putStr"
             | "putStrLn"
@@ -1510,6 +1511,7 @@ pub fn builtins() -> HashSet<String> {
         "readKey",
         "readKeyTimeout",
         "resized",
+        "stdinClosed",
         "chr",
         "randHex",
         "exitWith",

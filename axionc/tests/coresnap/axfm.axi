@@ -1919,6 +1919,7 @@
       let _t4 = call audioExts  ; Δ{} · makes List$String
       let _t4 = call audioExts  ; Δ{} · makes List$String
       let _t4 = call audioExts  ; Δ{} · makes List$String
+      let _t4 = call countLines raw  ; Δ{}
       let _t4 = call hasPrefix "application/pdf" mime  ; Δ{}
       let _t4 = call rdtIsDir y  ; Δ{y ys}
       let _t4 = call shEscParts s _t3 n  ; Δ{} · makes List$String
@@ -1949,6 +1950,7 @@
       let _t5 = == _t4 0  ; Δ{}
       let _t5 = == _t4 0  ; Δ{}
       let _t5 = == _t4 0  ; Δ{}
+      let _t5 = call clampSel sel _t4  ; Δ{}
       let _t5 = call elemBy$String e _t4  ; Δ{_t4}
       let _t5 = call elemBy$String e _t4  ; Δ{_t4}
       let _t5 = call elemBy$String e _t4  ; Δ{_t4}
@@ -1979,6 +1981,7 @@
       let _t6 = call nEntries cwd hidden  ; Δ{}
       let _t6 = call nEntries cwd hidden  ; Δ{}
       let _t6 = call okOrErr _t5 "paste failed" rows  ; Δ{}
+      let _t6 = call termRows 0  ; Δ{}
       let _t6 = call toLower nm  ; Δ{_t5 nm} · makes String
       let _t6 = putStr _t5  ; Δ{_t5}
       let _t6 = putStr _t5  ; Δ{_t5}
@@ -2134,10 +2137,12 @@
       ret call matchBefore ys q _t0 hi _t4  ; Δ{}
       ret call nlScan s _t4  ; Δ{}
       ret call pixHeader "[image] " path mime px pw ph  ; Δ{} · makes String
+      ret call pollKey cwd sel marked prog hidden rows cols raw poff  ; Δ{}
       ret call rdtApp _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
       ret call rdtRev zs _t0  ; Δ{_t0 zs} · moves{_t0 zs} · makes List$String
       ret call readIntGo s _t4 _t8  ; Δ{} · makes Maybe$Int
       ret call reloop cwd 0 marked prog hidden rows  ; Δ{}
+      ret call reloop cwd _t5 marked prog hidden _t6  ; Δ{}
       ret call reloop cwd _t6 "" "" hidden rows  ; Δ{}
       ret call reloop cwd _t8 marked prog hidden rows  ; Δ{}
       ret call reloop cwd _t8 marked prog hidden rows  ; Δ{}
@@ -2632,6 +2637,7 @@
     else
     else
     else
+    else
     let _d1000000 = call bulkRun cwd marked _t2  ; Δ{_t2}
     let _d1000000 = call confirm _t3 rows  ; Δ{_t3}
     let _d1000000 = call doUserCmdTty cwd sel marked prog hidden rows raw _t3  ; Δ{_t3}
@@ -2797,7 +2803,6 @@
     let _t2 = call >=$Int _t1 n  ; Δ{}
     let _t2 = call absPath dest  ; Δ{} · makes String
     let _t2 = call bulkTmp 0  ; Δ{} · makes String
-    let _t2 = call countLines raw  ; Δ{}
     let _t2 = call dup mime  ; Δ{_t1} · makes String
     let _t2 = call entryColor lsc ty nm  ; Δ{nm ty} · makes String
     let _t2 = call expandDir cwd nm  ; Δ{} · makes String
@@ -2828,6 +2833,7 @@
     let _t2 = call videoExts  ; Δ{} · makes List$String
     let _t2 = call videoExts  ; Δ{} · makes List$String
     let _t2 = call videoExts  ; Δ{} · makes List$String
+    let _t2 = rtcall axion_resized 0  ; Δ{}
     let _t2 = rtcall axion_str_at 0 k  ; Δ{k}
     let _t2 = rtcall axion_str_at 0 k  ; Δ{k}
     let _t2 = rtcall axion_str_at 0 k  ; Δ{}
@@ -2876,6 +2882,7 @@
     let _t3 = == _t2 0  ; Δ{}
     let _t3 = == _t2 0  ; Δ{}
     let _t3 = == _t2 0  ; Δ{}
+    let _t3 = == _t2 0  ; Δ{}
     let _t3 = == _t2 1  ; Δ{}
     let _t3 = == _t2 10  ; Δ{}
     let _t3 = == _t2 10  ; Δ{}
@@ -2890,7 +2897,6 @@
     let _t3 = call >=$Int _t2 49  ; Δ{}
     let _t3 = call absPath _t2  ; Δ{_t2} · makes String
     let _t3 = call bookmarkFile 0  ; Δ{_t2} · makes String
-    let _t3 = call clampSel sel _t2  ; Δ{}
     let _t3 = call clip nm pw  ; Δ{_t2 nm} · makes String
     let _t3 = call codeExts  ; Δ{e} · makes List$String
     let _t3 = call countLines raw  ; Δ{}
@@ -2968,7 +2974,6 @@
     let _t4 = call prefetchBodyKitten  ; Δ{_t3} · makes String
     let _t4 = call quoteLines marked  ; Δ{_t3} · makes String
     let _t4 = call shQuote _t3  ; Δ{_t2 _t3} · makes String
-    let _t4 = call termRows 0  ; Δ{}
     let _t4 = call windowGo cwd raw _t3 hi  ; Δ{_t2} · makes List$String
     let _t4 = call wrapSel _t2 _t3  ; Δ{}
     let _t4 = if _t2 then
@@ -3312,10 +3317,9 @@
     ret call paint "7" cell  ; Δ{} · makes String
     ret call paint col cell  ; Δ{} · makes String
     ret call pasteIfYes cwd sel marked prog hidden rows _t2  ; Δ{}
-    ret call pollKey cwd sel marked prog hidden rows cols raw poff  ; Δ{}
     ret call prevOrBottom raw q from _t4  ; Δ{}
+    ret call quit cwd  ; Δ{}
     ret call readIntGo s 0 0  ; Δ{} · makes Maybe$Int
-    ret call reloop cwd _t3 marked prog hidden _t4  ; Δ{}
     ret call reloop cwd sel marked prog hidden rows  ; Δ{}
     ret call reloop cwd sel marked prog hidden rows  ; Δ{}
     ret call reloop cwd sel marked prog hidden rows  ; Δ{}
@@ -3390,6 +3394,7 @@
     ret if _t2 then
     ret if _t2 then
     ret if _t2 then
+    ret if _t3 then
     ret if _t3 then
     ret if _t3 then
     ret if _t3 then
@@ -3514,6 +3519,7 @@
   ; Δ{y ys}
   ; Δ{y ys}
   ; Δ{y ys}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -5306,9 +5312,9 @@
   let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = rtcall axion_rand_hex 8  ; Δ{} · makes String
-  let _t0 = rtcall axion_resized 0  ; Δ{}
   let _t0 = rtcall axion_run "stty size"  ; Δ{} · makes String
   let _t0 = rtcall axion_run "stty size"  ; Δ{} · makes String
+  let _t0 = rtcall axion_stdin_closed 0  ; Δ{}
   let _t0 = rtcall axion_str_at 0 ln  ; Δ{}
   let _t0 = rtcall axion_str_at i s  ; Δ{}
   let _t0 = rtcall axion_str_cmp a "down"  ; Δ{}
@@ -5473,7 +5479,7 @@
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
-  let _t1 = == _t0 0  ; Δ{}
+  let _t1 = == _t0 1  ; Δ{}
   let _t1 = > _t0 0  ; Δ{cc}
   let _t1 = > _t0 0  ; Δ{c}
   let _t1 = > _t0 0  ; Δ{c}

@@ -212,6 +212,7 @@ impl Cg {
             ("axion_read_key", 1, true),
             ("axion_read_key_timeout", 1, true),
             ("axion_resized", 1, true),
+            ("axion_stdin_closed", 1, true),
             ("axion_chr", 1, true),
             ("axion_rand_hex", 1, true),
             ("axion_exit", 1, true),

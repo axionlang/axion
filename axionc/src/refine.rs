@@ -2105,6 +2105,7 @@ const TOTAL_BUILTINS: &[&str] = &[
     "readKey",
     "readKeyTimeout",
     "resized",
+    "stdinClosed",
     "randHex",
     "getArgs",
     "getArg",

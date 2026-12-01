@@ -146,6 +146,7 @@ NATIVE=(
   axionc/tests/fixtures/multi_var_getters.axi
   axionc/tests/fixtures/user_alias_borrow.axi
   axionc/tests/fixtures/tuple_elements.axi
+  axionc/tests/fixtures/stdin_closed.axi
   axionc/tests/fixtures/user_integral_constrained.axi
   axionc/tests/fixtures/array_heap_elem_generic.axi
   axionc/tests/fixtures/sort_array.axi

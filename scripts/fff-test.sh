@@ -101,13 +101,13 @@ for be in "${backends[@]}"; do
   ok "$be" "$([ -e "$S/sub/a.txt" ] && [ -e "$S/a.txt" ] && echo Y)" "Y" "copy (y then p)"
 
   # Y + R: mark all, bulk-rename via the scripted editor (prepends r_)
-  seed "$S"; printf 'YRq' | HOME="$S" EDITOR="$ED" "$AXIONC" $([ "$be" = llvm ] && echo --release || echo --backend "$be") "$FFF" -- "$S" >/dev/null 2>&1
+  seed "$S"; printf 'YRq' | HOME="$S" VISUAL= EDITOR="$ED" "$AXIONC" $([ "$be" = llvm ] && echo --release || echo --backend "$be") "$FFF" -- "$S" >/dev/null 2>&1
   ok "$be" "$([ -e "$S/r_a.txt" ] && [ -e "$S/r_b.txt" ] && [ ! -e "$S/a.txt" ] && echo Y)" "Y" "bulk-rename (Y then R)"
 
   # Y + b with a FAILING editor (rewrites names into a nonexistent subdir) → renameFile fails →
   # doBulk flashes "bulk-rename: some renames failed"; files stay intact. 'd' dismisses the modal.
   BADED="$WORK/bad-ed.sh"; printf '#!/bin/sh\nsed -i "s#^#no_such_dir/#" "$1"\n' > "$BADED"; chmod +x "$BADED"
-  seed "$S"; bout="$(printf 'YRdq' | HOME="$S" EDITOR="$BADED" "$AXIONC" $([ "$be" = llvm ] && echo --release || echo --backend "$be") "$FFF" -- "$S" 2>/dev/null)"
+  seed "$S"; bout="$(printf 'YRdq' | HOME="$S" VISUAL= EDITOR="$BADED" "$AXIONC" $([ "$be" = llvm ] && echo --release || echo --backend "$be") "$FFF" -- "$S" 2>/dev/null)"
   ok "$be" "$(printf '%s' "$bout" | grep -qaF 'bulk-rename: some renames failed' && [ -e "$S/a.txt" ] && echo Y)" "Y" "bulk-rename failure flashes (files intact)"
 
   # F: filter to a substring — the filtered frame lists only matches. The cumulative capture also

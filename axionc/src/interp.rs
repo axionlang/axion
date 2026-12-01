@@ -414,6 +414,9 @@ pub fn read_stdin_line(hide: bool) -> String {
     }
 }
 
+/// Set once a key read finds stdin ended (EOF, or the terminal gone); `stdinClosed` reads it.
+static STDIN_EOF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Read ONE keypress in raw mode — a single byte, no Enter — as a 1-char String (`""` at EOF).
 /// On a tty, `stty raw -echo` disables line-buffering + echo for the read and is restored via
 /// `stty sane` (a no-op on a pipe, so a scripted `printf 'jkq' | …` still works); the raw byte is
@@ -446,12 +449,15 @@ pub fn read_key() -> String {
     let mut b = [0u8; 1];
     match std::io::stdin().lock().read(&mut b) {
         Ok(1) => String::from_utf8_lossy(&b).into_owned(),
-        _ => String::new(), // EOF or error
+        _ => {
+            STDIN_EOF.store(true, std::sync::atomic::Ordering::Relaxed);
+            String::new() // EOF or error
+        }
     }
 }
 
 /// Mirror of the native `read_key_timeout_impl`: one raw keypress, or `""` if none arrives within
-/// `ms` milliseconds (also `""` at EOF). Rather than `libc::poll` (axionc has no libc dep), the
+/// `ms` milliseconds (also `""` at EOF, after the same wait). Rather than `libc::poll` (axionc has no libc dep), the
 /// interpreter uses `stty -icanon min 0 time <deciseconds>` so a single `read` returns 0 bytes on
 /// timeout; `stty sane` restores the tty. `time` is deciseconds (100 ms granularity) — `ms` rounds
 /// UP so a nonzero timeout never truncates to 0. A negative `ms` blocks (defers to `read_key`). On
@@ -489,12 +495,25 @@ pub fn read_key_timeout(ms: i64) -> String {
             }
         }
     }
-    let _guard = RawGuard::on(decis);
+    let start = std::time::Instant::now();
+    let guard = RawGuard::on(decis);
     let mut b = [0u8; 1];
-    match std::io::stdin().lock().read(&mut b) {
-        Ok(1) => String::from_utf8_lossy(&b).into_owned(),
-        _ => String::new(), // timeout or EOF
+    let r = std::io::stdin().lock().read(&mut b);
+    // With the tty in `min 0 time N`, 0 bytes is a timeout. Without it (`stty` failed: a pipe, a
+    // file, or a terminal that hung up), 0 bytes is the end of input, and so is any read error.
+    let ended = match r {
+        Ok(1) => return String::from_utf8_lossy(&b).into_owned(),
+        Ok(_) => !guard.0,
+        Err(_) => true,
+    };
+    if ended {
+        // input is gone for good: flag it and still take the full timeout, so a loop waiting only
+        // for keys idles instead of spinning (as the native runtime does)
+        STDIN_EOF.store(true, std::sync::atomic::Ordering::Relaxed);
+        let left = std::time::Duration::from_millis(ms as u64).saturating_sub(start.elapsed());
+        std::thread::sleep(left);
     }
+    String::new() // timeout or EOF
 }
 
 /// Run a program with an explicit argv (`joined`, elements separated by '\n', argv[0]
@@ -991,6 +1010,10 @@ fn resolve_var(prog: &Program, env: &Env, name: &str) -> Result<Value, RunError>
         }),
         "resized" => Ok(Value::Builtin {
             name: "resized",
+            args: Vec::new(),
+        }),
+        "stdinClosed" => Ok(Value::Builtin {
+            name: "stdinClosed",
             args: Vec::new(),
         }),
         "chr" => Ok(Value::Builtin {
@@ -2226,6 +2249,10 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
         // always reports "no resize" (0); the SIGWINCH-driven instant resize is a native-runtime
         // feature. Resize-poll is never exercised headlessly, so the backends still agree in tests.
         ("resized", [Value::Int(_)]) => Ok(Value::Int(0)),
+        // `stdinClosed _`: 1 once a key read found stdin ended (see `read_key_timeout`)
+        ("stdinClosed", [Value::Int(_)]) => Ok(Value::Int(i64::from(
+            STDIN_EOF.load(std::sync::atomic::Ordering::Relaxed),
+        ))),
         // `chr n`: the byte n as a 1-char String (inverse of charAt). Intended for 0-127 (ASCII +
         // control, incl. ESC=27 for ANSI), where this matches the native raw-byte alloc exactly.
         ("chr", [Value::Int(n)]) => Ok(Value::Str(((*n as u8) as char).to_string())),
