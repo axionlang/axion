@@ -143,6 +143,9 @@ NATIVE=(
   axionc/tests/fixtures/map_set.axi
   axionc/tests/fixtures/tuple_fields.axi
   axionc/tests/fixtures/user_ord.axi
+  axionc/tests/fixtures/multi_var_getters.axi
+  axionc/tests/fixtures/user_alias_borrow.axi
+  axionc/tests/fixtures/tuple_elements.axi
   axionc/tests/fixtures/user_integral_constrained.axi
   axionc/tests/fixtures/array_heap_elem_generic.axi
   axionc/tests/fixtures/sort_array.axi

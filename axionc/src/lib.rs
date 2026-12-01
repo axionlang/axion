@@ -5271,9 +5271,18 @@ fn consumed_params(
             ast::Body::Guarded(arms) => arms.iter().map(|(_, r)| r).collect(),
         };
         // scrutinee variable names consumed by a `case <var> of` inside the bodies
+        let mut binders: HashSet<String> = HashSet::new();
+        for p in &clause.pats {
+            if !matches!(p, ast::Pat::Var(..)) {
+                destructured_vars(p, &mut binders);
+            }
+        }
+        for body in &bodies {
+            collect_field_binders(body, &mut binders);
+        }
         let mut names: HashSet<String> = HashSet::new();
         for body in &bodies {
-            collect_consuming_cases(body, con_field_heap, embed_only, &mut names);
+            collect_consuming_cases(body, con_field_heap, embed_only, &binders, &mut names);
         }
         for (i, p) in clause.pats.iter().enumerate() {
             match p {
@@ -5282,7 +5291,14 @@ fn consumed_params(
                 }
                 // direct destructuring in the clause head: `f (Cons b ..) = <b>`
                 ast::Pat::Con(con, subs, _)
-                    if arm_field_escapes(con, subs, &bodies, con_field_heap, embed_only) =>
+                    if arm_field_escapes(
+                        con,
+                        subs,
+                        &bodies,
+                        con_field_heap,
+                        embed_only,
+                        &binders,
+                    ) =>
                 {
                     out.insert(i);
                 }
@@ -5299,13 +5315,14 @@ fn collect_consuming_cases(
     e: &ast::Expr,
     con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
     embed_only: bool,
+    binders: &std::collections::HashSet<String>,
     names: &mut std::collections::HashSet<String>,
 ) {
     if let ast::Expr::Case(scrut, arms, _) = e {
         if let ast::Expr::Var(s, _) = scrut.as_ref() {
             for (pat, body) in arms {
                 if let ast::Pat::Con(con, subs, _) = pat {
-                    if arm_field_escapes(con, subs, &[body], con_field_heap, embed_only) {
+                    if arm_field_escapes(con, subs, &[body], con_field_heap, embed_only, binders) {
                         names.insert(s.clone());
                     }
                 }
@@ -5313,8 +5330,27 @@ fn collect_consuming_cases(
         }
     }
     for_each_subexpr(e, &mut |sub| {
-        collect_consuming_cases(sub, con_field_heap, embed_only, names);
+        collect_consuming_cases(sub, con_field_heap, embed_only, binders, names);
     });
+}
+
+/// The variables a pattern binds by destructuring (a bare variable pattern binds none).
+fn destructured_vars(p: &ast::Pat, out: &mut std::collections::HashSet<String>) {
+    let mut vs = std::collections::BTreeSet::new();
+    ast::pat_vars(p, &mut vs);
+    out.extend(vs);
+}
+
+/// Every variable bound by a `case` arm's destructuring pattern inside `e`.
+fn collect_field_binders(e: &ast::Expr, out: &mut std::collections::HashSet<String>) {
+    if let ast::Expr::Case(_, arms, _) = e {
+        for (pat, _) in arms {
+            if !matches!(pat, ast::Pat::Var(..)) {
+                destructured_vars(pat, out);
+            }
+        }
+    }
+    for_each_subexpr(e, &mut |sub| collect_field_binders(sub, out));
 }
 
 /// `true` if some heap field binder of pattern `Con subs` escapes via any of the
@@ -5325,13 +5361,21 @@ fn arm_field_escapes(
     bodies: &[&ast::Expr],
     con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
     embed_only: bool,
+    binders: &std::collections::HashSet<String>,
 ) -> bool {
     let Some(heaps) = con_field_heap.get(con) else {
         return false;
     };
+    // the other binders of this pattern (`ys` of `Cons y ys`): the rest of the same input
+    let mut siblings = std::collections::HashSet::new();
+    for sp in subs {
+        destructured_vars(sp, &mut siblings);
+    }
+    let elsewhere: std::collections::HashSet<String> =
+        binders.difference(&siblings).cloned().collect();
     let escapes = |b: &str, body: &ast::Expr| {
         if embed_only {
-            embedded_rebuilding(b, body)
+            embedded_rebuilding(b, &elsewhere, body)
         } else {
             escapes_via_result(b, body)
         }
@@ -5385,11 +5429,18 @@ fn embedded_in_ctor(name: &str, e: &ast::Expr) -> bool {
 /// view shape, where moving every element beats copying it, so Rule A makes the param `%1`. A
 /// WRAP of the field alone (`Just v`, `Cons v Nil`) is not: it takes one element out, like
 /// returning it, so the param stays borrowed and Auto-Drop copies the element (`lookup` over a
-/// map keeps the map usable).
-fn embedded_rebuilding(name: &str, e: &ast::Expr) -> bool {
+/// map keeps the map usable). Nor is a group of elements taken out of DIFFERENT patterns
+/// (`elsewhere`: binders of other `case` arms or clause patterns, not this pattern's own rest),
+/// as in `Just (x, y)` with `x` from one list and `y` from another: each is copied out.
+fn embedded_rebuilding(
+    name: &str,
+    elsewhere: &std::collections::HashSet<String>,
+    e: &ast::Expr,
+) -> bool {
     let is_var = |x: &ast::Expr| matches!(x, ast::Expr::Var(n, _) if n == name);
     let simple = |x: &ast::Expr| {
         is_var(x)
+            || matches!(x, ast::Expr::Var(n, _) if elsewhere.contains(n))
             || matches!(
                 x,
                 ast::Expr::Con(..) | ast::Expr::Int(..) | ast::Expr::Float(..) | ast::Expr::Str(..)
@@ -5401,19 +5452,25 @@ fn embedded_rebuilding(name: &str, e: &ast::Expr) -> bool {
             let here = matches!(head, ast::Expr::Con(_, _))
                 && args.iter().any(|a| is_var(a))
                 && !args.iter().all(|a| simple(a));
-            here || args.iter().any(|a| embedded_rebuilding(name, a))
+            here || args.iter().any(|a| embedded_rebuilding(name, elsewhere, a))
         }
         ast::Expr::Tuple(es, _) => {
             (es.iter().any(&is_var) && !es.iter().all(&simple))
-                || es.iter().any(|x| embedded_rebuilding(name, x))
+                || es.iter().any(|x| embedded_rebuilding(name, elsewhere, x))
         }
         ast::Expr::RecordCon(_, fs, _) => {
             (fs.iter().any(|(_, x)| is_var(x)) && !fs.iter().all(|(_, x)| simple(x)))
-                || fs.iter().any(|(_, x)| embedded_rebuilding(name, x))
+                || fs
+                    .iter()
+                    .any(|(_, x)| embedded_rebuilding(name, elsewhere, x))
         }
-        ast::Expr::If(_, t, el, _) => embedded_rebuilding(name, t) || embedded_rebuilding(name, el),
-        ast::Expr::Case(_, arms, _) => arms.iter().any(|(_, b)| embedded_rebuilding(name, b)),
-        ast::Expr::Let(_, body, _) => embedded_rebuilding(name, body),
+        ast::Expr::If(_, t, el, _) => {
+            embedded_rebuilding(name, elsewhere, t) || embedded_rebuilding(name, elsewhere, el)
+        }
+        ast::Expr::Case(_, arms, _) => arms
+            .iter()
+            .any(|(_, b)| embedded_rebuilding(name, elsewhere, b)),
+        ast::Expr::Let(_, body, _) => embedded_rebuilding(name, elsewhere, body),
         _ => false,
     }
 }

@@ -2413,7 +2413,9 @@ def gen(rng):
         return gen_map(rng)             # prelude Map/Set at heap/scalar types, exact oracle
     if r < 0.23:
         return gen_wrappers(rng)        # borrowed pieces through generic wrappers (verifier net)
-    r = (r - 0.23) / 0.77               # the rest keep their relative weights
+    if r < 0.25:
+        return gen_tuple_elems(rng)     # lists of tuples through hand-written functions
+    r = (r - 0.25) / 0.75               # the rest keep their relative weights
     if r < 0.10:
         return gen_arena(rng)           # native-only
     if r < 0.26:
@@ -2872,9 +2874,9 @@ def gen_wrappers(rng):
     """Generic BORROWERS (a function returning a piece of a container it only borrows: the element
     bare, in `Just`, or two pieces in a pair) reached through generic WRAPPERS (a direct call, a
     `let`, an `if`, a lambda, a `where`), called at heap types with the container used again after
-    the call. One-variable borrowers are cloned per type and copy the piece out; the others (two
-    type variables, a lambda in the way) must be refused natively (AX0910/AX0912/AX0916): a
-    wrapper that hides the alias from the verifier double-frees or leaks under ASan."""
+    the call. Borrowers are cloned per type (per type combination for two variables, through a
+    `where` wrapper too) and copy the pieces out; a lambda in the way must be refused natively
+    (AX0916): a wrapper that hides the alias from the verifier double-frees or leaks under ASan."""
     funs = []
     borrowers = []   # (name, n_lists, ret) ret: "bare" | "maybe" | "pair"
     for i in range(rng.randint(1, 3)):
@@ -2944,6 +2946,79 @@ def gen_wrappers(rng):
             lines.append(f"  putStrLn (show (length m{c}))")
         lines.append(f"  putStrLn (show (length l{c}))")
     return ("-- fuzz:wrappers\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
+            + "\n".join(lines) + "\n")
+
+def gen_tuple_elems(rng):
+    """Lists of TUPLE elements with heap components (`List (String, Int)`, `List (List Int,
+    String)`, ...) through hand-written functions, concrete or generic: rebuilding a kept subset
+    (`Cons (k, v) (keep rest)`), swapping, projecting, taking the first element whole or rebuilt,
+    the last value, plus `uncons`/`filter`/`map` over the same list, which is used again after
+    every call. The old tuple-element double frees (AX0912 class) live here: a native build must
+    either run it exactly like the interpreter, ASan/LSan clean, or refuse it."""
+    comps = [("String", lambda i: f'("s{i}" ++ "")', lambda x: x),
+             ("Int", lambda i: str(i), lambda x: f"show {x}"),
+             ("List Int", lambda i: f"[{i}, {i + 1}]", lambda x: f"show {x}")]
+    K, mk_k, sh_k = rng.choice(comps)
+    V, mk_v, sh_v = rng.choice(comps)
+    generic = rng.random() < 0.5
+    a, b = ("a", "b") if generic else (f"({K})" if " " in K else K, f"({V})" if " " in V else V)
+    el, sw = f"({a}, {b})", f"({b}, {a})"
+    funs, uses = [], []
+    picks = rng.sample(range(6), rng.randint(2, 4))
+    for c in picks:
+        if c == 0:
+            funs.append(f"keep :: Int -> List {el} -> List {el}\nkeep i ps = case ps of\n  Nil -> Nil\n"
+                        f"  Cons p rest -> case p of\n    (k, v) -> if mod i 2 == 0 then Cons (k, v) "
+                        f"(keep (i + 1) rest) else keep (i + 1) rest")
+            uses.append(("keep 0 ps", "pairs"))
+        elif c == 1:
+            funs.append(f"swapAll :: List {el} -> List {sw}\nswapAll ps = case ps of\n  Nil -> Nil\n"
+                        f"  Cons p rest -> case p of\n    (k, v) -> Cons (v, k) (swapAll rest)")
+            uses.append(("swapAll ps", "swapped"))
+        elif c == 2:
+            funs.append(f"keysOf :: List {el} -> List {a}\nkeysOf ps = case ps of\n  Nil -> Nil\n"
+                        f"  Cons p rest -> case p of\n    (k, _) -> Cons k (keysOf rest)")
+            uses.append(("keysOf ps", "keys"))
+        elif c == 3:
+            whole = rng.random() < 0.5
+            body = "Just p" if whole else "case p of\n    (k, v) -> Just (k, v)"
+            funs.append(f"firstEl :: List {el} -> Maybe {el}\nfirstEl ps = case ps of\n  Nil -> Nothing\n"
+                        f"  Cons p _ -> {body}")
+            uses.append(("firstEl ps", "maybe_pair"))
+        elif c == 4:
+            funs.append(f"lastVal :: List {el} -> Maybe {b}\nlastVal ps = case ps of\n  Nil -> Nothing\n"
+                        f"  Cons p rest -> case rest of\n    Nil -> case p of\n      (_, v) -> Just v\n"
+                        f"    Cons _ _ -> lastVal rest")
+            uses.append(("lastVal ps", "maybe_v"))
+        else:
+            uses.append((rng.choice(["uncons ps", "filter (\\p -> case p of\n      (_, _) -> True) ps",
+                                     "map fst ps", "map snd ps"]), "builtin"))
+    def pair_str(x, y, kshow, vshow):
+        return f"{kshow(x)} ++ \":\" ++ {vshow(y)}"
+    lines = [f"  let ps = [" + ", ".join(f"({mk_k(i)}, {mk_v(i + 10)})" for i in range(rng.randint(1, 4))) + "]"]
+    for expr, kind in uses:
+        if kind == "pairs":
+            lines.append(f"  putStrLn (strJoin \",\" (map (\\q -> case q of\n      (x, y) -> "
+                         f"{pair_str('x', 'y', sh_k, sh_v)}) ({expr})))")
+        elif kind == "swapped":
+            lines.append(f"  putStrLn (strJoin \",\" (map (\\q -> case q of\n      (x, y) -> "
+                         f"{pair_str('x', 'y', sh_v, sh_k)}) ({expr})))")
+        elif kind == "keys":
+            lines.append(f"  putStrLn (show (length ({expr})))")
+        elif kind == "maybe_pair":
+            lines.append(f"  putStrLn (case {expr} of\n    Nothing -> \"-\"\n    Just q -> case q of\n"
+                         f"      (x, y) -> {pair_str('x', 'y', sh_k, sh_v)})")
+        elif kind == "maybe_v":
+            lines.append(f"  putStrLn (case {expr} of\n    Nothing -> \"-\"\n    Just y -> {sh_v('y')})")
+        elif expr.startswith("uncons"):
+            lines.append(f"  putStrLn (case {expr} of\n    Nothing -> \"-\"\n    Just r -> case r of\n"
+                         f"      (h, t) -> case h of\n        (x, y) -> {pair_str('x', 'y', sh_k, sh_v)} ++ "
+                         f"\"/\" ++ show (length t))")
+        else:
+            lines.append(f"  putStrLn (show (length ({expr})))")
+    lines.append(f"  putStrLn (strJoin \",\" (map (\\q -> case q of\n      (x, y) -> "
+                 f"{pair_str('x', 'y', sh_k, sh_v)}) ps))")
+    return ("-- fuzz:tuple_elems\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
             + "\n".join(lines) + "\n")
 
 def _safe_by_construction(prog):

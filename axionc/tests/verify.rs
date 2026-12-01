@@ -113,7 +113,13 @@ fn element_alias_double_free_is_caught_by_verifier() {
         "{}/tests/fixtures/user_alias_borrow.axi",
         env!("CARGO_MANIFEST_DIR")
     );
-    let verify = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    // (the getter is cloned per type pair now and copies the heads out: the verifier is shown
+    // the uncopied shape)
+    let verify = axionc()
+        .env("AXION_NO_ALIAS_COPY", "1")
+        .args(["--emit", "verify", &path])
+        .output()
+        .unwrap();
     let vstdout = String::from_utf8_lossy(&verify.stdout);
     assert!(
         vstdout.contains("FAIL:") && vstdout.contains("Free"),
@@ -838,7 +844,9 @@ fn verifier_refuses_a_base_freed_before_its_update_result() {
 /// in a list of pairs, a pair of lists nested in `Just`), at heap types: the caller's container
 /// and the result share elements. These compiled natively and double-freed (the call summaries
 /// lost the sharing at an unresolved result type, and a field taken out of the result in a `case`
-/// arm forgot it); the verifier must report each one.
+/// arm forgot it); the verifier must report each one with the copies off (`AXION_NO_ALIAS_COPY`).
+/// With them on, the getters over several variables and the `where` wrapper are cloned per type
+/// combination and copy the pieces out (verified clean); the ones with a lambda stay refused.
 #[test]
 fn sharing_through_generic_wrappers_is_caught() {
     let cases: [(&str, &str); 5] = [
@@ -964,6 +972,7 @@ main = do
         let path = std::env::temp_dir().join(format!("axion_verify_wrapper_{name}.axi"));
         std::fs::write(&path, src).unwrap();
         let out = axionc()
+            .env("AXION_NO_ALIAS_COPY", "1")
             .args(["--emit", "verify", path.to_str().unwrap()])
             .output()
             .unwrap();
@@ -972,6 +981,18 @@ main = do
             text.contains("FAIL:"),
             "{name}: the verifier must catch it, got:
 {text}"
+        );
+        let copied = axionc()
+            .args(["--emit", "verify", path.to_str().unwrap()])
+            .output()
+            .unwrap();
+        let ctext = String::from_utf8_lossy(&copied.stdout);
+        let cloned = matches!(name, "wrapper_two_vars" | "where_wrapper" | "nested_pair");
+        assert_eq!(
+            ctext.contains("FAIL:"),
+            !cloned,
+            "{name}: cloned = {cloned}, got:
+{ctext}"
         );
     }
     // a lambda taking a generic heap value would own what it cannot free: refused (AX0916)

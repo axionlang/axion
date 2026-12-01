@@ -2266,6 +2266,27 @@ fn tuple_types_as_constructor_fields() {
 }
 
 #[test]
+fn multi_variable_getters_copy_out() {
+    // a generic getter over several type variables (`List a -> List b -> Maybe (a, b)`) is cloned
+    // per type combination and copies both pieces out, directly, through a `where` wrapper and
+    // into a user constructor; the lists stay usable afterwards
+    agree_across_backends(
+        "multi_var_getters.axi",
+        "ana[1, 2]\n[1, 2]ana\nana/ana\na[7]\n2 2 2\nana,bo\n",
+    );
+}
+
+#[test]
+fn tuple_list_elements_through_hand_written_functions() {
+    // lists of tuples through hand-written borrowers: a concrete rebuild copies the String and
+    // shares nothing through the Int; generic ones are cloned per element type, `(Int, Int)` too
+    agree_across_backends(
+        "tuple_elements.axi",
+        "b:2,c:3\na=1\n1a,2b,3c\n11\n2 2\na:1,b:2,c:3\n",
+    );
+}
+
+#[test]
 fn user_ord_and_integral_instances() {
     // a user `Ord` drives the comparisons, `compare`/`max`/`min`, `sort` and `Map` order;
     // `Ordering` compares; a user `Integral` serves `div`/`mod`, through a constrained function too
@@ -3002,29 +3023,12 @@ fn uncons_safe_tuple_read_compiles() {
 }
 
 #[test]
-fn user_polymorphic_alias_borrower_is_rejected_ax0912() {
-    // The fail-closed backstop remains for HAND-WRITTEN offenders: a polymorphic user function
-    // that destructures BORROWED lists (no `%1`) and returns heap elements embedded in its
-    // result, in two type variables (so it is not cloned per type), aliases those elements. Over
-    // heap instantiations the native backend is refused with AX0912. Interp runs it → `ac`.
-    let fx = fixture("user_alias_borrow.axi");
-    for backend in [
-        vec!["--release".into(), fx.clone()],
-        vec!["--backend".into(), "cranelift".into(), fx.clone()],
-    ] {
-        let out = axionc().args(&backend).output().unwrap();
-        assert!(
-            !out.status.success(),
-            "{backend:?}: user alias-borrower over heap must be rejected"
-        );
-        assert!(
-            String::from_utf8_lossy(&out.stderr).contains("AX0912"),
-            "{backend:?}: expected AX0912, got {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
-    let out = axionc().arg(&fx).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "ac\n");
+fn user_polymorphic_alias_borrower_copies_out() {
+    // A hand-written polymorphic function that destructures BORROWED lists (no `%1`) and returns
+    // heap elements embedded in its result, in two type variables. It used to alias them (AX0912
+    // natively); it is now cloned per type pair (`grabHeads$String$String`) and copies them out,
+    // so it runs on every backend.
+    agree_across_backends("user_alias_borrow.axi", "ac\n");
 }
 
 #[test]

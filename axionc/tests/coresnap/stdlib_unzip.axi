@@ -26,16 +26,16 @@
           let _t0 = + a b  ; Δ{}
           let _t1 = + _t0 c  ; Δ{}
           let _t2 = call sum3 rest  ; Δ{}
-          let _t2 = call unzip ps  ; Δ{}
+          let _t2 = call unzip$Int$Int ps  ; Δ{} · makes tuple2$List$Int$List$Int
           ret + _t1 _t2  ; Δ{}
-          ret call consBoth a b _t2  ; Δ{}
+          ret call consBoth$Int$Int a b _t2  ; Δ{_t2} · moves{_t2} · makes tuple2$List$Int$List$Int
           ret case zs of
           ret con Nil  ; Δ{}
         (a, b) ->
         (a, b, c) ->
         Cons b bs ->
         Nil ->
-      drop ab
+      drop ab : tuple2$List$Int$List$Int skip{0 1}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
@@ -50,10 +50,10 @@
       let _dd3 = call axion_drop_tuple3$Int$Int$Int _dd2  ; Δ{}
       let _t0 = call sum a  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
-      let _t0 = con Cons a as_  ; Δ{}
+      let _t0 = con Cons a as_  ; Δ{ab}
       let _t0 = con Nil  ; Δ{}
       let _t1 = call sum b  ; Δ{}
-      let _t1 = con Cons b bs  ; Δ{}
+      let _t1 = con Cons b bs  ; Δ{ab}
       let _t1 = con Nil  ; Δ{}
       ret + _t0 _t1  ; Δ{}
       ret + y _t0  ; Δ{}
@@ -71,7 +71,7 @@
       ret case t of
       ret case ys of
       ret con Nil  ; Δ{}
-      ret tuple _t0 _t1  ; Δ{} · makes heap
+      ret tuple _t0 _t1  ; Δ{ab} · makes heap
       ret tuple _t0 _t1  ; Δ{} · makes heap
     (a, b) ->
     (as_, bs) ->
@@ -175,7 +175,7 @@
   let _t2 = con Nil  ; Δ{_t0 _t1} · makes List$tuple2$Int$Int
   let _t3 = con Cons _t1 _t2  ; Δ{_t0 _t1 _t2} · moves{_t1 _t2} · makes List$tuple2$Int$Int
   let _t4 = con Cons _t0 _t3  ; Δ{_t0 _t3} · moves{_t0 _t3} · makes List$tuple2$Int$Int
-  let _t5 = call unzip _t4  ; Δ{_t4} · makes tuple2$List$Int$List$Int
+  let _t5 = call unzip$Int$Int _t4  ; Δ{_t4} · makes tuple2$List$Int$List$Int
   let _t6 = call sumBoth _t5  ; Δ{_t5}
   let _t7 = con Nil  ; Δ{} · makes List$Int
   let _t8 = con Cons 2 _t7  ; Δ{_t7} · moves{_t7} · makes List$Int
@@ -208,13 +208,13 @@ axion_drop_List$tuple3$Int$Int$Int _p  =
 axion_drop_tuple2$Int$Int _p  =
 axion_drop_tuple2$List$Int$List$Int _p  =
 axion_drop_tuple3$Int$Int$Int _p  =
-consBoth a b ab  =
+consBoth$Int$Int a b ab  =
 lam$0 [env ]a b c  =
 main  =
 show$Int x  =
 sum xs  =
 sum3 ts  =
 sumBoth ab  =
-unzip xs  =
+unzip$Int$Int xs  =
 zip3 xs ys zs  =
 zipWith3 f xs ys zs  =

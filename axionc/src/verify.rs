@@ -2109,12 +2109,18 @@ impl Verifier<'_> {
                             let fkey = scrut_key
                                 .as_deref()
                                 .and_then(|sk| self.recinfo.field_tagged_key(con, i, sk));
+                            // (its full type too, so a `case` on it can tell its scalar fields:
+                            // the `Int` of a `(String, Int)` element shares nothing)
+                            let share_key = scrut_share
+                                .as_deref()
+                                .and_then(|sk| self.recinfo.field_full_key(con, i, sk));
                             st.insert(
                                 n.clone(),
                                 Val {
                                     owned: false,
                                     borrows: interior_borrows(),
                                     key: fkey.clone(),
+                                    share_key,
                                     ..Default::default()
                                 },
                             );
@@ -2253,8 +2259,9 @@ impl Verifier<'_> {
             }
             if !scrut_owned && self.mode.track_fields {
                 // segment the tuple key into per-field keys; `None` ⇒ unknown (no scrut key / arity
-                // mismatch) ⇒ fields are tracked CONSERVATIVELY (see `track` below).
-                let field_keys = scrut_key
+                // mismatch) ⇒ fields are tracked CONSERVATIVELY (see `track` below). A tuple taken
+                // out of a borrowed container has no reclaim key but its full type (`scrut_share`).
+                let field_keys = scrut_share
                     .as_deref()
                     .and_then(|k| self.recinfo.split_tuple_key(k, subs.len()));
                 for (i, sp) in subs.iter().enumerate() {
