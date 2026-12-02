@@ -562,6 +562,49 @@ pub struct Module {
     pub total: Vec<(String, Span)>,
     /// `{-# CONTRACT f requires … ensures … #-}` pragmas (`contracts.rs`).
     pub contracts: Vec<Contract>,
+    /// Which higher-order calls only lend an argument the generic function owns (consume
+    /// inference, `lib::infer_consumed_ownership`); read by the linear checker.
+    pub lends: Lends,
+}
+
+/// Higher-order functions that own a parameter ONLY because its elements go to their closure
+/// (`map f xs`: each `y` to `f y`), and the functions that, passed as that closure, make the call
+/// lend the parameter instead: monomorphic, consuming nothing, and accepted for specialization,
+/// so the call compiles to a clone (`map$$member`) that only reads its list. Written once, by the
+/// first consume-inference pass, so the batch build and the editor (which does not specialize)
+/// give the same verdict.
+#[derive(Debug, Clone, Default)]
+#[cfg_attr(feature = "salsa", derive(salsa::SalsaValue))]
+#[cfg_attr(any(feature = "salsa", feature = "cst"), derive(PartialEq))]
+pub struct Lends {
+    /// sorted by name: higher-order fn → (params owned only through the closure, the closure
+    /// parameter's position)
+    pub closure_owned: Vec<(String, Vec<usize>, usize)>,
+    /// sorted: the functions that lend when passed as the closure
+    pub fns: Vec<String>,
+}
+
+impl Lends {
+    /// the params `hof` owns only through its closure, and that closure's position
+    pub fn closure_owned(&self, hof: &str) -> Option<(&[usize], usize)> {
+        self.closure_owned
+            .binary_search_by(|(n, _, _)| n.as_str().cmp(hof))
+            .ok()
+            .map(|i| (self.closure_owned[i].1.as_slice(), self.closure_owned[i].2))
+    }
+
+    /// `true` if `f`, passed as a closure, makes the call lend (see [`Lends`])
+    pub fn lends(&self, f: &str) -> bool {
+        self.fns.binary_search_by(|n| n.as_str().cmp(f)).is_ok()
+    }
+
+    /// `true` if the call `hof args…` only lends its argument at position `j`, which `hof`'s
+    /// signature owns (`%1`) only through its closure
+    pub fn lends_at(&self, hof: &str, args: &[&Expr], j: usize) -> bool {
+        self.closure_owned(hof).is_some_and(|(ps, k)| {
+            ps.contains(&j) && matches!(args.get(k), Some(Expr::Var(h, _)) if self.lends(h))
+        })
+    }
 }
 
 /// A function's contract: what a call must satisfy and what the result then satisfies. Each

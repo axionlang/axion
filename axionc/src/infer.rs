@@ -1014,6 +1014,7 @@ fn empty_module() -> Module {
         nowrap_ops: Vec::new(),
         total: Vec::new(),
         contracts: Vec::new(),
+        lends: Default::default(),
     }
 }
 

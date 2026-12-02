@@ -172,6 +172,81 @@ fn engine_diagnostics_match_whole_module() {
 }
 
 #[test]
+fn lending_hof_calls_agree_between_engine_and_batch() {
+    // A higher-order call lends a variable when its closure is a monomorphic function consuming
+    // nothing (`ast::Lends`): the batch build checks the specialized clone (its caller view), the
+    // engine the generic call; both must accept the lending calls and refuse the same others —
+    // a lambda, a partial application and a storing closure each still own the list (user HOFs:
+    // a reused argument of a prelude one is copied instead, `copyreuse`).
+    let src = "\
+keep :: String -> List String -> List String
+keep s acc = Cons s acc
+
+len2 :: String -> Int
+len2 s = strLen s
+
+big :: Int -> String -> Int
+big n s = strLen s + n
+
+sumWith :: (String -> Int) -> List String -> Int
+sumWith f xs = case xs of
+  Nil -> 0
+  Cons x rest -> f x + sumWith f rest
+
+lends :: List String -> Int
+lends v = sumWith len2 v + sumWith len2 v
+
+lambda :: List String -> Int
+lambda v = sumWith (\\s -> strLen s) v + sumWith (\\s -> strLen s) v
+
+partial :: List String -> Int
+partial v = sumWith (big 1) v + sumWith (big 1) v
+
+fold :: (String -> List String -> List String) -> List String -> List String
+fold f xs = case xs of
+  Nil -> Nil
+  Cons x rest -> f x (fold f rest)
+
+stores :: List String -> List String
+stores v = append (fold keep v) (fold keep v)
+
+main :: IO ()
+main = putStrLn (showInt (lends [\"a\"]))
+";
+    let p = "lends.axi";
+    let whole = axionc::compile_diagnostics(src, p);
+    let mut db = AxionDb::default();
+    let file = db.set_file(p, src.to_string());
+    let engine = db::diagnostics_of(&db, file);
+    assert_eq!(keys(&whole), keys(&engine), "engine diverges from batch");
+    let refused: Vec<usize> = whole
+        .iter()
+        .filter(|d| d.code == "AX0001")
+        .filter_map(|d| {
+            d.labels
+                .first()
+                .map(|l| src.as_bytes()[..l.start].split(|&b| b == b'\n').count())
+        })
+        .collect();
+    let line_of = |f: &str| {
+        src.lines()
+            .position(|l| l.starts_with(&format!("{f} v =")))
+            .unwrap()
+            + 1
+    };
+    for f in ["lambda", "partial", "stores"] {
+        assert!(
+            refused.contains(&line_of(f)),
+            "`{f}` not refused: {refused:?}\n{whole:?}"
+        );
+    }
+    assert!(
+        !refused.contains(&line_of("lends")),
+        "`lends` refused: {whole:?}"
+    );
+}
+
+#[test]
 fn editing_an_imported_file_updates_the_importer() {
     // A imports B and uses B's `helper`. Editing B (an open buffer) through the
     // engine must invalidate A's diagnostics — the salsa-tracked cross-file link.

@@ -2817,6 +2817,7 @@ fn lower_module(cst: &SyntaxNode) -> Option<crate::ast::Module> {
         nowrap_ops: Vec::new(),
         total: Vec::new(),
         contracts: Vec::new(),
+        lends: Default::default(),
     };
     for decl in cst.children() {
         match decl.kind() {

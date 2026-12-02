@@ -2355,7 +2355,7 @@ fn consume_sites(name: &str, e: &Expr, ctx: &Ctx, out: &mut Vec<(String, Span)>)
     match e {
         Expr::App(..) => {
             let (head, args) = spine(e);
-            let mults = head_mults(head, ctx);
+            let mults = call_mults(head, &args, ctx);
             // a constructor stores every field by ownership; a call only its `%1` arguments
             let is_con = matches!(head, Expr::Con(..));
             for (i, a) in args.iter().enumerate() {
@@ -2797,6 +2797,8 @@ struct Ctx {
     /// user and foreign functions whose declared RESULT has no destructor (`Handle a`, an
     /// endpoint…) → that type's head, so `let h = openDev 7` is tracked like a `%1` parameter.
     fn_ret_must_use: HashMap<String, String>,
+    /// higher-order calls that only lend an argument the generic function owns
+    lends: crate::ast::Lends,
     /// must-use types with no destructor at all (see [`build_no_drop_types`])
     no_drop_types: HashSet<String>,
     /// user and foreign functions whose declared RESULT is a plain scalar (`Int`, `Float`, `Bool`,
@@ -3103,6 +3105,7 @@ fn build_ctx(module: &Module) -> Ctx {
         fn_ret_must_use,
         no_drop_types,
         fn_ret_scalar,
+        lends: module.lends.clone(),
     }
 }
 
@@ -3185,7 +3188,7 @@ fn analyze_with(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, pick: fn(Uses, Uses) -
             // borrowed as `arg_mode` would say for a non-`%1` field. This is what
             // makes `Two xs xs` count `xs` as consumed twice (contraction, AX0001).
             let is_ctor = matches!(head, Expr::Con(_, _));
-            let mults = head_mults(head, ctx);
+            let mults = call_mults(head, &args, ctx);
             // an applied lambda `(\p -> b) a` runs once: its body is counted as is
             let mut u = match head {
                 Expr::Lam(pats, body, _) if !binds_var(pats, x) => analyze(body, x, mode, ctx),
@@ -3346,7 +3349,7 @@ fn consume_path(e: &Expr, x: &str, why: Option<&str>, ctx: &Ctx) -> Vec<Site> {
         }
         Expr::App(..) => {
             let (head, args) = spine(e);
-            let mults = head_mults(head, ctx);
+            let mults = call_mults(head, &args, ctx);
             let mut v = match head {
                 Expr::Lam(pats, body, _) if !binds_var(pats, x) => consume_path(body, x, why, ctx),
                 _ => consume_path(head, x, None, ctx),
@@ -3464,6 +3467,22 @@ fn head_mults(head: &Expr, ctx: &Ctx) -> Vec<Mult> {
         Expr::Var(n, _) | Expr::Con(n, _) => ctx.consumers.get(n).cloned().unwrap_or_default(),
         _ => Vec::new(),
     }
+}
+
+/// The multiplicities a call `head args…` gives its arguments: the callee's, except that a
+/// higher-order function's param owned only through its closure is lent when the closure
+/// argument is a function that lends (`sumWith myLen v` twice: each call only reads `v`, as the
+/// clone `sumWith$$myLen` compiles; see [`crate::ast::Lends`]).
+fn call_mults(head: &Expr, args: &[&Expr], ctx: &Ctx) -> Vec<Mult> {
+    let mut mults = head_mults(head, ctx);
+    if let Expr::Var(g, _) = head {
+        for (j, m) in mults.iter_mut().enumerate() {
+            if *m == Mult::One && ctx.lends.lends_at(g, args, j) {
+                *m = Mult::Many;
+            }
+        }
+    }
+    mults
 }
 
 /// Flattens the application spine: `f a b c` → (`f`, [a, b, c]).
@@ -3608,7 +3627,7 @@ fn walk(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, mut st: MoveState) -> MoveStat
         }
         Expr::App(_, _, _) => {
             let (head, args) = spine(e);
-            let mults = head_mults(head, ctx);
+            let mults = call_mults(head, &args, ctx);
             st = walk(head, x, Mode::Borrow, ctx, st);
             // Every argument is evaluated before the call, and `x` given BARE to a consuming
             // position moves only at the call itself: `unifyR sub (resolve sub a)` reads `sub` in
@@ -4444,7 +4463,7 @@ fn check_half_writes(e: &Expr, half: &str, ctx: &Ctx, diags: &mut Diagnostics) {
     match e {
         Expr::App(_, _, _) => {
             let (head, args) = spine(e);
-            let mults = head_mults(head, ctx);
+            let mults = call_mults(head, &args, ctx);
             for (i, a) in args.iter().enumerate() {
                 if is_var(a, half) && mults.get(i) == Some(&Mult::One) {
                     push_write(diags, half, a.span(), "passed to a %1 parameter (write)");

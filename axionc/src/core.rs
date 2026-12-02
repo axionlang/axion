@@ -4038,6 +4038,7 @@ fn eta_expand(module: &ast::Module) -> ast::Module {
         nowrap_ops: module.nowrap_ops.clone(),
         total: module.total.clone(),
         contracts: module.contracts.clone(),
+        lends: module.lends.clone(),
     }
 }
 

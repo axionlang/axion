@@ -2728,6 +2728,7 @@ fn specialize_hofs(
     // spans on each run of `specialize_hofs`, so the salsa `processed_module` output would
     // differ across edits and invalidate every declaration (not just the edited one).
     let mut span_base: usize = 0;
+    let lends = module.lends.clone();
     loop {
         let mut demands: HashSet<(String, String)> = HashSet::new();
         for f in module.funcs.iter().filter(|f| !skip.contains(&f.name)) {
@@ -2759,6 +2760,11 @@ fn specialize_hofs(
                     delta,
                     written_mults.get(hof).map(Vec::as_slice),
                     caller_view.get(hof).map(Vec::as_slice),
+                    // the params the call only lends with this closure (`ast::Lends`)
+                    match lends.closure_owned(hof) {
+                        Some((ps, k)) if k == hof_arrow[hof] && lends.lends(clos) => ps,
+                        _ => &[],
+                    },
                 ) {
                     if let Some(v) = view {
                         caller_view.insert(clone.name.clone(), v);
@@ -4157,6 +4163,7 @@ fn make_hof_spec(
     delta: usize,
     written: Option<&[ast::Mult]>,
     src_caller_view: Option<&[ast::Mult]>,
+    lent_params: &[usize],
 ) -> Option<(ast::Func, Option<Vec<ast::Mult>>)> {
     let mut clone = src.clone();
     let mut inherited = None;
@@ -4258,6 +4265,17 @@ fn make_hof_spec(
                 if j != k {
                     if let Some(slot) = view.get_mut(captures + if j < k { j } else { j - 1 }) {
                         *slot = *m;
+                    }
+                }
+            }
+        }
+        // …except where the generic HOF owns a param only through its closure and this closure
+        // lends: the editor's checker lends it too (`check::call_mults`), so callers agree
+        if captures == 0 {
+            for &j in lent_params {
+                if j != k {
+                    if let Some(slot) = view.get_mut(if j < k { j } else { j - 1 }) {
+                        *slot = ast::Mult::Many;
                     }
                 }
             }
@@ -4596,7 +4614,9 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                 .funcs
                 .iter()
                 .filter(|f| {
-                    f.constraints.is_empty() && f.sig.as_ref().is_some_and(|s| !core::ty_has_var(s))
+                    f.constraints.is_empty()
+                        && f.sig.as_ref().is_some_and(|s| !core::ty_has_var(s))
+                        && !closure_unsafe_to_specialize(f)
                 })
                 .map(|f| f.name.clone())
                 .collect(),
@@ -4811,22 +4831,18 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                     // owned only because its elements are handed to the closure parameters
                     // (`map f xs`: `f y`): a call passing closures that consume nothing
                     // borrows the argument instead (`Consuming::consumes_at`)
+                    // (one closure parameter: the shape the batch build specializes in one step)
                     let closure_idx = arrow_param_indices(f);
-                    if !closure_idx.is_empty()
-                        && !param_is_pure_escape_in(
-                            f,
-                            i,
-                            &con_field_heap,
-                            &consuming,
-                            &HashSet::new(),
-                        )
-                    {
+                    if let (&[k], false) = (
+                        &closure_idx[..],
+                        param_is_pure_escape_in(f, i, &con_field_heap, &consuming, &HashSet::new()),
+                    ) {
                         consuming
                             .via_closure
                             .entry(f.name.clone())
                             .or_default()
                             .insert(i);
-                        consuming.closure_params.insert(f.name.clone(), closure_idx);
+                        consuming.closure_params.insert(f.name.clone(), k);
                     }
                     exempt.insert(f.name.clone());
                     apply.push((idx, i));
@@ -4866,6 +4882,34 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
             set_param_mult_one(sig, i);
         }
     }
+    // The first pass publishes what lends for the checker (`ast::Lends`); the pass over the
+    // higher-order clones would not see it again (the generic HOFs' `%1`s are then written).
+    if module.lends.fns.is_empty() {
+        let mut closure_owned: Vec<(String, Vec<usize>, usize)> = consuming
+            .via_closure
+            .iter()
+            .filter(|(_, ps)| !ps.is_empty())
+            .filter_map(|(g, ps)| {
+                let mut ps: Vec<usize> = ps.iter().copied().collect();
+                ps.sort_unstable();
+                Some((g.clone(), ps, *consuming.closure_params.get(g)?))
+            })
+            .collect();
+        closure_owned.sort();
+        let mut fns: Vec<String> = module
+            .funcs
+            .iter()
+            .filter(|f| {
+                consuming.mono_fns.contains(&f.name)
+                    && f.sig
+                        .as_ref()
+                        .is_some_and(|s| !s.param_mults().contains(&ast::Mult::One))
+            })
+            .map(|f| f.name.clone())
+            .collect();
+        fns.sort();
+        module.lends = ast::Lends { closure_owned, fns };
+    }
     exempt
 }
 
@@ -4878,10 +4922,11 @@ struct Consuming {
     /// higher-order fn → the params it owns ONLY because their elements are handed to its
     /// closure parameters (`map f xs` gives each `y` to `f y`)
     via_closure: std::collections::HashMap<String, std::collections::HashSet<usize>>,
-    /// higher-order fn → the positions of its function-typed params
-    closure_params: std::collections::HashMap<String, Vec<usize>>,
-    /// top-level functions without type variables: their own `%1`s are final (shared: the
-    /// state is cloned per escape check, see `without`)
+    /// higher-order fn → the position of its (single) function-typed param
+    closure_params: std::collections::HashMap<String, usize>,
+    /// top-level functions without type variables, accepted for specialization: their own
+    /// `%1`s are final, and a call passing one compiles to a clone (shared: the state is cloned
+    /// per escape check, see `without`)
     mono_fns: std::rc::Rc<std::collections::HashSet<String>>,
 }
 
@@ -4901,8 +4946,8 @@ impl std::ops::DerefMut for Consuming {
 impl Consuming {
     /// `true` if the call `g args…` takes ownership of its argument at position `j`. A
     /// higher-order function's param owned only through its closures (`map`'s list) is
-    /// borrowed when every closure argument is a monomorphic top-level function that
-    /// consumes nothing: `map member ms` only lends `ms` (each element is lent to `member`),
+    /// borrowed when its closure argument is a monomorphic top-level function that
+    /// consumes nothing (the same rule as [`ast::Lends`], which the checker reads): `map member ms` only lends `ms` (each element is lent to `member`),
     /// exactly as the specialized clone `map$$member` compiles. So a function mapping over a
     /// field of its argument does not own that argument (it used to: false AX0001 at a
     /// caller using the value twice).
@@ -4913,13 +4958,11 @@ impl Consuming {
         if !self.via_closure.get(g).is_some_and(|s| s.contains(&j)) {
             return true;
         }
-        let Some(cps) = self.closure_params.get(g) else {
+        let Some(&k) = self.closure_params.get(g) else {
             return true;
         };
-        !cps.iter().all(|&k| {
-            matches!(args.get(k), Some(ast::Expr::Var(h, _))
-                if self.mono_fns.contains(h) && self.owned.get(h).is_none_or(|s| s.is_empty()))
-        })
+        !matches!(args.get(k), Some(ast::Expr::Var(h, _))
+            if self.mono_fns.contains(h) && self.owned.get(h).is_none_or(|s| s.is_empty()))
     }
 
     /// this state with `name`'s own `%1`s withdrawn (a move into `name` is then no escape)

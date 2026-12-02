@@ -5,7 +5,9 @@
 -- function used to inherit that through the field, so a caller using the value twice was refused
 -- on every backend (AX0001) — the shape of any recursive walk over key/value lists (JSON, ASTs,
 -- environments), mutually recursive or not. `cons2` stores its argument, so a fold with it still
--- owns its list (see `consumeds` below, used once).
+-- owns its list (see `consumeds` below, used once). The same holds for a variable passed to a
+-- user HOF twice (`sumWith strLen2 v + sumWith strLen2 v`): the linear checker lends it at each
+-- call, in the batch build (the clone's caller view) and in the editor (the generic call) alike.
 data Json = JNum Int | JStr String | JObj (List (String, Json)) | JArr (List Json)
 
 render :: Json -> String
@@ -55,6 +57,17 @@ consumeds :: Bag -> List String
 consumeds b = case b of
   Bag ss n -> foldr cons2 Nil ss
 
+strLen2 :: String -> Int
+strLen2 s = strLen s * 2
+
+sumWith :: (String -> Int) -> List String -> Int
+sumWith f xs = case xs of
+  Nil -> 0
+  Cons x rest -> f x + sumWith f rest
+
+twice :: List String -> Int
+twice v = sumWith strLen2 v + sumWith strLen2 v
+
 main :: IO ()
 main = do
   let j = JObj [("a", JNum 1), ("b", JArr [JStr "x", JObj [("c", JNum 2)]]), ("d", JObj [])]
@@ -67,3 +80,6 @@ main = do
   let b = Bag ["ab", "cde", ""] 4
   putStrLn (showInt (weigh b + weigh b))
   putStrLn (strJoin "," (consumeds b))
+  let v = ["ab", "c"]
+  putStrLn (showInt (sumWith strLen2 v + twice v + length (map strLen2 v)))
+  putStrLn (strJoin "" (map binding (names e)))

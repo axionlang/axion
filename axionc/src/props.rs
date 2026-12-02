@@ -185,6 +185,7 @@ fn wrap(ty: GTy, e: Expr) -> Module {
         nowrap_ops: Vec::new(),
         total: Vec::new(),
         contracts: Vec::new(),
+        lends: Default::default(),
     }
 }
 

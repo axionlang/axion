@@ -514,6 +514,7 @@ fn strip_bodies_and_spans(m: &ast::Module) -> ast::Module {
         nowrap_ops: Vec::new(),
         total: Vec::new(),
         contracts: Vec::new(),
+        lends: m.lends.clone(),
     }
 }
 

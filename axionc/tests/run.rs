@@ -1848,7 +1848,7 @@ fn a_hof_over_a_borrowed_field_lends_it() {
         assert_eq!(
             String::from_utf8_lossy(&out.stdout),
             "{a:1,b:[\"x\",{c:2}],d:{}}\n{a:1,b:[\"x\",{c:2}],d:{}}\n22\n\
-             x=1;y=22@3\nx=1;y=22@3\n18\nab,cde,\n",
+             x=1;y=22@3\nx=1;y=22@3\n18\nab,cde,\n20\nx=1y=22\n",
             "{flags:?}"
         );
     }
