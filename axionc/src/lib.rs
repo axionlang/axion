@@ -4588,7 +4588,21 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
     // hand-written `%1`, then grown by Rule A (concrete consumers) and Rule B (generic
     // pure-escape). It is the authority the pure-escape fixpoint consults to decide
     // whether a field "moved into a call" is moved into a CONSUMING position.
-    let mut consuming: HashMap<String, HashSet<usize>> = HashMap::new();
+    let mut consuming = Consuming {
+        // monomorphic top-level functions: one passed as a higher-order function's closure
+        // argument has its own ownership already settled here (see `Consuming::consumes_at`)
+        mono_fns: std::rc::Rc::new(
+            module
+                .funcs
+                .iter()
+                .filter(|f| {
+                    f.constraints.is_empty() && f.sig.as_ref().is_some_and(|s| !core::ty_has_var(s))
+                })
+                .map(|f| f.name.clone())
+                .collect(),
+        ),
+        ..Consuming::default()
+    };
     for f in &module.funcs {
         if let Some(sig) = &f.sig {
             let owned: HashSet<usize> = sig
@@ -4794,6 +4808,26 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                 // candidate. (`newly` is false if hand-written `%1` already had it.)
                 let newly = consuming.entry(f.name.clone()).or_default().insert(i);
                 if param_is_pure_escape(f, i, &con_field_heap, &consuming) {
+                    // owned only because its elements are handed to the closure parameters
+                    // (`map f xs`: `f y`): a call passing closures that consume nothing
+                    // borrows the argument instead (`Consuming::consumes_at`)
+                    let closure_idx = arrow_param_indices(f);
+                    if !closure_idx.is_empty()
+                        && !param_is_pure_escape_in(
+                            f,
+                            i,
+                            &con_field_heap,
+                            &consuming,
+                            &HashSet::new(),
+                        )
+                    {
+                        consuming
+                            .via_closure
+                            .entry(f.name.clone())
+                            .or_default()
+                            .insert(i);
+                        consuming.closure_params.insert(f.name.clone(), closure_idx);
+                    }
                     exempt.insert(f.name.clone());
                     apply.push((idx, i));
                     changed = true;
@@ -4804,7 +4838,26 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                 }
             }
         }
-        if !changed {
+        // A "owned only through its closures" flag was decided when its param was marked; a
+        // later round may have made another escape of it real (a callee became consuming). Such
+        // a flag is dropped, and the rounds re-run: a caller that borrowed on its account may
+        // own after all. Flags only drop and marks only grow, so this ends.
+        let stale: Vec<(String, usize)> = consuming
+            .via_closure
+            .iter()
+            .flat_map(|(g, is)| is.iter().map(move |&i| (g.clone(), i)))
+            .filter(|(g, i)| {
+                module.funcs.iter().find(|f| &f.name == g).is_some_and(|f| {
+                    param_is_pure_escape_in(f, *i, &con_field_heap, &consuming, &HashSet::new())
+                })
+            })
+            .collect();
+        for (g, i) in &stale {
+            if let Some(s) = consuming.via_closure.get_mut(g) {
+                s.remove(i);
+            }
+        }
+        if !changed && stale.is_empty() {
             break;
         }
     }
@@ -4816,6 +4869,79 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
     exempt
 }
 
+/// Consume-inference state: which parameters each function owns (`%1`), plus what a call
+/// site needs to tell that a higher-order function's `%1` does not apply to it. Derefs to the
+/// `fn → owned param indices` map.
+#[derive(Clone, Default)]
+struct Consuming {
+    owned: std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    /// higher-order fn → the params it owns ONLY because their elements are handed to its
+    /// closure parameters (`map f xs` gives each `y` to `f y`)
+    via_closure: std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    /// higher-order fn → the positions of its function-typed params
+    closure_params: std::collections::HashMap<String, Vec<usize>>,
+    /// top-level functions without type variables: their own `%1`s are final (shared: the
+    /// state is cloned per escape check, see `without`)
+    mono_fns: std::rc::Rc<std::collections::HashSet<String>>,
+}
+
+impl std::ops::Deref for Consuming {
+    type Target = std::collections::HashMap<String, std::collections::HashSet<usize>>;
+    fn deref(&self) -> &Self::Target {
+        &self.owned
+    }
+}
+
+impl std::ops::DerefMut for Consuming {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.owned
+    }
+}
+
+impl Consuming {
+    /// `true` if the call `g args…` takes ownership of its argument at position `j`. A
+    /// higher-order function's param owned only through its closures (`map`'s list) is
+    /// borrowed when every closure argument is a monomorphic top-level function that
+    /// consumes nothing: `map member ms` only lends `ms` (each element is lent to `member`),
+    /// exactly as the specialized clone `map$$member` compiles. So a function mapping over a
+    /// field of its argument does not own that argument (it used to: false AX0001 at a
+    /// caller using the value twice).
+    fn consumes_at(&self, g: &str, args: &[&ast::Expr], j: usize) -> bool {
+        if !self.owned.get(g).is_some_and(|s| s.contains(&j)) {
+            return false;
+        }
+        if !self.via_closure.get(g).is_some_and(|s| s.contains(&j)) {
+            return true;
+        }
+        let Some(cps) = self.closure_params.get(g) else {
+            return true;
+        };
+        !cps.iter().all(|&k| {
+            matches!(args.get(k), Some(ast::Expr::Var(h, _))
+                if self.mono_fns.contains(h) && self.owned.get(h).is_none_or(|s| s.is_empty()))
+        })
+    }
+
+    /// this state with `name`'s own `%1`s withdrawn (a move into `name` is then no escape)
+    fn without(&self, name: &str) -> Consuming {
+        let mut c = self.clone();
+        c.owned.remove(name);
+        c
+    }
+}
+
+/// positions of `f`'s function-typed parameters
+fn arrow_param_indices(f: &ast::Func) -> Vec<usize> {
+    f.sig.as_ref().map_or_else(Vec::new, |sig| {
+        sig.param_types()
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| matches!(t, ast::Type::Arrow { .. }))
+            .map(|(i, _)| i)
+            .collect()
+    })
+}
+
 /// `true` if a heap field extracted from `v` by a `case v of C .. b ..` arm is passed whole to
 /// a consuming position of another function (`Cons s rest -> consRight s (…)`, where
 /// `consRight` stores `s`): the callee keeps the element, so the list `v` must be owned
@@ -4824,7 +4950,7 @@ fn field_handed_off(
     v: &str,
     e: &ast::Expr,
     me: &str,
-    consuming: &std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    consuming: &Consuming,
     con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
 ) -> bool {
     if let ast::Expr::Case(scrut, arms, _) = e {
@@ -4860,7 +4986,7 @@ fn hands_off_whole(
     v: &str,
     e: &ast::Expr,
     me: &str,
-    consuming: &std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    consuming: &Consuming,
     shadow: &std::collections::HashSet<String>,
 ) -> bool {
     if shadow.contains(v) {
@@ -4870,13 +4996,12 @@ fn hands_off_whole(
         let (head, args) = app_spine(e);
         if let ast::Expr::Var(g, _) = head {
             if g != me && !shadow.contains(g) {
-                if let Some(idxs) = consuming.get(g) {
-                    let hit = args.iter().enumerate().any(|(j, a)| {
-                        idxs.contains(&j) && matches!(a, ast::Expr::Var(x, _) if x == v)
-                    });
-                    if hit {
-                        return true;
-                    }
+                let hit = args.iter().enumerate().any(|(j, a)| {
+                    matches!(a, ast::Expr::Var(x, _) if x == v)
+                        && consuming.consumes_at(g, &args, j)
+                });
+                if hit {
+                    return true;
                 }
             }
         }
@@ -5558,19 +5683,13 @@ fn is_var_named(e: &ast::Expr, name: &str) -> bool {
 /// `true` if `name` is moved into a CONSUMING (`%1`) parameter position of some call
 /// in `e` (per `consuming`, `fn → owned param indices`). This is the transitive
 /// escape clause: `zs` in `append zs ys` escapes because `append`'s arg0 is `%1`.
-fn moved_into_consuming(
-    name: &str,
-    e: &ast::Expr,
-    consuming: &std::collections::HashMap<String, std::collections::HashSet<usize>>,
-) -> bool {
+fn moved_into_consuming(name: &str, e: &ast::Expr, consuming: &Consuming) -> bool {
     if let ast::Expr::App(_, _, _) = e {
         let (head, args) = core::spine(e);
         let here = if let ast::Expr::Var(g, _) = head {
-            consuming.get(g).is_some_and(|cp| {
-                args.iter()
-                    .enumerate()
-                    .any(|(i, a)| cp.contains(&i) && is_var_named(a, name))
-            })
+            args.iter()
+                .enumerate()
+                .any(|(i, a)| is_var_named(a, name) && consuming.consumes_at(g, &args, i))
         } else {
             false
         };
@@ -5626,7 +5745,7 @@ fn moved_into_closure(
 fn escapes_every_path(
     name: &str,
     e: &ast::Expr,
-    consuming: &std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    consuming: &Consuming,
     closures: &std::collections::HashSet<String>,
 ) -> bool {
     match e {
@@ -5661,11 +5780,22 @@ fn param_is_pure_escape(
     f: &ast::Func,
     idx: usize,
     con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
-    consuming: &std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    consuming: &Consuming,
 ) -> bool {
     // function-typed params of `f` are the closures its elements may be consumed by
     // (foldr's combiner `f`): an element moved into `f y` escapes into that closure.
-    let closures = arrow_typed_params(f);
+    param_is_pure_escape_in(f, idx, con_field_heap, consuming, &arrow_typed_params(f))
+}
+
+/// [`param_is_pure_escape`] with the closure parameters given: an element moved into one of
+/// `closures` escapes. With none, it tells whether the param escapes without its closures.
+fn param_is_pure_escape_in(
+    f: &ast::Func,
+    idx: usize,
+    con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
+    consuming: &Consuming,
+    closures: &std::collections::HashSet<String>,
+) -> bool {
     // ANCHOR GATE. A param may be marked consuming by the pure-escape fixpoint only if it
     // has a GENUINE escape — one that does not lean on `f`'s OWN optimistic consuming
     // mark. Otherwise a self-recursive deep-copier justifies itself circularly: the
@@ -5677,7 +5807,7 @@ fn param_is_pure_escape(
     // must stay `Many` — only then may a borrowed interior be copied without a double-free.
     // `append` is unaffected: its element `z` is embedded DIRECTLY in `Cons z …` (a genuine
     // escape), anchoring it even though its spine `zs` escapes only via the self-call.
-    if !param_has_genuine_escape(f, idx, con_field_heap, consuming, &closures) {
+    if !param_has_genuine_escape(f, idx, con_field_heap, consuming, closures) {
         return false;
     }
     let mut saw = false;
@@ -5695,7 +5825,7 @@ fn param_is_pure_escape(
                         false,
                         con_field_heap,
                         consuming,
-                        &closures,
+                        closures,
                         &mut saw,
                     ) {
                         return false;
@@ -5711,7 +5841,7 @@ fn param_is_pure_escape(
                         body,
                         con_field_heap,
                         consuming,
-                        &closures,
+                        closures,
                     ) {
                         return false;
                     }
@@ -5741,15 +5871,11 @@ fn param_has_genuine_escape(
     f: &ast::Func,
     idx: usize,
     cfh: &std::collections::HashMap<String, Vec<bool>>,
-    consuming: &std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    consuming: &Consuming,
     closures: &std::collections::HashSet<String>,
 ) -> bool {
     // `consuming` with `f` removed: a move into `f` itself is then NOT an escape.
-    let wo_self: std::collections::HashMap<String, std::collections::HashSet<usize>> = consuming
-        .iter()
-        .filter(|(k, _)| *k != &f.name)
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+    let wo_self = consuming.without(&f.name);
     let genuine = |b: &str, body: &ast::Expr| {
         escapes_via_result(b, body)
             || moved_into_closure(b, body, closures)
@@ -6020,7 +6146,7 @@ fn p_path_ok(
     e: &ast::Expr,
     consumed: bool,
     cfh: &std::collections::HashMap<String, Vec<bool>>,
-    consuming: &std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    consuming: &Consuming,
     closures: &std::collections::HashSet<String>,
     saw: &mut bool,
 ) -> bool {
@@ -6070,7 +6196,7 @@ fn arm_heap_escape_every_path(
     subs: &[ast::Pat],
     body: &ast::Expr,
     cfh: &std::collections::HashMap<String, Vec<bool>>,
-    consuming: &std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    consuming: &Consuming,
     closures: &std::collections::HashSet<String>,
 ) -> bool {
     let Some(heaps) = cfh.get(con) else {

@@ -1833,6 +1833,28 @@ fn a_specialized_hof_that_only_reads_borrows_its_list() {
 }
 
 #[test]
+fn a_hof_over_a_borrowed_field_lends_it() {
+    // `render j = … JObj ms -> … map member ms`: the generic `map` owns its list, and `render` used
+    // to inherit that through the field, so `render j` twice was AX0001 on every backend. A call
+    // whose closure arguments are monomorphic functions consuming nothing now lends the list.
+    let fx = fixture("hof_borrowed_field.axi");
+    for flags in [vec![], vec!["--backend", "cranelift"], vec!["--release"]] {
+        let out = axionc().args(&flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "{a:1,b:[\"x\",{c:2}],d:{}}\n{a:1,b:[\"x\",{c:2}],d:{}}\n22\n\
+             x=1;y=22@3\nx=1;y=22@3\n18\nab,cde,\n",
+            "{flags:?}"
+        );
+    }
+}
+
+#[test]
 fn integer_fields_of_data_are_reclaimed_and_move_out() {
     // `Integer` fields are reclaimed by their container's destructor, like `String` fields, and an
     // extracted one is moved out. Before, a container dropped with its Integer unread leaked

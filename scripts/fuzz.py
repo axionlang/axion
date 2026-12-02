@@ -3021,15 +3021,83 @@ def gen_tuple_elems(rng):
     return ("-- fuzz:tuple_elems\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
             + "\n".join(lines) + "\n")
 
+def gen_hof_borrow(rng):
+    """A higher-order prelude call (`map`/`foldl`/`foldr`) over a heap FIELD of a borrowed value,
+    with a named monomorphic function that only reads its argument: the enclosing function
+    borrows (the call lends the field, as the specialized clone `map$$f` compiles), so the caller
+    uses the value again. Includes mutually recursive render/member pairs over a JSON-like tree
+    (the shape that was a false AX0001 on every backend). Every program is SAFE and must be
+    accepted: a front-end rejection, a native refusal or a leak is a finding."""
+    W = ["ab", "cde", "f", ""]
+    lit = lambda: '"' + rng.choice(W) + '"'
+    pre = ("data Tree = Leaf Int | Node String (List (String, Tree))\n"
+           "data Env = Env { names :: List (String, String), depth :: Int }\n"
+           "data Bag = Bag (List String) Int\n")
+    funs, lines, vals = [], [], []
+    def tree(d):
+        if d == 0 or rng.random() < 0.3:
+            return f"(Leaf {rng.randint(0, 9)})"
+        kids = ", ".join(f"({lit()}, {tree(d - 1)})" for _ in range(rng.randint(0, 3)))
+        return f"(Node {lit()} [{kids}])"
+    for i in range(rng.randint(2, 5)):
+        k = rng.randint(0, 5)
+        if k == 0:    # mutually recursive render/member via map (strConcat/strJoin)
+            join = rng.choice(['strConcat (map mem{i} ms)', 'strJoin "," (map mem{i} ms)'])
+            funs.append(f"ren{i} :: Tree -> String\nren{i} t = case t of\n  Leaf n -> show n\n"
+                        f"  Node s ms -> s ++ \"{{\" ++ {join.format(i=i)} ++ \"}}\"\n"
+                        f"mem{i} :: (String, Tree) -> String\nmem{i} p = case p of\n"
+                        f"  (key, v) -> key ++ \":\" ++ ren{i} v\n")
+            v, use = f"tr{i}", f"ren{i} tr{i}"
+            vals.append(f"  let {v} = {tree(3)}")
+        elif k == 1:  # mutual recursion via foldl (a size count)
+            funs.append(f"sz{i} :: Tree -> Int\nsz{i} t = case t of\n  Leaf n -> n\n"
+                        f"  Node s ms -> strLen s + foldl add{i} 0 ms\n"
+                        f"add{i} :: Int -> (String, Tree) -> Int\nadd{i} acc p = case p of\n"
+                        f"  (key, v) -> acc + strLen key + sz{i} v\n")
+            v, use = f"tr{i}", f"show (sz{i} tr{i})"
+            vals.append(f"  let {v} = {tree(3)}")
+        elif k == 2:  # record field through its selector
+            funs.append(f"sb{i} :: (String, String) -> String\nsb{i} p = case p of\n"
+                        f"  (a, b) -> a ++ \"=\" ++ b\n"
+                        f"env{i} :: Env -> String\nenv{i} e = strJoin \";\" (map sb{i} (names e)) "
+                        f"++ show (depth e)\n")
+            ps = ", ".join(f"({lit()}, {lit()})" for _ in range(rng.randint(0, 3)))
+            v, use = f"e{i}", f"env{i} e{i}"
+            vals.append(f"  let {v} = Env [{ps}] {rng.randint(0, 9)}")
+        elif k == 3:  # constructor field, foldr with a reading combiner
+            funs.append(f"cl{i} :: String -> Int -> Int\ncl{i} s acc = strLen s + acc\n"
+                        f"bag{i} :: Bag -> Int\nbag{i} b = case b of\n"
+                        f"  Bag ss n -> n + foldr cl{i} 0 ss\n")
+            v, use = f"b{i}", f"show (bag{i} b{i})"
+            vals.append(f"  let {v} = Bag [{', '.join(lit() for _ in range(rng.randint(0, 4)))}] {rng.randint(0, 9)}")
+        elif k == 4:  # map then a nested consumer of the fresh result
+            funs.append(f"ln{i} :: String -> Int\nln{i} s = strLen s * 2\n"
+                        f"bg{i} :: Bag -> Int\nbg{i} b = case b of\n"
+                        f"  Bag ss n -> {rng.choice(['sum', 'length'])} (map ln{i} ss) + n\n")
+            v, use = f"b{i}", f"show (bg{i} b{i})"
+            vals.append(f"  let {v} = Bag [{', '.join(lit() for _ in range(rng.randint(0, 4)))}] {rng.randint(0, 9)}")
+        else:         # a field of a tuple element inside a list, through a getter-like closure
+            funs.append(f"fk{i} :: (String, Int) -> String\nfk{i} p = case p of\n  (a, n) -> a\n"
+                        f"tk{i} :: (Int, List (String, Int)) -> String\ntk{i} q = case q of\n"
+                        f"  (n, xs) -> strConcat (map fk{i} xs) ++ show n\n")
+            xs = ", ".join(f"({lit()}, {rng.randint(0, 9)})" for _ in range(rng.randint(0, 3)))
+            v, use = f"q{i}", f"tk{i} q{i}"
+            vals.append(f"  let {v} = ({rng.randint(0, 9)}, [{xs}])")
+        # the value is used twice (and sometimes three times): it must only be lent
+        for _ in range(rng.randint(2, 3)):
+            lines.append(f"  putStrLn ({use})")
+    return ("-- fuzz:hofborrow\n" + pre + "\n".join(funs) + "\nmain :: IO ()\nmain = do\n"
+            + "\n".join(vals) + "\n" + "\n".join(lines) + "\n")
+
 def _safe_by_construction(prog):
     """Generators whose every program is safe value-semantics code: a native AX0910/AX0911 on one is
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
-    `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`."""
+    `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
-            or "fuzz:reuse" in prog or "fuzz:gendup" in prog)
+            or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog)
 
 def run(args, want_bin=None, timeout=HANG_SECS):
     try:
@@ -3164,7 +3232,8 @@ def check(prog, work):
         # every function is declared total and was accepted: it must not abort
         return ("totality", f"an accepted total function failed at run time:\n{(oi + ei)[-400:]}")
     if ri != 0 and rc != 0:
-        if "fuzz:locals" in prog:              # every local-function program is well-typed + linear
+        # every local-function / borrowed-field HOF program is well-typed + linear
+        if "fuzz:locals" in prog or "fuzz:hofborrow" in prog:
             return ("gap", f"front end rejected a generated program:\n{(oi + ei)[-600:]}")
         return ("reject", None)                # both reject (type error / guard) — consistent
     # both ran: output divergence (cranelift has no sanitizer-flush hazard)

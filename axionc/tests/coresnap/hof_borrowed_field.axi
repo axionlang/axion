@@ -1,0 +1,453 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                          drop _t47 : List$String
+                          drop _t48 : String
+                          let _d1000000 = putStrLn _t48  ; Δ{_t48}
+                          let _t47 = call consumeds b  ; Δ{b} · moves{b} · makes List$String
+                          let _t48 = rtcall axion_str_join "," _t47  ; Δ{_t47} · makes String
+                          ret _d1000000  ; Δ{}
+                        _ ->
+                      drop _t45 : String
+                      let _t38 = con Nil  ; Δ{} · makes List$String
+                      let _t39 = con Cons "" _t38  ; Δ{_t38} · moves{_t38} · makes List$String
+                      let _t40 = con Cons "cde" _t39  ; Δ{_t39} · moves{_t39} · makes List$String
+                      let _t41 = con Cons "ab" _t40  ; Δ{_t40} · moves{_t40} · makes List$String
+                      let _t42 = call weigh b  ; Δ{b}
+                      let _t43 = call weigh b  ; Δ{b}
+                      let _t44 = + _t42 _t43  ; Δ{b}
+                      let _t45 = showInt _t44  ; Δ{b} · makes String
+                      let _t46 = putStrLn _t45  ; Δ{_t45 b}
+                      let b = con Bag _t41 4  ; Δ{_t41} · moves{_t41} · makes Bag
+                      ret case _t46 of
+                    _ ->
+                  drop _t36 : String
+                  drop e : Env
+                  let _t36 = call showEnv e  ; Δ{e} · makes String
+                  let _t37 = putStrLn _t36  ; Δ{_t36}
+                  ret case _t37 of
+                _ ->
+              drop _t34 : String
+              let _t29 = tuple "x" "1"  ; Δ{} · makes heap
+              let _t30 = tuple "y" "22"  ; Δ{_t29} · makes heap
+              let _t31 = con Nil  ; Δ{_t29 _t30} · makes List$tuple2$String$String
+              let _t32 = con Cons _t30 _t31  ; Δ{_t29 _t30 _t31} · moves{_t30 _t31} · makes List$tuple2$String$String
+              let _t33 = con Cons _t29 _t32  ; Δ{_t29 _t32} · moves{_t29 _t32} · makes List$tuple2$String$String
+              let _t34 = call showEnv e  ; Δ{e} · makes String
+              let _t35 = putStrLn _t34  ; Δ{_t34 e}
+              let e = con Env _t33 3  ; Δ{_t33} · moves{_t33} · makes Env
+              ret case _t35 of
+            _ ->
+          drop _t27 : String
+          drop j : Json
+          let _t24 = call size j  ; Δ{j}
+          let _t25 = call size j  ; Δ{j}
+          let _t26 = + _t24 _t25  ; Δ{}
+          let _t27 = showInt _t26  ; Δ{} · makes String
+          let _t28 = putStrLn _t27  ; Δ{_t27}
+          ret case _t28 of
+        _ ->
+      drop _t0 : List$Int
+      drop _t0 : String
+      drop _t0 : String
+      drop _t0 : String
+      drop _t1 : List$String
+      drop _t1 : String
+      drop _t2 : String
+      drop _t22 : String
+      drop _t3 : String
+      drop _t4 : List$String
+      drop _t5 : String
+      drop _t6 : String
+      drop b
+      drop xs
+      drop xs
+      let _d1000000 = rtcall axion_strcat "\"" _t0  ; Δ{_t0} · makes String
+      let _d1000000 = rtcall axion_strcat k _t0  ; Δ{_t0} · makes String
+      let _d1000000 = rtcall axion_strcat k _t1  ; Δ{_t1} · makes String
+      let _d1000001 = rtcall axion_strcat "{" _t3  ; Δ{_t3} · makes String
+      let _d1000002 = rtcall axion_strcat "[" _t6  ; Δ{_t6} · makes String
+      let _dd0 = loadraw _p+16  ; Δ{}
+      let _dd0 = loadraw _p+16  ; Δ{}
+      let _dd0 = loadraw _p+16  ; Δ{}
+      let _dd0 = loadraw _p+16  ; Δ{}
+      let _dd0 = loadraw _p+16  ; Δ{}
+      let _dd0 = loadraw _p+16  ; Δ{}
+      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
+      let _dd1 = call axion_drop_List$Json _dd0  ; Δ{}
+      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
+      let _dd1 = call axion_drop_List$tuple2$String$Json _dd0  ; Δ{}
+      let _dd1 = call axion_drop_List$tuple2$String$String _dd0  ; Δ{}
+      let _dd2 = loadraw _p+8  ; Δ{}
+      let _dd2 = loadraw _p+8  ; Δ{}
+      let _dd2 = loadraw _p+8  ; Δ{}
+      let _dd2 = loadraw _p+8  ; Δ{}
+      let _dd3 = call axion_drop_Json _dd2  ; Δ{}
+      let _dd3 = call axion_drop_tuple2$String$Json _dd2  ; Δ{}
+      let _dd3 = call axion_drop_tuple2$String$String _dd2  ; Δ{}
+      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _t0 = call addMember z y  ; Δ{}
+      let _t0 = call binding y  ; Δ{} · makes String
+      let _t0 = call foldr$$addLen 0 ss  ; Δ{}
+      let _t0 = call foldr$$addLen z ys  ; Δ{}
+      let _t0 = call foldr$$cons2 z ys  ; Δ{y ys} · moves{ys} · makes List$String
+      let _t0 = call map$$size xs  ; Δ{} · makes List$Int
+      let _t0 = call member y  ; Δ{} · makes String
+      let _t0 = call render v  ; Δ{} · makes String
+      let _t0 = call render y  ; Δ{} · makes String
+      let _t0 = call size y  ; Δ{}
+      let _t0 = call sum ys  ; Δ{}
+      let _t0 = con Nil  ; Δ{ss} · makes List$String
+      let _t0 = rtcall axion_str_len k  ; Δ{}
+      let _t0 = rtcall axion_strcat "=" v  ; Δ{} · makes String
+      let _t0 = rtcall axion_strcat s "\""  ; Δ{} · makes String
+      let _t1 = + acc _t0  ; Δ{}
+      let _t1 = call map$$binding ys  ; Δ{_t0} · makes List$String
+      let _t1 = call map$$member ms  ; Δ{} · makes List$String
+      let _t1 = call map$$member ys  ; Δ{_t0} · makes List$String
+      let _t1 = call map$$render ys  ; Δ{_t0} · makes List$String
+      let _t1 = call map$$size ys  ; Δ{} · makes List$Int
+      let _t1 = call sum _t0  ; Δ{_t0}
+      let _t1 = rtcall axion_strcat ":" _t0  ; Δ{_t0} · makes String
+      let _t2 = call size v  ; Δ{}
+      let _t2 = rtcall axion_str_join "," _t1  ; Δ{_t1} · makes String
+      let _t22 = call render j  ; Δ{j} · makes String
+      let _t23 = putStrLn _t22  ; Δ{_t22 j}
+      let _t3 = rtcall axion_strcat _t2 "}"  ; Δ{_t2} · makes String
+      let _t4 = call map$$render xs  ; Δ{} · makes List$String
+      let _t5 = rtcall axion_str_join "," _t4  ; Δ{_t4} · makes String
+      let _t6 = rtcall axion_strcat _t5 "]"  ; Δ{_t5} · makes String
+      ret + 1 _t1  ; Δ{}
+      ret + _t1 _t2  ; Δ{}
+      ret + n _t0  ; Δ{}
+      ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 1  ; Δ{}
+      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+      ret _d1000002  ; Δ{_d1000002} · moves{_d1000002}
+      ret call addLen y _t0  ; Δ{}
+      ret call cons2 y _t0  ; Δ{_t0 y} · moves{_t0 y} · makes List$String
+      ret call foldl$$addMember 1 ms  ; Δ{}
+      ret call foldl$$addMember _t0 ys  ; Δ{}
+      ret call foldr$$cons2 _t0 ss  ; Δ{_t0 ss} · moves{_t0 ss} · makes List$String
+      ret case _t23 of
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
+      ret con Nil  ; Δ{} · makes List$Int
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret rtcall axion_str_len s  ; Δ{}
+      ret showInt n  ; Δ{} · makes String
+      ret z  ; Δ{}
+      ret z  ; Δ{}
+      ret z  ; Δ{}
+    (k, v) ->
+    (k, v) ->
+    (k, v) ->
+    Bag ss n ->
+    Bag ss n ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    JArr xs ->
+    JArr xs ->
+    JNum n ->
+    JNum n ->
+    JObj ms ->
+    JObj ms ->
+    JStr s ->
+    JStr s ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    _ ->
+    else
+    else
+    else
+    else
+    else
+    else
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = call axion_drop_List$Json _dd0  ; Δ{}
+    let _dd2 = == _tag 1  ; Δ{}
+    let _dd2 = == _tag 1  ; Δ{}
+    let _dd3 = if _dd2 then
+    let _dd3 = if _dd2 then
+    let _dd4 = == _tag 1  ; Δ{}
+    let _dd4 = == _tag 1  ; Δ{}
+    let _dd4 = == _tag 1  ; Δ{}
+    let _dd4 = == _tag 1  ; Δ{}
+    let _dd4 = loadraw _p+8  ; Δ{}
+    let _dd5 = call axion_drop_List$tuple2$String$Json _dd4  ; Δ{}
+    let _dd5 = if _dd4 then
+    let _dd5 = if _dd4 then
+    let _dd5 = if _dd4 then
+    let _dd5 = if _dd4 then
+    let _dd8 = loadraw _p+8  ; Δ{}
+    let _dd9 = rtcall axion_str_drop _dd8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _tag = loadraw _p+0  ; Δ{}
+    let _tag = loadraw _p+0  ; Δ{}
+    let _tag = loadraw _p+0  ; Δ{}
+    let _tag = loadraw _p+0  ; Δ{}
+    let _tag = loadraw _p+0  ; Δ{}
+    let _tag = loadraw _p+0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+  ; Δ{b}
+  ; Δ{e}
+  ; Δ{j}
+  ; Δ{j}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  drop _t1 : List$String
+  drop _t2 : String
+  drop _t20 : String
+  drop _t4 : String
+  drop _t5 : String
+  else
+  else
+  else
+  else
+  else
+  else
+  else
+  else
+  else
+  let _d1000000 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5} · makes String
+  let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = call axion_drop_Json _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$tuple2$String$String _dd0  ; Δ{}
+  let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd10 = == _tag 1  ; Δ{}
+  let _dd11 = if _dd10 then
+  let _dd2 = == _tag 3  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd3 = if _dd2 then
+  let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+  let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+  let _dd4 = band _p 1  ; Δ{}
+  let _dd4 = band _p 1  ; Δ{}
+  let _dd5 = if _dd4 then
+  let _dd5 = if _dd4 then
+  let _dd6 = == _tag 2  ; Δ{}
+  let _dd6 = band _p 1  ; Δ{}
+  let _dd6 = band _p 1  ; Δ{}
+  let _dd6 = band _p 1  ; Δ{}
+  let _dd6 = band _p 1  ; Δ{}
+  let _dd7 = if _dd6 then
+  let _dd7 = if _dd6 then
+  let _dd7 = if _dd6 then
+  let _dd7 = if _dd6 then
+  let _dd7 = if _dd6 then
+  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _t0 = con JNum 1  ; Δ{} · makes Json
+  let _t0 = field names e  ; Δ{}
+  let _t0 = rtcall axion_str_len s  ; Δ{}
+  let _t1 = call map$$binding _t0  ; Δ{} · makes List$String
+  let _t1 = tuple "a" _t0  ; Δ{_t0} · moves{_t0} · makes heap
+  let _t10 = con Cons _t2 _t9  ; Δ{_t1 _t2 _t9} · moves{_t2 _t9} · makes List$Json
+  let _t11 = con JArr _t10  ; Δ{_t1 _t10} · moves{_t10} · makes Json
+  let _t12 = tuple "b" _t11  ; Δ{_t1 _t11} · moves{_t11} · makes heap
+  let _t13 = con Nil  ; Δ{_t1 _t12} · makes List$tuple2$String$Json
+  let _t14 = con JObj _t13  ; Δ{_t1 _t12 _t13} · moves{_t13} · makes Json
+  let _t15 = tuple "d" _t14  ; Δ{_t1 _t12 _t14} · moves{_t14} · makes heap
+  let _t16 = con Nil  ; Δ{_t1 _t12 _t15} · makes List$tuple2$String$Json
+  let _t17 = con Cons _t15 _t16  ; Δ{_t1 _t12 _t15 _t16} · moves{_t15 _t16} · makes List$tuple2$String$Json
+  let _t18 = con Cons _t12 _t17  ; Δ{_t1 _t12 _t17} · moves{_t12 _t17} · makes List$tuple2$String$Json
+  let _t19 = con Cons _t1 _t18  ; Δ{_t1 _t18} · moves{_t1 _t18} · makes List$tuple2$String$Json
+  let _t2 = con JStr "x"  ; Δ{_t1} · makes Json
+  let _t2 = rtcall axion_str_join ";" _t1  ; Δ{_t1} · makes String
+  let _t20 = call render j  ; Δ{j} · makes String
+  let _t21 = putStrLn _t20  ; Δ{_t20 j}
+  let _t3 = con JNum 2  ; Δ{_t1 _t2} · makes Json
+  let _t3 = field depth e  ; Δ{_t2}
+  let _t4 = showInt _t3  ; Δ{_t2} · makes String
+  let _t4 = tuple "c" _t3  ; Δ{_t1 _t2 _t3} · moves{_t3} · makes heap
+  let _t5 = con Nil  ; Δ{_t1 _t2 _t4} · makes List$tuple2$String$Json
+  let _t5 = rtcall axion_strcat "@" _t4  ; Δ{_t2 _t4} · makes String
+  let _t6 = con Cons _t4 _t5  ; Δ{_t1 _t2 _t4 _t5} · moves{_t4 _t5} · makes List$tuple2$String$Json
+  let _t7 = con JObj _t6  ; Δ{_t1 _t2 _t6} · moves{_t6} · makes Json
+  let _t8 = con Nil  ; Δ{_t1 _t2 _t7} · makes List$Json
+  let _t9 = con Cons _t7 _t8  ; Δ{_t1 _t2 _t7 _t8} · moves{_t7 _t8} · makes List$Json
+  let _tag = loadraw _p+0  ; Δ{}
+  let j = con JObj _t19  ; Δ{_t19} · moves{_t19} · makes Json
+  ret + _t0 acc  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret case _t21 of
+  ret case b of
+  ret case b of
+  ret case j of
+  ret case j of
+  ret case p of
+  ret case p of
+  ret case p of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret con Cons x acc  ; Δ{} · makes List$String
+  ret rtcall axion_array_free _p  ; Δ{}
+addLen s acc  =
+addMember acc p  =
+axion_drop_Array _p  =
+axion_drop_Bag _p  =
+axion_drop_Env _p  =
+axion_drop_Json _p  =
+axion_drop_List _p  =
+axion_drop_List$Int _p  =
+axion_drop_List$Json _p  =
+axion_drop_List$String _p  =
+axion_drop_List$tuple2$String$Json _p  =
+axion_drop_List$tuple2$String$String _p  =
+axion_drop_tuple2$String$Json _p  =
+axion_drop_tuple2$String$String _p  =
+binding p  =
+cons2 x acc  =
+consumeds b  =
+foldl$$addMember z xs  =
+foldr$$addLen z xs  =
+foldr$$cons2 z xs  =
+main  =
+map$$binding xs  =
+map$$member xs  =
+map$$render xs  =
+map$$size xs  =
+member p  =
+render j  =
+showEnv e  =
+size j  =
+sum xs  =
+weigh b  =

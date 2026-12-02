@@ -294,6 +294,7 @@ NATIVE=(
   axionc/tests/fixtures/borrowed_passthrough_reclaim.axi
   axionc/tests/fixtures/record_update_shared_fields.axi
   axionc/tests/fixtures/hof_clone_borrows_list.axi
+  axionc/tests/fixtures/hof_borrowed_field.axi
   axionc/tests/fixtures/integer_field_reclaim.axi
   axionc/tests/fixtures/view_consumes_reclaim.axi
   axionc/tests/fixtures/closure_reclaim.axi
