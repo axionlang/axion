@@ -3025,7 +3025,8 @@ def gen_hof_borrow(rng):
     """A higher-order prelude call (`map`/`foldl`/`foldr`) over a heap FIELD of a borrowed value,
     with a named monomorphic function that only reads its argument: the enclosing function
     borrows (the call lends the field, as the specialized clone `map$$f` compiles), so the caller
-    uses the value again; a variable lent to a user HOF twice is checked the same way. Includes
+    uses the value again; a variable lent to a user HOF twice, and lambdas that only read, are
+    checked the same way. Includes
     mutually recursive render/member pairs over a JSON-like tree
     (the shape that was a false AX0001 on every backend). Every program is SAFE and must be
     accepted: a front-end rejection, a native refusal or a leak is a finding."""
@@ -3041,7 +3042,7 @@ def gen_hof_borrow(rng):
         kids = ", ".join(f"({lit()}, {tree(d - 1)})" for _ in range(rng.randint(0, 3)))
         return f"(Node {lit()} [{kids}])"
     for i in range(rng.randint(2, 5)):
-        k = rng.randint(0, 6)
+        k = rng.randint(0, 7)
         if k == 0:    # mutually recursive render/member via map (strConcat/strJoin)
             join = rng.choice(['strConcat (map mem{i} ms)', 'strJoin "," (map mem{i} ms)'])
             funs.append(f"ren{i} :: Tree -> String\nren{i} t = case t of\n  Leaf n -> show n\n"
@@ -3085,6 +3086,19 @@ def gen_hof_borrow(rng):
             v = f"l{i}"
             use = f"show (sw{i} w{i} l{i} + dw{i} l{i} + length l{i})"
             vals.append(f"  let {v} = [{', '.join(lit() for _ in range(rng.randint(0, 4)))}]")
+        elif k == 7:  # lambdas that capture nothing and only read: over a field, and a variable lent twice
+            lam = rng.choice(["\\s -> strLen s", "\\s -> strLen s * 2 + 1", "\\_ -> 1",
+                              "\\s -> if strLen s > 1 then strLen (s ++ \"!\") else 0",
+                              "\\s -> strLen (strAppend s s)"])
+            funs.append(f"su{i} :: (String -> Int) -> List String -> Int\nsu{i} f xs = case xs of\n"
+                        f"  Nil -> 0\n  Cons x rest -> f x + su{i} f rest\n"
+                        f"lb{i} :: Bag -> Int\nlb{i} b = case b of\n"
+                        f"  Bag ss n -> n + sum (map ({lam}) ss) + su{i} ({lam}) ss\n"
+                        f"ld{i} :: List String -> Int\nld{i} v = su{i} ({lam}) v + su{i} ({lam}) v\n")
+            words = ', '.join(lit() for _ in range(rng.randint(0, 4)))
+            vals.append(f"  let b{i} = Bag [{words}] {rng.randint(0, 9)}")
+            vals.append(f"  let l{i} = [{words}]")
+            v, use = f"b{i}", f"show (lb{i} b{i} + ld{i} l{i} + su{i} ({lam}) l{i})"
         else:         # a field of a tuple element inside a list, through a getter-like closure
             funs.append(f"fk{i} :: (String, Int) -> String\nfk{i} p = case p of\n  (a, n) -> a\n"
                         f"tk{i} :: (Int, List (String, Int)) -> String\ntk{i} q = case q of\n"

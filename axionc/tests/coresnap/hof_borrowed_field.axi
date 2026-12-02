@@ -34,31 +34,58 @@
 
 
 
-                                  drop _t60 : List$tuple2$String$String
-                                  drop _t61 : List$String
-                                  drop _t62 : String
+
+
+
+
+
+
+
+
+
+
+                                      drop _t61 : List$tuple2$String$String
+                                      drop _t75 : String
+                                      drop d : Doc
+                                      drop v : List$String
+                                      let _d1000000 = putStrLn _t75  ; Δ{_t75 e}
+                                      let _t65 = con Nil  ; Δ{e v} · makes List$String
+                                      let _t66 = con Cons "de" _t65  ; Δ{_t65 e v} · moves{_t65} · makes List$String
+                                      let _t67 = con Cons "abc" _t66  ; Δ{_t66 e v} · moves{_t66} · makes List$String
+                                      let _t68 = call lens d  ; Δ{d e v}
+                                      let _t69 = call lens d  ; Δ{d e v}
+                                      let _t70 = + _t68 _t69  ; Δ{e v}
+                                      let _t71 = call sumWith$$hoflam14 v  ; Δ{e v}
+                                      let _t72 = + _t70 _t71  ; Δ{e v}
+                                      let _t73 = call sumWith$$hoflam16 v  ; Δ{e v}
+                                      let _t74 = + _t72 _t73  ; Δ{e}
+                                      let _t75 = showInt _t74  ; Δ{e} · makes String
+                                      let d = con Doc _t67 1  ; Δ{_t67 e v} · moves{_t67} · makes Doc
+                                      ret _d1000000  ; Δ{e}
+                                    _ ->
+                                  drop _t62 : List$String
+                                  drop _t63 : String
                                   drop e : Env skip{0}
-                                  let _d1000000 = putStrLn _t62  ; Δ{_t62 e}
-                                  let _t60 = field names e  ; Δ{e}
-                                  let _t61 = call map$$binding _t60  ; Δ{e} · makes List$String
-                                  let _t62 = rtcall axion_str_join "" _t61  ; Δ{_t61 e} · makes String
-                                  ret _d1000000  ; Δ{e}
+                                  let _t61 = field names e  ; Δ{e v}
+                                  let _t62 = call map$$binding _t61  ; Δ{e v} · makes List$String
+                                  let _t63 = rtcall axion_str_join "" _t62  ; Δ{_t62 e v} · makes String
+                                  let _t64 = putStrLn _t63  ; Δ{_t63 e v}
+                                  ret case _t64 of
                                 _ ->
-                              drop _t55 : List$Int
-                              drop _t58 : String
-                              drop v : List$String
+                              drop _t56 : List$Int
+                              drop _t59 : String
                               let _t50 = con Nil  ; Δ{e} · makes List$String
                               let _t51 = con Cons "c" _t50  ; Δ{_t50 e} · moves{_t50} · makes List$String
                               let _t52 = call sumWith$$strLen2 v  ; Δ{e v}
                               let _t53 = call twice v  ; Δ{e v}
                               let _t54 = + _t52 _t53  ; Δ{e v}
-                              let _t55 = call map$$strLen2 v  ; Δ{e v} · makes List$Int
-                              let _t56 = call length _t55  ; Δ{_t55 e}
-                              let _t57 = + _t54 _t56  ; Δ{e}
-                              let _t58 = showInt _t57  ; Δ{e} · makes String
-                              let _t59 = putStrLn _t58  ; Δ{_t58 e}
+                              let _t56 = call map$$strLen2 v  ; Δ{e v} · makes List$Int
+                              let _t57 = call length _t56  ; Δ{_t56 e v}
+                              let _t58 = + _t54 _t57  ; Δ{e v}
+                              let _t59 = showInt _t58  ; Δ{e v} · makes String
+                              let _t60 = putStrLn _t59  ; Δ{_t59 e v}
                               let v = con Cons "ab" _t51  ; Δ{_t51 e} · moves{_t51} · makes List$String
-                              ret case _t59 of
+                              ret case _t60 of
                             _ ->
                           drop _t47 : List$String
                           drop _t48 : String
@@ -109,6 +136,7 @@
       drop _t0 : String
       drop _t0 : String
       drop _t0 : String
+      drop _t1 : List$Int
       drop _t1 : List$String
       drop _t1 : String
       drop _t2 : String
@@ -150,6 +178,10 @@
       let _t0 = call foldr$$addLen 0 ss  ; Δ{}
       let _t0 = call foldr$$addLen z ys  ; Δ{}
       let _t0 = call foldr$$cons2 z ys  ; Δ{y ys} · moves{ys} · makes List$String
+      let _t0 = call hoflam10 y  ; Δ{}
+      let _t0 = call hoflam12 x  ; Δ{}
+      let _t0 = call hoflam14 x  ; Δ{}
+      let _t0 = call hoflam16 x  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = call map$$size xs  ; Δ{} · makes List$Int
       let _t0 = call member y  ; Δ{} · makes String
@@ -165,28 +197,43 @@
       let _t0 = rtcall axion_strcat s "\""  ; Δ{} · makes String
       let _t1 = + acc _t0  ; Δ{}
       let _t1 = call map$$binding ys  ; Δ{_t0} · makes List$String
+      let _t1 = call map$$hoflam10 ws  ; Δ{} · makes List$Int
+      let _t1 = call map$$hoflam10 ys  ; Δ{} · makes List$Int
       let _t1 = call map$$member ms  ; Δ{} · makes List$String
       let _t1 = call map$$member ys  ; Δ{_t0} · makes List$String
       let _t1 = call map$$render ys  ; Δ{_t0} · makes List$String
       let _t1 = call map$$size ys  ; Δ{} · makes List$Int
       let _t1 = call map$$strLen2 ys  ; Δ{} · makes List$Int
       let _t1 = call sum _t0  ; Δ{_t0}
+      let _t1 = call sumWith$$hoflam12 rest  ; Δ{}
+      let _t1 = call sumWith$$hoflam14 rest  ; Δ{}
+      let _t1 = call sumWith$$hoflam16 rest  ; Δ{}
       let _t1 = call sumWith$$strLen2 rest  ; Δ{}
       let _t1 = rtcall axion_strcat ":" _t0  ; Δ{_t0} · makes String
       let _t2 = call size v  ; Δ{}
+      let _t2 = call sum _t1  ; Δ{_t1}
       let _t2 = rtcall axion_str_join "," _t1  ; Δ{_t1} · makes String
       let _t22 = call render j  ; Δ{j} · makes String
       let _t23 = putStrLn _t22  ; Δ{_t22 j}
+      let _t3 = + n _t2  ; Δ{}
       let _t3 = rtcall axion_strcat _t2 "}"  ; Δ{_t2} · makes String
       let _t4 = call map$$render xs  ; Δ{} · makes List$String
+      let _t4 = call sumWith$$hoflam12 ws  ; Δ{}
       let _t5 = rtcall axion_str_join "," _t4  ; Δ{_t4} · makes String
       let _t6 = rtcall axion_strcat _t5 "]"  ; Δ{_t5} · makes String
       ret + 1 _t0  ; Δ{}
       ret + 1 _t1  ; Δ{}
       ret + _t0 _t1  ; Δ{}
+      ret + _t0 _t1  ; Δ{}
+      ret + _t0 _t1  ; Δ{}
+      ret + _t0 _t1  ; Δ{}
       ret + _t1 _t2  ; Δ{}
+      ret + _t3 _t4  ; Δ{}
       ret + n _t0  ; Δ{}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -219,6 +266,8 @@
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
+      ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
+      ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$String
@@ -235,6 +284,9 @@
     Bag ss n ->
     Bag ss n ->
     Cons x rest ->
+    Cons x rest ->
+    Cons x rest ->
+    Cons x rest ->
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
@@ -245,6 +297,8 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Doc ws n ->
     JArr xs ->
     JArr xs ->
     JNum n ->
@@ -253,6 +307,10 @@
     JObj ms ->
     JStr s ->
     JStr s ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -320,12 +378,18 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
   ; Δ{b e}
-  ; Δ{e}
+  ; Δ{e v}
+  ; Δ{e v}
   ; Δ{e}
   ; Δ{e}
   ; Δ{e}
   ; Δ{j}
   ; Δ{j}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -377,9 +441,11 @@
   let _d1000000 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = call axion_drop_Json _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$tuple2$String$String _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
@@ -410,11 +476,13 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = call sumWith$$strLen2 v  ; Δ{}
   let _t0 = con JNum 1  ; Δ{} · makes Json
   let _t0 = field names e  ; Δ{}
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t0 = rtcall axion_str_len s  ; Δ{}
+  let _t0 = rtcall axion_str_len w  ; Δ{}
   let _t1 = call map$$binding _t0  ; Δ{} · makes List$String
   let _t1 = call sumWith$$strLen2 v  ; Δ{}
   let _t1 = tuple "a" _t0  ; Δ{_t0} · moves{_t0} · makes heap
@@ -444,6 +512,7 @@
   let _t9 = con Cons _t7 _t8  ; Δ{_t1 _t2 _t7 _t8} · moves{_t7 _t8} · makes List$Json
   let _tag = loadraw _p+0  ; Δ{}
   let j = con JObj _t19  ; Δ{_t19} · moves{_t19} · makes Json
+  ret * _t0 10  ; Δ{}
   ret * _t0 2  ; Δ{}
   ret + _t0 _t1  ; Δ{}
   ret + _t0 acc  ; Δ{}
@@ -458,15 +527,22 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 1  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret case _t21 of
   ret case b of
   ret case b of
+  ret case d of
   ret case j of
   ret case j of
   ret case p of
   ret case p of
   ret case p of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -480,10 +556,13 @@
   ret case xs of
   ret con Cons x acc  ; Δ{} · makes List$String
   ret rtcall axion_array_free _p  ; Δ{}
+  ret rtcall axion_str_len w  ; Δ{}
+  ret rtcall axion_str_len w  ; Δ{}
 addLen s acc  =
 addMember acc p  =
 axion_drop_Array _p  =
 axion_drop_Bag _p  =
+axion_drop_Doc _p  =
 axion_drop_Env _p  =
 axion_drop_Json _p  =
 axion_drop_List _p  =
@@ -500,9 +579,15 @@ consumeds b  =
 foldl$$addMember z xs  =
 foldr$$addLen z xs  =
 foldr$$cons2 z xs  =
+hoflam10 w  =
+hoflam12 _p0  =
+hoflam14 w  =
+hoflam16 w  =
 length xs  =
+lens d  =
 main  =
 map$$binding xs  =
+map$$hoflam10 xs  =
 map$$member xs  =
 map$$render xs  =
 map$$size xs  =
@@ -513,6 +598,9 @@ showEnv e  =
 size j  =
 strLen2 s  =
 sum xs  =
+sumWith$$hoflam12 xs  =
+sumWith$$hoflam14 xs  =
+sumWith$$hoflam16 xs  =
 sumWith$$strLen2 xs  =
 twice v  =
 weigh b  =

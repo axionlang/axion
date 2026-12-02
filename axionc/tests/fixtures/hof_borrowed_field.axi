@@ -8,6 +8,7 @@
 -- owns its list (see `consumeds` below, used once). The same holds for a variable passed to a
 -- user HOF twice (`sumWith strLen2 v + sumWith strLen2 v`): the linear checker lends it at each
 -- call, in the batch build (the clone's caller view) and in the editor (the generic call) alike.
+-- A lambda that captures nothing and only reads its parameter lends the same way (`lens` below).
 data Json = JNum Int | JStr String | JObj (List (String, Json)) | JArr (List Json)
 
 render :: Json -> String
@@ -68,6 +69,12 @@ sumWith f xs = case xs of
 twice :: List String -> Int
 twice v = sumWith strLen2 v + sumWith strLen2 v
 
+data Doc = Doc (List String) Int
+
+lens :: Doc -> Int
+lens d = case d of
+  Doc ws n -> n + sum (map (\w -> strLen w * 10) ws) + sumWith (\_ -> 1) ws
+
 main :: IO ()
 main = do
   let j = JObj [("a", JNum 1), ("b", JArr [JStr "x", JObj [("c", JNum 2)]]), ("d", JObj [])]
@@ -83,3 +90,5 @@ main = do
   let v = ["ab", "c"]
   putStrLn (showInt (sumWith strLen2 v + twice v + length (map strLen2 v)))
   putStrLn (strJoin "" (map binding (names e)))
+  let d = Doc ["abc", "de"] 1
+  putStrLn (showInt (lens d + lens d + sumWith (\w -> strLen w) v + sumWith (\w -> strLen w) v))

@@ -175,8 +175,9 @@ fn engine_diagnostics_match_whole_module() {
 fn lending_hof_calls_agree_between_engine_and_batch() {
     // A higher-order call lends a variable when its closure is a monomorphic function consuming
     // nothing (`ast::Lends`): the batch build checks the specialized clone (its caller view), the
-    // engine the generic call; both must accept the lending calls and refuse the same others —
-    // a lambda, a partial application and a storing closure each still own the list (user HOFs:
+    // engine the generic call; both must accept the lending calls (named or lambda) and refuse
+    // the same others — a partial application, a storing closure, a lambda storing or aliasing
+    // its parameter each still own the list (user HOFs:
     // a reused argument of a prelude one is copied instead, `copyreuse`).
     let src = "\
 keep :: String -> List String -> List String
@@ -197,7 +198,13 @@ lends :: List String -> Int
 lends v = sumWith len2 v + sumWith len2 v
 
 lambda :: List String -> Int
-lambda v = sumWith (\\s -> strLen s) v + sumWith (\\s -> strLen s) v
+lambda v = sumWith (\\s -> strLen s) v + sumWith (\\_ -> 1) v
+
+storing :: List String -> Int
+storing v = sumWith (\\s -> length (Cons s Nil)) v + sumWith len2 v
+
+aliasing :: List String -> Int
+aliasing v = sumWith (\\s -> let u = s in strLen u) v + sumWith len2 v
 
 partial :: List String -> Int
 partial v = sumWith (big 1) v + sumWith (big 1) v
@@ -221,7 +228,7 @@ main = putStrLn (showInt (lends [\"a\"]))
     assert_eq!(keys(&whole), keys(&engine), "engine diverges from batch");
     let refused: Vec<usize> = whole
         .iter()
-        .filter(|d| d.code == "AX0001")
+        .filter(|d| d.code == "AX0001" || d.code == "AX0004")
         .filter_map(|d| {
             d.labels
                 .first()
@@ -234,16 +241,15 @@ main = putStrLn (showInt (lends [\"a\"]))
             .unwrap()
             + 1
     };
-    for f in ["lambda", "partial", "stores"] {
+    for f in ["partial", "stores", "storing", "aliasing"] {
         assert!(
             refused.contains(&line_of(f)),
             "`{f}` not refused: {refused:?}\n{whole:?}"
         );
     }
-    assert!(
-        !refused.contains(&line_of("lends")),
-        "`lends` refused: {whole:?}"
-    );
+    for f in ["lends", "lambda"] {
+        assert!(!refused.contains(&line_of(f)), "`{f}` refused: {whole:?}");
+    }
 }
 
 #[test]

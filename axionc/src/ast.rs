@@ -570,7 +570,8 @@ pub struct Module {
 /// Higher-order functions that own a parameter ONLY because its elements go to their closure
 /// (`map f xs`: each `y` to `f y`), and the functions that, passed as that closure, make the call
 /// lend the parameter instead: monomorphic, consuming nothing, and accepted for specialization,
-/// so the call compiles to a clone (`map$$member`) that only reads its list. Written once, by the
+/// so the call compiles to a clone (`map$$member`) that only reads its list; and the lambdas that
+/// do the same (lifted to a function, then specialized like one). Written once, by the
 /// first consume-inference pass, so the batch build and the editor (which does not specialize)
 /// give the same verdict.
 #[derive(Debug, Clone, Default)]
@@ -582,6 +583,11 @@ pub struct Lends {
     pub closure_owned: Vec<(String, Vec<usize>, usize)>,
     /// sorted: the functions that lend when passed as the closure
     pub fns: Vec<String>,
+    /// sorted: the spans of the lambdas (at a closure slot) that lend — they capture nothing
+    /// and only read their parameters (`map (\s -> strLen s) xs`, `lib::lambda_only_reads`).
+    /// For the batch build, which lifts each to a function; the checker judges a lambda itself
+    /// (the editor checks a declaration with spans relative to it)
+    pub lambdas: Vec<Span>,
 }
 
 impl Lends {
@@ -599,7 +605,7 @@ impl Lends {
     }
 
     /// `true` if the call `hof args…` only lends its argument at position `j`, which `hof`'s
-    /// signature owns (`%1`) only through its closure
+    /// signature owns (`%1`) only through its closure, given a NAMED closure argument
     pub fn lends_at(&self, hof: &str, args: &[&Expr], j: usize) -> bool {
         self.closure_owned(hof).is_some_and(|(ps, k)| {
             ps.contains(&j) && matches!(args.get(k), Some(Expr::Var(h, _)) if self.lends(h))

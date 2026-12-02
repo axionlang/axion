@@ -1713,7 +1713,7 @@ fn func_bound_names(f: &ast::Func) -> HashSet<String> {
     out
 }
 
-fn pat_vars(p: &Pat, out: &mut Vec<String>) {
+pub fn pat_vars(p: &Pat, out: &mut Vec<String>) {
     match p {
         Pat::Var(n, _) => out.push(n.clone()),
         Pat::Con(_, ps, _) | Pat::Tuple(ps, _) => ps.iter().for_each(|q| pat_vars(q, out)),
@@ -1721,7 +1721,7 @@ fn pat_vars(p: &Pat, out: &mut Vec<String>) {
     }
 }
 
-fn free_vars(e: &Expr, bound: &HashSet<String>, out: &mut HashSet<String>) {
+pub fn free_vars(e: &Expr, bound: &HashSet<String>, out: &mut HashSet<String>) {
     match e {
         Expr::Var(n, _) => {
             if !bound.contains(n) {

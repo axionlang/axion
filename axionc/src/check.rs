@@ -2832,6 +2832,36 @@ fn writes_array(f: &str) -> bool {
         )
 }
 
+/// `true` if the built-in `name` takes ownership of its argument at position `j` (`netClose`,
+/// `setArray`, `free`, …), per the checker's own table.
+pub fn builtin_consumes(name: &str, j: usize) -> bool {
+    static BUILTINS: std::sync::OnceLock<HashMap<String, Vec<Mult>>> = std::sync::OnceLock::new();
+    BUILTINS
+        .get_or_init(|| {
+            let empty = Module {
+                name: None,
+                imports: Vec::new(),
+                funcs: Vec::new(),
+                datas: Vec::new(),
+                foreigns: Vec::new(),
+                foreign_structs: Vec::new(),
+                foreign_enums: Vec::new(),
+                classes: Vec::new(),
+                instances: Vec::new(),
+                level_ceiling: None,
+                refinements: Vec::new(),
+                bounds_proven: Vec::new(),
+                nowrap_ops: Vec::new(),
+                total: Vec::new(),
+                contracts: Vec::new(),
+                lends: crate::ast::Lends::default(),
+            };
+            build_ctx(&empty).consumers
+        })
+        .get(name)
+        .is_some_and(|ms| ms.get(j) == Some(&Mult::One))
+}
+
 fn build_ctx(module: &Module) -> Ctx {
     let mut consumers = HashMap::new();
     let mut field_mults = HashMap::new();
@@ -3477,12 +3507,35 @@ fn call_mults(head: &Expr, args: &[&Expr], ctx: &Ctx) -> Vec<Mult> {
     let mut mults = head_mults(head, ctx);
     if let Expr::Var(g, _) = head {
         for (j, m) in mults.iter_mut().enumerate() {
-            if *m == Mult::One && ctx.lends.lends_at(g, args, j) {
+            if *m == Mult::One && (ctx.lends.lends_at(g, args, j) || lambda_lends(g, args, j, ctx))
+            {
                 *m = Mult::Many;
             }
         }
     }
     mults
+}
+
+/// `true` if the call `g args…` lends its argument at `j` because its closure argument is a
+/// lambda that captures nothing and only reads its parameters (`crate::lambda_only_reads`, the
+/// rule consume inference applies; the batch build lifts such a lambda and lends through it).
+fn lambda_lends(g: &str, args: &[&Expr], j: usize, ctx: &Ctx) -> bool {
+    let Some((ps, k)) = ctx.lends.closure_owned(g) else {
+        return false;
+    };
+    let Some(lam @ Expr::Lam(..)) = args.get(k) else {
+        return false;
+    };
+    let arity = |n: &str| {
+        ctx.fn_sigs
+            .get(n)
+            .map(|t| t.param_types().len())
+            .or_else(|| crate::infer::builtin_arity(n))
+    };
+    ps.contains(&j)
+        && crate::lambda_only_reads(lam, &arity, &|h, a, i| {
+            call_mults(&Expr::Var(h.to_string(), (0, 0)), a, ctx).get(i) == Some(&Mult::One)
+        })
 }
 
 /// Flattens the application spine: `f a b c` → (`f`, [a, b, c]).

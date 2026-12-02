@@ -2671,6 +2671,8 @@ fn specialize_hofs(
         .map(|(_, clos)| clos.clone())
         .filter(|c| unsigned.contains(c))
         .collect();
+    // lifted lambdas that lend (`ast::Lends::lambdas`), by their new name
+    let mut lending_lifts: Vec<String> = Vec::new();
     if !unsigned_closures.is_empty() || !candidates.is_empty() {
         let inferred = infer::infer_unsigned_sigs(module);
         // sign the unsigned NAMED closures that inference resolved to a concrete type.
@@ -2695,6 +2697,14 @@ fn specialize_hofs(
             }
         }
         let committed = commit_lambda_lifts(module, &candidates, &inferred);
+        lending_lifts.extend(
+            candidates
+                .iter()
+                .filter(|(n, span)| {
+                    committed.contains(n) && module.lends.lambdas.binary_search(span).is_ok()
+                })
+                .map(|(n, _)| n.clone()),
+        );
         fn_names.extend(committed);
     }
     let by_name: HashMap<String, ast::Func> = module
@@ -2728,7 +2738,14 @@ fn specialize_hofs(
     // spans on each run of `specialize_hofs`, so the salsa `processed_module` output would
     // differ across edits and invalidate every declaration (not just the edited one).
     let mut span_base: usize = 0;
-    let lends = module.lends.clone();
+    // a lending lambda, lifted, lends as a function (when it specializes, like any closure)
+    let mut lends = module.lends.clone();
+    lends.fns.extend(lending_lifts.into_iter().filter(|n| {
+        by_name
+            .get(n)
+            .is_some_and(|f| !closure_unsafe_to_specialize(f))
+    }));
+    lends.fns.sort();
     loop {
         let mut demands: HashSet<(String, String)> = HashSet::new();
         for f in module.funcs.iter().filter(|f| !skip.contains(&f.name)) {
@@ -3775,7 +3792,7 @@ fn closure_unsafe_to_specialize(f: &ast::Func) -> bool {
         || !f.clauses[0]
             .pats
             .iter()
-            .all(|p| matches!(p, ast::Pat::Var(..)) || plain_tuple(p))
+            .all(|p| matches!(p, ast::Pat::Var(..) | ast::Pat::Wild(_)) || plain_tuple(p))
     {
         return true;
     }
@@ -3795,6 +3812,11 @@ fn closure_unsafe_to_specialize(f: &ast::Func) -> bool {
             });
             return !escapes
                 || (!core::ty_has_var(t) && mults.get(i) == Some(&ast::Mult::One));
+        }
+        // an ignored parameter never escapes: borrowed, then dead (an owned one is left to
+        // the generic call, which reclaims it)
+        if let ast::Pat::Wild(_) = p {
+            return mults.get(i) != Some(&ast::Mult::One);
         }
         let ast::Pat::Var(n, _) = p else { return false };
         if !core::is_heap_shaped(t) || is_bare_scalar(t) {
@@ -4621,6 +4643,18 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                 .map(|f| f.name.clone())
                 .collect(),
         ),
+        arity: std::rc::Rc::new(
+            module
+                .funcs
+                .iter()
+                .filter_map(|f| Some((f.name.clone(), f.sig.as_ref()?.param_types().len())))
+                .chain(
+                    infer::builtin_sigs()
+                        .into_iter()
+                        .map(|(n, t)| (n, t.param_types().len())),
+                )
+                .collect(),
+        ),
         ..Consuming::default()
     };
     for f in &module.funcs {
@@ -4908,7 +4942,19 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
             .map(|f| f.name.clone())
             .collect();
         fns.sort();
-        module.lends = ast::Lends { closure_owned, fns };
+        let mut lambdas = Vec::new();
+        for f in &module.funcs {
+            for_each_func_expr(f, &mut |e| {
+                collect_lending_lambdas(e, &consuming, &mut lambdas);
+            });
+        }
+        lambdas.sort();
+        lambdas.dedup();
+        module.lends = ast::Lends {
+            closure_owned,
+            fns,
+            lambdas,
+        };
     }
     exempt
 }
@@ -4928,6 +4974,9 @@ struct Consuming {
     /// `%1`s are final, and a call passing one compiles to a clone (shared: the state is cloned
     /// per escape check, see `without`)
     mono_fns: std::rc::Rc<std::collections::HashSet<String>>,
+    /// arity of every top-level function with a signature and every built-in: the names a
+    /// lending lambda may call (anything else is a capture)
+    arity: std::rc::Rc<std::collections::HashMap<String, usize>>,
 }
 
 impl std::ops::Deref for Consuming {
@@ -4961,8 +5010,20 @@ impl Consuming {
         let Some(&k) = self.closure_params.get(g) else {
             return true;
         };
-        !matches!(args.get(k), Some(ast::Expr::Var(h, _))
-            if self.mono_fns.contains(h) && self.owned.get(h).is_none_or(|s| s.is_empty()))
+        !match args.get(k) {
+            Some(ast::Expr::Var(h, _)) => {
+                self.mono_fns.contains(h) && self.owned.get(h).is_none_or(|s| s.is_empty())
+            }
+            Some(lam @ ast::Expr::Lam(..)) => self.lambda_only_reads(lam),
+            _ => false,
+        }
+    }
+
+    /// [`lambda_only_reads`] against this state
+    fn lambda_only_reads(&self, lam: &ast::Expr) -> bool {
+        lambda_only_reads(lam, &|g| self.arity.get(g).copied(), &|g, args, i| {
+            self.consumes_at(g, args, i) || check::builtin_consumes(g, i)
+        })
     }
 
     /// this state with `name`'s own `%1`s withdrawn (a move into `name` is then no escape)
@@ -4970,6 +5031,130 @@ impl Consuming {
         let mut c = self.clone();
         c.owned.remove(name);
         c
+    }
+}
+
+/// `true` if `lam` captures nothing and only READS its parameters: each occurrence is an
+/// operand of an operator or an argument of a saturated call to a top-level function or
+/// built-in that does not take it. Returning, storing, binding, scrutinizing or capturing a
+/// parameter fails (conservative), as does any rebinding of its name inside.
+pub(crate) fn lambda_only_reads(
+    lam: &ast::Expr,
+    arity: &dyn Fn(&str) -> Option<usize>,
+    consumes: &dyn Fn(&str, &[&ast::Expr], usize) -> bool,
+) -> bool {
+    let ast::Expr::Lam(pats, body, _) = lam else {
+        return false;
+    };
+    let mut params = std::collections::HashSet::new();
+    for p in pats {
+        match p {
+            ast::Pat::Var(n, _) => {
+                params.insert(n.clone());
+            }
+            ast::Pat::Wild(_) => {}
+            _ => return false,
+        }
+    }
+    let mut free = std::collections::HashSet::new();
+    core::free_vars(body, &params, &mut free);
+    free.iter().all(|v| arity(v).is_some())
+        && params.iter().all(|p| only_reads(p, body, arity, consumes))
+}
+
+fn only_reads(
+    p: &str,
+    e: &ast::Expr,
+    arity: &dyn Fn(&str) -> Option<usize>,
+    consumes: &dyn Fn(&str, &[&ast::Expr], usize) -> bool,
+) -> bool {
+    let rd = |x: &ast::Expr| only_reads(p, x, arity, consumes);
+    use ast::Expr as E;
+    let is_p = |x: &E| matches!(x, E::Var(n, _) if n == p);
+    let binds_p = |pat: &ast::Pat| {
+        let mut vs = Vec::new();
+        core::pat_vars(pat, &mut vs);
+        vs.iter().any(|v| v == p)
+    };
+    match e {
+        E::Var(n, _) => n != p,
+        E::Int(..) | E::Float(..) | E::Str(..) | E::Con(..) => true,
+        E::BinOp(_, l, r, _) => (is_p(l) || rd(l)) && (is_p(r) || rd(r)),
+        E::App(..) => {
+            let (head, args) = core::spine(e);
+            match head {
+                E::Var(g, _) if g != p && arity(g).is_some() => {
+                    args.iter().enumerate().all(|(i, a)| {
+                        if is_p(a) {
+                            arity(g).is_some_and(|n| args.len() >= n) && !consumes(g, &args, i)
+                        } else {
+                            rd(a)
+                        }
+                    })
+                }
+                _ => rd(head) && args.iter().all(|a| rd(a)),
+            }
+        }
+        E::If(c, t, el, _) => rd(c) && rd(t) && rd(el),
+        E::Case(scrut, arms, _) => rd(scrut) && arms.iter().all(|(pat, b)| !binds_p(pat) && rd(b)),
+        E::Let(binds, body, _) => {
+            binds.iter().all(|b| {
+                b.name != p
+                    && b.clauses.iter().all(|c| {
+                        !c.pats.iter().any(binds_p)
+                            && c.wher.is_empty()
+                            && match &c.body {
+                                ast::Body::Plain(x) => rd(x),
+                                ast::Body::Guarded(arms) => {
+                                    arms.iter().all(|(g, r)| rd(g) && rd(r))
+                                }
+                            }
+                    })
+            }) && rd(body)
+        }
+        // a nested lambda capturing `p` may outlive this call
+        E::Lam(..) => {
+            let mut free = std::collections::HashSet::new();
+            core::free_vars(e, &std::collections::HashSet::new(), &mut free);
+            !free.contains(p)
+        }
+        E::Tuple(es, _) => es.iter().all(&rd),
+        E::RecordCon(_, fs, _) => fs.iter().all(|(_, x)| rd(x)),
+        E::RecordUpd(b, fs, _) => rd(b) && fs.iter().all(|(_, x)| rd(x)),
+    }
+}
+
+/// the spans of the lambdas in `e` at a closure slot of a call that they make lend (see
+/// [`Consuming::lambda_only_reads`])
+fn collect_lending_lambdas(e: &ast::Expr, consuming: &Consuming, out: &mut Vec<ast::Span>) {
+    if let ast::Expr::App(..) = e {
+        let (head, args) = core::spine(e);
+        if let ast::Expr::Var(g, _) = head {
+            if let Some(&k) = consuming.closure_params.get(g) {
+                if let Some(lam @ ast::Expr::Lam(_, _, span)) = args.get(k) {
+                    if consuming.lambda_only_reads(lam) {
+                        out.push(*span);
+                    }
+                }
+            }
+        }
+    }
+    for_each_subexpr(e, &mut |c| collect_lending_lambdas(c, consuming, out));
+}
+
+/// Applies `g` to each top-level expression of `f` (clause bodies, guards, `where`-locals).
+fn for_each_func_expr(f: &ast::Func, g: &mut dyn FnMut(&ast::Expr)) {
+    for c in &f.clauses {
+        match &c.body {
+            ast::Body::Plain(e) => g(e),
+            ast::Body::Guarded(arms) => arms.iter().for_each(|(gd, r)| {
+                g(gd);
+                g(r);
+            }),
+        }
+        for w in &c.wher {
+            for_each_func_expr(w, g);
+        }
     }
 }
 

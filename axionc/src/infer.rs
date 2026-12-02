@@ -1033,6 +1033,20 @@ pub fn builtin_names() -> Vec<String> {
 /// The full type of each built-in as an AST signature (arrows `Many`, type variables kept as
 /// `Type::Var`), for the top-level wrapper a built-in passed to a higher-order function gets
 /// (`lib::wrap_builtin_closure_args`). `None`-free: a type that cannot be expressed is skipped.
+/// the number of parameters of the built-in `name`, if it is one
+pub fn builtin_arity(name: &str) -> Option<usize> {
+    static ARITY: std::sync::OnceLock<HashMap<String, usize>> = std::sync::OnceLock::new();
+    ARITY
+        .get_or_init(|| {
+            builtin_sigs()
+                .into_iter()
+                .map(|(n, t)| (n, t.param_types().len()))
+                .collect()
+        })
+        .get(name)
+        .copied()
+}
+
 pub fn builtin_sigs() -> HashMap<String, Type> {
     fn conv(t: &Ty) -> Option<Type> {
         Some(match t {
