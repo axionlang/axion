@@ -1862,6 +1862,17 @@ fn a_builtin_passed_as_a_closure_lends() {
 }
 
 #[test]
+fn a_clause_form_higher_order_function_is_specialized() {
+    // `sumWith f Nil = 0; sumWith f (Cons x xs) = …` is cloned per closure like a `case` body
+    // (named, built-in, lambda, capturing, partial, `_` in one clause, guards, a `where`-local
+    // calling the closure): `sumWith myLen ss` twice compiles natively (it was AX0910).
+    agree_across_backends(
+        "clause_hof_specialize.axi",
+        "10\n10\n15\n35\n19\n4\n25\n4\n3\n",
+    );
+}
+
+#[test]
 fn a_where_local_that_borrows_copies_the_pieces_out() {
     // A `where`-local taking pieces out of its parameters and returning them wrapped (`Just y`, a
     // pair from two lists) borrows like a top-level getter, its generic parent's clones included

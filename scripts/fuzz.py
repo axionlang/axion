@@ -3021,6 +3021,17 @@ def gen_tuple_elems(rng):
     return ("-- fuzz:tuple_elems\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
             + "\n".join(lines) + "\n")
 
+def sum_hof(name, rng):
+    """`name :: (String -> Int) -> List String -> Int` summing `f x` over the list, written with a
+    `case` or with clause patterns (both are specialized per closure)."""
+    sig = f"{name} :: (String -> Int) -> List String -> Int\n"
+    if rng.random() < 0.5:
+        return sig + (f"{name} f xs = case xs of\n"
+                      f"  Nil -> 0\n  Cons x rest -> f x + {name} f rest\n")
+    return sig + (f"{name} {rng.choice(['f', '_'])} Nil = 0\n"
+                  f"{name} f (Cons x rest) = f x + {name} f rest\n")
+
+
 def gen_hof_borrow(rng):
     """A higher-order prelude call (`map`/`foldl`/`foldr`) over a heap FIELD of a borrowed value,
     with a named monomorphic function that only reads its argument: the enclosing function
@@ -3079,9 +3090,8 @@ def gen_hof_borrow(rng):
             v, use = f"b{i}", f"show (bg{i} b{i})"
             vals.append(f"  let {v} = Bag [{', '.join(lit() for _ in range(rng.randint(0, 4)))}] {rng.randint(0, 9)}")
         elif k == 6:  # the same variable lent to a user HOF twice (directly and in a function)
-            funs.append(f"w{i} :: String -> Int\nw{i} s = strLen s + {rng.randint(0, 3)}\n"
-                        f"sw{i} :: (String -> Int) -> List String -> Int\nsw{i} f xs = case xs of\n"
-                        f"  Nil -> 0\n  Cons x rest -> f x + sw{i} f rest\n"
+            funs.append(f"w{i} :: String -> Int\nw{i} s = strLen s + {rng.randint(0, 3)}\n" +
+                        sum_hof(f"sw{i}", rng) +
                         f"dw{i} :: List String -> Int\ndw{i} v = sw{i} w{i} v + sw{i} w{i} v\n")
             v = f"l{i}"
             use = f"show (sw{i} w{i} l{i} + dw{i} l{i} + length l{i})"
@@ -3090,11 +3100,10 @@ def gen_hof_borrow(rng):
             lam = rng.choice(["\\s -> strLen s", "\\s -> strLen s * 2 + 1", "\\_ -> 1",
                               "\\s -> if strLen s > 1 then strLen (s ++ \"!\") else 0",
                               "\\s -> strLen (strAppend s s)", "strLen"])
-            funs.append(f"su{i} :: (String -> Int) -> List String -> Int\nsu{i} f xs = case xs of\n"
-                        f"  Nil -> 0\n  Cons x rest -> f x + su{i} f rest\n"
+            funs.append(sum_hof(f"su{i}", rng) + (
                         f"lb{i} :: Bag -> Int\nlb{i} b = case b of\n"
                         f"  Bag ss n -> n + sum (map ({lam}) ss) + su{i} ({lam}) ss\n"
-                        f"ld{i} :: List String -> Int\nld{i} v = su{i} ({lam}) v + su{i} ({lam}) v\n")
+                        f"ld{i} :: List String -> Int\nld{i} v = su{i} ({lam}) v + su{i} ({lam}) v\n"))
             words = ', '.join(lit() for _ in range(rng.randint(0, 4)))
             vals.append(f"  let b{i} = Bag [{words}] {rng.randint(0, 9)}")
             vals.append(f"  let l{i} = [{words}]")
@@ -3105,11 +3114,10 @@ def gen_hof_borrow(rng):
                     f"\\s -> k{i}", f"\\_ -> length v", f"\\s -> strLen s + length v",
                     f"pa{i} (strLen t{i})", "strLen", f"strCmp t{i}", "strCmp \"ab\""]
             c1, c2 = rng.choice(clos), rng.choice(clos)
-            funs.append(f"sc{i} :: (String -> Int) -> List String -> Int\nsc{i} f xs = case xs of\n"
-                        f"  Nil -> 0\n  Cons x rest -> f x + sc{i} f rest\n"
+            funs.append(sum_hof(f"sc{i}", rng) + (
                         f"pa{i} :: Int -> String -> Int\npa{i} n s = strLen s + n\n"
                         f"cc{i} :: Int -> String -> List String -> Int\n"
-                        f"cc{i} k{i} t{i} v = sc{i} ({c1}) v + sc{i} ({c2}) v\n")
+                        f"cc{i} k{i} t{i} v = sc{i} ({c1}) v + sc{i} ({c2}) v\n"))
             words = ', '.join(lit() for _ in range(rng.randint(0, 4)))
             v, use = f"l{i}", f"show (cc{i} {rng.randint(0, 9)} {lit()} l{i} + length l{i})"
             vals.append(f"  let l{i} = [{words}]")

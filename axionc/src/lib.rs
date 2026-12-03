@@ -3865,16 +3865,6 @@ fn rewrite_func_calls(
 /// least one arrow-typed parameter, a single clause, and all-`Pat::Var` parameters.
 fn arrow_params(f: &ast::Func) -> Option<Vec<usize>> {
     let sig = f.sig.as_ref()?;
-    if f.clauses.len() != 1 {
-        return None;
-    }
-    if !f.clauses[0]
-        .pats
-        .iter()
-        .all(|p| matches!(p, ast::Pat::Var(..)))
-    {
-        return None;
-    }
     let arrows: Vec<usize> = sig
         .param_types()
         .iter()
@@ -3882,7 +3872,18 @@ fn arrow_params(f: &ast::Func) -> Option<Vec<usize>> {
         .filter(|(_, t)| matches!(t, ast::Type::Arrow { .. }))
         .map(|(i, _)| i)
         .collect();
-    (!arrows.is_empty()).then_some(arrows)
+    // every clause takes every parameter, and names (or ignores) each function parameter: the
+    // clone drops it and puts the closure in its place, clause by clause (`sumWith f Nil = 0;
+    // sumWith f (Cons x xs) = …`); the other parameters may be any pattern
+    let n = sig.param_types().len();
+    let ok = !f.clauses.is_empty()
+        && f.clauses.iter().all(|c| {
+            c.pats.len() == n
+                && arrows
+                    .iter()
+                    .all(|&k| matches!(c.pats.get(k), Some(ast::Pat::Var(..) | ast::Pat::Wild(_))))
+        });
+    (ok && !arrows.is_empty()).then_some(arrows)
 }
 
 /// `true` if `f` is UNSAFE to specialize — the complement of a PROVABLY-fresh producer.
@@ -4327,10 +4328,17 @@ fn make_hof_spec(
     // shift the clone's spans into a unique (deterministic) range so its inference keys don't
     // collide with the source's or another clone's (see `span_base` in `specialize_hofs`).
     offset_func_spans(&mut clone, delta);
-    // the closure parameter's name (MVP guarantees a single clause, all-Var pats).
-    let ast::Pat::Var(param, pspan) = clone.clauses[0].pats.get(k)?.clone() else {
-        return None;
-    };
+    // each clause's name for the closure parameter (`None`: it ignores it) and that pattern's
+    // span (`arrow_params` guarantees a name or `_` in every clause)
+    let params: Vec<(Option<String>, ast::Span)> = clone
+        .clauses
+        .iter()
+        .map(|c| match c.pats.get(k) {
+            Some(ast::Pat::Var(n, sp)) => Some((Some(n.clone()), *sp)),
+            Some(ast::Pat::Wild(sp)) => Some((None, *sp)),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
     // capture count = the closure's arity beyond the arrow parameter's arity (the number of
     // args a partial application pre-applies). `filter (gt n)`: `gt` is arity 2, filter's
     // arrow `a -> Bool` is arity 1 → 1 capture. A bare closure is 0 captures (the prior path).
@@ -4453,43 +4461,43 @@ fn make_hof_spec(
         }
         clone.sig = Some(new_sig);
     }
-    clone.clauses[0].pats.remove(k);
     // fresh leading capture parameters, and the closure-param replacement `gt cap0 cap1 …`.
     let cap_names: Vec<String> = (0..captures).map(|i| format!("_cap{i}")).collect();
-    // Each capture gets its OWN (zero-width) span: rewrites are keyed by span, and the class
-    // specialization renames the closure (`hoflamc7` → `hoflamc7$P`) at `pspan` — a capture
-    // sharing that span would be renamed with it.
-    let repl = {
-        let mut e = ast::Expr::Var(clos.to_string(), pspan);
-        for (i, c) in cap_names.iter().enumerate() {
-            let csp = (pspan.0 + i, pspan.0 + i);
-            e = ast::Expr::App(Box::new(e), Box::new(ast::Expr::Var(c.clone(), csp)), pspan);
+    for (cl, (param, pspan)) in clone.clauses.iter_mut().zip(params) {
+        cl.pats.remove(k);
+        // Each capture gets its OWN (zero-width) span: rewrites are keyed by span, and the class
+        // specialization renames the closure (`hoflamc7` → `hoflamc7$P`) at `pspan` — a capture
+        // sharing that span would be renamed with it.
+        let repl = {
+            let mut e = ast::Expr::Var(clos.to_string(), pspan);
+            for (i, c) in cap_names.iter().enumerate() {
+                let csp = (pspan.0 + i, pspan.0 + i);
+                e = ast::Expr::App(Box::new(e), Box::new(ast::Expr::Var(c.clone(), csp)), pspan);
+            }
+            e
+        };
+        for name in cap_names.iter().rev() {
+            cl.pats.insert(0, ast::Pat::Var(name.clone(), pspan));
         }
-        e
-    };
-    for name in cap_names.iter().rev() {
-        clone.clauses[0]
-            .pats
-            .insert(0, ast::Pat::Var(name.clone(), pspan));
-    }
-    // rewrite the closure param → the concrete closure (applied to its captures) in the clause.
-    let cl = &mut clone.clauses[0];
-    let rw = |e: &mut ast::Expr| {
-        if captures == 0 {
-            rename_var(e, &param, clos);
-        } else {
-            replace_var_with_expr(e, &param, &repl);
+        // rewrite the closure param → the concrete closure (applied to its captures)
+        let Some(param) = param else { continue };
+        let rw = |e: &mut ast::Expr| {
+            if captures == 0 {
+                rename_var(e, &param, clos);
+            } else {
+                replace_var_with_expr(e, &param, &repl);
+            }
+        };
+        match &mut cl.body {
+            ast::Body::Plain(e) => rw(e),
+            ast::Body::Guarded(arms) => arms.iter_mut().for_each(|(g, r)| {
+                rw(g);
+                rw(r);
+            }),
         }
-    };
-    match &mut cl.body {
-        ast::Body::Plain(e) => rw(e),
-        ast::Body::Guarded(arms) => arms.iter_mut().for_each(|(g, r)| {
-            rw(g);
-            rw(r);
-        }),
-    }
-    for w in &mut cl.wher {
-        for_each_func_expr_mut(w, &mut |e| rw(e));
+        for w in &mut cl.wher {
+            for_each_func_expr_mut(w, &mut |e| rw(e));
+        }
     }
     Some((clone, inherited))
 }

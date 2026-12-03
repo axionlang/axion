@@ -62,22 +62,22 @@
 
 
 
-
-
-
-
                                                               drop _t85 : Closure
                                                               drop _t88 : Closure
                                                               drop _t91 : String
+                                                              drop a
+                                                              drop b
                                                               let _d1000000 = putStrLn _t91  ; Δ{_t91}
-                                                              let _t84 = 1  ; Δ{}
-                                                              let _t85 = call pick$$hoflam18$$hoflam17 _t84  ; Δ{} · makes Closure
-                                                              let _t86 = callclo _t85 5  ; Δ{_t85}
-                                                              let _t87 = 0  ; Δ{}
-                                                              let _t88 = call pick$$hoflam18$$hoflam17 _t87  ; Δ{} · makes Closure
+                                                              let _t84 = 1  ; Δ{a b}
+                                                              let _t85 = call pick _t84 a b  ; Δ{a b} · makes Closure
+                                                              let _t86 = callclo _t85 5  ; Δ{_t85 a b}
+                                                              let _t87 = 0  ; Δ{a b}
+                                                              let _t88 = call pick _t87 a b  ; Δ{a b} · makes Closure
                                                               let _t89 = callclo _t88 5  ; Δ{_t88}
                                                               let _t90 = + _t86 _t89  ; Δ{}
                                                               let _t91 = call show$Int _t90  ; Δ{} · makes String
+                                                              let a = closure lam$16  ; Δ{} · makes Closure
+                                                              let b = closure lam$17  ; Δ{a} · makes Closure
                                                               ret _d1000000  ; Δ{}
                                                             _ ->
                                                           drop _t82 : String
@@ -333,6 +333,8 @@
     else
     else
     else
+    let $aliascopy0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
+    let $aliascopy1 = rtcall axion_closure_copy g  ; Δ{} · makes Closure
     let _dd2 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
@@ -353,6 +355,8 @@
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
+    ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+    ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -363,8 +367,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret closure lam$17 owning  ; Δ{} · makes Closure
-    ret closure lam$18 owning  ; Δ{} · makes Closure
   ; Δ{_t0}
   ; Δ{_t24}
   ; Δ{_t69}
@@ -418,7 +420,7 @@
   else
   else
   else
-  let $aliascopy0 = rtcall axion_closure_copy x  ; Δ{} · makes Closure
+  let $aliascopy2 = rtcall axion_closure_copy x  ; Δ{} · makes Closure
   let $clocopy0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{_t1} · makes Closure
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
@@ -452,7 +454,7 @@
   let _t0 = call show$Int 77  ; Δ{} · makes String
   let _t0 = closure lam$0 $clocopy0 owning  ; Δ{$clocopy0} · moves{$clocopy0} · makes Closure
   let _t0 = closure lam$1 n owning  ; Δ{} · makes Closure
-  let _t0 = closure lam$16 _cap0 owning  ; Δ{} · makes Closure
+  let _t0 = closure lam$18 _cap0 owning  ; Δ{} · makes Closure
   let _t0 = closure lam$5 owning  ; Δ{} · makes Closure
   let _t0 = con Nil  ; Δ{}
   let _t0 = con Nil  ; Δ{}
@@ -470,7 +472,7 @@
   let _t3 = call show$Int _t2  ; Δ{} · makes String
   let _t4 = putStrLn _t3  ; Δ{_t3}
   let s = call show$Int n  ; Δ{} · makes String
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy2  ; Δ{$aliascopy2} · moves{$aliascopy2}
   ret * z 2  ; Δ{}
   ret * z 2  ; Δ{}
   ret * z 2  ; Δ{}
@@ -496,8 +498,6 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret call hoflam17 eta$5  ; Δ{}
-  ret call hoflam18 eta$3  ; Δ{}
   ret call hoflamcap0 _cap0 eta$1  ; Δ{}
   ret case _t4 of
   ret case a of
@@ -530,8 +530,6 @@
   ret rtcall axion_free _p  ; Δ{}
   ret rtcall axion_free _p  ; Δ{}
   ret rtcall axion_free _p  ; Δ{}
-  ret rtcall axion_free _p  ; Δ{}
-  ret rtcall axion_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
   ret tuple $clocp0 $clocp1  ; Δ{$clocp0 $clocp1} · moves{$clocp0 $clocp1} · makes heap
   ret tuple _t0 n  ; Δ{_t0} · moves{_t0} · makes heap
@@ -551,8 +549,6 @@ axion_drop_clo$lam$1 _p  =
 axion_drop_clo$lam$10 _p  =
 axion_drop_clo$lam$11 _p  =
 axion_drop_clo$lam$15 _p  =
-axion_drop_clo$lam$16 _p  =
-axion_drop_clo$lam$17 _p  =
 axion_drop_clo$lam$18 _p  =
 axion_drop_clo$lam$3 _p  =
 axion_drop_clo$lam$5 _p  =
@@ -571,8 +567,6 @@ firstOf fs  =
 firstStored fs  =
 firstTwice fs  =
 getF m  =
-hoflam17 z  =
-hoflam18 z  =
 hoflamcap0 n z  =
 idG x  =
 idG$Closure x  =
@@ -586,9 +580,9 @@ lam$12 [env ]z  =
 lam$13 [env ]z  =
 lam$14 [env ]z  =
 lam$15 [env ]z  =
-lam$16 [env _cap0]eta$1  =
-lam$17 [env ]eta$3  =
-lam$18 [env ]eta$5  =
+lam$16 [env ]z  =
+lam$17 [env ]z  =
+lam$18 [env _cap0]eta$1  =
 lam$2 [env n]z  =
 lam$3 [env t]z  =
 lam$4 [env ]z  =
@@ -601,7 +595,7 @@ main  =
 mkJ n  =
 pairUp n  =
 pairWith x y  =
-pick$$hoflam18$$hoflam17 b  =
+pick b f g  =
 show$Int x  =
 store f  =
 store$$hoflamcap0 _cap0  =
