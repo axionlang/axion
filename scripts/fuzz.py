@@ -1716,9 +1716,21 @@ def gen_local_fns(rng):
     funs, lines = [], []
     for i in range(rng.randint(2, 5)):
         n, c, c2 = f"t{i}", C(), C()
-        tmpl = rng.randint(0, 14)
-        ret = "Int"
-        if tmpl == 0:     # recursive let function using a parameter
+        tmpl = rng.randint(0, 15)
+        ret = "String" if tmpl == 15 else "Int"
+        if tmpl == 15:    # where-local ACCUMULATOR over heap values (rebuilds the list reversed),
+            # unsigned or signed, clauses or a `case` (was AX0910 / a leak natively)
+            sig = rng.choice(["", "    go :: List String -> List String -> List String\n"])
+            elem = rng.choice(["y", "y ++ tag"])
+            if rng.random() < 0.5:
+                local = (f"{sig}    go acc Nil = acc\n"
+                         f"    go acc (Cons y ys) = go (Cons ({elem}) acc) ys")
+            else:
+                local = (f"{sig}    go acc ys = case ys of\n      Nil -> acc\n"
+                         f"      Cons y rest -> go (Cons ({elem}) acc) rest")
+            body = (f" catL (go (Cons (tag ++ \"!\") Nil) xs) ++ showInt (k + {c})\n"
+                    f"  where\n{local}")
+        elif tmpl == 0:   # recursive let function using a parameter
             extra = rng.choice(["lenL xs", "strLen tag", "0"])
             body = (f"\n  let go acc ys = case ys of\n        Nil -> acc + strLen tag\n"
                     f"        Cons y rest -> go (acc + strLen y + {c}) rest\n  in go k xs + {extra}")

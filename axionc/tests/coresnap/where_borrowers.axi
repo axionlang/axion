@@ -29,9 +29,6 @@
 
 
 
-
-
-
                               drop _t13 : String
                               drop _t17 : String
                               drop _t36 : String
@@ -111,7 +108,7 @@
             _ ->
             let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{} · makes String
             ret call findKey$go k rest  ; Δ{} · makes Maybe$String
-            ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$Int
+            ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
           else
           let $borrowcopy0 = rtcall axion_strcat a ""  ; Δ{} · makes String
           let _t0 = rtcall axion_str_cmp a k  ; Δ{}
@@ -122,10 +119,10 @@
           let _t13 = case _t11 of
           let _t14 = putStrLn _t13  ; Δ{ns ws}
           ret case _t14 of
-          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$Int$Int
-          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$Int$Int
-          ret con Nothing  ; Δ{} · makes Maybe$tuple2$Int$Int
-          ret con Nothing  ; Δ{} · makes Maybe$tuple2$Int$Int
+          ret con Just _t0  ; Δ{_t0} · moves{_t0}
+          ret con Just _t0  ; Δ{_t0} · moves{_t0}
+          ret con Nothing  ; Δ{}
+          ret con Nothing  ; Δ{}
           ret if _t1 then
         (a, b) ->
         Cons b _ ->
@@ -149,12 +146,10 @@
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$tuple2$String$String _dd0  ; Δ{}
-      let _dd1 = call axion_drop_tuple2$Int$Int _dd0  ; Δ{}
       let _dd1 = call axion_drop_tuple2$String$Int _dd0  ; Δ{}
       let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
       let _dd2 = loadraw _p+8  ; Δ{}
@@ -162,14 +157,12 @@
       let _dd3 = call axion_drop_tuple2$String$String _dd2  ; Δ{}
       let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
       let _t0 = call long y  ; Δ{}
-      let _t0 = con Cons y acc  ; Δ{rest y} · moves{y} · makes List$Int
-      let _t0 = con Cons y acc  ; Δ{} · makes List$Int
+      let _t0 = con Cons y acc  ; Δ{rest y} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{}
       let _t10 = putStrLn _t9  ; Δ{_t9 ns ws}
       let _t8 = call findJ$$long ws  ; Δ{ns ws} · makes Maybe$String
       let _t9 = call fromMaybe$String "none" _t8  ; Δ{_t8 ns ws} · moves{_t8} · makes String
       ret $aliascopy2000  ; Δ{$aliascopy2000} · moves{$aliascopy2000}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -187,17 +180,17 @@
       ret acc  ; Δ{}
       ret call lastOr$String$go y rest  ; Δ{} · makes String
       ret call lastOr$go y rest  ; Δ{}
-      ret call rev$String$go _t0 rest  ; Δ{_t0 rest} · moves{_t0 rest} · makes List$String
-      ret call rev$go _t0 rest  ; Δ{_t0} · moves{_t0}
+      ret call rev$String$go _t0 rest  ; Δ{rest} · moves{rest} · makes List$String
+      ret call rev$go _t0 rest  ; Δ{}
       ret callclo f x  ; Δ{x} · moves{x}
       ret case _t10 of
       ret case bs of
       ret case bs of
       ret case p of
-      ret con Nothing  ; Δ{} · makes Maybe$Int
+      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{} · makes Maybe$String
-      ret con Nothing  ; Δ{} · makes Maybe$tuple2$Int$Int
-      ret con Nothing  ; Δ{} · makes Maybe$tuple2$Int$Int
+      ret con Nothing  ; Δ{} · makes Maybe$String
       ret d  ; Δ{}
       ret if _t0 then
     Cons a _ ->
@@ -225,13 +218,10 @@
     else
     else
     else
-    else
     let _dd2 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
     let _dd3 = if _dd2 then
     let _dd3 = if _dd2 then
     let _dd3 = if _dd2 then
@@ -246,20 +236,12 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -309,9 +291,6 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   drop _t0
   drop _t6 : String
   else
@@ -320,13 +299,9 @@
   else
   else
   else
-  else
-  else
   let _d1000000 = call maybe$String d _t0 m  ; Δ{_t0}
-  let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd1 = if _dd0 then
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
@@ -335,8 +310,6 @@
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
   let _dd5 = if _dd4 then
   let _dd5 = if _dd4 then
   let _dd5 = if _dd4 then
@@ -345,7 +318,6 @@
   let _dd6 = band _p 1  ; Δ{}
   let _dd7 = if _dd6 then
   let _dd7 = if _dd6 then
-  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = closure lam$0  ; Δ{} · makes Closure
@@ -362,9 +334,6 @@
   let _t7 = putStrLn _t6  ; Δ{_t6 ns ws}
   let ns = con Cons 1 _t4  ; Δ{_t4 ws} · moves{_t4} · makes List$Int
   let ws = con Cons "a" _t2  ; Δ{_t2} · moves{_t2} · makes List$String
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
@@ -401,11 +370,8 @@ axion_drop_List _p  =
 axion_drop_List$Int _p  =
 axion_drop_List$String _p  =
 axion_drop_List$tuple2$String$String _p  =
-axion_drop_Maybe$Int _p  =
 axion_drop_Maybe$String _p  =
-axion_drop_Maybe$tuple2$Int$Int _p  =
 axion_drop_Maybe$tuple2$String$Int _p  =
-axion_drop_tuple2$Int$Int _p  =
 axion_drop_tuple2$String$Int _p  =
 axion_drop_tuple2$String$String _p  =
 findJ$$long xs  =

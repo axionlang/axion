@@ -621,12 +621,15 @@ impl Tr<'_> {
             // the join continuation is `done`, so post-branch state is irrelevant.
             Rhs::If(_, tt, ee) => {
                 let saved = self.ids.clone();
+                let saved_kids = self.children.clone();
                 let saved_next = self.next;
                 let at = self.tr_term(tt)?;
                 self.ids = saved.clone();
+                self.children = saved_kids.clone();
                 self.next = saved_next;
                 let ae = self.tr_term(ee)?;
                 self.ids = saved;
+                self.children = saved_kids;
                 Ok(MExpr::Brn(
                     Box::new(at),
                     Box::new(ae),
@@ -647,16 +650,19 @@ impl Tr<'_> {
             Rhs::Case(scrut, arms) => {
                 if arms.iter().all(|(p, _)| is_trivial_pat(p)) {
                     let saved = self.ids.clone();
+                    let saved_kids = self.children.clone();
                     let saved_next = self.next;
                     let mut arm_exprs = Vec::new();
                     for (i, (_, body)) in arms.iter().enumerate() {
                         if i > 0 {
                             self.ids = saved.clone();
+                            self.children = saved_kids.clone();
                             self.next = saved_next;
                         }
                         arm_exprs.push(self.tr_term(body)?);
                     }
                     self.ids = saved;
+                    self.children = saved_kids;
                     return Ok(nest_arms(arm_exprs));
                 }
                 // (2) heap extraction. `scrut_borrowed` selects the two field treatments, EXACTLY as
@@ -686,11 +692,13 @@ impl Tr<'_> {
                 }
                 let scrut_borrowed = self.borrowed.contains(&sid);
                 let saved = self.ids.clone();
+                let saved_kids = self.children.clone();
                 let saved_next = self.next;
                 let mut arm_exprs = Vec::new();
                 for (i, (pat, body)) in arms.iter().enumerate() {
                     if i > 0 {
                         self.ids = saved.clone();
+                        self.children = saved_kids.clone();
                         self.next = saved_next;
                     }
                     let mut pre = Vec::new();
@@ -785,6 +793,7 @@ impl Tr<'_> {
                     arm_exprs.push(prepend(pre, arm_body));
                 }
                 self.ids = saved;
+                self.children = saved_kids;
                 Ok(nest_arms(arm_exprs))
             }
         }

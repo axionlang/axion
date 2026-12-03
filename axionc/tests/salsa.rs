@@ -178,7 +178,8 @@ fn lending_hof_calls_agree_between_engine_and_batch() {
     // engine the generic call; both must accept the lending calls (named or lambda) and refuse
     // the same others — a storing closure, a lambda (capturing or not) storing or aliasing its
     // parameter, a partial application of a consuming function and a closure returned by a
-    // complete call each still own the list; a partial application of a lending function, a
+    // complete call each still own the list, as does a function whose `where`-local rebuilds
+    // from it (`rev`); a partial application of a lending function, a
     // capturing lambda that only reads, and a built-in consuming nothing, by name or partially
     // applied (`lending_builtins`), lend (user HOFs:
     // a reused argument of a prelude one is copied instead, `copyreuse`).
@@ -244,6 +245,15 @@ fold f xs = case xs of
 stores :: List String -> List String
 stores v = append (fold keep v) (fold keep v)
 
+rev :: List String -> List String
+rev xs = go Nil xs
+  where
+    go acc Nil = acc
+    go acc (Cons y ys) = go (Cons y acc) ys
+
+reversing :: List String -> Int
+reversing v = length (rev v) + length v
+
 main :: IO ()
 main = putStrLn (showInt (lends [\"a\"]))
 ";
@@ -271,7 +281,13 @@ main = putStrLn (showInt (lends [\"a\"]))
             + 1
     };
     for f in [
-        "stores", "storing", "aliasing", "capstore", "eating", "made",
+        "stores",
+        "storing",
+        "aliasing",
+        "capstore",
+        "eating",
+        "made",
+        "reversing",
     ] {
         assert!(
             refused.contains(&line_of(f)),

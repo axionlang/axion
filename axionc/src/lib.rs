@@ -4937,11 +4937,14 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                 {
                     continue;
                 }
+                // what this function's `where`-locals consume (`rev xs = go Nil xs`, `go` rebuilding
+                // from its list): the batch lowering keeps such a parameter, so the parent owns it
+                let seen = with_where_consumers(f, &consuming, &con_field_heap);
                 let handed_off = f.clauses.iter().any(|c| {
                     let shadow = std::collections::HashSet::new();
                     let off = |e: &ast::Expr| {
-                        hands_off_whole(n, e, &f.name, &consuming, &shadow)
-                            || field_handed_off(n, e, &f.name, &consuming, &con_field_heap)
+                        hands_off_whole(n, e, &f.name, &seen, &shadow)
+                            || field_handed_off(n, e, &f.name, &seen, &con_field_heap)
                     };
                     match &c.body {
                         ast::Body::Plain(e) => off(e),
@@ -5392,6 +5395,44 @@ fn field_handed_off(
 
 /// `true` if the variable `v` (not shadowed: absent from `shadow`) is passed WHOLE as an
 /// argument at a consuming position (`consuming`) of a function other than `me`, anywhere in `e`.
+/// `consuming` as seen inside `f`: each of its `where`-locals consumes the parameters it rebuilds
+/// a structure from (Rules A and A′, [`rebuilding_params`], the test the lowering keeps a local's
+/// parameter by) and the ones it hands whole to a consuming call. A local shadows a top-level function of
+/// its name. Unchanged (no copy) when `f` has no locals.
+fn with_where_consumers<'a>(
+    f: &ast::Func,
+    consuming: &'a Consuming,
+    con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
+) -> std::borrow::Cow<'a, Consuming> {
+    if f.clauses.iter().all(|c| c.wher.is_empty()) {
+        return std::borrow::Cow::Borrowed(consuming);
+    }
+    let mut local = consuming.clone();
+    for w in f.clauses.iter().flat_map(|c| &c.wher) {
+        let mut owned = rebuilding_params_with(w, con_field_heap);
+        let shadow = std::collections::HashSet::new();
+        for c in &w.clauses {
+            for (i, p) in c.pats.iter().enumerate() {
+                let ast::Pat::Var(n, _) = p else { continue };
+                let off = |e: &ast::Expr| hands_off_whole(n, e, &w.name, consuming, &shadow);
+                let hands = match &c.body {
+                    ast::Body::Plain(e) => off(e),
+                    ast::Body::Guarded(arms) => arms.iter().any(|(g, r)| off(g) || off(r)),
+                };
+                if hands {
+                    owned.insert(i);
+                }
+            }
+        }
+        if owned.is_empty() {
+            local.owned.remove(&w.name);
+        } else {
+            local.owned.insert(w.name.clone(), owned);
+        }
+    }
+    std::borrow::Cow::Owned(local)
+}
+
 fn hands_off_whole(
     v: &str,
     e: &ast::Expr,
@@ -5804,12 +5845,34 @@ fn con_field_heap_of(module: &ast::Module) -> std::collections::HashMap<String, 
 /// The parameters of `f` (any function, a `where`-local included) a part of which goes into a
 /// structure it REBUILDS (`Cons y ys`, `Cons y (keep ys)`, `Cons t acc`): Rule A's test, which
 /// makes a top-level function own such a parameter. A part only wrapped (`Just y`) is not one: it
-/// is copied out of a borrowed parameter instead.
+/// is copied out of a borrowed parameter instead. A parameter put WHOLE into a new value (the
+/// accumulator of `go acc (Cons y ys) = go (Cons y acc) ys`) is one too (Rule A′).
 pub(crate) fn rebuilding_params(
     module: &ast::Module,
     f: &ast::Func,
 ) -> std::collections::HashSet<usize> {
-    consumed_params(f, &con_field_heap_of(module), true)
+    rebuilding_params_with(f, &con_field_heap_of(module))
+}
+
+/// [`rebuilding_params`] given the constructors' heap fields
+fn rebuilding_params_with(
+    f: &ast::Func,
+    con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
+) -> std::collections::HashSet<usize> {
+    let mut out = consumed_params(f, con_field_heap, true);
+    for c in &f.clauses {
+        for (i, p) in c.pats.iter().enumerate() {
+            let ast::Pat::Var(n, _) = p else { continue };
+            let embeds = match &c.body {
+                ast::Body::Plain(e) => embedded_in_ctor(n, e),
+                ast::Body::Guarded(arms) => arms.iter().any(|(_, r)| embedded_in_ctor(n, r)),
+            };
+            if embeds {
+                out.insert(i);
+            }
+        }
+    }
+    out
 }
 
 /// A constructor field that carries a separately-allocated heap payload once

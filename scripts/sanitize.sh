@@ -298,6 +298,7 @@ NATIVE=(
   axionc/tests/fixtures/where_borrowers.axi
   axionc/tests/fixtures/builtin_closure_lends.axi
   axionc/tests/fixtures/clause_hof_specialize.axi
+  axionc/tests/fixtures/where_accumulator.axi
   axionc/tests/fixtures/integer_field_reclaim.axi
   axionc/tests/fixtures/view_consumes_reclaim.axi
   axionc/tests/fixtures/closure_reclaim.axi

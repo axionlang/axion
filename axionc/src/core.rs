@@ -8272,8 +8272,18 @@ pub fn lower_with(
         // Guard: only when the Core params line up 1:1 with the signature arrows
         // (a captured/synthetic param would otherwise pick the WRONG destructor key
         // for a slot and free a differently-shaped value → heap corruption).
+        // A `where`-local has no signature: its inferred types stand in when they are concrete
+        // (`go acc (Cons y ys) = go (Cons y acc) ys`: the accumulator, moved on the recursive
+        // path and returned on the base one, is freed on the path where no clause matches). A
+        // local's captured parameters come first, typed by its parent's signature.
+        let local_tys: Option<Vec<Type>> = where_names
+            .contains(&f.name)
+            .then(|| where_local_param_types(&f, module, &where_captures, where_param_tys))
+            .flatten()
+            .filter(|ts| ts.iter().all(|t| !ty_has_var(t)));
         let owned: Vec<(String, Option<String>)> = if let Some(ptys) = param_types
             .get(&f.name)
+            .or(local_tys.as_ref())
             .filter(|p| p.len() == f.params.len())
         {
             let ba_set = borrow_args.get(&f.name);

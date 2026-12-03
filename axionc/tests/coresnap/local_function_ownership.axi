@@ -19,7 +19,6 @@
 
 
 
-
                       drop _t19 : List$String
                       drop _t20 : String
                       let _d1000000 = putStrLn _t20  ; Δ{_t20}
@@ -71,9 +70,7 @@
       let _d1000000 = rtcall axion_strcat a _t1  ; Δ{_t1} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
       let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
       let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
       let _dd2 = loadraw _p+8  ; Δ{}
       let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
@@ -98,15 +95,13 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret call catL _p0  ; Δ{} · makes String
       ret call wordEnd s _t3 n  ; Δ{}
       ret case _t6 of
-      ret con Cons y _t0  ; Δ{_t0 y} · moves{_t0 y} · makes List$Int
-      ret con Nil  ; Δ{} · makes List$Int
+      ret con Cons y _t0  ; Δ{_t0 y} · moves{_t0 y} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
       ret i  ; Δ{}
       ret if _t2 then
       ret rtcall axion_strcat _p0 "!"  ; Δ{} · makes String
@@ -127,14 +122,10 @@
     else
     else
     else
-    else
     let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
     let _dd3 = if _dd2 then
     let _dd4 = == _tag 1  ; Δ{}
     let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = < _p1 2  ; Δ{}
@@ -147,12 +138,9 @@
     let _t3 = call wordEnd s i n  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret "z"  ; Δ{}
     ret "zero"  ; Δ{}
     ret "zero"  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -171,8 +159,6 @@
    --> axionc/tests/fixtures/local_function_ownership.axi:18:18
    |
    |                  ^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -222,13 +208,10 @@
   else
   else
   else
-  else
   let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0 _t2} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
   let _dd5 = if _dd4 then
   let _dd6 = band _p 1  ; Δ{}
   let _dd7 = if _dd6 then
@@ -264,7 +247,6 @@
   ret + _t1 1  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -286,7 +268,6 @@
 18 |   Cons a rest -> a ++ "," ++ catL rest
 axion_drop_Array _p  =
 axion_drop_List _p  =
-axion_drop_List$Int _p  =
 axion_drop_List$String _p  =
 catL xs  =
 consWord s i n j  =

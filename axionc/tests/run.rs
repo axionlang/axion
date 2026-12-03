@@ -1873,6 +1873,13 @@ fn a_clause_form_higher_order_function_is_specialized() {
 }
 
 #[test]
+fn a_where_local_accumulator_over_heap_values_is_native_and_leak_free() {
+    // `go acc (Cons y ys) = go (Cons y acc) ys`, unsigned (was AX0910) and signed (leaked every
+    // String: its cells were keyed `List$Int`), and one over a `data` list calling `rev`.
+    agree_across_backends("where_accumulator.axi", "c,1,a\nz,2,x\np=1,7=2\n");
+}
+
+#[test]
 fn a_where_local_that_borrows_copies_the_pieces_out() {
     // A `where`-local taking pieces out of its parameters and returning them wrapped (`Just y`, a
     // pair from two lists) borrows like a top-level getter, its generic parent's clones included

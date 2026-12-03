@@ -1550,11 +1550,37 @@ impl Infer<'_> {
         // never freed. A variable of a generic function's own signature (`own_vars`) is NOT
         // defaulted: it stands for whatever the caller passes.
         let own_vars = inf.signature_vars();
+        // A generic `where`-local is generalized over its own variables, so a cell its body
+        // builds (`go acc (Cons y ys) = go (Cons y acc) ys`) carries them, not the caller's. Used
+        // at ONE type, it is lowered at that type (its parameters, below): its cells take it too.
+        // Left alone they defaulted to `Int`, and the cell's destructor key (`List$Int`) did not
+        // free its Strings (a leak the verifier could not see), or disagreed with the parameters
+        // it was built from (AX0910 for an unsigned local).
+        let one_inst: HashMap<u32, u32> = {
+            let mut seen: HashMap<u32, Option<(u32, Ty)>> = HashMap::new();
+            for (_, inst) in &inf.where_insts {
+                for (q, u) in inst {
+                    let t = inf.apply(&Ty::Var(*u));
+                    match seen.get(q) {
+                        None => {
+                            seen.insert(*q, Some((*u, t)));
+                        }
+                        Some(Some((_, prev))) if *prev != t => {
+                            seen.insert(*q, None);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            seen.into_iter()
+                .filter_map(|(q, v)| v.map(|(u, _)| (q, u)))
+                .collect()
+        };
         let con_tys = std::mem::take(&mut inf.con_ret_tys);
         mono.makecon_tys = con_tys
             .into_iter()
             .filter_map(|(sp, ty)| {
-                let resolved = inf.apply(&ty);
+                let resolved = inf.apply(&rename_vars(&inf.apply(&ty), &one_inst));
                 let resolved = default_free_vars(&resolved, &own_vars);
                 ty_to_ast(&resolved).map(|ast| (sp, ast))
             })
