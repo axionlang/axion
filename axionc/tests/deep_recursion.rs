@@ -76,3 +76,26 @@ fn runaway_recursion_ends_cleanly_on_every_executor() {
     assert_eq!(out.status.code(), Some(1), "standalone: {err}");
     assert!(err.contains(MSG), "standalone: {err}");
 }
+
+#[test]
+fn a_deeply_nested_program_does_not_overflow_the_compiler() {
+    // the compiler's passes recurse along the program: 3 000 nested `1 + (…)` overflowed its
+    // 8 MiB main-thread stack (an abort, no message; from about 2 500 in a release build, and
+    // `examples/axmpv/CoreTest.axi` in a debug one). It now runs on a 1 GiB stack (`main.rs`).
+    let n = 3000;
+    let f = write(
+        "deep_nesting.axi",
+        &format!(
+            "main :: IO ()\nmain = putStrLn (showInt ({}0{}))\n",
+            "1 + (".repeat(n),
+            ")".repeat(n)
+        ),
+    );
+    let out = run(&[], &f);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{n}\n"));
+}

@@ -1171,6 +1171,10 @@ pub fn run_cli() -> ExitCode {
         // 2+ times (the Integer grab-via-case reuse). 0-false-positive over the whole ASan-clean
         // corpus (tests/tag_check.rs::tag_checker_zero_false_positives_over_corpus), so it only
         // ever rejects a genuine double-free. `--no-verify` bypasses, like the other gates.
+        // A BACKSTOP today: no known program reaches it (its one trigger, the Integer grab reuse,
+        // compiles since the verifier's Integer flip, tag_check.rs), and it never fired over the
+        // corpus, the test suite or the fuzzer (2026-12-03). Kept because it judges from types,
+        // independently of the verifier's ownership model.
         let tag_facts = core::classify_extractions(
             &lowered.fns,
             &module,
