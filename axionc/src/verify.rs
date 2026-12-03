@@ -628,24 +628,17 @@ fn compute_summaries(
     (sums, elem)
 }
 
-/// Verify one function against the summaries; returns the resource classification of its
-/// return value. `out = None` runs it silently (for summary computation).
-#[allow(clippy::too_many_arguments)]
-fn run_fn(
+/// How the verifier starts each parameter of `f`: owned (a resource this function must free or
+/// hand on), moved in, or neither (borrowed or scalar: present, owning nothing). The one place
+/// this is decided: `run_fn` seeds its state from it and `--emit arg-modes` reports it.
+fn param_seeds(
     f: &CoreFn,
     ba: &BorrowArgs,
     recinfo: &RecordInfo,
-    summaries: &Summaries,
-    elem_aliases: &ElemAliases,
-    ret_alias: &HashMap<String, HashSet<usize>>,
-    frees_heap: &HashMap<String, HashSet<usize>>,
     param_keys: &HashMap<String, Vec<Option<String>>>,
     param_leaf: &HashMap<String, Vec<Option<String>>>,
-    mode: PassMode,
-    out: Option<&mut Vec<Finding>>,
-    elem_sink: Option<&mut HashMap<String, HashSet<usize>>>,
-) -> Val {
-    let mut st = State::new();
+) -> Vec<(String, Val)> {
+    let mut seeds = Vec::new();
     let mut owned: HashSet<&String> = f.owned_params.iter().collect();
     // a param DROPPED anywhere in the body is owned by this function (dropping proves
     // ownership) — this captures the `Many` params `reclaim_cond_escape` made droppable,
@@ -668,14 +661,14 @@ fn run_fn(
     for (i, p) in f.params.iter().enumerate() {
         if owned.contains(p) && !borrowed.is_some_and(|s| s.contains(&i)) {
             // an owned heap param is a live resource this fn must free.
-            st.insert(
+            seeds.push((
                 p.clone(),
                 Val {
                     owned: true,
                     key: param_key.get(p.as_str()).map(|k| (*k).to_string()),
                     ..Default::default()
                 },
-            );
+            ));
         } else {
             // a borrowed/scalar param: present (so a `Field` read of it is tracked as an
             // interior alias — needed to detect `grab`-style return-of-a-field), owning and
@@ -700,14 +693,14 @@ fn run_fn(
                 .cloned()
                 .flatten();
             if let Some(leaf) = leaf.filter(|_| !borrowed.is_some_and(|s| s.contains(&i))) {
-                st.insert(
+                seeds.push((
                     p.clone(),
                     Val {
                         owned: true,
                         key: Some(leaf),
                         ..Default::default()
                     },
-                );
+                ));
                 continue;
             }
             // A moved-in CONTAINER (a `data`/tuple value with heap) is this function's too, as
@@ -719,7 +712,7 @@ fn run_fn(
                 .as_deref()
                 .is_some_and(|k| recinfo.is_enum_type(k.split('$').next().unwrap_or(k)));
             let own = moved_in && !imm;
-            st.insert(
+            seeds.push((
                 p.clone(),
                 Val {
                     key,
@@ -727,8 +720,62 @@ fn run_fn(
                     owned: own,
                     ..Default::default()
                 },
-            );
+            ));
         }
+    }
+    seeds
+}
+
+/// The verifier's starting mode of each parameter of each function, for `--emit arg-modes`:
+/// `own` (must be freed or handed on), `moved` (moved in but tracked only as such), `none`
+/// (borrowed or untracked).
+pub fn param_modes(
+    fns: &[CoreFn],
+    ba: &BorrowArgs,
+    recinfo: &RecordInfo,
+    param_keys: &HashMap<String, Vec<Option<String>>>,
+    param_leaf: &HashMap<String, Vec<Option<String>>>,
+) -> HashMap<String, Vec<&'static str>> {
+    fns.iter()
+        .map(|f| {
+            let seeds: HashMap<String, Val> = param_seeds(f, ba, recinfo, param_keys, param_leaf)
+                .into_iter()
+                .collect();
+            let modes = f
+                .params
+                .iter()
+                .map(|p| match seeds.get(p) {
+                    Some(v) if v.owned => "own",
+                    Some(v) if v.moved_in => "moved",
+                    _ => "none",
+                })
+                .collect();
+            (f.name.clone(), modes)
+        })
+        .collect()
+}
+
+/// Verify one function against the summaries; returns the resource classification of its
+/// return value. `out = None` runs it silently (for summary computation).
+#[allow(clippy::too_many_arguments)]
+fn run_fn(
+    f: &CoreFn,
+    ba: &BorrowArgs,
+    recinfo: &RecordInfo,
+    summaries: &Summaries,
+    elem_aliases: &ElemAliases,
+    ret_alias: &HashMap<String, HashSet<usize>>,
+    frees_heap: &HashMap<String, HashSet<usize>>,
+    param_keys: &HashMap<String, Vec<Option<String>>>,
+    param_leaf: &HashMap<String, Vec<Option<String>>>,
+    mode: PassMode,
+    out: Option<&mut Vec<Finding>>,
+    elem_sink: Option<&mut HashMap<String, HashSet<usize>>>,
+) -> Val {
+    let mut st = State::new();
+    let borrowed = ba.get(&f.name);
+    for (p, v) in param_seeds(f, ba, recinfo, param_keys, param_leaf) {
+        st.insert(p, v);
     }
     let borrowed_params: HashSet<String> = borrowed
         .map(|s| s.iter().filter_map(|&i| f.params.get(i).cloned()).collect())

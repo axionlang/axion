@@ -126,6 +126,7 @@ enum Emit {
     ExtractTags,
     TagCheck,
     TagLowerCheck,
+    ArgModes,
     Ffi,
     Clif,
     Llvm,
@@ -293,12 +294,13 @@ pub fn run_cli() -> ExitCode {
                     Some("extract-tags") => emit = Emit::ExtractTags,
                     Some("tag-check") => emit = Emit::TagCheck,
                     Some("tag-lower-check") => emit = Emit::TagLowerCheck,
+                    Some("arg-modes") => emit = Emit::ArgModes,
                     Some("ffi") => emit = Emit::Ffi,
                     Some("clif") => emit = Emit::Clif,
                     Some("llvm") => emit = Emit::Llvm,
                     _ => {
                         eprintln!(
-                            "--emit expects 'json', 'drops', 'inplace', 'arenas', 'core', 'delta', 'ownership', 'verify', 'ret-alias', 'extract-tags', 'ffi', 'clif' or 'llvm'"
+                            "--emit expects 'json', 'drops', 'inplace', 'arenas', 'core', 'delta', 'ownership', 'verify', 'ret-alias', 'extract-tags', 'arg-modes', 'ffi', 'clif' or 'llvm'"
                         );
                         return ExitCode::from(2);
                     }
@@ -833,6 +835,25 @@ pub fn run_cli() -> ExitCode {
             );
         }
         println!("tag-check: {} violation(s)", viol.len());
+        return ExitCode::SUCCESS;
+    }
+
+    if emit == Emit::ArgModes {
+        // Ownership IR, call-argument layer: does each heap parameter mean the same thing to the
+        // checker (what callers were checked against), to lowering (borrowed set / `%1`), and to
+        // the verifier (how it seeds the parameter)? Read-only; lists every disagreement.
+        let lowered = core::lower_with(
+            &module,
+            &inplace,
+            &analysis.makecon_tys,
+            &analysis.array_tys,
+            &analysis.integer_lits,
+            &analysis.consume_native_exempt,
+            &analysis.where_ret_tys,
+            &analysis.where_param_tys,
+            fuse,
+        );
+        print!("{}", arg_modes_report(&lowered, &analysis.caller_mults));
         return ExitCode::SUCCESS;
     }
 
@@ -1557,6 +1578,97 @@ pub fn compile_diagnostics(src: &str, path: &str) -> Vec<Diagnostic> {
     let mut diags = Diagnostics::new();
     let _ = compile_front(src, path, &mut diags);
     diags.items
+}
+
+/// `--emit arg-modes`: each heap parameter of each lowered function as three layers see it.
+/// checker: `own` (`%1`, callers give it up) / `lend` (callers keep it) / `-` (not checked: the
+/// function was generated after the check). lowering: `own` (`%1`), `lend` (borrowed set), `move`
+/// (neither: the callee takes it). verifier: `own` / `moved` / `none` (see `verify::param_modes`).
+/// Disagreements: `stricter` (checker owns what lowering lends: a possible false refusal),
+/// `transfer` (checker lends what lowering moves: callers reuse a value the call takes),
+/// `untracked` (lowering moves what the verifier does not track: a blind spot).
+#[cfg(feature = "native")]
+fn arg_modes_report(
+    lowered: &core::Lowered,
+    caller_mults: &std::collections::HashMap<String, Vec<ast::Mult>>,
+) -> String {
+    use std::fmt::Write as _;
+    let vmodes = verify::param_modes(
+        &lowered.fns,
+        &lowered.borrow_args,
+        &lowered.recinfo,
+        &lowered.param_keys,
+        &lowered.param_leaf,
+    );
+    let mut out = String::new();
+    let (mut heap, mut unchecked) = (0usize, 0usize);
+    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut fns: Vec<&core::CoreFn> = lowered.fns.iter().collect();
+    fns.sort_by(|a, b| a.name.cmp(&b.name));
+    for f in fns {
+        let borrowed = lowered.borrow_args.get(&f.name);
+        let keys = lowered.param_keys.get(&f.name);
+        let leaves = lowered.param_leaf.get(&f.name);
+        for (i, p) in f.params.iter().enumerate() {
+            let at = |m: Option<&Vec<Option<String>>>| m.and_then(|v| v.get(i)).cloned().flatten();
+            let ty = at(keys).or_else(|| at(leaves));
+            let low = if f.owned_params.contains(p) {
+                "own"
+            } else if borrowed.is_some_and(|s| s.contains(&i)) {
+                "lend"
+            } else {
+                "move"
+            };
+            let ver = vmodes
+                .get(&f.name)
+                .and_then(|v| v.get(i))
+                .copied()
+                .unwrap_or("none");
+            if ty.is_none() && low != "own" && ver == "none" {
+                continue; // a scalar (or a type the lowering keeps no key for)
+            }
+            heap += 1;
+            let chk = match caller_mults.get(&f.name).and_then(|v| v.get(i)) {
+                Some(ast::Mult::One) => "own",
+                Some(_) => "lend",
+                None => {
+                    unchecked += 1;
+                    "-"
+                }
+            };
+            let mut kinds = Vec::new();
+            if chk == "own" && low == "lend" {
+                kinds.push("stricter");
+            }
+            if chk == "lend" && low != "lend" {
+                kinds.push("transfer");
+            }
+            if low != "lend" && ver == "none" {
+                kinds.push("untracked");
+            }
+            for k in &kinds {
+                *counts.entry(k).or_default() += 1;
+            }
+            if !kinds.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "{} {}#{i} `{p}` : {}  checker={chk} lowering={low} verifier={ver}",
+                    kinds.join(","),
+                    f.name,
+                    ty.as_deref().unwrap_or("?"),
+                );
+            }
+        }
+    }
+    let _ = write!(
+        out,
+        "arg-modes: {heap} heap param(s), {unchecked} unchecked;"
+    );
+    for k in ["stricter", "transfer", "untracked"] {
+        let _ = write!(out, " {k} {}", counts.get(k).copied().unwrap_or(0));
+    }
+    out.push('\n');
+    out
 }
 
 /// The front end: source → lexer → layout → parser → prelude/imports → class
@@ -9684,6 +9796,7 @@ fn print_usage() {
          axionc --emit sct-certs <file> totality's size-change certificates (Lean, AxionSct)\n  \
          axionc --emit cover-certs <file> totality's pattern-coverage certificates (Lean, AxionCover)\n  \
          axionc --emit extract-tags <f> ownership tags on heap-field case-extractions (report)\n  \
+         axionc --emit arg-modes <f>  each heap parameter as the checker, lowering and verifier see it (report)\n  \
          axionc --emit tag-check <file> second-opinion tag-checker: double-free report (non-gating)\n  \
          axionc --emit ffi <file>       every FFI import and call site: C symbol, ownership, effects\n  \
          axionc --emit clif <file>      Cranelift IR of the Int core (--dev backend)\n  \

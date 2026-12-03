@@ -86,6 +86,9 @@ pub struct ArenaReset {
 /// NLL reset points of the sub-arenas.
 #[derive(Debug, Default)]
 pub struct Analysis {
+    /// The multiplicities each function's CALLERS were checked against (its signature, or the
+    /// generic function's for a higher-order clone). Read by `--emit arg-modes`.
+    pub caller_mults: HashMap<String, Vec<Mult>>,
     pub drops: Vec<DropPoint>,
     pub inplace: Vec<InPlace>,
     pub arenas: Vec<ArenaReset>,
@@ -130,6 +133,7 @@ pub fn check_with(
     check_bound_escapes(module, diags);
     check_instances(module, diags);
     warn_dropped_effects(module, diags);
+    out.caller_mults = env.ctx.consumers.clone();
     out
 }
 
