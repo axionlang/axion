@@ -7712,6 +7712,26 @@ pub fn lower_with(
         // passing its tail to the consuming `ulPairs`) only sees that once `ulPairs` is `One`.
         let where_captures_ref = &where_captures;
         let mut kept: HashMap<String, HashSet<usize>> = HashMap::new();
+        // each local's parameters a part of which it puts in a structure it REBUILDS (Rule A, the
+        // front end's test for a top-level function), as Core numbers them (captures first)
+        let rebuilds: HashMap<String, HashSet<usize>> = module
+            .funcs
+            .iter()
+            .flat_map(|f| {
+                f.clauses
+                    .iter()
+                    .flat_map(|c| &c.wher)
+                    .map(move |w| (format!("{}${}", f.name, w.name), w))
+            })
+            .map(|(name, w)| {
+                let caps = where_captures.get(&name).map_or(0, Vec::len);
+                let set = crate::rebuilding_params(module, w)
+                    .into_iter()
+                    .map(|i| i + caps)
+                    .collect();
+                (name, set)
+            })
+            .collect();
         // analyzed with each clause binder of a parameter (`let ys = _p0`) collapsed into it, as
         // the borrowed ones are below — the alias would read as a move
         let mut tout = out.clone();
@@ -7742,6 +7762,7 @@ pub fn lower_with(
                 }
             }
             let ba0 = compute_borrow_args(&tout, &trial, &con_recursive_fields(&module.datas));
+            let trial_ra = crate::verify::ret_alias_summary(&tout);
             let mut changed = false;
             for f in &tout {
                 let Some(set) = ba0.get(&f.name).filter(|_| where_names.contains(&f.name)) else {
@@ -7752,12 +7773,26 @@ pub fn lower_with(
                 // Rule A): destructuring an owned container moves the part out, where a borrowed
                 // one would give away part of the caller's value. A RETURNED part is a borrow,
                 // copied on the paths that also return a fresh value (the mixed-return pass).
+                // A part only WRAPPED in a new value (`Just y`, `(x, y)` from two inputs) does not
+                // keep it, as for a top-level function: the copy pass copies the part out of the
+                // borrowed parameter, given the local's types (without them, any store keeps it).
+                let typed = where_local_param_types(f, module, where_captures_ref, where_param_tys)
+                    .is_some_and(|ts| ts.iter().all(|t| !ty_has_var(t)));
+                let rebuilt = rebuilds.get(&f.name);
                 for &i in set {
                     let Some(p) = f.params.get(i) else { continue };
                     let mut parts = HashSet::new();
                     interior_binders(&f.body, p, &mut parts);
+                    let stores = if typed {
+                        rebuilt.is_some_and(|r| r.contains(&i))
+                            || parts
+                                .iter()
+                                .any(|b| body_stores_beyond_cons(b, &f.body, &ba0, &trial_ra))
+                    } else {
+                        parts.iter().any(|b| body_stores(b, &f.body, &ba0))
+                    };
                     if f.owned_params.contains(p)
-                        && parts.iter().any(|b| body_stores(b, &f.body, &ba0))
+                        && stores
                         && kept.entry(f.name.clone()).or_default().insert(i)
                     {
                         changed = true;
@@ -8108,8 +8143,14 @@ pub fn lower_with(
         let mut ctr = 0usize;
         let mut bv = HashMap::new();
         let mut pending: HashMap<String, Type> = HashMap::new();
+        // a `where`-local has no signature: its inferred types (captures first)
+        let wtys = where_names
+            .contains(&f.name)
+            .then(|| where_local_param_types(f, module, &where_captures, where_param_tys))
+            .flatten();
         if let Some(ptys) = fn_param_types
             .get(&f.name)
+            .or(wtys.as_ref())
             .filter(|p| p.len() == f.params.len() && !no_alias_copy)
         {
             let mut tys: HashMap<String, Type> = f
@@ -18469,6 +18510,62 @@ fn body_stores(v: &str, t: &Term, ba: &BorrowArgs) -> bool {
         Term::Let(_, rhs, _, body) => rhs_moves(v, rhs, ba) || body_stores(v, body, ba),
         Term::Drop(_, _, _, _, body) => body_stores(v, body, ba),
         Term::Ret(rhs, _) => rhs_moves(v, rhs, ba),
+    }
+}
+
+/// [`body_stores`], except that putting `v` in a constructor or tuple is not counted: `true` when
+/// `v` is handed to a consuming call or bound and moved on. (A part only embedded in a new value is
+/// copied there when its owner is borrowed; whether it REBUILDS a structure is Rule A's question.)
+fn body_stores_beyond_cons(
+    v: &str,
+    t: &Term,
+    ba: &BorrowArgs,
+    ret_alias: &HashMap<String, HashSet<usize>>,
+) -> bool {
+    type Ra = HashMap<String, HashSet<usize>>;
+    // a position the callee only hands back whole (`go acc ys = … Nil -> acc …`) is a borrow
+    // once its return is copied (`normalize_alias_returns`), as for a top-level function
+    fn op(v: &str, o: &Op, ba: &BorrowArgs, ra: &Ra) -> bool {
+        match o {
+            Op::MakeCon { .. } | Op::MakeTuple(_) => false,
+            Op::CallDirect(g, xs, _) => {
+                let bs = ba.get(g);
+                let rs = ra.get(g);
+                xs.iter().enumerate().any(|(i, a)| {
+                    atom_is(v, a)
+                        && !bs.is_some_and(|s| s.contains(&i))
+                        && !rs.is_some_and(|s| s.contains(&i))
+                })
+            }
+            o => op_moves(v, o, ba),
+        }
+    }
+    fn rhs(v: &str, r: &Rhs, ba: &BorrowArgs, ra: &Ra) -> bool {
+        match r {
+            Rhs::Op(o) => op(v, o, ba, ra),
+            Rhs::If(_, a, b) => body(v, a, ba, ra) || body(v, b, ba, ra),
+            Rhs::Case(_, arms) => arms.iter().any(|(_, b)| body(v, b, ba, ra)),
+        }
+    }
+    fn body(v: &str, t: &Term, ba: &BorrowArgs, ra: &Ra) -> bool {
+        match t {
+            Term::Let(_, r, _, b) => rhs(v, r, ba, ra) || body(v, b, ba, ra),
+            Term::Drop(_, _, _, _, b) => body(v, b, ba, ra),
+            Term::Ret(r, _) => rhs(v, r, ba, ra),
+        }
+    }
+    let ra = ret_alias;
+    match t {
+        Term::Ret(Rhs::Op(Op::Atom(Atom::Var(x))), _) if x == v => false,
+        Term::Ret(Rhs::If(_, a, b), _) => {
+            body_stores_beyond_cons(v, a, ba, ra) || body_stores_beyond_cons(v, b, ba, ra)
+        }
+        Term::Ret(Rhs::Case(_, arms), _) => arms
+            .iter()
+            .any(|(_, b)| body_stores_beyond_cons(v, b, ba, ra)),
+        Term::Let(_, r, _, b) => rhs(v, r, ba, ra) || body_stores_beyond_cons(v, b, ba, ra),
+        Term::Drop(_, _, _, _, b) => body_stores_beyond_cons(v, b, ba, ra),
+        Term::Ret(r, _) => rhs(v, r, ba, ra),
     }
 }
 

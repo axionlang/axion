@@ -19,24 +19,20 @@
             let _t6 = call sortMerge$String a b  ; Δ{_t2 _t5} · makes List$String
             ret tuple _t6 r2  ; Δ{_t2 _t5 _t6} · moves{_t6} · makes heap
           (b, r2) ->
-          drop a : String
-          drop a : String
-          drop b : String
-          drop b : String
-          drop r
-          drop r
-          drop r
-          drop r
-          let _t0 = con Nil  ; Δ{a} · makes List$String
-          let _t0 = rtcall axion_strcat a b  ; Δ{a b m} · makes String
-          let _t1 = call ulines$ulPairs m  ; Δ{_t0 a m} · moves{m} · makes List$String
-          let _t1 = rtcall axion_strcat a b  ; Δ{a b m} · makes String
-          let _t2 = call ulines$ulPairs m  ; Δ{_t1 a m} · moves{m} · makes List$String
-          let _t2 = con Cons _t0 _t1  ; Δ{_t0 _t1 a} · moves{_t0 _t1} · makes List$String
-          ret a  ; Δ{a} · moves{a}
-          ret call ulines$ulBal _t2  ; Δ{_t2} · moves{_t2} · makes String
+          drop _t2 : List$String
+          let $borrowcopy0 = rtcall axion_strcat a ""  ; Δ{_t0} · makes String
+          let $fieldcopy1000 = rtcall axion_strcat a ""  ; Δ{} · makes String
+          let _d1000000 = call ulines$ulBal _t2  ; Δ{_t2} · makes String
+          let _t0 = con Nil  ; Δ{} · makes List$String
+          let _t0 = rtcall axion_strcat a b  ; Δ{} · makes String
+          let _t1 = call ulines$ulPairs m  ; Δ{_t0} · makes List$String
+          let _t1 = rtcall axion_strcat a b  ; Δ{} · makes String
+          let _t2 = call ulines$ulPairs m  ; Δ{_t1} · makes List$String
+          let _t2 = con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+          ret $fieldcopy1000  ; Δ{$fieldcopy1000} · moves{$fieldcopy1000}
+          ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+          ret con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0} · makes List$String
           ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$String
-          ret con Cons a _t0  ; Δ{_t0 a} · moves{_t0 a} · makes List$String
         Cons b m ->
         Cons b m ->
         Nil ->
@@ -70,10 +66,6 @@
       drop xs
       drop xs
       drop xs : List$String
-      drop ys
-      drop ys
-      drop ys
-      drop ys
       drop ys
       drop ys : List$String
       else
@@ -150,8 +142,6 @@
   ; Δ{_t1}
   ; Δ{_t2 _t5}
   ; Δ{_t2}
-  ; Δ{a r}
-  ; Δ{a r}
   ; Δ{x xt}
   ; Δ{y yt}
   ; Δ{}
@@ -169,6 +159,9 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  drop _t0 : List$String
   drop _t5 : List$String
   drop _t6 : String
   else
@@ -176,6 +169,7 @@
   else
   else
   else
+  let _d1000000 = call ulines$ulBal _t0  ; Δ{_t0} · makes String
   let _d1000000 = putStr _t6  ; Δ{_t6}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
@@ -201,8 +195,8 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
-  ret call ulines$ulBal _t0  ; Δ{_t0} · moves{_t0} · makes String
   ret case _t1 of
   ret case xs of
   ret case xs of

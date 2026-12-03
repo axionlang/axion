@@ -4713,20 +4713,7 @@ type Resolutions = std::collections::HashMap<(String, ast::Span), String>;
 /// `reverse` element-aliasing double-free on native.
 fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashSet<String> {
     use std::collections::{HashMap, HashSet};
-    let data_names: HashSet<String> = module.datas.iter().map(|d| d.name.clone()).collect();
-    // constructor → per-field "carries a heap payload" (a `data`/tuple field, or a
-    // bare type variable that may be heap once instantiated).
-    let mut con_field_heap: HashMap<String, Vec<bool>> = HashMap::new();
-    for d in &module.datas {
-        for c in &d.cons {
-            let flags = c
-                .fields
-                .iter()
-                .map(|f| is_heap_field_ty(&f.ty, &data_names))
-                .collect();
-            con_field_heap.insert(c.name.clone(), flags);
-        }
-    }
+    let con_field_heap = con_field_heap_of(module);
     // data types that CARRY a heap payload: some constructor has a heap field. Distinguishes
     // `List` / a record with heap fields (a real reclamation need) from `Box Int` (a heap shell
     // wrapping only scalars — a scalar accessor's arg is a borrow, never consumed).
@@ -5730,6 +5717,37 @@ fn heap_alias_violations(
 /// it does not alias it.
 fn is_bare_scalar(ty: &ast::Type) -> bool {
     matches!(ty, ast::Type::Con(h) if matches!(h.as_str(), "Int" | "Float" | "Bool" | "Char"))
+}
+
+/// Constructor → per-field "carries a heap payload" (a `data`/tuple field, or a bare type
+/// variable that may be heap once instantiated).
+fn con_field_heap_of(module: &ast::Module) -> std::collections::HashMap<String, Vec<bool>> {
+    let data_names: std::collections::HashSet<String> =
+        module.datas.iter().map(|d| d.name.clone()).collect();
+    module
+        .datas
+        .iter()
+        .flat_map(|d| &d.cons)
+        .map(|c| {
+            let flags = c
+                .fields
+                .iter()
+                .map(|f| is_heap_field_ty(&f.ty, &data_names))
+                .collect();
+            (c.name.clone(), flags)
+        })
+        .collect()
+}
+
+/// The parameters of `f` (any function, a `where`-local included) a part of which goes into a
+/// structure it REBUILDS (`Cons y ys`, `Cons y (keep ys)`, `Cons t acc`): Rule A's test, which
+/// makes a top-level function own such a parameter. A part only wrapped (`Just y`) is not one: it
+/// is copied out of a borrowed parameter instead.
+pub(crate) fn rebuilding_params(
+    module: &ast::Module,
+    f: &ast::Func,
+) -> std::collections::HashSet<usize> {
+    consumed_params(f, &con_field_heap_of(module), true)
 }
 
 /// A constructor field that carries a separately-allocated heap payload once

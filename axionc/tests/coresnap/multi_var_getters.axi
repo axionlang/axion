@@ -436,7 +436,7 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret call firstPair$List$Int$String$go xs ys  ; Δ{}
+  ret call firstPair$List$Int$String$go xs ys  ; Δ{} · makes Maybe$tuple2$List$Int$String
   ret call firstPair$go xs ys  ; Δ{}
   ret call pairOf p q  ; Δ{} · makes Maybe
   ret call pairOf$List$Int$String p q  ; Δ{} · makes Maybe$tuple2$List$Int$String

@@ -1855,6 +1855,18 @@ fn a_hof_over_a_borrowed_field_lends_it() {
 }
 
 #[test]
+fn a_where_local_that_borrows_copies_the_pieces_out() {
+    // A `where`-local taking pieces out of its parameters and returning them wrapped (`Just y`, a
+    // pair from two lists) borrows like a top-level getter, its generic parent's clones included
+    // (`heads$String$Int$go` is typed through the clone's substitution); the caller reuses its
+    // lists. It used to own them: AX0910 natively. A rebuilding local (`rev`) still owns.
+    agree_across_backends(
+        "where_borrowers.axi",
+        "bc\nbc\na1\na1\ndefdef\n22?\n1\nabcdefdefbca\n",
+    );
+}
+
+#[test]
 fn integer_fields_of_data_are_reclaimed_and_move_out() {
     // `Integer` fields are reclaimed by their container's destructor, like `String` fields, and an
     // extracted one is moved out. Before, a container dropped with its Integer unread leaked

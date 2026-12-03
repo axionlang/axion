@@ -1591,12 +1591,39 @@ impl Infer<'_> {
         // parameter arrows) so the lowering can key a call to a heap-returning local. Only
         // ground result types survive `ty_to_ast` (a polymorphic local returning a bare
         // type var has no concrete drop key anyway — it stays unkeyed, as before).
+        // each clone's (`heads$String$Int`) substitution over its source's inference variables, its
+        // own `where`-locals included (`Infer::clone_subst`, which reads `where_insts`, taken
+        // below): a local of a clone is lowered at the clone's types (`heads$String$Int$go`), not
+        // left untyped
+        let plans: Vec<(String, String, HashMap<u32, Type>)> = mono
+            .specs
+            .iter()
+            .map(|p| (format!("{}$", p.src), p.name.clone(), inf.plan_ids(p)))
+            .collect();
         let where_tys = std::mem::take(&mut inf.where_ret_tys);
         let mut insts: HashMap<String, Vec<Ty>> = HashMap::new();
         for (name, map) in std::mem::take(&mut inf.where_insts) {
             if let Some(ty) = where_tys.get(&name) {
                 let t = inf.apply(&rename_vars(&inf.apply(ty), &map));
                 insts.entry(name).or_default().push(t);
+            }
+        }
+        for (name, ty) in &where_tys {
+            for (prefix, clone, m) in &plans {
+                let Some(local) = name.strip_prefix(prefix.as_str()) else {
+                    continue;
+                };
+                let mut resolved = inf.apply(ty);
+                let mut params: Vec<Option<Type>> = Vec::new();
+                while let Ty::Fun(p, r) = resolved {
+                    params.push(inf.subst_to_ast(&p, m));
+                    resolved = inf.apply(&r);
+                }
+                let cname = format!("{clone}${local}");
+                if let Some(ast) = inf.subst_to_ast(&resolved, m) {
+                    mono.where_ret_tys.entry(cname.clone()).or_insert(ast);
+                }
+                mono.where_param_tys.entry(cname).or_insert(params);
             }
         }
         for (name, ty) in where_tys {
