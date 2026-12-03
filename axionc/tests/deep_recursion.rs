@@ -1,0 +1,78 @@
+//! Deep recursion on every executor: a deep non-tail recursion returns its result, and a runaway
+//! one ends with `axion: stack exhausted (recursion too deep)` and status 1 — never a signal or a
+//! silent exit (docs/deep-recursion-plan.md, step 0). The interpreter grows its stack on the heap
+//! up to a budget (`AXION_STACK_LIMIT`, small here); the native builds run `main` on a 1 GiB stack
+//! with a guard (`axion_rt::stack_guard`).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::process::Command;
+
+const MSG: &str = "axion: stack exhausted (recursion too deep)";
+
+fn write(name: &str, src: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("axion_deep_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join(name);
+    std::fs::write(&p, src).unwrap();
+    p
+}
+
+fn run(flags: &[&str], file: &std::path::Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_axionc"))
+        .args(flags)
+        .arg(file)
+        .env("AXION_STACK_LIMIT", (512u64 << 20).to_string())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn deep_non_tail_recursion_returns_on_every_executor() {
+    // a list built by non-tail recursion, 200 000 deep: past the interpreter's old fixed stack
+    let f = write(
+        "deep_build.axi",
+        "build :: Int -> List Int\n\
+         build n = if n == 0 then Nil else Cons (mod (n * 7) 1000) (build (n - 1))\n\n\
+         main :: IO ()\n\
+         main = putStrLn (showInt (length (build 200000)))\n",
+    );
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = run(flags, &f);
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "200000\n",
+            "{flags:?}"
+        );
+    }
+}
+
+#[test]
+fn runaway_recursion_ends_cleanly_on_every_executor() {
+    // never returns: each executor must stop with the message and status 1
+    let f = write(
+        "runaway.axi",
+        "build :: Int -> List Int\n\
+         build n = Cons (mod n 1000) (build (n + 1))\n\n\
+         main :: IO ()\n\
+         main = putStrLn (showInt (length (build 0)))\n",
+    );
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = run(flags, &f);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{flags:?}: {err}");
+        assert!(err.contains(MSG), "{flags:?}: {err}");
+    }
+    // a standalone binary too: it starts from C `main`, with no Rust overflow handler
+    let exe = f.with_extension("bin");
+    let built = run(&["--release", "-o", exe.to_str().unwrap()], &f);
+    assert!(built.status.success(), "{built:?}");
+    let out = Command::new(&exe).output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "standalone: {err}");
+    assert!(err.contains(MSG), "standalone: {err}");
+}

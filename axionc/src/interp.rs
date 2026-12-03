@@ -53,10 +53,12 @@ enum Value {
     },
     /// A tuple (e.g. the result of `split`).
     Tuple(Vec<Value>),
-    /// A record: constructor + fields (in construction order).
+    /// A record: constructor + fields (in construction order). The fields are shared: values
+    /// never change (an update builds a new record), and copying them on every clone of the
+    /// value made a list built by recursion quadratic in time and memory.
     Record {
         con: String,
-        fields: Vec<(String, Value)>,
+        fields: Rc<[(String, Value)]>,
     },
     /// A constructor not yet applied (arity = number of fields).
     Ctor {
@@ -564,7 +566,62 @@ pub fn run_exec(joined: &str, input: &str, want_stdout: bool) -> (String, i64) {
     }
 }
 
+/// Evaluates `e`. Every recursion of the evaluator passes through here, so this is where it
+/// moves onto a fresh heap-allocated stack segment when the current one runs low: the depth of a
+/// program's recursion is bounded by memory, as in the native build, not by the thread's stack.
 fn eval(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // room left that one evaluation step needs before reaching the next `eval`
+        const RED_ZONE: usize = 1 << 20;
+        const SEGMENT: usize = 64 << 20;
+        if stacker::remaining_stack().is_some_and(|r| r < RED_ZONE) {
+            return grown(SEGMENT, || eval_step(prog, env, e));
+        }
+        eval_step(prog, env, e)
+    }
+    #[cfg(target_arch = "wasm32")]
+    eval_step(prog, env, e)
+}
+
+/// Runs `f` on a new heap stack segment of `size` bytes. The segments in use are capped at a
+/// quarter of the machine's memory: past that, the program ends as a native one does when its stack runs out
+/// (`axion: stack exhausted …`, status 1), rather than being killed when memory runs out.
+#[cfg(not(target_arch = "wasm32"))]
+fn grown<R>(size: usize, f: impl FnOnce() -> R) -> R {
+    use std::cell::Cell;
+    use std::sync::OnceLock;
+    thread_local! {
+        static IN_USE: Cell<usize> = const { Cell::new(0) };
+    }
+    static BUDGET: OnceLock<usize> = OnceLock::new();
+    // a quarter of the memory: the values the recursion builds need room too
+    // (`AXION_STACK_LIMIT`, in bytes, sets it instead: the tests use a small one)
+    let budget = *BUDGET.get_or_init(|| {
+        if let Some(n) = std::env::var("AXION_STACK_LIMIT")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+        {
+            return n;
+        }
+        #[cfg(feature = "native")]
+        if let Some(m) = axion_rt::stack_guard::physical_memory() {
+            return m / 4;
+        }
+        usize::MAX
+    });
+    let used = IN_USE.with(Cell::get) + size;
+    if used > budget {
+        eprintln!("axion: stack exhausted (recursion too deep)");
+        std::process::exit(1);
+    }
+    IN_USE.with(|u| u.set(used));
+    let r = stacker::grow(size, f);
+    IN_USE.with(|u| u.set(u.get() - size));
+    r
+}
+
+fn eval_step(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
     match e {
         Expr::Int(n, _) => Ok(Value::Int(*n)),
         Expr::Float(f, _) => Ok(Value::Float(*f)),
@@ -708,25 +765,30 @@ fn eval(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
             }
             Ok(Value::Record {
                 con: con.clone(),
-                fields: vals,
+                fields: vals.into(),
             })
         }
         Expr::RecordUpd(base, updates, _) => {
             let base = eval(prog, env, base)?;
-            let Value::Record { con, mut fields } = base else {
+            let Value::Record { con, fields } = base else {
                 return Err(format!(
                     "record update over a {} (not a record)",
                     type_name(&base)
                 ));
             };
+            // a new record: the old one may be shared, so its fields are copied (once)
+            let mut fields_mut = fields.to_vec();
             for (name, e) in updates {
                 let v = eval(prog, env, e)?;
-                match fields.iter_mut().find(|(f, _)| f == name) {
+                match fields_mut.iter_mut().find(|(f, _)| f == name) {
                     Some(slot) => slot.1 = v,
-                    None => fields.push((name.clone(), v)),
+                    None => fields_mut.push((name.clone(), v)),
                 }
             }
-            Ok(Value::Record { con, fields })
+            Ok(Value::Record {
+                con,
+                fields: fields_mut.into(),
+            })
         }
         // a lambda becomes a one-clause closure, capturing the current
         // env — reusing all the function-application machinery.
@@ -1255,9 +1317,9 @@ fn apply(prog: &Program, callee: Value, arg: Value) -> Result<Value, RunError> {
         }
         Value::Selector { field } => match arg {
             Value::Record { fields, .. } => fields
-                .into_iter()
+                .iter()
                 .find(|(f, _)| *f == field)
-                .map(|(_, v)| v)
+                .map(|(_, v)| v.clone())
                 .ok_or_else(|| format!("record without the field '{field}'")),
             other => Err(format!(
                 "selector '.{field}' applied to a {} (not a record)",
@@ -1705,7 +1767,7 @@ fn match_pat(pat: &Pat, v: &Value, env: &Env) -> bool {
                     && subpats.len() <= fields.len()
                     && subpats
                         .iter()
-                        .zip(fields)
+                        .zip(fields.iter())
                         .all(|(p, (_, fv))| match_pat(p, fv, env))
             }
             _ => false,
@@ -2630,7 +2692,7 @@ fn step(
             // tagged value carrying the advanced endpoint: `L (Endpoint c)`.
             let tagged = Value::Record {
                 con: label.clone(),
-                fields: vec![("_0".to_string(), Value::Endpoint(ep))],
+                fields: Rc::new([("_0".to_string(), Value::Endpoint(ep))]),
             };
             for (pat, body) in arms {
                 let child = child_env(&task.env);
@@ -2898,7 +2960,7 @@ fn list_to_vec(v: &Value) -> Result<Vec<Value>, RunError> {
             Value::Record { con, fields } if con == "Nil" && fields.is_empty() => return Ok(out),
             Value::Record { con, fields } if con == "Cons" && fields.len() == 2 => {
                 // fields are the positional [head ("_0"), tail ("_1")].
-                let mut vals = fields.into_iter().map(|(_, v)| v);
+                let mut vals = fields.iter().map(|(_, v)| v.clone());
                 match (vals.next(), vals.next()) {
                     (Some(head), Some(tail)) => {
                         out.push(head);
@@ -2921,12 +2983,12 @@ fn list_to_vec(v: &Value) -> Result<Vec<Value>, RunError> {
 fn vec_to_list(xs: Vec<Value>) -> Value {
     let mut acc = Value::Record {
         con: "Nil".to_string(),
-        fields: Vec::new(),
+        fields: Rc::new([]),
     };
     for x in xs.into_iter().rev() {
         acc = Value::Record {
             con: "Cons".to_string(),
-            fields: vec![("_0".to_string(), x), ("_1".to_string(), acc)],
+            fields: Rc::new([("_0".to_string(), x), ("_1".to_string(), acc)]),
         };
     }
     acc

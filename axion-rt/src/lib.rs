@@ -476,7 +476,10 @@ fn par_pool() -> &'static ParPool {
         for _ in 1..par_threads() {
             let spawned = std::thread::Builder::new()
                 .stack_size(1 << 28)
-                .spawn(move || par_worker(pool));
+                .spawn(move || {
+                    let _guard = stack_guard::enter(1 << 28);
+                    par_worker(pool);
+                });
             if spawned.is_err() {
                 break; // fewer threads: the caller takes their blocks
             }
@@ -1740,17 +1743,182 @@ pub unsafe extern "C" fn axion_pipe3(
     result
 }
 
+/// The size of the stack `main` runs on (`axion_run_main`).
+pub const MAIN_STACK: usize = 1 << 30;
+
 /// Run `main` (an i64()-returning fn pointer) on a thread with a large (1 GiB) stack, so deep
-/// non-tail recursion grows toward RAM instead of overflowing the default stack.
+/// non-tail recursion grows toward RAM instead of overflowing the default stack. Running out of
+/// it ends the program with `axion: stack exhausted …` ([`stack_guard`]), never a bare crash.
 #[no_mangle]
 pub unsafe extern "C" fn axion_run_main(fnptr: i64) -> i64 {
     let f = std::mem::transmute::<i64, extern "C" fn() -> i64>(fnptr);
     match std::thread::Builder::new()
-        .stack_size(1 << 30)
-        .spawn(move || f())
-    {
+        .stack_size(MAIN_STACK)
+        .spawn(move || {
+            let _guard = stack_guard::enter(MAIN_STACK);
+            f()
+        }) {
         Ok(h) => h.join().unwrap_or(0),
         Err(_) => f(), // fallback: run on the current stack
+    }
+}
+
+/// Stack exhaustion as a clean abort. A thread that runs Axion code registers its stack
+/// ([`enter`]); a fault just below that stack (its guard page) prints `axion: stack exhausted
+/// (recursion too deep)` and exits with status 1, like the out-of-memory abort, instead of
+/// dying of SIGSEGV with no message (a C-started program has no Rust overflow handler). Any
+/// other fault goes to the handler that was installed before (Rust's, inside `axionc`), or to
+/// the default action. The handler runs on its own signal stack, as the faulting one is full.
+pub mod stack_guard {
+    use std::cell::Cell;
+    use std::sync::Once;
+
+    thread_local! {
+        /// this thread's registered stack: (lowest usable address, highest), or (0, 0)
+        static BOUNDS: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+    }
+    static INSTALL: Once = Once::new();
+    static mut PREV_SEGV: Option<libc::sigaction> = None;
+    static mut PREV_BUS: Option<libc::sigaction> = None;
+    const ALT_STACK: usize = 64 * 1024;
+    /// how far past the registered bottom a fault still counts as an overflow (a large frame
+    /// can skip the guard page) and how much the estimate of the top may be off
+    const SLACK: usize = 1 << 20;
+
+    /// The machine's physical memory in bytes, when the system reports it.
+    pub fn physical_memory() -> Option<usize> {
+        let (pages, page) = unsafe {
+            (
+                libc::sysconf(libc::_SC_PHYS_PAGES),
+                libc::sysconf(libc::_SC_PAGESIZE),
+            )
+        };
+        let pages = usize::try_from(pages).ok().filter(|&p| p > 0)?;
+        let page = usize::try_from(page).ok().filter(|&p| p > 0)?;
+        Some(pages.saturating_mul(page))
+    }
+
+    /// Marks the current thread's stack (`size` bytes, the thread was created with it) as an Axion
+    /// stack until the returned value is dropped.
+    pub fn enter(size: usize) -> Entered {
+        INSTALL.call_once(install);
+        // the current frame is near the top of a fresh thread's stack
+        let marker = 0u8;
+        let top = std::ptr::addr_of!(marker) as usize;
+        BOUNDS.with(|b| b.set((top.saturating_sub(size), top)));
+        let alt = unsafe { alt_stack() };
+        Entered { alt }
+    }
+
+    /// Restores the thread's state on drop (the stack is no longer an Axion one).
+    pub struct Entered {
+        alt: *mut libc::c_void,
+    }
+
+    impl Drop for Entered {
+        fn drop(&mut self) {
+            BOUNDS.with(|b| b.set((0, 0)));
+            if !self.alt.is_null() {
+                unsafe {
+                    let ss = libc::stack_t {
+                        ss_sp: std::ptr::null_mut(),
+                        ss_flags: libc::SS_DISABLE,
+                        ss_size: ALT_STACK,
+                    };
+                    libc::sigaltstack(&ss, std::ptr::null_mut());
+                    libc::munmap(self.alt, ALT_STACK);
+                }
+            }
+        }
+    }
+
+    /// A signal stack for this thread, unless it has one already (then null: nothing to free).
+    unsafe fn alt_stack() -> *mut libc::c_void {
+        let mut cur: libc::stack_t = std::mem::zeroed();
+        if libc::sigaltstack(std::ptr::null(), &mut cur) == 0 && cur.ss_flags & libc::SS_DISABLE == 0
+        {
+            return std::ptr::null_mut();
+        }
+        let p = libc::mmap(
+            std::ptr::null_mut(),
+            ALT_STACK,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANON,
+            -1,
+            0,
+        );
+        if p == libc::MAP_FAILED {
+            return std::ptr::null_mut();
+        }
+        let ss = libc::stack_t {
+            ss_sp: p,
+            ss_flags: 0,
+            ss_size: ALT_STACK,
+        };
+        libc::sigaltstack(&ss, std::ptr::null_mut());
+        p
+    }
+
+    fn install() {
+        unsafe {
+            for (sig, prev) in [
+                (libc::SIGSEGV, std::ptr::addr_of_mut!(PREV_SEGV)),
+                (libc::SIGBUS, std::ptr::addr_of_mut!(PREV_BUS)),
+            ] {
+                let mut sa: libc::sigaction = std::mem::zeroed();
+                sa.sa_sigaction = handler as *const () as usize;
+                sa.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+                libc::sigemptyset(&mut sa.sa_mask);
+                let mut old: libc::sigaction = std::mem::zeroed();
+                if libc::sigaction(sig, &sa, &mut old) == 0 {
+                    *prev = Some(old);
+                }
+            }
+        }
+    }
+
+    /// `true` if a fault at `addr` is this thread's Axion stack running out.
+    fn is_overflow(addr: usize) -> bool {
+        let (lo, hi) = BOUNDS.with(Cell::get);
+        hi != 0 && addr < lo.saturating_add(SLACK) && addr >= lo.saturating_sub(SLACK)
+    }
+
+    extern "C" fn handler(sig: i32, info: *mut libc::siginfo_t, ctx: *mut libc::c_void) {
+        let addr = unsafe { (*info).si_addr() } as usize;
+        if is_overflow(addr) {
+            let msg = b"axion: stack exhausted (recursion too deep)\n";
+            unsafe {
+                libc::write(2, msg.as_ptr().cast(), msg.len());
+                libc::_exit(1);
+            }
+        }
+        // not ours: hand it to the previous handler, or let the default action happen
+        unsafe {
+            let prev = if sig == libc::SIGBUS {
+                *std::ptr::addr_of!(PREV_BUS)
+            } else {
+                *std::ptr::addr_of!(PREV_SEGV)
+            };
+            match prev {
+                Some(p)
+                    if p.sa_sigaction != libc::SIG_DFL
+                        && p.sa_sigaction != libc::SIG_IGN
+                        && p.sa_flags & libc::SA_SIGINFO != 0 =>
+                {
+                    let f: extern "C" fn(i32, *mut libc::siginfo_t, *mut libc::c_void) =
+                        std::mem::transmute(p.sa_sigaction);
+                    f(sig, info, ctx);
+                }
+                Some(p) => {
+                    libc::sigaction(sig, &p, std::ptr::null_mut());
+                }
+                None => {
+                    let mut sa: libc::sigaction = std::mem::zeroed();
+                    sa.sa_sigaction = libc::SIG_DFL;
+                    libc::sigaction(sig, &sa, std::ptr::null_mut());
+                }
+            }
+        }
     }
 }
 

@@ -1789,7 +1789,11 @@ pub fn run(
     let val = std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(EVAL_STACK_SIZE)
-            .spawn_scoped(s, || f())
+            .spawn_scoped(s, || {
+                // running out of it ends with `axion: stack exhausted …`, as a native binary does
+                let _guard = axion_rt::stack_guard::enter(EVAL_STACK_SIZE);
+                f()
+            })
             .map_err(|e| format!("spawn eval thread: {e}"))?
             .join()
             .map_err(|_| "eval thread panicked".to_string())

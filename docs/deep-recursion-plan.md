@@ -1,6 +1,7 @@
 # Design plan — unbounded recursion without stack overflow (grow-on-demand)
 
-**Status:** proposal. **Goal:** make it a *language-level guarantee* that no Axion
+**Status:** step 0 (clean failure) done, 2026-12-03 — see §0. The transform (§3–§8) is a
+proposal. **Goal:** make it a *language-level guarantee* that no Axion
 program can crash with a stack overflow. Deep recursion grows on the **heap**
 (bounded by RAM), and the only failure at exhaustion is the **clean OOM abort**
 (`axion: out of memory …`) already implemented — never a `SIGSEGV`/`stack
@@ -9,6 +10,34 @@ overflow`.
 This is "approach (2)" — the real fix, beyond the large-stack ceiling of approach
 (1) (`EVAL_STACK_SIZE`, 2 GiB), which raises the limit but keeps a fixed ceiling
 and an ugly failure mode (a page fault at RAM exhaustion, not a clean abort).
+
+## 0. Step 0 — every executor fails cleanly (done)
+
+Before the transform, running out of stack must already end the same way everywhere:
+`axion: stack exhausted (recursion too deep)` on stderr, status 1, like the out-of-memory abort.
+Measured before this step (non-tail list builder `Cons x (build (n-1))`): the interpreter died of
+Rust's stack overflow at ~10^6 deep (~10^3 in practice: see below), Cranelift at its 2 GiB stack,
+and a `--release` standalone binary died of a bare SIGSEGV (exit 139, no message; through
+`axionc --release`, exit 1 and no message).
+
+- **Native (`axion_rt::stack_guard`).** A thread that runs Axion code (`axion_run_main`, the
+  `parFor` pool, `axionc`'s JIT and interpreter threads) registers its stack; a SIGSEGV/SIGBUS just
+  below it (the guard page), taken on a signal stack, prints the message and exits 1. Any other
+  fault goes to the previous handler or the default action (a null dereference still crashes).
+- **Interpreter.** Its recursion runs through `interp::eval`, which moves onto a fresh 64 MiB heap
+  segment (`stacker`) when under 1 MiB is left, so its depth is bounded by memory, not by its
+  thread's stack. The segments in use are capped at a quarter of physical memory
+  (`AXION_STACK_LIMIT` overrides it, in bytes) — past that, the same message, instead of the
+  kernel's OOM killer. Cost: ~6.4 KB of stack per level of user recursion.
+- **Found on the way:** the interpreter copied a whole data value on every clone (a record's fields
+  were a `Vec`), so a list built by recursion was quadratic in time and memory (1 000 elements:
+  614 MB; 2 000 aborted). The fields are now shared (`Rc<[…]>`): 1 000 elements, 20 MB.
+- **Test:** `tests/deep_recursion.rs` — 200 000-deep non-tail recursion returns on the
+  interpreter, Cranelift and `--release`; a runaway one ends with the message and status 1 on all
+  three and in a standalone binary.
+
+What remains is the guarantee itself: native depth is still capped by a fixed stack (1 GiB for
+`main`), now with a clean message. The transform below removes the cap.
 
 ## 1. Success criteria (and non-goals)
 
@@ -144,7 +173,7 @@ reference tool and rely on approach (1)'s large stack there. **Recommend (ii) fi
 Because the transform outputs Core IR, `codegen.rs` (Cranelift) and `llvm.rs` (LLVM)
 compile it **unchanged**. The only additions are runtime helpers
 (`axion_frames_push/pop/free`), added exactly like the existing `axion_sess_*`
-family (Rust extern for `--dev`, C for `--release`, declared in `RT_DECLS`). This
+family (in the one Rust runtime, `axion-rt`, declared in `RT_DECLS`). This
 keeps the two backends in lockstep and the change concentrated in `core.rs` + the
 runtime — the same shape as every feature we have shipped.
 

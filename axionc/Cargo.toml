@@ -180,3 +180,9 @@ enum_glob_use = "warn"
 rc_buffer = "warn"
 
 
+
+# The interpreter grows its evaluation stack onto the heap when it runs low (`interp::eval`), so
+# its recursion depth is bounded by memory, not by the thread's stack. Not on wasm (no stack
+# switching there; the playground keeps the fixed stack).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+stacker = "0.1.17"

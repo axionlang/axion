@@ -1451,7 +1451,12 @@ pub fn run_cli() -> ExitCode {
     let result = std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(codegen::EVAL_STACK_SIZE)
-            .spawn_scoped(s, || interp::run(&module))
+            .spawn_scoped(s, || {
+                // running out of it ends with `axion: stack exhausted …`, as a native binary does
+                #[cfg(feature = "native")]
+                let _guard = axion_rt::stack_guard::enter(codegen::EVAL_STACK_SIZE);
+                interp::run(&module)
+            })
             .map_err(|e| format!("spawn interp thread: {e}"))?
             .join()
             .map_err(|_| "interp thread panicked".to_string())
