@@ -55,6 +55,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.98.0
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
 
       - name: Build
         run: cargo build --verbose
@@ -67,6 +68,11 @@ jobs:
 
       - name: Lint (clippy, incl. testes)
         run: cargo clippy --all-targets -- -D warnings
+
+      # The browser playground (web/): front-end + interpreter only. Nothing else builds it, and
+      # it broke unnoticed once (native-only code reached without a `native` guard).
+      - name: Lint the wasm playground build
+        run: cargo clippy --target wasm32-unknown-unknown --no-default-features --features wasm -- -D warnings
 
   # Differential (§17): axionc and the GHC oracle (EDSL bench) must give the same
   # linearity verdict. Needs Rust (axionc) and Nix (GHC).

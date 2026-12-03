@@ -11,6 +11,15 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
+    // The wasm playground interprets programs on two stacks: the browser's own call stack (its
+    // limit, about a thousand levels of recursion, is the browser's: web/index.html catches it)
+    // and the module's stack in linear memory, 1 MiB by default, which ran out at about the same
+    // depth. 16 MiB leaves the browser's limit the one met first; Rust lays this stack out first
+    // in memory, so the interpreter can still tell how much is left (`interp::eval`) and stops
+    // cleanly where a browser allows deeper calls.
+    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
+        println!("cargo:rustc-link-arg=-zstack-size={}", 16 << 20);
+    }
     // Only the native backends link the runtime; the wasm build has none.
     if std::env::var_os("CARGO_FEATURE_NATIVE").is_none() {
         return;

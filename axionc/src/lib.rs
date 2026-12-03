@@ -139,10 +139,6 @@ enum Backend {
     Llvm,
 }
 
-/// The `axionc` CLI entry point, living in the library so both the `axionc`
-/// binary and the `axion-lsp` binary can share the whole compiler crate. Native
-/// only — it drives the Cranelift/LLVM backends and the FFI runtime.
-#[cfg(feature = "native")]
 /// The program's command-line arguments — everything after a `--` separator on the
 /// `axionc` command line (e.g. `axionc pass.axi -- show github` → `["show","github"]`).
 /// Read by the interpreter and the Cranelift JIT via `getArgs`; a standalone
@@ -156,6 +152,7 @@ pub static PROG_ARGS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::ne
 /// Default: rewrite each file in place (only if it changed). `--check`: report files that would
 /// change and exit non-zero (CI gate). `--stdout`: print the formatted result instead of writing.
 /// A file that does not parse cleanly is SKIPPED (left untouched), not treated as a failure.
+#[cfg(feature = "native")]
 fn run_fmt(args: &[String]) -> ExitCode {
     let mut check = false;
     let mut to_stdout = false;
@@ -212,7 +209,10 @@ fn run_fmt(args: &[String]) -> ExitCode {
 }
 
 /// The `axionc` command-line entry point: parse flags, run the requested backend/emit mode (or the
-/// `fmt` subcommand), and return the process exit code.
+/// `fmt` subcommand), and return the process exit code. It lives in the library so the `axionc`
+/// and `axion-lsp` binaries share the compiler crate. Native only: it drives the Cranelift/LLVM
+/// backends and the FFI runtime.
+#[cfg(feature = "native")]
 pub fn run_cli() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(|s| s.as_str()) == Some("fmt") {

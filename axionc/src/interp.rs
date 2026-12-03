@@ -581,7 +581,17 @@ fn eval(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
         eval_step(prog, env, e)
     }
     #[cfg(target_arch = "wasm32")]
-    eval_step(prog, env, e)
+    {
+        // The stack sits first in linear memory and grows down towards address 0, so the address
+        // of a local is the room left. Past the red zone the program stops with the native
+        // message instead of trapping out of the playground.
+        const RED_ZONE: usize = 1 << 20;
+        let here = 0u8;
+        if std::ptr::addr_of!(here) as usize <= RED_ZONE {
+            return Err("stack exhausted (recursion too deep)".into());
+        }
+        eval_step(prog, env, e)
+    }
 }
 
 /// Runs `f` on a new heap stack segment of `size` bytes. The segments in use are capped at a
@@ -2157,12 +2167,10 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
         )),
         ("writeFile", [Value::Str(path), Value::Str(content)]) => {
             use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            let r = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            owner_only(&mut opts);
+            let r = opts
                 .open(path)
                 .and_then(|mut f| f.write_all(content.as_bytes()));
             Ok(Value::Int(if r.is_ok() { 0 } else { -1 }))
@@ -2194,7 +2202,6 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
                 let mut ents: Vec<(String, char)> = rd
                     .filter_map(|e| e.ok())
                     .map(|e| {
-                        use std::os::unix::fs::PermissionsExt;
                         let code = match e.file_type() {
                             Ok(ft) if ft.is_symlink() => {
                                 if std::fs::metadata(e.path()).is_ok() {
@@ -2205,7 +2212,7 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
                             }
                             Ok(ft) if ft.is_dir() => 'd',
                             _ => match e.metadata() {
-                                Ok(m) if m.permissions().mode() & 0o111 != 0 => 'x',
+                                Ok(m) if is_executable(&m) => 'x',
                                 _ => 'f',
                             },
                         };
@@ -2235,7 +2242,6 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
                     let mut ents: Vec<(String, char)> = rd
                         .filter_map(|e| e.ok())
                         .map(|e| {
-                            use std::os::unix::fs::PermissionsExt;
                             let code = match e.file_type() {
                                 Ok(ft) if ft.is_symlink() => {
                                     if std::fs::metadata(e.path()).is_ok() {
@@ -2246,7 +2252,7 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
                                 }
                                 Ok(ft) if ft.is_dir() => 'd',
                                 _ => match e.metadata() {
-                                    Ok(m) if m.permissions().mode() & 0o111 != 0 => 'x',
+                                    Ok(m) if is_executable(&m) => 'x',
                                     _ => 'f',
                                 },
                             };
@@ -3221,5 +3227,31 @@ fn run_tasks_to_completion(
                 "deadlock in the parMap scheduler (should not happen — types guarantee it)".into(),
             );
         }
+    }
+}
+
+/// `writeFile` creates files readable by their owner only (mode 0600), like the native runtime.
+/// Off Unix (the wasm playground has no file system) the options are left as they are.
+fn owner_only(opts: &mut std::fs::OpenOptions) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = opts;
+}
+
+/// Whether any execute bit is set (the `x` type code of `readDirTyped` / `readDirListing`).
+fn is_executable(m: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        m.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = m;
+        false
     }
 }

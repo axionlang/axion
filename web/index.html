@@ -66,6 +66,17 @@
   <script type="module">
     import init, { compile_and_run } from './pkg/axionc.js';
 
+    // A recursion deeper than the browser's own call stack allows ends in a trap (RangeError or a
+    // WebAssembly.RuntimeError). Rust does not unwind through it, so that instance may be left
+    // half-updated: the next run gets a fresh one, imported again under a new URL.
+    let run = compile_and_run;
+    let generation = 0;
+    async function freshInstance() {
+      const m = await import('./pkg/axionc.js?instance=' + (++generation));
+      await m.default();
+      run = m.compile_and_run;
+    }
+
     const SAMPLE = `main :: IO ()
 main = do
   putStrLn (greet "Axión")
@@ -107,12 +118,17 @@ double n = n + n
       return s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
     }
 
-    function runProgram() {
+    async function runProgram() {
       try {
-        render(compile_and_run($src.value));
+        render(run($src.value));
       } catch (e) {
-        $out.innerHTML = '<span style="color:var(--err)">the compiler crashed: ' +
-          escapeHtml(String(e)) + '</span>';
+        const deep = e instanceof RangeError || e instanceof WebAssembly.RuntimeError;
+        $out.innerHTML = '<span style="color:var(--err)">' + (deep
+          ? 'runtime error: stack exhausted (recursion too deep for the browser)'
+          : 'the compiler crashed: ' + escapeHtml(String(e))) + '</span>';
+        $diags.innerHTML = '';
+        $run.disabled = true;
+        try { await freshInstance(); } finally { $run.disabled = false; }
       }
     }
 

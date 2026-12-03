@@ -5,7 +5,8 @@
 #   ./scripts/gate.sh --full   also: every sanitizer fixture, the flagships, bench, a 300-program fuzz
 #
 # Pre-commit tier, in order:
-#   1. rustfmt, the release build, clippy (-D warnings, all targets)
+#   1. rustfmt, the release build, clippy (-D warnings, all targets), and clippy over the wasm
+#      playground build (front-end + interpreter, web/), skipped when the wasm32 target is absent
 #   2. the test suites, under cargo-nextest when it is installed (every test binary at once),
 #      else `cargo test`. The corpus sweeps spread their fixtures over all cores themselves
 #      (axionc/tests/common/mod.rs)
@@ -38,6 +39,15 @@ step "build"
 step "clippy"
 (cd axionc && cargo clippy --release --all-targets -- -D warnings 2>&1 \
   | grep -E "^(error|warning)" -A6 | head -40; exit "${PIPESTATUS[0]}") || fail "clippy"
+
+step "wasm"
+if [ -d "$(rustc --print target-libdir --target wasm32-unknown-unknown 2>/dev/null)" ]; then
+  (cd axionc && cargo clippy --target wasm32-unknown-unknown --no-default-features --features wasm \
+    -- -D warnings 2>&1 | grep -E "^(error|warning)" -A6 | head -40; exit "${PIPESTATUS[0]}") \
+    || fail "wasm build"
+else
+  echo "the wasm32-unknown-unknown target is not installed: skipped"
+fi
 
 step "tests"
 if command -v cargo-nextest > /dev/null; then

@@ -95,6 +95,9 @@ impl Lin {
 }
 
 /// A predicate as a formula over constraints `lin >= 0`.
+// On 32-bit targets (the wasm playground) `Vec` shrinks to 12 bytes while `Lin` keeps its i128;
+// boxing `Ge` to quiet that would cost an allocation per constraint on every target.
+#[allow(variant_size_differences)]
 #[derive(Clone, Debug)]
 enum Formula {
     True,

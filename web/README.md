@@ -14,7 +14,8 @@ and runs programs through the interpreter. `foreign` calls report an error in th
 Prerequisites: the `wasm32-unknown-unknown` target, a wasm linker (`lld` — rustc looks
 for `lld` on `PATH` here), and the [`wasm-bindgen`](https://github.com/rustwasm/wasm-bindgen)
 CLI. The `wasm-bindgen` crate is pinned in `Cargo.toml` to match the CLI version (they must
-agree). On NixOS, `lld` is `nix build nixpkgs#lld`.
+agree). On NixOS, `lld` is `nix build nixpkgs#lld`; a CLI of the pinned version is
+`cargo install wasm-bindgen-cli --version 0.2.104 --locked` (nixpkgs ships a newer one).
 
 ```sh
 # from the repo root — put lld on PATH (NixOS example)
@@ -51,3 +52,13 @@ returning `{ "output": string, "diagnostics": [{code,severity,message,line,col}]
 "error": string|null }` — the program's captured stdout (via `interp::run_capture`, which
 reifies the whole run's IO into a string), the compiler's `AXnnnn` findings, and any
 runtime error. The page in `index.html` renders it.
+
+## Recursion depth
+
+A program in the playground recurses on the browser's own call stack, so its depth is the
+browser's: about a thousand to a few thousand levels of non-tail recursion (tail calls loop and
+do not count). Past it, the page reports `stack exhausted (recursion too deep for the browser)`
+and loads a fresh instance of the module for the next run, since the trap does not unwind the
+Rust state. The module's own stack in linear memory (16 MiB, `build.rs`) is checked by the
+interpreter and stops with `stack exhausted (recursion too deep)` where a browser allows deeper
+calls. The command-line `axionc` goes far deeper (`docs/deep-recursion-plan.md`).
