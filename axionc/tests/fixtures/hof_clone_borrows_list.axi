@@ -3,8 +3,8 @@
 -- `xs` (an unknown `f` may keep each element); its clones used to inherit that, so every
 -- `sumWith g v` followed by a use of `v` was refused natively (AX0910). Covers a built-in
 -- closure, a named function, and lambdas (one passes the element through a generic identity).
--- Passing the SAME list to `sumWith` twice is still refused (AX0001): callers are checked
--- against the generic `sumWith`, as in the editor (LSP), which does not specialize.
+-- Passing the same list to `sumWith` twice is accepted as well when the closure lends (a
+-- function or built-in consuming nothing, or a lambda that only reads): see builtin_closure_lends.
 idG :: a -> a
 idG x = x
 

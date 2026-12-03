@@ -178,8 +178,9 @@ fn lending_hof_calls_agree_between_engine_and_batch() {
     // engine the generic call; both must accept the lending calls (named or lambda) and refuse
     // the same others — a storing closure, a lambda (capturing or not) storing or aliasing its
     // parameter, a partial application of a consuming function and a closure returned by a
-    // complete call each still own the list; a partial application of a lending function and a
-    // capturing lambda that only reads lend (user HOFs:
+    // complete call each still own the list; a partial application of a lending function, a
+    // capturing lambda that only reads, and a built-in consuming nothing, by name or partially
+    // applied (`lending_builtins`), lend (user HOFs:
     // a reused argument of a prelude one is copied instead, `copyreuse`).
     let src = "\
 keep :: String -> List String -> List String
@@ -210,6 +211,12 @@ aliasing v = sumWith (\\s -> let u = s in strLen u) v + sumWith len2 v
 
 partial :: List String -> Int
 partial v = sumWith (big 1) v + sumWith (big 1) v
+
+builtin :: List String -> Int
+builtin v = sumWith strLen v + sumWith strLen v
+
+bpartial :: List String -> Int
+bpartial v = sumWith (strCmp \"b\") v + sumWith (strCmp \"b\") v
 
 capture :: Int -> List String -> Int
 capture n v = sumWith (\\s -> strLen s + n) v + sumWith (\\s -> n) v
@@ -271,7 +278,9 @@ main = putStrLn (showInt (lends [\"a\"]))
             "`{f}` not refused: {refused:?}\n{whole:?}"
         );
     }
-    for f in ["lends", "lambda", "partial", "capture"] {
+    for f in [
+        "lends", "lambda", "partial", "capture", "builtin", "bpartial",
+    ] {
         assert!(!refused.contains(&line_of(f)), "`{f}` refused: {whole:?}");
     }
 }

@@ -3089,7 +3089,7 @@ def gen_hof_borrow(rng):
         elif k == 7:  # lambdas that capture nothing and only read: over a field, and a variable lent twice
             lam = rng.choice(["\\s -> strLen s", "\\s -> strLen s * 2 + 1", "\\_ -> 1",
                               "\\s -> if strLen s > 1 then strLen (s ++ \"!\") else 0",
-                              "\\s -> strLen (strAppend s s)"])
+                              "\\s -> strLen (strAppend s s)", "strLen"])
             funs.append(f"su{i} :: (String -> Int) -> List String -> Int\nsu{i} f xs = case xs of\n"
                         f"  Nil -> 0\n  Cons x rest -> f x + su{i} f rest\n"
                         f"lb{i} :: Bag -> Int\nlb{i} b = case b of\n"
@@ -3099,10 +3099,11 @@ def gen_hof_borrow(rng):
             vals.append(f"  let b{i} = Bag [{words}] {rng.randint(0, 9)}")
             vals.append(f"  let l{i} = [{words}]")
             v, use = f"b{i}", f"show (lb{i} b{i} + ld{i} l{i} + su{i} ({lam}) l{i})"
-        elif k == 8:  # capturing lambdas that only read, partial applications of a lending fn
+        elif k == 8:  # capturing lambdas that only read, partial applications of a lending fn,
+                      # built-ins consuming nothing (by name or partially applied)
             clos = [f"\\s -> strLen s + k{i}", f"\\s -> strLen s * strLen t{i}", f"pa{i} k{i}",
                     f"\\s -> k{i}", f"\\_ -> length v", f"\\s -> strLen s + length v",
-                    f"pa{i} (strLen t{i})"]
+                    f"pa{i} (strLen t{i})", "strLen", f"strCmp t{i}", "strCmp \"ab\""]
             c1, c2 = rng.choice(clos), rng.choice(clos)
             funs.append(f"sc{i} :: (String -> Int) -> List String -> Int\nsc{i} f xs = case xs of\n"
                         f"  Nil -> 0\n  Cons x rest -> f x + sc{i} f rest\n"

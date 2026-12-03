@@ -2904,7 +2904,16 @@ fn specialize_hofs(
                     caller_view.get(hof).map(Vec::as_slice),
                     // the params the call only lends with this closure (`ast::Lends`)
                     match lends.closure_owned(hof) {
-                        Some((ps, k)) if k == hof_arrow[hof] && lends.lends(clos) => ps,
+                        // a wrapped built-in (`strLen$fn`) lends as the built-in does
+                        Some((ps, k))
+                            if k == hof_arrow[hof]
+                                && (lends.lends(clos)
+                                    || clos
+                                        .strip_suffix("$fn")
+                                        .is_some_and(|b| lends.lends(b))) =>
+                        {
+                            ps
+                        }
                         _ => &[],
                     },
                 ) {
@@ -4772,6 +4781,7 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                 )
                 .collect(),
         ),
+        lending_builtins: lending_builtins(module).into(),
         ..Consuming::default()
     };
     for f in &module.funcs {
@@ -5058,6 +5068,7 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
             })
             .map(|f| f.name.clone())
             .collect();
+        fns.extend(consuming.lending_builtins.iter().cloned());
         fns.sort();
         let mut lambdas = Vec::new();
         for f in &module.funcs {
@@ -5074,6 +5085,37 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
         };
     }
     exempt
+}
+
+/// Built-ins that lend when passed by name (or partially applied) as a higher-order function's
+/// closure: `sumWith strLen ss` only reads `ss`, like `sumWith myLen ss`. They are the ones the
+/// batch build wraps as a monomorphic function (`strLen$fn`, [`wrap_builtin_closure_args`])
+/// whose clone it specializes: no type variable, no function parameter, and no argument taken
+/// (`check::builtin_consumes`). A user function or `foreign` import of that name shadows it.
+/// Sorted.
+pub(crate) fn lending_builtins(module: &ast::Module) -> Vec<String> {
+    let shadowed: std::collections::HashSet<&str> = module
+        .funcs
+        .iter()
+        .map(|f| f.name.as_str())
+        .chain(module.foreigns.iter().map(|f| f.name.as_str()))
+        .collect();
+    let mut out: Vec<String> = infer::builtin_sigs()
+        .into_iter()
+        .filter(|(n, t)| {
+            let ps = t.param_types();
+            matches!(t, ast::Type::Arrow { .. })
+                && n.chars().next().is_some_and(|c| c.is_alphabetic())
+                && !core::NOT_ETA.contains(&n.as_str())
+                && !shadowed.contains(n.as_str())
+                && !core::ty_has_var(t)
+                && ps.iter().all(|p| !matches!(p, ast::Type::Arrow { .. }))
+                && (0..ps.len()).all(|i| !check::builtin_consumes(n, i))
+        })
+        .map(|(n, _)| n)
+        .collect();
+    out.sort();
+    out
 }
 
 /// Consume-inference state: which parameters each function owns (`%1`), plus what a call
@@ -5094,6 +5136,8 @@ struct Consuming {
     /// arity of every top-level function with a signature and every built-in: the names a
     /// lending lambda may call (anything else is a capture)
     arity: std::rc::Rc<std::collections::HashMap<String, usize>>,
+    /// [`lending_builtins`]: built-ins that lend when passed as a closure
+    lending_builtins: std::rc::Rc<[String]>,
 }
 
 impl std::ops::Deref for Consuming {
@@ -5141,9 +5185,14 @@ impl Consuming {
         }
     }
 
-    /// `h` is a monomorphic, specializable top-level function that consumes none of its params
+    /// `h` is a monomorphic, specializable top-level function that consumes none of its params,
+    /// or such a built-in ([`lending_builtins`])
     fn fn_lends(&self, h: &str) -> bool {
-        self.mono_fns.contains(h) && self.owned.get(h).is_none_or(|s| s.is_empty())
+        (self.mono_fns.contains(h) && self.owned.get(h).is_none_or(|s| s.is_empty()))
+            || self
+                .lending_builtins
+                .binary_search_by(|n| n.as_str().cmp(h))
+                .is_ok()
     }
 
     /// [`lambda_only_reads`] against this state

@@ -1855,6 +1855,13 @@ fn a_hof_over_a_borrowed_field_lends_it() {
 }
 
 #[test]
+fn a_builtin_passed_as_a_closure_lends() {
+    // `sumWith strLen ss` twice, `sumWith (strCmp "b") ss` twice, then `map strLen ss`: a
+    // built-in consuming nothing lends like a named function (it was AX0001).
+    agree_across_backends("builtin_closure_lends.axi", "5\n5\n3\n3\n3\n5\n3\n");
+}
+
+#[test]
 fn a_where_local_that_borrows_copies_the_pieces_out() {
     // A `where`-local taking pieces out of its parameters and returning them wrapped (`Just y`, a
     // pair from two lists) borrows like a top-level getter, its generic parent's clones included
