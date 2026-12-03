@@ -2753,6 +2753,16 @@ fn specialize_hofs(
     // lifted capturing lambda up front. Concrete only when the enclosing scope pins the captures.
     let (lam_tys, var_tys) = infer::infer_lambda_site_types(module);
     let cap_committed = lift_capturing_lambdas(module, &all_arrows, &lam_tys, &var_tys, &skip);
+    // lifted lambdas that lend (`ast::Lends::lambdas`), by their new name: a lift keeps the
+    // lambda's span
+    let mut lending_lifts: Vec<String> = module
+        .funcs
+        .iter()
+        .filter(|f| {
+            cap_committed.contains(&f.name) && module.lends.lambdas.binary_search(&f.span).is_ok()
+        })
+        .map(|f| f.name.clone())
+        .collect();
     fn_names.extend(cap_committed);
     // A NON-CAPTURING lambda literal at a HOF's arrow slot (`filter (\x -> x > fromInt 2) xs`)
     // is a candidate to lift to a fresh top-level function so the closure becomes a NAME the
@@ -2783,8 +2793,6 @@ fn specialize_hofs(
         .map(|(_, clos)| clos.clone())
         .filter(|c| unsigned.contains(c))
         .collect();
-    // lifted lambdas that lend (`ast::Lends::lambdas`), by their new name
-    let mut lending_lifts: Vec<String> = Vec::new();
     if !unsigned_closures.is_empty() || !candidates.is_empty() {
         let inferred = infer::infer_unsigned_sigs(module);
         // sign the unsigned NAMED closures that inference resolved to a concrete type.
@@ -4405,12 +4413,10 @@ fn make_hof_spec(
         }
         // …except where the generic HOF owns a param only through its closure and this closure
         // lends: the editor's checker lends it too (`check::call_mults`), so callers agree
-        if captures == 0 {
-            for &j in lent_params {
-                if j != k {
-                    if let Some(slot) = view.get_mut(if j < k { j } else { j - 1 }) {
-                        *slot = ast::Mult::Many;
-                    }
+        for &j in lent_params {
+            if j != k {
+                if let Some(slot) = view.get_mut(captures + if j < k { j } else { j - 1 }) {
+                    *slot = ast::Mult::Many;
                 }
             }
         }
@@ -4742,14 +4748,21 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
     // whether a field "moved into a call" is moved into a CONSUMING position.
     let mut consuming = Consuming {
         // monomorphic top-level functions: one passed as a higher-order function's closure
-        // argument has its own ownership already settled here (see `Consuming::consumes_at`)
+        // argument has its own ownership already settled here (see `Consuming::consumes_at`).
+        // Each clause takes every parameter its signature lists: `mk n = big n` (`Int -> String
+        // -> Int`) returns a closure, so `mk 1` is a complete call, not a partial application.
         mono_fns: std::rc::Rc::new(
             module
                 .funcs
                 .iter()
                 .filter(|f| {
                     f.constraints.is_empty()
-                        && f.sig.as_ref().is_some_and(|s| !core::ty_has_var(s))
+                        && f.sig.as_ref().is_some_and(|s| {
+                            !core::ty_has_var(s)
+                                && f.clauses
+                                    .iter()
+                                    .all(|c| c.pats.len() == s.param_types().len())
+                        })
                         && !closure_unsafe_to_specialize(f)
                 })
                 .map(|f| f.name.clone())
@@ -5123,12 +5136,22 @@ impl Consuming {
             return true;
         };
         !match args.get(k) {
-            Some(ast::Expr::Var(h, _)) => {
-                self.mono_fns.contains(h) && self.owned.get(h).is_none_or(|s| s.is_empty())
-            }
+            Some(ast::Expr::Var(h, _)) => self.fn_lends(h),
             Some(lam @ ast::Expr::Lam(..)) => self.lambda_only_reads(lam),
+            // a partial application `g a…` of such a function (fewer arguments than its arity):
+            // the clone takes `a…` as leading parameters and calls `g` directly
+            Some(app @ ast::Expr::App(..)) => {
+                let (head, cargs) = core::spine(app);
+                matches!(head, ast::Expr::Var(h, _)
+                    if self.fn_lends(h) && self.arity.get(h).is_some_and(|&n| cargs.len() < n))
+            }
             _ => false,
         }
+    }
+
+    /// `h` is a monomorphic, specializable top-level function that consumes none of its params
+    fn fn_lends(&self, h: &str) -> bool {
+        self.mono_fns.contains(h) && self.owned.get(h).is_none_or(|s| s.is_empty())
     }
 
     /// [`lambda_only_reads`] against this state
@@ -5146,9 +5169,10 @@ impl Consuming {
     }
 }
 
-/// `true` if `lam` captures nothing and only READS its parameters: each occurrence is an
-/// operand of an operator or an argument of a saturated call to a top-level function or
-/// built-in that does not take it. Returning, storing, binding, scrutinizing or capturing a
+/// `true` if `lam` only READS its parameters: each occurrence is an operand of an operator or an
+/// argument of a saturated call to a top-level function or built-in that does not take it. What
+/// it captures does not matter here: a capture is the lambda's own use, checked where it is
+/// written, and the lifted lambda takes it as a leading parameter (`hoflamcap<N> k x`). Returning, storing, binding, scrutinizing or capturing a
 /// parameter fails (conservative), as does any rebinding of its name inside.
 pub(crate) fn lambda_only_reads(
     lam: &ast::Expr,
@@ -5168,10 +5192,7 @@ pub(crate) fn lambda_only_reads(
             _ => return false,
         }
     }
-    let mut free = std::collections::HashSet::new();
-    core::free_vars(body, &params, &mut free);
-    free.iter().all(|v| arity(v).is_some())
-        && params.iter().all(|p| only_reads(p, body, arity, consumes))
+    params.iter().all(|p| only_reads(p, body, arity, consumes))
 }
 
 fn only_reads(

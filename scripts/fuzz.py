@@ -3042,7 +3042,7 @@ def gen_hof_borrow(rng):
         kids = ", ".join(f"({lit()}, {tree(d - 1)})" for _ in range(rng.randint(0, 3)))
         return f"(Node {lit()} [{kids}])"
     for i in range(rng.randint(2, 5)):
-        k = rng.randint(0, 7)
+        k = rng.randint(0, 8)
         if k == 0:    # mutually recursive render/member via map (strConcat/strJoin)
             join = rng.choice(['strConcat (map mem{i} ms)', 'strJoin "," (map mem{i} ms)'])
             funs.append(f"ren{i} :: Tree -> String\nren{i} t = case t of\n  Leaf n -> show n\n"
@@ -3099,6 +3099,19 @@ def gen_hof_borrow(rng):
             vals.append(f"  let b{i} = Bag [{words}] {rng.randint(0, 9)}")
             vals.append(f"  let l{i} = [{words}]")
             v, use = f"b{i}", f"show (lb{i} b{i} + ld{i} l{i} + su{i} ({lam}) l{i})"
+        elif k == 8:  # capturing lambdas that only read, partial applications of a lending fn
+            clos = [f"\\s -> strLen s + k{i}", f"\\s -> strLen s * strLen t{i}", f"pa{i} k{i}",
+                    f"\\s -> k{i}", f"\\_ -> length v", f"\\s -> strLen s + length v",
+                    f"pa{i} (strLen t{i})"]
+            c1, c2 = rng.choice(clos), rng.choice(clos)
+            funs.append(f"sc{i} :: (String -> Int) -> List String -> Int\nsc{i} f xs = case xs of\n"
+                        f"  Nil -> 0\n  Cons x rest -> f x + sc{i} f rest\n"
+                        f"pa{i} :: Int -> String -> Int\npa{i} n s = strLen s + n\n"
+                        f"cc{i} :: Int -> String -> List String -> Int\n"
+                        f"cc{i} k{i} t{i} v = sc{i} ({c1}) v + sc{i} ({c2}) v\n")
+            words = ', '.join(lit() for _ in range(rng.randint(0, 4)))
+            v, use = f"l{i}", f"show (cc{i} {rng.randint(0, 9)} {lit()} l{i} + length l{i})"
+            vals.append(f"  let l{i} = [{words}]")
         else:         # a field of a tuple element inside a list, through a getter-like closure
             funs.append(f"fk{i} :: (String, Int) -> String\nfk{i} p = case p of\n  (a, n) -> a\n"
                         f"tk{i} :: (Int, List (String, Int)) -> String\ntk{i} q = case q of\n"

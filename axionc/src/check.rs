@@ -3511,7 +3511,10 @@ fn call_mults(head: &Expr, args: &[&Expr], ctx: &Ctx) -> Vec<Mult> {
     let mut mults = head_mults(head, ctx);
     if let Expr::Var(g, _) = head {
         for (j, m) in mults.iter_mut().enumerate() {
-            if *m == Mult::One && (ctx.lends.lends_at(g, args, j) || lambda_lends(g, args, j, ctx))
+            if *m == Mult::One
+                && (ctx.lends.lends_at(g, args, j)
+                    || lambda_lends(g, args, j, ctx)
+                    || partial_lends(g, args, j, ctx))
             {
                 *m = Mult::Many;
             }
@@ -3520,9 +3523,17 @@ fn call_mults(head: &Expr, args: &[&Expr], ctx: &Ctx) -> Vec<Mult> {
     mults
 }
 
+/// A top-level function's or built-in's arity, as the checker knows it.
+fn fn_arity(n: &str, ctx: &Ctx) -> Option<usize> {
+    ctx.fn_sigs
+        .get(n)
+        .map(|t| t.param_types().len())
+        .or_else(|| crate::infer::builtin_arity(n))
+}
+
 /// `true` if the call `g args…` lends its argument at `j` because its closure argument is a
-/// lambda that captures nothing and only reads its parameters (`crate::lambda_only_reads`, the
-/// rule consume inference applies; the batch build lifts such a lambda and lends through it).
+/// lambda that only reads its parameters (`crate::lambda_only_reads`, the rule consume
+/// inference applies; the batch build lifts such a lambda and lends through it).
 fn lambda_lends(g: &str, args: &[&Expr], j: usize, ctx: &Ctx) -> bool {
     let Some((ps, k)) = ctx.lends.closure_owned(g) else {
         return false;
@@ -3530,16 +3541,27 @@ fn lambda_lends(g: &str, args: &[&Expr], j: usize, ctx: &Ctx) -> bool {
     let Some(lam @ Expr::Lam(..)) = args.get(k) else {
         return false;
     };
-    let arity = |n: &str| {
-        ctx.fn_sigs
-            .get(n)
-            .map(|t| t.param_types().len())
-            .or_else(|| crate::infer::builtin_arity(n))
-    };
     ps.contains(&j)
-        && crate::lambda_only_reads(lam, &arity, &|h, a, i| {
+        && crate::lambda_only_reads(lam, &|n| fn_arity(n, ctx), &|h, a, i| {
             call_mults(&Expr::Var(h.to_string(), (0, 0)), a, ctx).get(i) == Some(&Mult::One)
         })
+}
+
+/// `true` if the call `g args…` lends its argument at `j` because its closure argument is a
+/// partial application `h a…` (fewer arguments than `h` takes) of a lending function: the batch
+/// build's clone takes `a…` as leading parameters and calls `h` directly. A complete call that
+/// returns a closure (`getF m`) does not count: the build binds it to a local first.
+fn partial_lends(g: &str, args: &[&Expr], j: usize, ctx: &Ctx) -> bool {
+    let Some((ps, k)) = ctx.lends.closure_owned(g) else {
+        return false;
+    };
+    let Some(app @ Expr::App(..)) = args.get(k) else {
+        return false;
+    };
+    let (head, cargs) = spine(app);
+    ps.contains(&j)
+        && matches!(head, Expr::Var(h, _)
+            if ctx.lends.lends(h) && fn_arity(h, ctx).is_some_and(|n| cargs.len() < n))
 }
 
 /// Flattens the application spine: `f a b c` → (`f`, [a, b, c]).

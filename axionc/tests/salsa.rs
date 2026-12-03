@@ -176,8 +176,10 @@ fn lending_hof_calls_agree_between_engine_and_batch() {
     // A higher-order call lends a variable when its closure is a monomorphic function consuming
     // nothing (`ast::Lends`): the batch build checks the specialized clone (its caller view), the
     // engine the generic call; both must accept the lending calls (named or lambda) and refuse
-    // the same others — a partial application, a storing closure, a lambda storing or aliasing
-    // its parameter each still own the list (user HOFs:
+    // the same others — a storing closure, a lambda (capturing or not) storing or aliasing its
+    // parameter, a partial application of a consuming function and a closure returned by a
+    // complete call each still own the list; a partial application of a lending function and a
+    // capturing lambda that only reads lend (user HOFs:
     // a reused argument of a prelude one is copied instead, `copyreuse`).
     let src = "\
 keep :: String -> List String -> List String
@@ -209,6 +211,24 @@ aliasing v = sumWith (\\s -> let u = s in strLen u) v + sumWith len2 v
 partial :: List String -> Int
 partial v = sumWith (big 1) v + sumWith (big 1) v
 
+capture :: Int -> List String -> Int
+capture n v = sumWith (\\s -> strLen s + n) v + sumWith (\\s -> n) v
+
+capstore :: Int -> List String -> Int
+capstore n v = sumWith (\\s -> length (Cons s Nil) + n) v + sumWith len2 v
+
+eat :: Int -> String -> Int
+eat n s = length (keep s Nil) + n
+
+eating :: List String -> Int
+eating v = sumWith (eat 1) v + sumWith len2 v
+
+mk :: Int -> String -> Int
+mk n = big n
+
+made :: List String -> Int
+made v = sumWith (mk 1) v + sumWith (mk 2) v
+
 fold :: (String -> List String -> List String) -> List String -> List String
 fold f xs = case xs of
   Nil -> Nil
@@ -237,17 +257,21 @@ main = putStrLn (showInt (lends [\"a\"]))
         .collect();
     let line_of = |f: &str| {
         src.lines()
-            .position(|l| l.starts_with(&format!("{f} v =")))
+            .position(|l| {
+                l.starts_with(&format!("{f} v =")) || l.starts_with(&format!("{f} n v ="))
+            })
             .unwrap()
             + 1
     };
-    for f in ["partial", "stores", "storing", "aliasing"] {
+    for f in [
+        "stores", "storing", "aliasing", "capstore", "eating", "made",
+    ] {
         assert!(
             refused.contains(&line_of(f)),
             "`{f}` not refused: {refused:?}\n{whole:?}"
         );
     }
-    for f in ["lends", "lambda"] {
+    for f in ["lends", "lambda", "partial", "capture"] {
         assert!(!refused.contains(&line_of(f)), "`{f}` refused: {whole:?}");
     }
 }

@@ -75,6 +75,24 @@ lens :: Doc -> Int
 lens d = case d of
   Doc ws n -> n + sum (map (\w -> strLen w * 10) ws) + sumWith (\_ -> 1) ws
 
+-- a capturing lambda that only reads its parameter lends, as does a partial application of a
+-- function consuming nothing (the clone takes the captures as leading parameters)
+capture :: Int -> List String -> Int
+capture n v = sumWith (\s -> strLen s + n) v + sumWith (\s -> n) v
+
+big :: Int -> String -> Int
+big n s = strLen s + n
+
+partial :: List String -> Int
+partial v = sumWith (big 1) v + sumWith (big 2) v
+
+selfCap :: List String -> Int
+selfCap v = sumWith (\s -> strLen s + length v) v + sumWith strLen2 v
+
+docCap :: Int -> Doc -> Int
+docCap k d = case d of
+  Doc ws n -> sumWith (\w -> strLen w + k) ws + n
+
 main :: IO ()
 main = do
   let j = JObj [("a", JNum 1), ("b", JArr [JStr "x", JObj [("c", JNum 2)]]), ("d", JObj [])]
@@ -92,3 +110,4 @@ main = do
   putStrLn (strJoin "" (map binding (names e)))
   let d = Doc ["abc", "de"] 1
   putStrLn (showInt (lens d + lens d + sumWith (\w -> strLen w) v + sumWith (\w -> strLen w) v))
+  putStrLn (showInt (capture 10 v + partial v + selfCap v + docCap 5 d + docCap 5 d))
