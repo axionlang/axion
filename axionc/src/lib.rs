@@ -2918,6 +2918,24 @@ fn specialize_hofs(
                     },
                 ) {
                     if let Some(v) = view {
+                        // a clone of a user's HOF never owns what its callers lend: the linear
+                        // checker accepted the program on that view (the generic `keep p xs`
+                        // borrows `xs`, so a caller uses its list again), so `keep$$big` borrows
+                        // it too and copies the elements it keeps (`infer_consumed_ownership`).
+                        // A prelude HOF's clone keeps moving them: a reused argument of a prelude
+                        // call is copied at the call instead (`copyreuse`), so a list used once
+                        // costs no copy.
+                        let root = clone.name.split("$$").next().unwrap_or(&clone.name);
+                        let users = module
+                            .funcs
+                            .iter()
+                            .find(|f| f.name == root)
+                            .is_some_and(|f| !copyreuse::in_prelude(f));
+                        for (i, m) in v.iter().enumerate() {
+                            if users && *m == ast::Mult::Many {
+                                module.lends.kept_borrowed.push((clone.name.clone(), i));
+                            }
+                        }
                         caller_view.insert(clone.name.clone(), v);
                     }
                     // a clone that still takes a closure is a HOF in its own right
@@ -4818,6 +4836,10 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
     }
     // (func idx, param idx) pairs to force `%1`.
     let mut apply: Vec<(usize, usize)> = Vec::new();
+    // a higher-order clone's parameters its callers only lend (`ast::Lends::kept_borrowed`): the
+    // clone borrows them as the generic function does, whatever its concrete body would suggest
+    let kept: HashSet<(String, usize)> = module.lends.kept_borrowed.iter().cloned().collect();
+    let pinned = |f: &str, i: usize| kept.contains(&(f.to_string(), i));
     // Rule A — CONCRETE consumers: SOME extracted heap field is EMBEDDED in the result
     // (`Cons y (keep ys)`), so moving the elements beats copying each one. A field only
     // RETURNED (`firstBox xs = case xs of Cons b _ -> b; …`) does not make the param `%1`:
@@ -4836,6 +4858,7 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
             if ptypes
                 .get(i)
                 .is_some_and(|t| core::is_heap_shaped(t) && !core::ty_has_var(t))
+                && !pinned(&f.name, i)
             {
                 consuming.entry(f.name.clone()).or_default().insert(i);
                 apply.push((idx, i));
@@ -4868,6 +4891,7 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                     && !core::ty_has_var(t)
                     && !is_bare_scalar(t)
                     && !consuming.get(&f.name).is_some_and(|s| s.contains(&i))
+                    && !pinned(&f.name, i)
                 {
                     consuming.entry(f.name.clone()).or_default().insert(i);
                     apply.push((idx, i));
@@ -4909,6 +4933,7 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
             if ptypes
                 .get(i)
                 .is_some_and(|t| core::is_heap_shaped(t) && core::ty_has_var(t))
+                && !pinned(&f.name, i)
             {
                 consuming.entry(f.name.clone()).or_default().insert(i);
                 apply.push((idx, i));
@@ -4951,7 +4976,7 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                         ast::Body::Guarded(arms) => arms.iter().any(|(g, r)| off(g) || off(r)),
                     }
                 });
-                if handed_off {
+                if handed_off && !pinned(&f.name, i) {
                     consuming.entry(f.name.clone()).or_default().insert(i);
                     apply.push((idx, i));
                     changed = true;
@@ -4993,6 +5018,9 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                 if !(core::is_heap_shaped(ty)
                     && (core::ty_has_var(ty) || carries_heap_payload(ty, &heap_payload_data)))
                 {
+                    continue;
+                }
+                if pinned(&f.name, i) {
                     continue;
                 }
                 // Optimistically assume this param is consuming, verify, and undo on
@@ -5093,6 +5121,7 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
             closure_owned,
             fns,
             lambdas,
+            kept_borrowed: std::mem::take(&mut module.lends.kept_borrowed),
         };
     }
     exempt
@@ -5540,14 +5569,14 @@ fn alias_borrowers(module: &ast::Module) -> std::collections::HashSet<String> {
         // tuple field directly (AX0910, `bind_pattern`'s `CPat::Tuple` arm), which subsumes the peel
         // residual; a `%1` extracting consumer over a tuple element lowers soundly and is no longer
         // pre-rejected (the guard used to OVER-reject safe `uncons`-of-tuple reads).
-        // a field of a CONCRETE-typed param that is only RETURNED (not embedded in a new value)
-        // is no aliasing hazard: the getter borrows its argument and the native copy pass
-        // (core.rs `copy_mixed_returns`) copies the field where the result must be owned
+        // a field of a CONCRETE-typed borrowed param is no aliasing hazard: returned, the getter
+        // borrows its argument and the native copy pass (core.rs `copy_mixed_returns`) copies the
+        // field where the result must be owned; embedded in a new value (`Cons y (myTake k ys)`
+        // in `myTake$String`, `keep$$big`), the element is copied in (`$borrowcopy`). Only a
+        // GENERIC param's element has no type to copy it with.
         let ptys = sig.param_types();
-        let embedded = consumed_params(f, &con_field_elem_heap, true);
         for i in consumed_params(f, &con_field_elem_heap, false) {
-            let concrete = ptys.get(i).is_some_and(|t| !core::ty_has_var(t));
-            if concrete && !embedded.contains(&i) {
+            if ptys.get(i).is_some_and(|t| !core::ty_has_var(t)) {
                 continue;
             }
             if mults.get(i) != Some(&ast::Mult::One) {

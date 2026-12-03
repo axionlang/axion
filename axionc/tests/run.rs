@@ -1880,6 +1880,17 @@ fn a_where_local_accumulator_over_heap_values_is_native_and_leak_free() {
 }
 
 #[test]
+fn user_generic_borrowers_are_native_and_keep_their_input() {
+    // `myTake`/`everyOther`/`pairs`/`bigOnes :: Ord a => …`/`keep p` written by the user, generic,
+    // no `%1`, at String, Integer and a record, the input used again: each clone borrows and
+    // copies what it keeps (they were AX0912, and `keep longS ws` then `ws` AX0910).
+    agree_across_backends(
+        "user_generic_borrowers.axi",
+        "a,22\na,c\na/22,c/dd\nc,dd\n22,dd\n22\n4:a,22,c,dd\n5,9\n5,1,9\n72,z3\nx1,z3\nx1,72,z3\n",
+    );
+}
+
+#[test]
 fn a_where_local_that_borrows_copies_the_pieces_out() {
     // A `where`-local taking pieces out of its parameters and returning them wrapped (`Just y`, a
     // pair from two lists) borrows like a top-level getter, its generic parent's clones included

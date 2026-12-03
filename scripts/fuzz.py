@@ -3146,15 +3146,136 @@ def gen_hof_borrow(rng):
     return ("-- fuzz:hofborrow\n" + pre + "\n".join(funs) + "\nmain :: IO ()\nmain = do\n"
             + "\n".join(vals) + "\n" + "\n".join(lines) + "\n")
 
+def gen_user_borrowers(rng):
+    """User-written GENERIC list functions with a signature and no `%1` that keep some of their
+    input's elements (`take`/`init`/every-other/pairs/duplicate-each, a filter constrained by
+    `Ord`, a filter by a predicate) called at heap element types (String, Integer, a record, a
+    tuple, `List Int`): the input reused after the call, nested calls, behind a `map`. Each call
+    is cloned per element type and copies what it keeps, so every program is SAFE value-semantics
+    code: AX0912 (the front-end heap-alias guard) is still expected for some of them today; an
+    AX0910/AX0911, a leak, a divergence or a sanitizer error is a finding."""
+    pre = ("data R = R String Int\n  deriving (Eq, Ord)\n\n"
+           "showR :: R -> String\nshowR r = case r of\n  R s n -> s ++ showInt n\n\n"
+           "showP :: (String, Int) -> String\nshowP p = case p of\n  (a, n) -> a ++ showInt n\n\n"
+           "showL :: List Int -> String\nshowL l = strJoin \".\" (map showInt l)\n\n"
+           "bang :: String -> String\nbang s = s ++ \"!\"\n\n"
+           "incI :: Integer -> Integer\nincI n = n + fromInt 1\n\n"
+           "bumpR :: R -> R\nbumpR r = case r of\n  R s n -> R (s ++ \"\") (n + 1)\n\n"
+           "bumpP :: (String, Int) -> (String, Int)\nbumpP p = case p of\n  (a, n) -> (a ++ \"\", n + 1)\n\n"
+           "consZ :: List Int -> List Int\nconsZ l = Cons 0 l\n\n"
+           "nonEmpty :: String -> Bool\nnonEmpty s = strLen s > 1\n\n"
+           "bigI :: Integer -> Bool\nbigI n = n > fromInt 2\n\n"
+           "okR :: R -> Bool\nokR r = case r of\n  R _ n -> n > 1\n\n"
+           "okP :: (String, Int) -> Bool\nokP p = case p of\n  (_, n) -> n > 1\n\n"
+           "okL :: List Int -> Bool\nokL l = length l > 1\n")
+    T = {  # type: (show fn, transform, predicate, value maker)
+        "String": ("", "bang", "nonEmpty",
+                   lambda i: rng.choice([f'"s{i}"', f"showInt {i}", f'("w{i}" ++ "")'])),
+        "Integer": ("showInteger", "incI", "bigI", lambda i: f"fromInt {i}"),
+        "R": ("showR", "bumpR", "okR",
+              lambda i: rng.choice([f'R "r{i}" {i}', f"R (showInt {i}) {i % 3}"])),
+        "(String, Int)": ("showP", "bumpP", "okP",
+                          lambda i: rng.choice([f'("p{i}", {i})', f"(showInt {i}, {i % 3})"])),
+        "List Int": ("showL", "consZ", "okL", lambda i: f"[{i}, {i + 1}]"),
+    }
+    funs = []
+    kinds = []      # (name, kind) kind: take | init | other | pairs | dup | ordf | keep
+    for i in range(rng.randint(1, 3)):
+        n = f"u{i}"
+        # (not duplicate-each, `Cons y (Cons y …)`: refused natively even at a concrete type, a
+        # separate limitation — the second use of an element needs a copy the lowering does not
+        # insert)
+        k = rng.choice(["take", "init", "other", "pairs", "ordf", "keep"])
+        clause = rng.random() < 0.5
+        if k == "take":
+            if clause:
+                body = (f"{n} :: Int -> List a -> List a\n{n} _ Nil = Nil\n"
+                        f"{n} k (Cons y ys) = if k == 0 then Nil else Cons y ({n} (k - 1) ys)")
+            else:
+                body = (f"{n} :: Int -> List a -> List a\n{n} k xs = if k == 0 then Nil else "
+                        f"case xs of\n  Nil -> Nil\n  Cons y ys -> Cons y ({n} (k - 1) ys)")
+        elif k == "init":
+            body = (f"{n} :: List a -> List a\n{n} xs = case xs of\n  Nil -> Nil\n"
+                    f"  Cons y ys -> case ys of\n    Nil -> Nil\n    Cons _ _ -> Cons y ({n} ys)")
+        elif k == "other":
+            body = (f"{n} :: List a -> List a\n{n} (Cons x (Cons _ rest)) = Cons x ({n} rest)\n"
+                    f"{n} (Cons x Nil) = Cons x Nil\n{n} Nil = Nil")
+        elif k == "pairs":
+            body = (f"{n} :: List a -> List (a, a)\n{n} (Cons x (Cons y rest)) = Cons (x, y) ({n} rest)\n"
+                    f"{n} _ = Nil")
+        elif k == "dup":
+            body = (f"{n} :: List a -> List a\n{n} xs = case xs of\n  Nil -> Nil\n"
+                    f"  Cons y ys -> Cons y (Cons y ({n} ys))")
+        elif k == "ordf":
+            if clause:
+                body = (f"{n} :: Ord a => a -> List a -> List a\n{n} _ Nil = Nil\n"
+                        f"{n} m (Cons y ys) = if m < y then Cons y ({n} m ys) else {n} m ys")
+            else:
+                body = (f"{n} :: Ord a => a -> List a -> List a\n{n} m xs = case xs of\n  Nil -> Nil\n"
+                        f"  Cons y ys -> if m < y then Cons y ({n} m ys) else {n} m ys")
+        else:
+            body = (f"{n} :: (a -> Bool) -> List a -> List a\n{n} p xs = case xs of\n  Nil -> Nil\n"
+                    f"  Cons y ys -> if p y then Cons y ({n} p ys) else {n} p ys")
+        funs.append(body)
+        kinds.append((n, k))
+    lines = []
+    for c in range(rng.randint(1, 3)):
+        ty = rng.choice(list(T))
+        show, tr, pred, val = T[ty]
+        lines.append(f"  let l{c} = [{', '.join(val(10 * c + j) for j in range(rng.randint(2, 5)))}]")
+
+        def call(name, k, arg):
+            if k == "take":
+                return f"{name} {rng.randint(0, 4)} ({arg})"
+            if k == "ordf":
+                return f"{name} ({val(10 * c + rng.randint(0, 4))}) ({arg})"
+            if k == "keep":
+                return f"{name} {pred} ({arg})"
+            return f"{name} ({arg})"
+        arg = f"l{c}"
+        moved = False
+        if rng.random() < 0.3:
+            arg, moved = f"map {tr} l{c}", True          # behind a map (the map borrows l{c})
+        # one call, or a call on the result of another (pairs changes the element type: last only)
+        chain = rng.sample(kinds, rng.randint(1, min(2, len(kinds))))
+        chain.sort(key=lambda nk: nk[1] == "pairs")
+        if len(chain) == 2 and chain[0][1] == "pairs":       # one pairs at most, last
+            chain = chain[1:]
+        expr = arg
+        for name, k in chain:
+            expr = call(name, k, expr)
+        paired = chain[-1][1] == "pairs"
+        sh = show if show else ""
+        if paired:
+            elem = f"(\\q -> case q of\n      (a, b) -> {sh} a ++ \"/\" ++ {sh} b)" if sh else \
+                   "(\\q -> case q of\n      (a, b) -> a ++ \"/\" ++ b)"
+        else:
+            elem = sh if sh else None
+        lines.append(f"  let r{c} = {expr}")
+        if elem:
+            lines.append(f"  putStrLn (strJoin \",\" (map {elem} r{c}))")
+        else:
+            lines.append(f"  putStrLn (strJoin \",\" r{c})")
+        # the input used again after the call (not after `map consZ`, which consumes it: `consZ`
+        # puts its argument whole into the list it returns; nor after a duplicate-each, which
+        # puts one element in two places and so owns its list)
+        if (rng.random() < 0.6 and not (moved and ty == "List Int")
+                and not any(k == "dup" for _, k in chain)):
+            what = f"map {sh} l{c}" if sh else f"l{c}"
+            lines.append(f"  putStrLn (showInt (length l{c}) ++ \":\" ++ strJoin \",\" ({what}))")
+    return ("-- fuzz:userborrow\n" + pre + "\n" + "\n\n".join(funs)
+            + "\n\nmain :: IO ()\nmain = do\n" + "\n".join(lines) + "\n")
+
 def _safe_by_construction(prog):
     """Generators whose every program is safe value-semantics code: a native AX0910/AX0911 on one is
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
-    `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`."""
+    `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
-            or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog)
+            or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
+            or "fuzz:userborrow" in prog)
 
 def run(args, want_bin=None, timeout=HANG_SECS):
     try:

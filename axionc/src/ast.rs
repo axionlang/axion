@@ -588,6 +588,10 @@ pub struct Lends {
     /// For the batch build, which lifts each to a function; the checker judges a lambda itself
     /// (the editor checks a declaration with spans relative to it)
     pub lambdas: Vec<Span>,
+    /// a higher-order clone's parameters (`keep$$big`, 0) that its callers only lend, by the
+    /// generic function's ownership: the clone keeps borrowing them (the batch build's second
+    /// consume pass does not make it own them), so the checker's verdict holds for it
+    pub kept_borrowed: Vec<(String, usize)>,
 }
 
 impl Lends {

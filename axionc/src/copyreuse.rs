@@ -418,7 +418,7 @@ fn rewrite_func(f: &mut Func, spans: &HashSet<Span>, ctr: &mut usize) {
     }
 }
 
-fn in_prelude(f: &Func) -> bool {
+pub fn in_prelude(f: &Func) -> bool {
     f.span.0 / diag::CLONE_SPAN_STRIDE == diag::PRELUDE_SPAN_BAND
 }
 
