@@ -1746,12 +1746,24 @@ pub unsafe extern "C" fn axion_pipe3(
 /// The size of the stack `main` runs on (`axion_run_main`).
 pub const MAIN_STACK: usize = 1 << 30;
 
-/// Run `main` (an i64()-returning fn pointer) on a thread with a large (1 GiB) stack, so deep
-/// non-tail recursion grows toward RAM instead of overflowing the default stack. Running out of
-/// it ends the program with `axion: stack exhausted …` ([`stack_guard`]), never a bare crash.
+/// Run `main` (an i64()-returning fn pointer) on a large (1 GiB) stack, so deep non-tail
+/// recursion grows toward RAM instead of overflowing the default stack. Running out of it ends
+/// the program with `axion: stack exhausted …` ([`stack_guard`]), never a bare crash.
+///
+/// On glibc the main thread switches to that stack ([`big_stack`]) rather than starting a second
+/// thread: once a process has two threads, glibc's `malloc`/`free` leave their single-thread fast
+/// path for good, which made an allocation-heavy program (bench/trees) 40 % slower.
 #[no_mangle]
 pub unsafe extern "C" fn axion_run_main(fnptr: i64) -> i64 {
     let f = std::mem::transmute::<i64, extern "C" fn() -> i64>(fnptr);
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    if let Some(r) = big_stack::run(f, MAIN_STACK) {
+        return r;
+    }
     match std::thread::Builder::new()
         .stack_size(MAIN_STACK)
         .spawn(move || {
@@ -1760,6 +1772,76 @@ pub unsafe extern "C" fn axion_run_main(fnptr: i64) -> i64 {
         }) {
         Ok(h) => h.join().unwrap_or(0),
         Err(_) => f(), // fallback: run on the current stack
+    }
+}
+
+/// Running a function on a fresh stack in the CURRENT thread (`makecontext`/`swapcontext`), so
+/// the process stays single-threaded. The stack is an `mmap` committed only as used, with a guard
+/// page below it, like a thread's.
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod big_stack {
+    use std::cell::Cell;
+
+    thread_local! {
+        /// the function to run and its result, handed across the context switch
+        static JOB: Cell<(Option<extern "C" fn() -> i64>, i64, usize)> =
+            const { Cell::new((None, 0, 0)) };
+    }
+
+    extern "C" fn trampoline() {
+        let (f, _, size) = JOB.with(Cell::get);
+        if let Some(f) = f {
+            let r = {
+                let _guard = super::stack_guard::enter(size);
+                f()
+            };
+            JOB.with(|j| j.set((None, r, size)));
+        }
+        // returning resumes `uc_link`, the context `run` saved
+    }
+
+    /// `f()` on a stack of `size` bytes, or `None` when the stack cannot be made (the caller
+    /// then falls back to a thread).
+    pub(super) unsafe fn run(f: extern "C" fn() -> i64, size: usize) -> Option<i64> {
+        let page = usize::try_from(libc::sysconf(libc::_SC_PAGESIZE))
+            .ok()
+            .filter(|&p| p > 0)?;
+        let total = size + page;
+        let base = libc::mmap(
+            std::ptr::null_mut(),
+            total,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_STACK,
+            -1,
+            0,
+        );
+        if base == libc::MAP_FAILED {
+            return None;
+        }
+        // guard page at the low end: running off the stack faults instead of corrupting memory
+        if libc::mprotect(base, page, libc::PROT_NONE) != 0 {
+            libc::munmap(base, total);
+            return None;
+        }
+        let mut back: libc::ucontext_t = std::mem::zeroed();
+        let mut big: libc::ucontext_t = std::mem::zeroed();
+        if libc::getcontext(&mut big) != 0 {
+            libc::munmap(base, total);
+            return None;
+        }
+        big.uc_stack.ss_sp = base.cast::<u8>().add(page).cast();
+        big.uc_stack.ss_size = size;
+        big.uc_link = &mut back;
+        libc::makecontext(&mut big, trampoline, 0);
+        JOB.with(|j| j.set((Some(f), 0, size)));
+        let switched = libc::swapcontext(&mut back, &big) == 0;
+        let (_, r, _) = JOB.with(Cell::get);
+        libc::munmap(base, total);
+        switched.then_some(r)
     }
 }
 
