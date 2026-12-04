@@ -25,14 +25,6 @@
       drop _t9 : String
       let _d1000000 = rtcall axion_strcat _t6 _t7  ; Δ{_t6 _t7} · makes String
       let _d1000000 = rtcall axion_strcat _t9 ")"  ; Δ{_t9} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+24  ; Δ{}
-      let _dd2 = call axion_drop_Tree _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = rtcall axion_strcat "Node" " "  ; Δ{} · makes String
       let _t0 = rtcall axion_strcat "Node" " "  ; Δ{} · makes String
       let _t1 = call showArg$Tree a0  ; Δ{_t0} · makes String
@@ -53,28 +45,22 @@
       let _t9 = rtcall axion_strcat "(" _t8  ; Δ{_t8} · makes String
       ret "Leaf"  ; Δ{}
       ret "Leaf"  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_Tree _dd1  ; Δ{}
     Leaf ->
     Leaf ->
     Node a0 a1 a2 ->
     Node a0 a1 a2 ->
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+16  ; Δ{}
+    let _dd2 = call axion_drop_Tree _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
-  ; Δ{}
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_Tree _dd1  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -84,8 +70,8 @@
   else
   else
   let _d1000000 = putStrLn _t7  ; Δ{_t7}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _t0 = con Leaf  ; Δ{} · makes Tree
   let _t1 = con Leaf  ; Δ{_t0} · makes Tree
   let _t2 = con Node _t0 1 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes Tree
@@ -97,8 +83,8 @@
   ret _d1000000  ; Δ{}
   ret case x of
   ret case x of
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
 axion_drop_Array _p  =

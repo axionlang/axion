@@ -115,17 +115,6 @@
       drop _t18 : Shape
       drop _t21 : String
       else
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = call axion_drop_tuple2$Int$Int _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = + acc a  ; Δ{}
       let _t0 = call hoflam11 z y  ; Δ{}
       let _t13 = con Rect 2 3  ; Δ{} · makes Shape
@@ -149,15 +138,9 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$tuple2$Int$Int _dd1  ; Δ{}
-      ret call axion_drop_Lst _dd0  ; Δ{}
       ret call foldl$$hoflam11 _t0 ys  ; Δ{}
       ret case $nf1 of
       ret case $nf1 of
@@ -189,38 +172,33 @@
     _ ->
     else
     else
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = call axion_drop_tuple2$Int$Int _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = case _p1 of
     let _t1 = case _p1 of
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$tuple2$Int$Int _dd1  ; Δ{}
+    ret call axion_drop_Lst _dd0  ; Δ{}
     ret case _p0 of
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd3 then
     ret if _t1 then
     ret if _t1 then
   ; Δ{_t0}
   ; Δ{_t0}
   ; Δ{_t0}
   ; Δ{_t0}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -262,9 +240,9 @@
   else
   else
   let _dd0 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = case _p0 of
@@ -295,9 +273,9 @@
   ret case s of
   ret case xs of
   ret if _dd0 then
-  ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}

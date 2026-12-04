@@ -15,22 +15,15 @@
           let _t2 = putStrLn "c"  ; Δ{}
           ret case _t2 of
         _ ->
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t1 = putStrLn "b"  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t1 of
     _ ->
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret "?"  ; Δ{}
     ret "hello"  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -39,12 +32,12 @@
   ; Δ{}
   else
   else
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = putStrLn "a"  ; Δ{}
   let _t0 = rtcall axion_str_cmp s "hi"  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
   ret case _t0 of
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =

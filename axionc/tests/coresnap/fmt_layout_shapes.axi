@@ -26,32 +26,25 @@
       Big ->
       Small ->
       drop _t4 : String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t4 = call show$Int b  ; Δ{} · makes String
       let _t5 = putStrLn _t4  ; Δ{_t4}
       let c = b  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 10  ; Δ{}
       ret 20  ; Δ{}
       ret c  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t5 of
     12 ->
     Big ->
     Small ->
     _ ->
     _ ->
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
     ret case s of
-    ret if _dd1 then
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -64,7 +57,7 @@
   drop _t2 : String
   else
   else
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = > n 0  ; Δ{}
   let _t0 = con Small  ; Δ{}
   let _t1 = con Small  ; Δ{}
@@ -79,7 +72,7 @@
   ret + total other  ; Δ{}
   ret case _t3 of
   ret case b of
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String

@@ -76,29 +76,6 @@
       let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
       let _d1000000 = rtcall axion_strcat _t5 ")"  ; Δ{_t5} · makes String
       let _d1000001 = rtcall axion_strcat _t1 _t5  ; Δ{_t1 _t5} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+24  ; Δ{}
-      let _dd1 = loadraw _p+24  ; Δ{}
-      let _dd2 = call axion_drop_Bin _dd0  ; Δ{}
-      let _dd2 = call axion_drop_Bin$Int _dd0  ; Δ{}
-      let _dd2 = call axion_drop_Rose$Int _dd0  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call show$Bin$Int l  ; Δ{} · makes String
       let _t0 = call show$Rose$Int y  ; Δ{} · makes String
       let _t0 = call showArg$Int x  ; Δ{} · makes String
@@ -121,20 +98,10 @@
       let _t6 = call show$Bool _t5  ; Δ{} · makes String
       let _t7 = putStrLn _t6  ; Δ{_t6}
       ret "."  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
-      ret call axion_drop_Bin _dd1  ; Δ{}
-      ret call axion_drop_Bin$Int _dd1  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Rose$Int _dd1  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret case _t7 of
       ret case t of
       ret case t of
@@ -150,36 +117,39 @@
     Tip ->
     Tip ->
     _ ->
-    else
-    else
-    else
-    else
-    else
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+16  ; Δ{}
+    let _dd1 = loadraw _p+16  ; Δ{}
     let _dd1 = loadraw _p+24  ; Δ{}
     let _dd1 = loadraw _p+24  ; Δ{}
     let _dd1 = loadraw _p+24  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = call axion_drop_Bin _dd0  ; Δ{}
+    let _dd2 = call axion_drop_Bin$Int _dd0  ; Δ{}
+    let _dd2 = call axion_drop_Rose$Int _dd0  ; Δ{}
     let _dd2 = call axion_drop_Two _dd0  ; Δ{}
     let _dd2 = call axion_drop_Two _dd0  ; Δ{}
     let _dd2 = call axion_drop_Two$Int$Bool _dd0  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret "false"  ; Δ{}
     ret "false"  ; Δ{}
     ret "true"  ; Δ{}
@@ -192,19 +162,14 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret call axion_drop_Bin _dd1  ; Δ{}
+    ret call axion_drop_Bin$Int _dd1  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Rose$Int _dd1  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret call axion_drop_Two _dd1  ; Δ{}
     ret call axion_drop_Two _dd1  ; Δ{}
     ret call axion_drop_Two$Int$Bool _dd1  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
-    ret if _dd3 then
-    ret if _dd3 then
-    ret if _dd3 then
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -245,14 +210,14 @@
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd3 = == _tag 1  ; Δ{}
   let _dd3 = == _tag 1  ; Δ{}
   let _dd3 = == _tag 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = call bin  ; Δ{} · makes Bin$Int
@@ -304,14 +269,14 @@
   ret con Node _t2 2 _t5  ; Δ{_t2 _t5} · moves{_t2 _t5} · makes Bin$Int
   ret con Node _t2 2 _t5  ; Δ{_t2 _t5} · moves{_t2 _t5} · makes Bin$Int
   ret con Rose 1 _t9  ; Δ{_t9} · moves{_t9} · makes Rose$Int
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _dd3 then
   ret if _dd3 then
   ret if _dd3 then
-  ret if _dd4 then
-  ret if _dd4 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd3 then
+  ret if _dd3 then
+  ret if _dd3 then
+  ret if _dd3 then
   ret if x then
   ret if x then
   ret rtcall axion_array_free _p  ; Δ{}

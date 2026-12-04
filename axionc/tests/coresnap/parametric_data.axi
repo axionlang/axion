@@ -7,25 +7,17 @@
 
       drop m
       drop m
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret callclo f x  ; Δ{x} · moves{x}
       ret d  ; Δ{}
     Just x ->
     Nothing ->
-    else
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -34,7 +26,7 @@
   else
   let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
   let _dd0 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = closure lam$0  ; Δ{} · makes Closure
   let _t0 = con Just 42  ; Δ{} · makes Maybe$Int
   let _t1 = call fromMaybe$Int 0 _t0  ; Δ{_t0} · moves{_t0}
@@ -44,7 +36,7 @@
   ret _d1000000  ; Δ{}
   ret case m of
   ret if _dd0 then
-  ret if _dd2 then
+  ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret x  ; Δ{}
 axion_drop_Array _p  =

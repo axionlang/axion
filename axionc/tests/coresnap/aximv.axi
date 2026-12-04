@@ -608,14 +608,6 @@
       else
       else
       let _d1000001 = rtcall axion_strcat base ""  ; Δ{base} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = == i 0  ; Δ{}
       let _t0 = call baseName y  ; Δ{} · makes String
       let _t0 = call kmKey y  ; Δ{} · makes String
@@ -727,8 +719,6 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret == _t6 115  ; Δ{}
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
@@ -736,8 +726,6 @@
       ret c  ; Δ{}
       ret call animPlay win ren n idx anim nf fp dp fi  ; Δ{}
       ret call animReopen win ren anim n _t5  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call findChar c s _t3 n  ; Δ{}
       ret call frame win ren n idx tex tw th z px py rot ""  ; Δ{}
       ret call lastIndex c s _t4 i  ; Δ{}
@@ -859,13 +847,15 @@
     else
     else
     else
-    else
-    else
     let _d1000000 = call findByBase _t2 _t3 0  ; Δ{_t2 _t3}
     let _d1000000 = rtcall axion_strcat _t6 _t9  ; Δ{_t9} · makes String
     let _d1000001 = rtcall axion_strcat _t5 "%"  ; Δ{_t0 _t2 _t3 _t5} · makes String
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = + i 1  ; Δ{}
     let _t1 = + k 1  ; Δ{}
@@ -937,9 +927,6 @@
     let _t8 = if _t7 then
     let _t8 = rtcall axion_str_cmp _t7 q  ; Δ{_t7}
     let _t9 = rtcall axion_strcat _t8 glyph  ; Δ{} · makes String
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     let glyph = if _t4 then
     let hdr = rtcall axion_buf_new 32  ; Δ{} · makes Buffer
     let tex = ffi SDL_CreateTextureFromSurface ren surf  ; Δ{}
@@ -983,6 +970,8 @@
     ret call animQuit win ren anim  ; Δ{}
     ret call animStart win ren n idx _t3 tries  ; Δ{}
     ret call argCount _t3  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret call consLine s i n _t1  ; Δ{} · makes List$String
     ret call dup dflt  ; Δ{} · makes String
     ret call dup line  ; Δ{} · makes String
@@ -1006,8 +995,6 @@
     ret fitPct  ; Δ{}
     ret i  ; Δ{}
     ret i  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
     ret if _t1 then
     ret if _t1 then
     ret if _t1 then
@@ -1061,8 +1048,6 @@
   ; Δ{ohb owb}
   ; Δ{ohb owb}
   ; Δ{v}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -1366,8 +1351,8 @@
   let _d1000000 = rtcall axion_system _t11  ; Δ{_t11}
   let _d1000000 = rtcall axion_system _t15  ; Δ{_t15}
   let _dd0 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _t0 = * pct 100  ; Δ{}
   let _t0 = * tw pct  ; Δ{}
   let _t0 = + i 1  ; Δ{}
@@ -1662,8 +1647,8 @@
   ret case xs of
   ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
   ret if _dd0 then
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

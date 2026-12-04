@@ -53,24 +53,6 @@
       drop _t10 : String
       drop _t8 : BoxI
       let $borrowcopy0 = rtcall axion_bignum_copy _t0  ; Δ{_t1} · makes Integer
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = call axion_drop_R _dd0  ; Δ{}
-      let _dd2 = rtcall axion_bignum_free _dd0  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call getV y  ; Δ{}
       let _t0 = call show$Integer y  ; Δ{} · makes String
       let _t1 = call map$$getV ys  ; Δ{} · makes List$Integer
@@ -80,15 +62,7 @@
       let _t7 = rtcall axion_bignum_from_i64 42  ; Δ{} · makes Integer
       let _t8 = con BoxI _t7  ; Δ{_t7} · moves{_t7} · makes BoxI
       let _t9 = call unbox _t8  ; Δ{_t8}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret a  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Integer _dd1  ; Δ{}
-      ret call axion_drop_List$R _dd1  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret case _t11 of
       ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$Integer
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
@@ -104,32 +78,30 @@
     Pair a b ->
     R v k ->
     _ ->
-    else
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = call axion_drop_R _dd0  ; Δ{}
+    let _dd2 = rtcall axion_bignum_free _dd0  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
-    ret if _dd3 then
-    ret if _dd3 then
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Integer _dd1  ; Δ{}
+    ret call axion_drop_List$R _dd1  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
   ; Δ{p}
   ; Δ{p}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -157,16 +129,16 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = loadraw _p+8  ; Δ{}
   let _dd1 = rtcall axion_bignum_free _dd0  ; Δ{}
   let _dd1 = rtcall axion_bignum_free _dd0  ; Δ{}
   let _dd1 = rtcall axion_bignum_free _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = rtcall axion_bignum_free _dd1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = rtcall axion_bignum_free _dd0  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -195,10 +167,10 @@
   ret case r of
   ret case xs of
   ret case xs of
-  ret if _dd2 then
-  ret if _dd4 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
+  ret if _dd3 then
+  ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_bignum_add _t0 _t1  ; Δ{} · makes Integer
   ret rtcall axion_bignum_to_string x  ; Δ{} · makes String

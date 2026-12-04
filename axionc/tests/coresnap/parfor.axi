@@ -76,9 +76,6 @@
       drop _t12
       drop _t14 : Array
       drop _t16 : String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t1 = + j 1  ; Δ{}
       let _t11 = newArray 20000 0  ; Δ{} · makes Array
       let _t12 = closure lam$5  ; Δ{_t11} · makes Closure
@@ -99,10 +96,8 @@
       let _t7 = + steps 1  ; Δ{}
       let _t7 = +. acc _t6  ; Δ{}
       ret + acc 1  ; Δ{}
-      ret 0  ; Δ{}
       ret acc  ; Δ{}
       ret acc  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret call collatz _t3 _t4  ; Δ{}
       ret call collatz _t6 _t7  ; Δ{}
       ret call dotRow m v n r _t1 _t7  ; Δ{}
@@ -111,8 +106,8 @@
     else
     else
     else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t0 = call >=$Int j n  ; Δ{}
     let _t1 = + j 1  ; Δ{}
     let _t1 = mod n 2  ; Δ{}
@@ -132,7 +127,6 @@
     let _t5 = rtcall axion_array_get_nobc v j  ; Δ{}
     let _t6 = *. _t4 _t5  ; Δ{}
     let _t7 = +. acc _t6  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret == x y  ; Δ{}
@@ -140,16 +134,15 @@
     ret acc  ; Δ{}
     ret acc  ; Δ{}
     ret acc  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
     ret call countTrue a _t2 _t4  ; Δ{}
     ret call dotRow$bce m v n r _t1 _t7  ; Δ{}
     ret call dotRow$bce m v n r j acc  ; Δ{}
     ret call sumA a _t2 _t4  ; Δ{}
     ret call sumF a _t2 _t4  ; Δ{}
-    ret if _dd1 then
     ret if _t0 then
     ret if _t2 then
     ret steps  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -221,7 +214,7 @@
   let $bce8 = > $bce7 0  ; Δ{}
   let $bce9 = band $bce6 $bce8  ; Δ{}
   let _d1000000 = call sumA _t4 0 0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = * n n  ; Δ{}
   let _t0 = * x 2  ; Δ{}
   let _t0 = + i 1  ; Δ{}
@@ -283,7 +276,7 @@
   ret call triangle r  ; Δ{}
   ret case _t10 of
   ret if $bce35 then
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

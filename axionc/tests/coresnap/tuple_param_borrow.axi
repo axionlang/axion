@@ -107,19 +107,6 @@
       else
       else
       else
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = call axion_drop_tuple2$String$Int _dd0  ; Δ{}
-      let _dd2 = call axion_drop_tuple2$String$J _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call big y  ; Δ{y ys}
       let _t0 = call big y  ; Δ{y ys}
       let _t0 = call big y  ; Δ{}
@@ -137,9 +124,6 @@
       ret + _t0 b  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret == _t0 0  ; Δ{}
       ret == _t0 0  ; Δ{}
       ret > b 1  ; Δ{}
@@ -149,9 +133,6 @@
       ret a  ; Δ{}
       ret b  ; Δ{}
       ret b  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$tuple2$String$Int _dd1  ; Δ{}
-      ret call axion_drop_List$tuple2$String$J _dd1  ; Δ{}
       ret call foldl$$hoflam15 _t0 ys  ; Δ{ys} · moves{ys}
       ret case p of
       ret case v of
@@ -204,22 +185,23 @@
     Nil ->
     Nil ->
     drop _t21 : List$tuple2$String$Int
-    else
-    else
-    else
     let _d1000000 = call length _t21  ; Δ{_t21}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd2 = call axion_drop_tuple2$String$Int _dd0  ; Δ{}
+    let _dd2 = call axion_drop_tuple2$String$J _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t20 = call pairs 70  ; Δ{} · makes List$tuple2$String$Int
     let _t21 = call takeWhile$$big _t20  ; Δ{_t20} · moves{_t20} · makes List$tuple2$String$Int
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -227,9 +209,9 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret _d1000000  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
-    ret if _dd3 then
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$tuple2$String$Int _dd1  ; Δ{}
+    ret call axion_drop_List$tuple2$String$J _dd1  ; Δ{}
   ; Δ{m}
   ; Δ{t}
   ; Δ{y ys}
@@ -239,9 +221,6 @@
   ; Δ{y ys}
   ; Δ{y ys}
   ; Δ{y ys}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -291,18 +270,18 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_J _dd0  ; Δ{}
   let _dd1 = call axion_drop_tuple2$String$Int _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd2 = == _tag 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
   let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -415,10 +394,10 @@
   ret case xs of
   ret case xs of
   ret con Cons _t1 _t10  ; Δ{_t1 _t10} · moves{_t1 _t10} · makes List$tuple2$String$Int
+  ret if _dd1 then
   ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd3 then
+  ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
 any$$big xs  =

@@ -32,9 +32,6 @@
         ret if _t9 then
       else
       else
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t3 = call truth  ; Δ{}
       let _t5 = 0  ; Δ{}
       let _t6 = if _t5 then
@@ -43,22 +40,19 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _t3  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret if _t7 then
     else
     else
     else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = div 100 x  ; Δ{}
     let _t1 = div 100 x  ; Δ{}
     let _t2 = 1  ; Δ{}
     let _t2 = call orDiv 0  ; Δ{}
     let _t3 = if _t2 then
     let _t4 = call not _t3  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret "bad"  ; Δ{}
     ret "ok"  ; Δ{}
     ret 0  ; Δ{}
@@ -72,7 +66,7 @@
     ret 1  ; Δ{}
     ret > _t1 5  ; Δ{}
     ret > _t1 5  ; Δ{}
-    ret if _dd1 then
+    ret call axion_drop_List _dd0  ; Δ{}
     ret if _t2 then
     ret if _t4 then
   ; Δ{}
@@ -93,7 +87,6 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  ; Δ{}
   else
   else
   else
@@ -102,7 +95,7 @@
   else
   else
   else
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = 1  ; Δ{}
   let _t0 = == x 0  ; Δ{}
   let _t0 = > x 0  ; Δ{}
@@ -111,7 +104,7 @@
   let _t1 = if _t0 then
   let _t4 = if _t1 then
   let _t5 = if _t4 then
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t0 then
   ret if _t0 then
   ret if _t1 then

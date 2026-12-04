@@ -52,22 +52,15 @@
           ret case _t9 of
         _ ->
       drop _t3 : String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t2 = call red p  ; Δ{}
       let _t3 = showInt _t2  ; Δ{} · makes String
       let _t4 = putStrLn _t3  ; Δ{_t3}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t4 of
     _ ->
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -79,7 +72,7 @@
   ; Δ{}
   drop _t0 : String
   else
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = shiftL r 16  ; Δ{}
   let _t0 = shiftR p 16  ; Δ{}
   let _t0 = showInt p  ; Δ{} · makes String
@@ -90,7 +83,7 @@
   ret .&. _t0 255  ; Δ{}
   ret .|. _t2 b  ; Δ{}
   ret case _t1 of
-  ret if _dd2 then
+  ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =

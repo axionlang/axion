@@ -8,33 +8,19 @@
         ret + 1 _t1  ; Δ{}
         ret call count$Int x ys  ; Δ{}
       else
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call eq$Int x y  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
       ret if _t0 then
     Cons y ys ->
     Nil ->
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd1 then
-  ; Δ{}
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -43,8 +29,8 @@
   else
   else
   let _d1000000 = call count$Int 2 _t5  ; Δ{_t5}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t1 = con Cons 2 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   let _t2 = con Cons 3 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
@@ -54,8 +40,8 @@
   ret == x y  ; Δ{}
   ret _d1000000  ; Δ{}
   ret case xs of
-  ret if _dd2 then
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =

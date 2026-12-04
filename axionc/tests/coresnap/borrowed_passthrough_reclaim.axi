@@ -16,14 +16,6 @@
       drop _t2 : String
       let _d1000000 = rtcall axion_str_len _t0  ; Δ{_t0}
       let _d1000000 = rtcall axion_str_len _t2  ; Δ{_t2 v0 x}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call idG$String x  ; Δ{} · makes String
       let _t0 = call length ys  ; Δ{}
       let _t0 = call relJoin rel x  ; Δ{} · makes String
@@ -36,12 +28,8 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{v0 x}
       ret _d1000000  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
     Cons x _ ->
     Cons x _ ->
     Cons x rest ->
@@ -52,27 +40,25 @@
     Nil ->
     drop _t2 : String
     drop d : String
-    else
-    else
     let $aliascopy0 = rtcall axion_strcat name ""  ; Δ{} · makes String
     let $aliascopy1 = rtcall axion_strcat s ""  ; Δ{} · makes String
     let _d1000000 = rtcall axion_strcat _t2 name  ; Δ{_t2} · makes String
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t2 = rtcall axion_strcat rel "/"  ; Δ{} · makes String
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
     ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret d  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
   ; Δ{v0}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -90,8 +76,8 @@
   else
   let $aliascopy2 = rtcall axion_strcat x ""  ; Δ{} · makes String
   let _d1000000 = rtcall axion_str_len _t0  ; Δ{_t0}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _t0 = call relJoin "" s  ; Δ{} · makes String
   let _t0 = rtcall axion_str_len rel  ; Δ{}
   let _t0 = rtcall axion_str_len s  ; Δ{}
@@ -125,8 +111,8 @@
   ret case xs of
   ret case xs of
   ret case xs of
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret if _t1 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}

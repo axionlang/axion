@@ -3,29 +3,22 @@
 
 
 
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       ret - 0 1  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
     TMinus ->
     TPlus ->
     TZero ->
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   drop _t8 : String
   else
   let _d1000000 = putStrLn _t8  ; Δ{_t8}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = con TMinus  ; Δ{}
   let _t1 = call tritVal _t0  ; Δ{}
   let _t2 = con TZero  ; Δ{}
@@ -37,7 +30,7 @@
   let _t8 = call show$Int _t7  ; Δ{} · makes String
   ret _d1000000  ; Δ{}
   ret case t of
-  ret if _dd2 then
+  ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
 axion_drop_Array _p  =

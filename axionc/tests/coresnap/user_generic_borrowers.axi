@@ -305,29 +305,6 @@
       else
       let _d1000000 = rtcall axion_strcat a _t0  ; Δ{_t0} · makes String
       let _d1000000 = rtcall axion_strcat s _t0  ; Δ{_t0} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = call axion_drop_R _dd0  ; Δ{}
-      let _dd2 = call axion_drop_tuple2$String$String _dd0  ; Δ{}
-      let _dd2 = rtcall axion_bignum_free _dd0  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call hoflam10 y  ; Δ{} · makes String
       let _t0 = call length ys  ; Δ{}
       let _t0 = call longS y  ; Δ{}
@@ -355,22 +332,12 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret > n 1  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Integer _dd1  ; Δ{}
-      ret call axion_drop_List$R _dd1  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
-      ret call axion_drop_List$tuple2$String$String _dd1  ; Δ{}
       ret case _p0 of
       ret case _p0 of
       ret case _p0 of
@@ -437,32 +404,40 @@
     else
     else
     else
-    else
-    else
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = call axion_drop_R _dd0  ; Δ{}
+    let _dd2 = call axion_drop_tuple2$String$String _dd0  ; Δ{}
+    let _dd2 = rtcall axion_bignum_free _dd0  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t3 = case _p1 of
     let _t3 = case _p1 of
     let _t4 = case _p1 of
     let _t8 = case _p0 of
     let _t8 = case _p0 of
     let _t8 = case _p0 of
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Integer _dd1  ; Δ{}
+    ret call axion_drop_List$R _dd1  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
+    ret call axion_drop_List$tuple2$String$String _dd1  ; Δ{}
     ret case _p0 of
     ret case _p0 of
     ret case _p0 of
@@ -477,11 +452,6 @@
     ret con Nil  ; Δ{}
     ret con Nil  ; Δ{}
     ret con Nil  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
-    ret if _dd3 then
-    ret if _dd3 then
-    ret if _dd3 then
     ret if _t3 then
     ret if _t3 then
     ret if _t4 then
@@ -497,11 +467,6 @@
   ; Δ{ws}
   ; Δ{ws}
   ; Δ{ws}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -604,15 +569,15 @@
   else
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = == n 0  ; Δ{}
@@ -648,11 +613,11 @@
   ret case xs of
   ret case xs of
   ret case xs of
-  ret if _dd2 then
-  ret if _dd4 then
-  ret if _dd4 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
+  ret if _dd3 then
+  ret if _dd3 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

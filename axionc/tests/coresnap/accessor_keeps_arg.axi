@@ -97,23 +97,6 @@
       drop _t13 : String
       let $fieldcopy0 = call axion_copy_Box b  ; Δ{} · makes Box
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dd2 = rtcall axion_free _dd0  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = call val b  ; Δ{}
       let _t1 = call total rest  ; Δ{}
@@ -129,15 +112,7 @@
       ret + _t0 _t1  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret a  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Box _dd1  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret case $nf1 of
       ret case $nf1 of
       ret case _t14 of
@@ -158,36 +133,33 @@
     Nil ->
     _ ->
     _ ->
-    else
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dd2 = rtcall axion_free _dd0  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd2 then
-    ret if _dd3 then
-    ret if _dd3 then
+    ret 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Box _dd1  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
   ; Δ{p}
   ; Δ{q}
   ; Δ{ss}
   ; Δ{ss}
   ; Δ{xs}
   ; Δ{xs}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -214,12 +186,12 @@
   else
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_Maybe$String _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd2 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = con Box 5  ; Δ{} · makes Box
@@ -244,10 +216,10 @@
   ret case xs of
   ret case xs of
   ret case xs of
+  ret if _dd1 then
   ret if _dd2 then
   ret if _dd3 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
 axion_drop_Array _p  =

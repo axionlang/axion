@@ -18,22 +18,10 @@
       drop y : Integer
       else
       let _d1000000 = rtcall axion_bignum_add y _t0  ; Δ{_t0 y} · makes Integer
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_bignum_free _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call big  ; Δ{y ys} · makes Integer
       let _t0 = call sumL ys  ; Δ{y ys} · moves{ys} · makes Integer
       let _t1 = rtcall axion_bignum_gt y _t0  ; Δ{_t0 y ys}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Integer _dd1  ; Δ{}
       ret con Nil  ; Δ{} · makes List$Integer
       ret if _t1 then
       ret rtcall axion_bignum_from_i64 0  ; Δ{} · makes Integer
@@ -41,19 +29,17 @@
     Cons y ys ->
     Nil ->
     Nil ->
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = rtcall axion_bignum_free _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Integer _dd1  ; Δ{}
   ; Δ{y ys}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -67,8 +53,8 @@
   else
   else
   let _d1000000 = putStrLn _t13  ; Δ{_t13}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _t0 = rtcall axion_bignum_from_i64 2000000000000  ; Δ{} · makes Integer
   let _t1 = rtcall axion_bignum_from_i64 2  ; Δ{_t0} · makes Integer
   let _t10 = con Cons _t2 _t9  ; Δ{_t2 _t9} · moves{_t2 _t9} · makes List$Integer
@@ -86,8 +72,8 @@
   ret _d1000000  ; Δ{}
   ret case xs of
   ret case xs of
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_bignum_from_i64 1000000000000  ; Δ{} · makes Integer
 axion_drop_Array _p  =

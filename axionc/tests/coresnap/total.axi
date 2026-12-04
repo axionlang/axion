@@ -109,15 +109,6 @@
       drop xs : List$Int
       drop ys : List$Int
       else
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = - m 1  ; Δ{}
       let _t0 = call hoflam11 z y  ; Δ{}
       let _t0 = call hoflam13 y  ; Δ{}
@@ -148,16 +139,10 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret == _t3 32  ; Δ{}
       ret acc  ; Δ{}
       ret call ack _t0 _t2  ; Δ{}
       ret call ack _t3 1  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
-      ret call axion_drop_Lst _dd0  ; Δ{}
       ret call foldl$$hoflam11 _t0 ys  ; Δ{}
       ret case _t26 of
       ret case r of
@@ -190,12 +175,12 @@
     else
     else
     else
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = + acc i  ; Δ{}
     let _t1 = + i 1  ; Δ{}
@@ -217,10 +202,6 @@
     let _t5 = + acc _t4  ; Δ{}
     let _t5 = + i 1  ; Δ{}
     let _t5 = if _t4 then
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret * n _t2  ; Δ{}
     ret + acc i  ; Δ{}
     ret + n 1  ; Δ{}
@@ -245,6 +226,9 @@
     ret == x y  ; Δ{}
     ret acc  ; Δ{}
     ret acc  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
+    ret call axion_drop_Lst _dd0  ; Δ{}
     ret call countA$go s _t2 _t5  ; Δ{}
     ret call countUp _t1 n  ; Δ{}
     ret call isEven _t1  ; Δ{}
@@ -255,17 +239,11 @@
     ret div a b  ; Δ{}
     ret i  ; Δ{}
     ret i  ; Δ{}
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd1 then
     ret if _t2 then
     ret if _t4 then
     ret rtcall axion_array_get_nobc a i  ; Δ{}
   ; Δ{_t1}
   ; Δ{y ys}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -332,9 +310,9 @@
   let $aliascopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
   let _d1000000 = call foldl$$hoflam11 0 _t2  ; Δ{_t2}
   let _dd0 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = < i n  ; Δ{}
   let _t0 = < x y  ; Δ{}
   let _t0 = == b 0  ; Δ{}
@@ -390,9 +368,9 @@
   ret case xs of
   ret case xs of
   ret if _dd0 then
-  ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

@@ -48,9 +48,6 @@
       drop _t4 : String
       let _d1000000 = rtcall axion_strcat "Just " _t0  ; Δ{_t0} · makes String
       let _d1000000 = rtcall axion_strcat "Right " _t0  ; Δ{_t0} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = showInt v  ; Δ{} · makes String
       let _t0 = showInt v  ; Δ{} · makes String
       let _t1 = call checkPos b  ; Δ{x} · makes Either$String$Int
@@ -59,10 +56,8 @@
       let _t4 = call showMb _t3  ; Δ{_t3} · makes String
       let _t5 = putStrLn _t4  ; Δ{_t4}
       ret "Nothing"  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t1 of
       ret case _t1 of
       ret case _t5 of
@@ -78,20 +73,18 @@
     Right v ->
     Right x ->
     _ ->
-    else
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = div a b  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -99,16 +92,15 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
     ret con Just _t1  ; Δ{} · makes Maybe$Int
     ret con Left "not positive"  ; Δ{} · makes Either$String$Int
     ret con Nothing  ; Δ{} · makes Maybe$Int
     ret con Right n  ; Δ{} · makes Either$String$Int
-    ret if _dd1 then
   ; Δ{_t0}
   ; Δ{_t0}
   ; Δ{_t1 x}
   ; Δ{_t1 x}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -129,9 +121,9 @@
   else
   else
   let _dd0 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _t0 = == b 0  ; Δ{}
   let _t0 = > n 0  ; Δ{}
   let _t0 = call calc 100 5 2  ; Δ{} · makes Maybe$Int
@@ -147,7 +139,7 @@
   ret case e of
   ret case m of
   ret if _dd0 then
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _dd2 then
   ret if _dd2 then
   ret if _t0 then

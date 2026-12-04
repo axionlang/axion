@@ -33,32 +33,25 @@
           ret case _t7 of
         _ ->
       drop _t2 : String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t2 = call pickStr 0 "zz"  ; Δ{} · makes String
       let _t3 = putStrLn _t2  ; Δ{_t2}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t3 of
     _ ->
     drop _t1 : Integer
     drop _t2 : Integer
-    else
     let _d1000001 = rtcall axion_bignum_add _t1 _t2  ; Δ{_t1 _t2} · makes Integer
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = rtcall axion_bignum_from_i64 10  ; Δ{} · makes Integer
     let _t2 = rtcall axion_bignum_from_i64 20  ; Δ{_t1} · makes Integer
-    let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
-    ret if _dd1 then
+    ret call axion_drop_List _dd0  ; Δ{}
     ret rtcall axion_bignum_copy n  ; Δ{} · makes Integer
     ret rtcall axion_strcat "ab" "cd"  ; Δ{} · makes String
     ret rtcall axion_strcat "x" "y"  ; Δ{} · makes String
     ret rtcall axion_strcat s ""  ; Δ{} · makes String
     ret rtcall axion_strcat s ""  ; Δ{} · makes String
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -78,7 +71,7 @@
   else
   else
   let _d1000000 = rtcall axion_bignum_add x _t3  ; Δ{_t3} · makes Integer
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _rcl2000000 = rtcall axion_strcat x "!"  ; Δ{} · makes String
   let _rcl2000001 = rtcall axion_strcat _t1 "?"  ; Δ{} · makes String
   let _t0 = > c 0  ; Δ{}
@@ -94,7 +87,7 @@
   ret _rcl2000000  ; Δ{_rcl2000000} · moves{_rcl2000000}
   ret _rcl2000001  ; Δ{_rcl2000001} · moves{_rcl2000001}
   ret case _t1 of
-  ret if _dd2 then
+  ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =

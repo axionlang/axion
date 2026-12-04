@@ -114,14 +114,6 @@
       drop _t23 : String
       drop p : P
       drop q : P
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = call axion_drop_Act _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t15 = call run "dbl" p  ; Δ{p q} · makes P
       let _t16 = call showP _t15  ; Δ{_t15 p q} · makes String
       let _t17 = call showP q  ; Δ{_t16 p q} · makes String
@@ -134,10 +126,6 @@
       let _t24 = putStrLn _t23  ; Δ{_t23}
       let p = record P { v = 1 w = 3 s = "x"}  ; Δ{} · makes P
       let q = call run "inc" p  ; Δ{p} · makes P
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Act _dd1  ; Δ{}
       ret case _t24 of
       ret case a of
       ret p  ; Δ{}
@@ -149,15 +137,17 @@
     drop p1 : P skip{0 1}
     drop p1 : P skip{0 1}
     drop v : String
-    else
-    else
     let $updfield1 = field s p  ; Δ{}
     let $updfield1 = field s p0  ; Δ{}
     let $updfield1c0 = rtcall axion_strcat $updfield1 ""  ; Δ{} · makes String
     let $updfield1c0 = rtcall axion_strcat $updfield1 ""  ; Δ{} · makes String
     let _d1000000 = field v _t1  ; Δ{_t1 p1}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = call axion_drop_Act _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _rcl2000000 = update p { v = 7 s = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
     let _t1 = call run "inc" p1  ; Δ{p1} · makes P
     let _t2 = field v p  ; Δ{}
@@ -165,8 +155,6 @@
     let _t3 = field s p1  ; Δ{p1}
     let _t3 = rtcall axion_str_len dflt  ; Δ{v}
     let _t4 = rtcall axion_str_len _t3  ; Δ{p1}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret ""  ; Δ{}
     ret + _t2 _t4  ; Δ{p1}
     ret 0  ; Δ{}
@@ -176,8 +164,8 @@
     ret _d1000000  ; Δ{p1}
     ret _rcl2000000  ; Δ{_rcl2000000} · moves{_rcl2000000}
     ret call axion_copy_P p0  ; Δ{} · makes P
-    ret if _dd1 then
-    ret if _dd3 then
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Act _dd1  ; Δ{}
     ret p  ; Δ{}
     ret rtcall axion_substr 0 1 km  ; Δ{} · makes String
     ret rtcall axion_substr 0 _t3 dflt  ; Δ{} · makes String
@@ -185,8 +173,6 @@
     ret v  ; Δ{v} · moves{v}
   ; Δ{p1}
   ; Δ{v}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -250,13 +236,13 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+16  ; Δ{}
   let _dd0 = loadraw _p+16  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = loadraw _p+8  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = rtcall axion_closure_drop _dd1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -340,8 +326,8 @@
   ret case xs of
   ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$Act
   ret con Cons _t1 _t5  ; Δ{_t1 _t5} · moves{_t1 _t5} · makes List$Act
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t2 then
   ret if _t2 then

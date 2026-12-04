@@ -57,17 +57,6 @@
       drop _t4 : String
       let $fieldcopy0 = rtcall axion_strcat w ""  ; Δ{} · makes String
       let _d1000000 = rtcall axion_strcat s _t1  ; Δ{_t1} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call total ys  ; Δ{}
       let _t0 = showInt n  ; Δ{} · makes String
       let _t1 = rtcall axion_strcat "=" _t0  ; Δ{_t0} · makes String
@@ -77,13 +66,7 @@
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret case _t5 of
     Cons w _ ->
     Cons y ys ->
@@ -91,30 +74,26 @@
     Nil ->
     P s n ->
     _ ->
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = - n 1  ; Δ{}
     let _t1 = - n 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 1  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret call isEven _t1  ; Δ{}
     ret call isOdd _t1  ; Δ{}
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd3 then
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -144,10 +123,10 @@
   let _d1000000 = call axion_arrop_set$String _t0 1 x  ; Δ{_t0 x} · moves{_t0} · makes Array$String
   let _d1000000 = rtcall axion_strcat "hello, " _t1  ; Δ{_t1} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _i = - _n 1  ; Δ{}
   let _n = rtcall axion_array_len _p  ; Δ{}
@@ -175,9 +154,9 @@
   ret case ws of
   ret case xs of
   ret con Cons x _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
-  ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}

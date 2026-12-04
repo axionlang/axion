@@ -707,7 +707,9 @@ pub fn boxed_data_names(module: &ast::Module) -> HashSet<String> {
 /// Layout of records/`data` values. A **single**-constructor type has no
 /// tag: `[field0][field1]…` (field i at i×8). A **sum** type (multi-constructor)
 /// carries a **tag** (the constructor index) at offset 0: `[tag][field0]…` (field
-/// i em (1+i)×8). Partilhado pelos backends; um `i64` por slot.
+/// i at (1+i)×8), except the only field-carrying constructor of a mixed type
+/// (`Cons`, `Just`): its nullary siblings are immediates, so a pointer can only be
+/// it and its block is tagless. Shared by the backends; one `i64` per slot.
 #[derive(Default)]
 pub struct RecordInfo {
     con_fields: HashMap<String, Vec<String>>, // named fields
@@ -729,6 +731,11 @@ pub struct RecordInfo {
     /// mixed sum types (some nullary, some with fields): nullary constructors are
     /// tagged immediates `(idx<<1)|1`, others are heap pointers (low bit 0).
     mixed_types: HashSet<String>,
+    /// the one field-carrying constructor of a mixed type that has only one (`Cons`, `Just`,
+    /// a tree's `Node` beside a nullary `Leaf`): any pointer of its type is that constructor,
+    /// so its block carries NO tag word (`[field0][field1]…`, like a single-constructor type);
+    /// its index is still its tag for dispatch (`case_eff_tag` yields it for a pointer).
+    untagged_boxed: HashSet<String>,
     /// constructor → field indices whose declared type is a bare type variable
     /// (`a` in `Cons a (List a)`). Under a heap instantiation these fields hold
     /// heap payloads a generic destructor cannot see, so when such a field is
@@ -762,6 +769,10 @@ impl RecordInfo {
             } else if d.cons.iter().any(|c| c.fields.is_empty()) {
                 // has both nullary and field-carrying constructors → mixed.
                 r.mixed_types.insert(d.name.clone());
+                let mut boxed = d.cons.iter().filter(|c| !c.fields.is_empty());
+                if let (Some(c), None) = (boxed.next(), boxed.next()) {
+                    r.untagged_boxed.insert(c.name.clone());
+                }
             }
         }
         for d in &module.datas {
@@ -1166,15 +1177,42 @@ impl RecordInfo {
         self.con_arity.get(con).copied()
     }
 
+    /// `true` if a block of this constructor stores its tag at offset 0: a constructor of a
+    /// sum type, except the only field-carrying one of a mixed type (`untagged_boxed`).
+    /// (`tag` still gives that constructor's index, which `case` compares against.)
+    pub fn has_tag_slot(&self, con: &str) -> bool {
+        self.tag(con).is_some() && !self.untagged_boxed.contains(con)
+    }
+
+    /// For a mixed type with a single field-carrying constructor, that constructor's index:
+    /// the tag every pointer value of the type stands for. `None` for any other type.
+    pub fn pointer_tag(&self, con: &str) -> Option<i32> {
+        let ty = self.con_type.get(con)?;
+        self.type_cons
+            .get(ty)?
+            .iter()
+            .find(|c| self.untagged_boxed.contains(*c))
+            .and_then(|c| self.con_tag.get(c).copied())
+    }
+
+    /// `pointer_tag` by type name.
+    pub fn type_pointer_tag(&self, ty: &str) -> Option<i64> {
+        self.type_cons
+            .get(ty)?
+            .first()
+            .and_then(|c| self.pointer_tag(c))
+            .map(i64::from)
+    }
+
     /// Number of slots to allocate for a constructor (fields + optional tag).
     pub fn con_slots(&self, con: &str) -> Option<usize> {
         self.con_arity(con)
-            .map(|n| n + usize::from(self.tag(con).is_some()))
+            .map(|n| n + usize::from(self.has_tag_slot(con)))
     }
 
     /// Offset of the i-th (positional) field of a constructor (adjusted for the tag).
     pub fn field_offset(&self, con: &str, i: usize) -> i32 {
-        let base = usize::from(self.tag(con).is_some());
+        let base = usize::from(self.has_tag_slot(con));
         (base + i) as i32 * 8
     }
 
@@ -8680,7 +8718,14 @@ fn gen_destructors(
             cons.push((tag, slots));
         }
         let single = cons.len() <= 1;
-        let body = destructor_body(&cons, single, recinfo.is_mixed_type(&ty), &p, &mut ctr);
+        let body = destructor_body(
+            &cons,
+            single,
+            recinfo.is_mixed_type(&ty),
+            recinfo.type_pointer_tag(&ty),
+            &p,
+            &mut ctr,
+        );
         out.push(CoreFn {
             name: format!("axion_drop_{ty}"),
             params: vec![p],
@@ -8708,10 +8753,19 @@ fn destructor_body(
     cons: &[(i64, Vec<(i32, DropWay)>)],
     single: bool,
     mixed: bool,
+    pointer_tag: Option<i64>,
     p: &str,
     ctr: &mut u32,
 ) -> Term {
-    let body = if single {
+    // a mixed type whose only field-carrying constructor stores no tag: past the immediate
+    // test, the block is that constructor (`RecordInfo::pointer_tag`)
+    let untagged = pointer_tag.map(|k| cons.iter().find(|(t, _)| *t == k));
+    let body = if let Some(boxed) = untagged {
+        match boxed {
+            Some((_, slots)) => drop_cell(slots, p, ctr),
+            None => free_then_ret(p),
+        }
+    } else if single {
         match cons.first() {
             Some((_, slots)) => drop_cell(slots, p, ctr),
             None => free_then_ret(p),
@@ -8898,7 +8952,7 @@ fn gen_copiers(
                 .collect();
             let p = "_p".to_string();
             let mut ctr = 0u32;
-            let body = copier_body(&[(0i64, slots)], true, false, &p, &mut ctr);
+            let body = copier_body(&[(0i64, slots)], true, false, None, &p, &mut ctr);
             out.push(CoreFn {
                 name: format!("axion_copy_{key}"),
                 params: vec![p],
@@ -8960,6 +9014,7 @@ fn gen_copiers(
             &cons,
             d.cons.len() <= 1,
             recinfo.is_mixed_type(head),
+            recinfo.type_pointer_tag(head),
             &p,
             &mut ctr,
         );
@@ -8985,12 +9040,21 @@ fn copier_body(
     cons: &[(i64, Vec<(i32, DropWay)>)],
     single: bool,
     mixed: bool,
+    pointer_tag: Option<i64>,
     p: &str,
     ctr: &mut u32,
 ) -> Term {
     let q = "_q".to_string();
     let ret_q = Term::Ret(Rhs::Op(Op::Atom(Atom::Var(q.clone()))), NO_SPAN);
-    let fixups = if single {
+    // untagged boxed constructor of a mixed type: a pointer is that constructor (see
+    // `destructor_body`), its block has no tag word to read
+    let untagged = pointer_tag.map(|k| cons.iter().find(|(t, _)| *t == k));
+    let fixups = if let Some(boxed) = untagged {
+        match boxed {
+            Some((_, slots)) => emit_field_copies(slots, p, &q, ctr, ret_q),
+            None => ret_q,
+        }
+    } else if single {
         match cons.first() {
             Some((_, slots)) => emit_field_copies(slots, p, &q, ctr, ret_q),
             None => ret_q,
@@ -9378,6 +9442,7 @@ fn gen_mono_destructors(
             &cons,
             d.cons.len() <= 1,
             recinfo.is_mixed_type(head),
+            recinfo.type_pointer_tag(head),
             &p,
             &mut ctr,
         );
@@ -10539,7 +10604,7 @@ fn gen_closure_dtors(owning: &OwningClosures) -> Vec<CoreFn> {
             is_closure: false,
             owned_params: Vec::new(),
             owned_drop_ty: Vec::new(),
-            body: copier_body(&[(0, slots)], true, false, "_p", &mut ctr),
+            body: copier_body(&[(0, slots)], true, false, None, "_p", &mut ctr),
         });
     }
     out
@@ -11113,7 +11178,14 @@ fn gen_skip_destructors(
         let p = "_p".to_string();
         let mut ctr = 0u32;
         let single = cons.len() <= 1;
-        let body = destructor_body(&cons, single, recinfo.is_mixed_type(ty), &p, &mut ctr);
+        let body = destructor_body(
+            &cons,
+            single,
+            recinfo.is_mixed_type(ty),
+            recinfo.type_pointer_tag(ty),
+            &p,
+            &mut ctr,
+        );
         out.push(CoreFn {
             name,
             params: vec![p],

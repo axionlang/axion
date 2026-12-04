@@ -31,24 +31,17 @@
           ret case _t11 of
         _ ->
       drop _t4 : String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t3 = mod 17 5  ; Δ{}
       let _t4 = showInt _t3  ; Δ{} · makes String
       let _t5 = putStrLn _t4  ; Δ{_t4}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t5 of
       ret n  ; Δ{}
     M n ->
     _ ->
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -56,7 +49,7 @@
   ; Δ{}
   drop _t1 : String
   else
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = call unM a  ; Δ{}
   let _t0 = call unM a  ; Δ{}
   let _t0 = div 17 5  ; Δ{}
@@ -72,7 +65,7 @@
   ret case m of
   ret con M _t2  ; Δ{} · makes M
   ret con M _t2  ; Δ{} · makes M
-  ret if _dd2 then
+  ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =

@@ -11,38 +11,24 @@
 
       drop xs
       drop xs
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret acc  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
       ret call reverseOnto$Int ys _t0  ; Δ{ys} · moves{ys} · makes List$Int
     Cons y ys ->
     Cons y ys ->
     Nil ->
     Nil ->
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd1 then
-  ; Δ{}
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -53,8 +39,8 @@
   drop a : Array$List$Int
   else
   else
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _i = - _n 1  ; Δ{}
   let _n = rtcall axion_array_len _p  ; Δ{}
   let _t0 = + n 1  ; Δ{}
@@ -76,8 +62,8 @@
   ret case xs of
   ret case xs of
   ret con Cons n _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
-  ret if _dd2 then
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret newArray n x  ; Δ{} · makes Array
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =

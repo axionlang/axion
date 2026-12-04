@@ -145,17 +145,6 @@
       drop xs : List$String
       else
       let _d1000000 = rtcall axion_strcat a _t1  ; Δ{_t1} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call catL rest  ; Δ{} · makes String
       let _t0 = call sum ys  ; Δ{}
       let _t0 = callclo f y  ; Δ{y ys} · moves{y}
@@ -177,14 +166,8 @@
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call viaSibling$bump k k$90001  ; Δ{}
       ret call wordEnd s _t3 n  ; Δ{}
       ret case _t15 of
@@ -207,24 +190,22 @@
     _ ->
     else
     else
-    else
-    else
-    else
     let $aliascopy2000 = rtcall axion_strcat s ""  ; Δ{} · makes String
     let $aliascopy2001 = rtcall axion_strcat tag ""  ; Δ{} · makes String
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = == c 9  ; Δ{}
     let _t1 = rtcall axion_str_at i s  ; Δ{}
     let _t2 = + i 1  ; Δ{}
     let _t2 = call isSpace _t1  ; Δ{}
     let _t3 = call wordEnd s i n  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret $aliascopy2000  ; Δ{$aliascopy2000} · moves{$aliascopy2000}
     ret $aliascopy2001  ; Δ{$aliascopy2001} · moves{$aliascopy2001}
     ret 0  ; Δ{}
@@ -233,22 +214,19 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 1  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret call consWord s i n _t3  ; Δ{} · makes List$String
     ret call wordsFrom s _t2 n  ; Δ{} · makes List$String
     ret call wordsStep s i n  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret i  ; Δ{}
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd3 then
     ret if _t1 then
     ret if _t2 then
    --> axionc/tests/fixtures/lambda_local_functions.axi:50:18
    |
    |                  ^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -323,9 +301,9 @@
   let _d1000000 = rtcall axion_strcat tag _t0  ; Δ{_t0} · makes String
   let _d1000000 = rtcall axion_strcat tag$90003 _t0  ; Δ{_t0} · makes String
   let _dd0 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _t0 = - j i  ; Δ{}
   let _t0 = < i n  ; Δ{}
   let _t0 = < i n  ; Δ{}
@@ -413,9 +391,9 @@
   ret case xs of
   ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$String
   ret if _dd0 then
-  ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

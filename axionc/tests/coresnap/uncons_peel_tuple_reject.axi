@@ -21,32 +21,9 @@
       drop t : tuple2$String$Int skip{0}
       drop xs
       drop xs : List$tuple2$String$Int
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dd2 = call axion_drop_tuple2$String$Int _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = tuple y ys  ; Δ{y ys} · moves{y ys} · makes heap
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$tuple2$String$Int _dd1  ; Δ{}
-      ret call axion_drop_tuple2$tuple2$String$Int$List$tuple2$String$Int _dd0  ; Δ{}
       ret case p of
       ret con Just _t0  ; Δ{_t0} · moves{_t0}
       ret con Just a  ; Δ{t} · makes Maybe$String
@@ -59,30 +36,25 @@
     Nil ->
     Nothing ->
     Nothing ->
-    else
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dd2 = call axion_drop_tuple2$String$Int _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd2 then
-    ret if _dd3 then
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
+    ret 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$tuple2$String$Int _dd1  ; Δ{}
+    ret call axion_drop_tuple2$tuple2$String$Int$List$tuple2$String$Int _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -101,14 +73,14 @@
   let _d1000000 = putStr _t7  ; Δ{_t7}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$tuple2$String$Int _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = call axion_drop_tuple2$String$Int _dd2  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = call mkp 5  ; Δ{} · makes tuple2$String$Int
@@ -126,10 +98,10 @@
   ret case m of
   ret case t of
   ret case xs of
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret if _dd2 then
   ret if _dd3 then
-  ret if _dd4 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
   ret tuple "k" n  ; Δ{} · makes heap

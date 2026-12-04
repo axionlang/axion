@@ -9,29 +9,23 @@
       drop d : Integer
       let $fieldcopy0 = rtcall axion_bignum_copy x  ; Δ{} · makes Integer
       let $fieldcopy0 = rtcall axion_bignum_copy y  ; Δ{} · makes Integer
-      let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd1 = rtcall axion_bignum_free _dd0  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret d  ; Δ{}
       ret d  ; Δ{}
     Left x ->
     Left x ->
     Right y ->
     Right y ->
-    else
     else
     let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
     let _dd1 = rtcall axion_bignum_free _dd0  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
     let _dd3 = loadraw _p+8  ; Δ{}
@@ -39,14 +33,13 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
+    ret call axion_drop_List _dd0  ; Δ{}
     ret if _dd2 then
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -63,8 +56,8 @@
   else
   else
   let _d1000000 = putStrLn _t9  ; Δ{_t9}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd5 = == _tag 0  ; Δ{}
   let _t0 = rtcall axion_bignum_from_i64 0  ; Δ{} · makes Integer
   let _t1 = rtcall axion_bignum_from_i64 8  ; Δ{_t0} · makes Integer
@@ -81,7 +74,7 @@
   ret _d1000000  ; Δ{}
   ret case e of
   ret case e of
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _dd2 then
   ret if _dd5 then
   ret rtcall axion_array_free _p  ; Δ{}

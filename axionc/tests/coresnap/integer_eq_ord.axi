@@ -415,28 +415,6 @@
       let $aliascopy0 = rtcall axion_bignum_copy d  ; Δ{} · makes Integer
       let $aliascopy2 = rtcall axion_bignum_copy d  ; Δ{} · makes Integer
       let _d1000000 = rtcall axion_strcat _t3 _t4  ; Δ{_t3 _t4} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = rtcall axion_bignum_free _dd0  ; Δ{}
-      let _dd2 = call axion_drop_Acct _dd0  ; Δ{}
-      let _dd2 = rtcall axion_bignum_free _dd0  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = + n 1  ; Δ{}
       let _t0 = call eq$Integer x y  ; Δ{}
       let _t0 = call le$Acct x y  ; Δ{x xt}
@@ -485,20 +463,10 @@
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
       ret $aliascopy2  ; Δ{$aliascopy2} · moves{$aliascopy2}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret a  ; Δ{}
       ret a  ; Δ{}
       ret c  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Acct _dd1  ; Δ{}
-      ret call axion_drop_List$Integer _dd1  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call sortArrDown$arr$Integer a lo _t4 i  ; Δ{}
       ret call sortArrHeap$arr$Integer a lo hi  ; Δ{} · makes Array$Integer
       ret call sortArrSift$arr$Integer _t17 lo c2 n  ; Δ{_t17} · moves{_t17} · makes Array$Integer
@@ -594,16 +562,23 @@
     else
     else
     else
-    else
-    else
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = rtcall axion_bignum_free _dd0  ; Δ{}
+    let _dd2 = call axion_drop_Acct _dd0  ; Δ{}
+    let _dd2 = rtcall axion_bignum_free _dd0  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = + lo n  ; Δ{}
     let _t1 = - k 1  ; Δ{}
     let _t1 = call axion_arrop_get$Integer a j  ; Δ{} · makes Integer
@@ -646,15 +621,11 @@
     let _t4 = call le$Integer _t2 _t3  ; Δ{_t2 _t3}
     let _t5 = call sortArrSift$arr$Integer _t3 lo 0 _t4  ; Δ{_t3} · moves{_t3} · makes Array$Integer
     let _t6 = - n 1  ; Δ{_t5}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     let c2 = if _t3 then
     ret "false"  ; Δ{}
     ret "true"  ; Δ{}
     ret * 2 d  ; Δ{}
+    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -675,6 +646,10 @@
     ret a  ; Δ{}
     ret a  ; Δ{}
     ret a  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Acct _dd1  ; Δ{}
+    ret call axion_drop_List$Integer _dd1  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret call sortArrDepth _t1 _t2  ; Δ{}
     ret call sortArrHeapOut$arr$Integer _t5 lo _t6  ; Δ{_t5} · moves{_t5} · makes Array$Integer
     ret call sortArrHeapify$arr$Integer _t1 lo n _t2  ; Δ{_t1} · moves{_t1} · makes Array$Integer
@@ -689,11 +664,6 @@
     ret case xs of
     ret case xs of
     ret i  ; Δ{}
-    ret if _dd1 then
-    ret if _dd2 then
-    ret if _dd3 then
-    ret if _dd3 then
-    ret if _dd3 then
     ret if _t14 then
     ret if _t3 then
     ret if _t3 then
@@ -725,11 +695,6 @@
   ; Δ{y yt}
   ; Δ{y yt}
   ; Δ{z zs}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -854,16 +819,16 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$Acct _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$Integer _dd0  ; Δ{}
   let _dd1 = loadraw _p+8  ; Δ{}
   let _dd2 = band _p 1  ; Δ{}
   let _dd2 = rtcall axion_bignum_free _dd1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -983,11 +948,11 @@
   ret case xs of
   ret case ys of
   ret case ys of
+  ret if _dd1 then
   ret if _dd2 then
   ret if _dd3 then
-  ret if _dd4 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd3 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

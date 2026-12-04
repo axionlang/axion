@@ -52,9 +52,6 @@
       drop t : Integer
       let _d1000000 = rtcall axion_bignum_mod _t8 m  ; Δ{_t8} · makes Integer
       let _d1000001 = rtcall axion_bignum_mod _t12 m  ; Δ{_t12} · makes Integer
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _rcl2000000 = rtcall axion_bignum_add t m  ; Δ{} · makes Integer
       let _t10 = rtcall axion_bignum_sub e _t9  ; Δ{_t9} · makes Integer
       let _t11 = call powMod b _t10 m  ; Δ{_t10} · makes Integer
@@ -67,11 +64,9 @@
       let _t8 = rtcall axion_bignum_mul h h  ; Δ{h} · makes Integer
       let _t9 = rtcall axion_bignum_from_i64 1  ; Δ{} · makes Integer
       let h = call powMod b _t7 m  ; Δ{_t7} · makes Integer
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
       ret _rcl2000000  ; Δ{_rcl2000000} · moves{_rcl2000000}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t7 of
       ret t  ; Δ{}
     _ ->
@@ -86,9 +81,9 @@
     drop t : Integer
     else
     else
-    else
     let _d1000000 = call modInverse$loop m newt _t5 newr _t7  ; Δ{_t5 _t7} · moves{_t5} · makes Integer
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t2 = rtcall axion_bignum_from_i64 0  ; Δ{} · makes Integer
     let _t2 = rtcall axion_bignum_from_i64 2  ; Δ{} · makes Integer
     let _t3 = rtcall axion_bignum_lt t _t2  ; Δ{_t2}
@@ -99,15 +94,13 @@
     let _t5 = rtcall axion_bignum_sub t _t4  ; Δ{_t4 q} · makes Integer
     let _t6 = rtcall axion_bignum_mul q newr  ; Δ{_t5 q} · makes Integer
     let _t7 = rtcall axion_bignum_sub r _t6  ; Δ{_t5 _t6} · makes Integer
-    let _tag = loadraw _p+0  ; Δ{}
     let q = rtcall axion_bignum_div r newr  ; Δ{} · makes Integer
     ret 0  ; Δ{}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-    ret if _dd1 then
+    ret call axion_drop_List _dd0  ; Δ{}
     ret if _t3 then
     ret if _t5 then
     ret rtcall axion_bignum_from_i64 1  ; Δ{} · makes Integer
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -138,7 +131,7 @@
   let _d1000000 = call modInverse _t0 _t1  ; Δ{_t0 _t1} · makes Integer
   let _d1000000 = rtcall axion_bignum_mul _t0 _t1  ; Δ{_t0 _t1} · makes Integer
   let _d1000000 = rtcall axion_bignum_mul _t2 _t5  ; Δ{_t2 _t5} · makes Integer
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = call e  ; Δ{} · makes Integer
   let _t0 = call p  ; Δ{} · makes Integer
   let _t0 = call p  ; Δ{} · makes Integer
@@ -165,7 +158,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call modInverse$loop m _t0 _t1 m a  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes Integer
   ret case _t4 of
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t1 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}

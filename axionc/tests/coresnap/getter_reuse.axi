@@ -29,13 +29,6 @@
       drop _t13 : String
       drop _t8 : Box
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t10 = 0  ; Δ{_t8 h}
       let _t11 = call boxOr _t10 h  ; Δ{_t8 h} · makes Box
       let _t12 = call unbox _t11  ; Δ{_t11 _t8 h}
@@ -46,11 +39,7 @@
       let _t9 = call unbox _t8  ; Δ{_t8 h}
       ret "none"  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret b  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t14 of
       ret s  ; Δ{}
     Box s ->
@@ -58,25 +47,22 @@
     Just s ->
     Nothing ->
     _ ->
-    else
-    else
     let $fieldcopy0 = call axion_copy_Box $fieldget0  ; Δ{} · makes Box
     let $fieldget0 = call boxOf h  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
     ret con Box "fresh"  ; Δ{} · makes Box
-    ret if _dd1 then
-    ret if _dd2 then
   ; Δ{h}
   ; Δ{h}
   ; Δ{h}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -89,9 +75,9 @@
   else
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd2 = band _p 1  ; Δ{}
-  let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = con Box "inner"  ; Δ{} · makes Box
@@ -108,8 +94,8 @@
   ret case b of
   ret case h of
   ret case m of
+  ret if _dd1 then
   ret if _dd2 then
-  ret if _dd3 then
   ret if b then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =

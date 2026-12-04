@@ -37,18 +37,6 @@
       let _d1000000 = rtcall axion_strcat _t3 ")"  ; Δ{_t3} · makes String
       let _d1000000 = rtcall axion_strcat _t3 ")"  ; Δ{_t3} · makes String
       let _d1000000 = rtcall axion_strcat _t3 ")"  ; Δ{_t3} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = rtcall axion_strcat "Some" " "  ; Δ{} · makes String
       let _t0 = rtcall axion_strcat "Some" " "  ; Δ{} · makes String
       let _t0 = rtcall axion_strcat "Some" " "  ; Δ{} · makes String
@@ -75,20 +63,12 @@
       ret "None"  ; Δ{}
       ret "None"  ; Δ{}
       ret "None"  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_Option$Bool _dd0  ; Δ{}
-      ret call axion_drop_Option$Int _dd0  ; Δ{}
-      ret call axion_drop_Option$Option$Bool _dd0  ; Δ{}
     None ->
     None ->
     None ->
@@ -100,22 +80,16 @@
     Some a0 ->
     Some a0 ->
     _ ->
-    else
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret "false"  ; Δ{}
     ret "true"  ; Δ{}
     ret 0  ; Δ{}
@@ -126,14 +100,10 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd1 then
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_Option$Bool _dd0  ; Δ{}
+    ret call axion_drop_Option$Int _dd0  ; Δ{}
+    ret call axion_drop_Option$Option$Bool _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -158,10 +128,10 @@
   else
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = con Some 3  ; Δ{} · makes Option$Int
   let _t1 = con Some _t0  ; Δ{_t0} · moves{_t0} · makes Option$Option$Int
   let _t2 = call show$Option$Option$Int _t1  ; Δ{_t1} · makes String
@@ -174,10 +144,10 @@
   ret case x of
   ret if _dd0 then
   ret if _dd0 then
-  ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret if x then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String

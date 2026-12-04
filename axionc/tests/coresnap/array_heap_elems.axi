@@ -165,35 +165,12 @@
       drop _t0
       drop _t5 : String
       drop b : Array$String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = rtcall axion_bignum_free _dd0  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call sumL r  ; Δ{}
       let _t4 = rtcall axion_array_len b  ; Δ{b}
       let _t5 = call show$Int _t4  ; Δ{} · makes String
       let _t6 = putStrLn _t5  ; Δ{_t5}
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret case _t6 of
       ret rtcall axion_bignum_from_i64 0  ; Δ{} · makes Integer
       ret s  ; Δ{}
@@ -207,15 +184,18 @@
     drop _t1 : String
     drop _t2 : String
     drop _t3 : String
-    else
-    else
-    else
-    else
     let _d1000000 = rtcall axion_strcat _t1 _t3  ; Δ{_t1 _t3} · makes String
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = rtcall axion_bignum_free _dd0  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = * i i  ; Δ{}
     let _t1 = call axion_arrop_get$String a i  ; Δ{} · makes String
     let _t2 = + i 1  ; Δ{_t1}
@@ -223,11 +203,8 @@
     let _t3 = call axion_arrop_set$String a i _t2  ; Δ{_t2} · makes Array$String
     let _t3 = call joinAll a _t2 n  ; Δ{_t1} · makes String
     let _t4 = + i 1  ; Δ{_t3}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret ""  ; Δ{}
+    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -236,21 +213,16 @@
     ret == x y  ; Δ{}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret a  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret call fill _t3 _t4 n  ; Δ{_t3} · moves{_t3} · makes Array$String
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd2 then
-    ret if _dd3 then
    --> axionc/tests/fixtures/array_heap_elems.axi:26:40
    |
    |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
   ; Δ{_t0}
   ; Δ{b}
   ; Δ{s}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -286,12 +258,12 @@
   let _d1000000 = rtcall axion_array_len a  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _i = - _n 1  ; Δ{}
@@ -334,10 +306,10 @@
   ret case _t3 of
   ret case p of
   ret case xs of
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret if _dd2 then
   ret if _dd3 then
-  ret if _dd4 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

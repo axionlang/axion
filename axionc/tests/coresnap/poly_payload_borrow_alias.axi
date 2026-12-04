@@ -9,41 +9,27 @@
       drop xs : List$P
       drop xs : List$P
       let _d1000000 = call useInner _t0  ; Δ{xs y ys}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = call axion_drop_P _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = field inner y  ; Δ{xs y ys}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$P _dd1  ; Δ{}
     Cons y ys ->
     Nil ->
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = call axion_drop_P _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = record Inner { z = n}  ; Δ{} · makes Inner
     let _t2 = record P { inner = _t1}  ; Δ{_t1} · moves{_t1} · makes P
     let _t3 = - n 1  ; Δ{_t2}
     let _t4 = call build _t3  ; Δ{_t2} · makes List$P
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$P _dd1  ; Δ{}
     ret con Cons _t2 _t4  ; Δ{_t2 _t4} · moves{_t2 _t4} · makes List$P
     ret con Nil  ; Δ{} · makes List$P
-    ret if _dd1 then
-    ret if _dd3 then
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -52,9 +38,9 @@
   else
   else
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_free _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = == n 0  ; Δ{}
   let _t0 = call build 3  ; Δ{} · makes List$P
@@ -62,8 +48,8 @@
   ret call sumZ _t0  ; Δ{_t0} · moves{_t0}
   ret case xs of
   ret field z i  ; Δ{}
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =

@@ -468,28 +468,15 @@
       let _d1000000 = rtcall axion_strcat "parse error: " msg  ; Δ{msg} · makes String
       let _d1000001 = call runEval e  ; Δ{e} · makes String
       let _d1000001 = call showValue v  ; Δ{v} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
       let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dd2 = call axion_drop_Tok _dd0  ; Δ{}
-      let _dd2 = call axion_drop_tuple2$String$Value _dd0  ; Δ{}
       let _dd35 = == _tag 3  ; Δ{}
       let _dd36 = loadraw _p+8  ; Δ{}
       let _dd37 = loadraw _p+16  ; Δ{}
       let _dd38 = call axion_drop_Expr _dd36  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
@@ -598,9 +585,6 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
@@ -619,9 +603,6 @@
       ret call applyClo fv env a  ; Δ{fv} · moves{fv} · makes Either$String$Value
       ret call axion_drop_Expr _dd0  ; Δ{}
       ret call axion_drop_Expr _dd37  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Tok _dd1  ; Δ{}
-      ret call axion_drop_List$tuple2$String$Value _dd1  ; Δ{}
       ret call axion_drop_Value _dd0  ; Δ{}
       ret call axion_drop_tuple2$Expr$Int _dd0  ; Δ{}
       ret call copyStr x  ; Δ{} · makes String
@@ -871,27 +852,28 @@
     else
     else
     else
-    else
-    else
-    else
     let _d1000000 = putStrLn _t3  ; Δ{_t3}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
     let _dd1 = == _tag 1  ; Δ{}
     let _dd1 = == _tag 1  ; Δ{}
     let _dd1 = == _tag 1  ; Δ{}
     let _dd1 = loadraw _p+16  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dd2 = == _tag 2  ; Δ{}
+    let _dd2 = call axion_drop_Tok _dd0  ; Δ{}
+    let _dd2 = call axion_drop_tuple2$String$Value _dd0  ; Δ{}
     let _dd2 = loadraw _p+24  ; Δ{}
     let _dd2 = loadraw _p+8  ; Δ{}
     let _dd2 = loadraw _p+8  ; Δ{}
     let _dd2 = loadraw _p+8  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
     let _dd3 = call axion_drop_Expr _dd1  ; Δ{}
     let _dd3 = loadraw _p+8  ; Δ{}
     let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
@@ -902,6 +884,9 @@
     let _dd4 = rtcall axion_str_drop _dd3  ; Δ{}
     let _dd40 = loadraw _p+8  ; Δ{}
     let _dd41 = rtcall axion_str_drop _dd40  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -968,10 +953,6 @@
     let _t7 = + i 2  ; Δ{}
     let _t8 = rtcall axion_strcat "-" ">"  ; Δ{} · makes String
     let _t9 = con TSym _t8  ; Δ{_t8} · moves{_t8} · makes Tok
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     let c = rtcall axion_str_at i s  ; Δ{}
     let c = rtcall axion_str_at i s  ; Δ{}
     let ok = if _t2 then
@@ -1009,6 +990,9 @@
     ret call <=$Int c 122  ; Δ{}
     ret call <=$Int c 57  ; Δ{}
     ret call <=$Int c 57  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Tok _dd1  ; Δ{}
+    ret call axion_drop_List$tuple2$String$Value _dd1  ; Δ{}
     ret call axion_drop_List$tuple2$String$Value _dd2  ; Δ{}
     ret call isDigitCh c  ; Δ{}
     ret call pAddStep toks 0 l p  ; Δ{} · makes Either$String$tuple2$Expr$Int
@@ -1046,10 +1030,7 @@
     ret if _dd1 then
     ret if _dd1 then
     ret if _dd1 then
-    ret if _dd1 then
     ret if _dd2 then
-    ret if _dd3 then
-    ret if _dd3 then
     ret if _dd39 then
     ret if _t1 then
     ret if _t1 then
@@ -1114,9 +1095,6 @@
   ; Δ{nc}
   ; Δ{s}
   ; Δ{s}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -1301,18 +1279,18 @@
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_Expr _dd0  ; Δ{}
   let _dd1 = call axion_drop_Value _dd0  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
   let _dd4 = == _tag 0  ; Δ{}
   let _dd4 = == _tag 0  ; Δ{}
   let _dd4 = == _tag 0  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dd42 = == _tag 1  ; Δ{}
   let _dd5 = == _tag 1  ; Δ{}
   let _dd5 = == _tag 1  ; Δ{}
@@ -1476,11 +1454,11 @@
   ret case v of
   ret case v of
   ret if _dd0 then
+  ret if _dd1 then
   ret if _dd2 then
   ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd3 then
+  ret if _dd3 then
   ret if _dd4 then
   ret if _dd4 then
   ret if _dd4 then

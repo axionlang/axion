@@ -90,16 +90,11 @@
         _ ->
         _ ->
       drop _t8 : String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t5 = con Red  ; Δ{}
       let _t6 = con Green  ; Δ{}
       let _t7 = call eq$Color _t5 _t6  ; Δ{}
       let _t8 = call yn _t7  ; Δ{} · makes String
       let _t9 = putStrLn _t8  ; Δ{_t8}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t9 of
       ret case y of
       ret case y of
@@ -118,9 +113,8 @@
     Red ->
     Red ->
     _ ->
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret "F"  ; Δ{}
     ret "T"  ; Δ{}
     ret 0  ; Δ{}
@@ -128,8 +122,7 @@
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret == x y  ; Δ{}
-    ret if _dd1 then
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -155,7 +148,7 @@
   else
   else
   else
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = < x y  ; Δ{}
   let _t0 = call le$Color x y  ; Δ{}
   let _t0 = call le$Color y x  ; Δ{}
@@ -189,7 +182,7 @@
   ret case r of
   ret case x of
   ret case x of
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t0 then
   ret if b then
   ret if b then

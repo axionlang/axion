@@ -5,19 +5,12 @@
 
 
       drop t : tuple2$Box$Box skip{0}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      ret 0  ; Δ{}
       ret a  ; Δ{t}
-      ret call axion_drop_List _dd0  ; Δ{}
     (a, b) ->
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   drop _t3 : Box
@@ -25,9 +18,9 @@
   let _d1000000 = field v _t3  ; Δ{_t3}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_free _dd0  ; Δ{}
   let _dd1 = rtcall axion_free _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
   let _dd3 = rtcall axion_free _dd2  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -40,7 +33,7 @@
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
   ret case t of
-  ret if _dd2 then
+  ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =

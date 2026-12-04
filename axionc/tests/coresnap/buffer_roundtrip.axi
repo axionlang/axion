@@ -21,30 +21,23 @@
           ret case _t17 of
         _ ->
       drop _t13 : String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t12 = rtcall axion_peek_u16 b 2  ; Δ{b}
       let _t13 = showInt _t12  ; Δ{b} · makes String
       let _t14 = putStrLn _t13  ; Δ{_t13 b}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t14 of
     _ ->
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
+    ret call axion_drop_List _dd0  ; Δ{}
   ; Δ{b}
   ; Δ{b}
   ; Δ{b}
   ; Δ{b}
-  ; Δ{}
   ; Δ{}
   drop _t10 : String
   else
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = rtcall axion_poke_u8 b 0 200  ; Δ{b}
   let _t1 = rtcall axion_poke_u16 b 2 40000  ; Δ{b}
   let _t10 = showInt _t9  ; Δ{b} · makes String
@@ -60,7 +53,7 @@
   let b = rtcall axion_buf_new 32  ; Δ{} · makes Buffer
   let w = + _t6 _t7  ; Δ{b}
   ret case _t11 of
-  ret if _dd2 then
+  ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =

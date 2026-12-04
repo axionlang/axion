@@ -52,12 +52,6 @@
       drop _t4 : Integer
       drop _t5 : Integer
       drop _t6 : String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
       let _t4 = rtcall axion_bignum_from_i64 7  ; Δ{} · makes Integer
@@ -68,28 +62,20 @@
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
       ret case _t7 of
     Cons y ys ->
     Cons y ys ->
     Nil ->
     Nil ->
     _ ->
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd1 then
-  ; Δ{}
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -106,8 +92,8 @@
   else
   else
   let _d1000000 = rtcall axion_bignum_mul k _t0  ; Δ{_t0} · makes Integer
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _i = - _n 1  ; Δ{}
   let _n = rtcall axion_array_len _p  ; Δ{}
   let _t0 = call big$scale  ; Δ{} · makes Integer
@@ -121,8 +107,8 @@
   ret case _t3 of
   ret case xs of
   ret case xs of
-  ret if _dd2 then
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_bignum_from_i64 1000000000000  ; Δ{} · makes Integer
 axion_drop_Array _p  =

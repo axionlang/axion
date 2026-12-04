@@ -13,32 +13,22 @@
 
 
 
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
       let _t4 = + d 1  ; Δ{}
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
       ret call noDivFrom n _t4  ; Δ{}
     Cons y ys ->
     Nil ->
     else
     else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = call chunkSize  ; Δ{}
     let _t1 = call isPrime i  ; Δ{}
     let _t2 = * i _t1  ; Δ{}
@@ -49,8 +39,6 @@
     let _t3 = == _t2 0  ; Δ{}
     let _t4 = call countRange _t3 hi  ; Δ{}
     let _t4 = call startsFrom _t3 k  ; Δ{} · makes List$Int
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret + _t2 _t4  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -59,14 +47,12 @@
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret == x y  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
     ret call noDivFrom n 2  ; Δ{}
     ret con Cons _t2 _t4  ; Δ{_t4} · moves{_t4} · makes List$Int
     ret con Nil  ; Δ{} · makes List$Int
-    ret if _dd1 then
-    ret if _dd1 then
     ret if _t3 then
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -86,8 +72,8 @@
   else
   else
   let _d1000000 = call sum _t3  ; Δ{_t3}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = * d d  ; Δ{}
   let _t0 = < n 2  ; Δ{}
   let _t0 = < x y  ; Δ{}
@@ -107,8 +93,8 @@
   ret call le$Int y x  ; Δ{}
   ret call startsFrom 0 k  ; Δ{} · makes List$Int
   ret case xs of
-  ret if _dd2 then
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

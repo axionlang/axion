@@ -29,27 +29,20 @@
           ret case _t5 of
         _ ->
       drop _t2 : String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t2 = call name 768  ; Δ{} · makes String
       let _t3 = putStrLn _t2  ; Δ{_t2}
       ret "key"  ; Δ{}
       ret "other"  ; Δ{}
       ret "quit"  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t3 of
     256 ->
     768 ->
     _ ->
     _ ->
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -60,12 +53,12 @@
   ; Δ{}
   drop _t0 : String
   else
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = call name 256  ; Δ{} · makes String
   let _t1 = putStrLn _t0  ; Δ{_t0}
   ret case _t1 of
   ret case ty of
-  ret if _dd2 then
+  ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =

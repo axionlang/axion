@@ -178,25 +178,6 @@
       else
       else
       else
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = call axion_drop_List$Int _dd0  ; Δ{}
-      let _dd2 = call axion_drop_tuple2$Int$Int _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = + i 1  ; Δ{}
       let _t0 = call append$Int zs ys  ; Δ{z zs} · moves{zs} · makes List$Int
       let _t0 = call concat$Int ys  ; Δ{y ys} · moves{ys} · makes List$Int
@@ -226,19 +207,9 @@
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret call append$Int y _t0  ; Δ{_t0 y} · moves{_t0 y} · makes List$Int
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Bool _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
-      ret call axion_drop_List$List$Int _dd1  ; Δ{}
-      ret call axion_drop_List$tuple2$Int$Int _dd1  ; Δ{}
       ret callclo f x  ; Δ{x} · moves{x}
       ret case _t8 of
       ret case p of
@@ -297,16 +268,20 @@
     Nothing ->
     Nothing ->
     _ ->
-    else
-    else
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = call axion_drop_List$Int _dd0  ; Δ{}
+    let _dd2 = call axion_drop_tuple2$Int$Int _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = + lo 1  ; Δ{}
     let _t1 = + lo 1  ; Δ{}
@@ -314,12 +289,6 @@
     let _t2 = + acc lo  ; Δ{}
     let _t2 = call range _t1 hi  ; Δ{} · makes List$Int
     let _t2 = callclo c lo n  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret "false"  ; Δ{}
     ret "true"  ; Δ{}
     ret 0  ; Δ{}
@@ -330,25 +299,20 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret acc  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Bool _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
+    ret call axion_drop_List$List$Int _dd1  ; Δ{}
+    ret call axion_drop_List$tuple2$Int$Int _dd1  ; Δ{}
     ret call rangeFused _t1 hi c _t2  ; Δ{}
     ret call rangeFusedSum _t1 hi _t2  ; Δ{}
     ret con Cons lo _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
     ret con Nil  ; Δ{} · makes List$Int
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd3 then
-    ret if _dd3 then
     ret n  ; Δ{}
   ; Δ{y ys}
   ; Δ{y ys}
   ; Δ{y ys}
   ; Δ{y ys}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -406,14 +370,14 @@
   let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = call axion_drop_List$Int _dd2  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = > lo hi  ; Δ{}
@@ -453,11 +417,11 @@
   ret case xs of
   ret con Cons n _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
   ret if _dd0 then
-  ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd1 then
+  ret if _dd1 then
+  ret if _dd3 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

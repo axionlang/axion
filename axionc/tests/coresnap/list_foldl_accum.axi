@@ -8,35 +8,21 @@
       drop xs
       drop y : Integer
       drop z : Integer
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_bignum_free _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call addI z y  ; Δ{y ys} · makes Integer
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Integer _dd1  ; Δ{}
       ret call foldlI _t0 ys  ; Δ{_t0 ys} · moves{_t0 ys} · makes Integer
       ret z  ; Δ{}
     Cons y ys ->
     Nil ->
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = rtcall axion_bignum_free _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
-  ; Δ{}
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Integer _dd1  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -51,8 +37,8 @@
   else
   else
   let _d1000000 = putStrLn _t15  ; Δ{_t15}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _t0 = rtcall axion_bignum_from_i64 0  ; Δ{} · makes Integer
   let _t1 = rtcall axion_bignum_from_i64 1000000000000  ; Δ{_t0} · makes Integer
   let _t10 = con Nil  ; Δ{_t0 _t3 _t6 _t9} · makes List$Integer
@@ -71,8 +57,8 @@
   let _t9 = rtcall axion_bignum_add _t7 _t8  ; Δ{_t0 _t3 _t6 _t7 _t8} · makes Integer
   ret _d1000000  ; Δ{}
   ret case xs of
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_bignum_add a b  ; Δ{} · makes Integer
 addI a b  =

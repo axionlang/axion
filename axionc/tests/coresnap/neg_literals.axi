@@ -42,25 +42,15 @@
       drop _t4 : String
       drop xs
       drop xs : L
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call sumL t  ; Δ{t} · moves{t}
       let _t3 = call classify -1  ; Δ{}
       let _t4 = showInt _t3  ; Δ{} · makes String
       let _t5 = putStrLn _t4  ; Δ{_t4}
       ret + h _t0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 10  ; Δ{}
       ret 20  ; Δ{}
       ret 30  ; Δ{}
-      ret call axion_drop_L _dd0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t5 of
     -1 ->
     -2 ->
@@ -68,18 +58,14 @@
     N ->
     _ ->
     _ ->
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd1 then
-  ; Δ{}
-  ; Δ{}
+    ret call axion_drop_L _dd0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -93,16 +79,16 @@
   drop _t1 : String
   else
   else
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = - 0 7  ; Δ{}
   let _t1 = showInt _t0  ; Δ{} · makes String
   let _t2 = putStrLn _t1  ; Δ{_t1}
   ret case _t2 of
   ret case n of
   ret case xs of
-  ret if _dd2 then
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_bignum_to_string x  ; Δ{} · makes String
 axion_drop_Array _p  =

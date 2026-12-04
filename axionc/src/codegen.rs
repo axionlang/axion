@@ -786,8 +786,12 @@ impl Fx<'_, '_> {
         })
     }
 
-    /// Writes the constructor tag at offset 0, if the type is a sum (>1 con).
+    /// Writes the constructor tag at offset 0, if its block has a tag slot (a sum type's
+    /// constructor, except a mixed type's only field-carrying one).
     fn store_tag(&mut self, con: &str, ptr: Value) {
+        if !self.records.has_tag_slot(con) {
+            return;
+        }
         if let Some(tag) = self.records.tag(con) {
             let t = self.builder.ins().iconst(types::I64, tag as i64);
             self.builder.ins().store(MemFlags::new(), t, ptr, 0);
@@ -1489,10 +1493,14 @@ impl Fx<'_, '_> {
 
         self.builder.switch_to_block(ptr_b);
         self.builder.seal_block(ptr_b);
-        let ep = self
-            .builder
-            .ins()
-            .load(types::I64, MemFlags::new(), sval, 0);
+        // a mixed type with one field-carrying constructor stores no tag: a pointer IS it
+        let ep = match self.records.pointer_tag(con) {
+            Some(t) => self.builder.ins().iconst(types::I64, i64::from(t)),
+            None => self
+                .builder
+                .ins()
+                .load(types::I64, MemFlags::new(), sval, 0),
+        };
         self.builder.ins().jump(merge, &[ep]);
 
         self.builder.switch_to_block(merge);

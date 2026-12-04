@@ -261,14 +261,6 @@
       else
       else
       else
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = == n 0  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = con Cons s xs  ; Δ{xs} · moves{xs} · makes List$String
@@ -327,8 +319,6 @@
       ret - c 87  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
@@ -341,8 +331,6 @@
       ret acc  ; Δ{}
       ret c  ; Δ{}
       ret call <=$Int c 102  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call decodeEscape t i acc  ; Δ{} · makes Either$Int$String
       ret call findChar c s _t3 n  ; Δ{}
       ret call findFrom s pat _t8  ; Δ{}
@@ -420,14 +408,16 @@
     else
     else
     else
-    else
-    else
+    let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -495,9 +485,6 @@
     let _t7 = == _t6 0  ; Δ{}
     let _t7 = rtcall axion_substr _t5 _t6 s  ; Δ{} · makes String
     let _t8 = rtcall axion_str_cmp _t7 q  ; Δ{_t7}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret ""  ; Δ{_t1}
     ret ""  ; Δ{}
     ret "."  ; Δ{}
@@ -541,7 +528,9 @@
     ret call <=$Int c 57  ; Δ{}
     ret call <=$Int c 57  ; Δ{}
     ret call >=$Int _t2 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$String _dd0  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret call axion_drop_Req _dd0  ; Δ{}
     ret call consWord s i n _t3  ; Δ{} · makes List$String
     ret call cutAt t _t6  ; Δ{}
@@ -569,8 +558,6 @@
     ret i  ; Δ{}
     ret i  ; Δ{}
     ret i  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
     ret if _t1 then
     ret if _t1 then
     ret if _t10 then
@@ -619,8 +606,6 @@
   ; Δ{rest s}
   ; Δ{rest s}
   ; Δ{rest s}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -775,12 +760,12 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = == _tag 1  ; Δ{}
   let _dd1 = == _tag 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = loadraw _p+8  ; Δ{}
   let _dd2 = == _tag 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = rtcall axion_str_drop _dd1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -955,9 +940,9 @@
   ret if _dd0 then
   ret if _dd1 then
   ret if _dd1 then
+  ret if _dd1 then
   ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

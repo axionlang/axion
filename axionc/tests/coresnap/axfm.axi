@@ -1782,14 +1782,6 @@
       let _d1000000 = rtcall axion_rename _t5 _t6  ; Δ{_t5 _t6}
       let _d1000001 = call doUserCmd cwd sel marked prog hidden rows cols raw _t7  ; Δ{_t7}
       let _d1000001 = rtcall axion_system _t3  ; Δ{_t3}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = + i 1  ; Δ{}
       let _t0 = == i 0  ; Δ{}
       let _t0 = == k ai  ; Δ{}
@@ -2069,8 +2061,6 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{nm}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
@@ -2110,8 +2100,6 @@
       ret call </> cwd nm  ; Δ{} · makes String
       ret call <=$Int _t3 126  ; Δ{}
       ret call <=$Int _t4 57  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call clGo s _t3 n  ; Δ{}
       ret call confirm "overwrite existing file(s)? [y/N] " rows  ; Δ{}
       ret call dblNl s _t7 n  ; Δ{}
@@ -2638,8 +2626,6 @@
     else
     else
     else
-    else
-    else
     let _d1000000 = call bulkRun cwd marked _t2  ; Δ{_t2}
     let _d1000000 = call confirm _t3 rows  ; Δ{_t3}
     let _d1000000 = call doUserCmdTty cwd sel marked prog hidden rows raw _t3  ; Δ{_t3}
@@ -2705,8 +2691,12 @@
     let _d1000001 = rtcall axion_system _t18  ; Δ{_t18}
     let _d1000001 = rtcall axion_system _t4  ; Δ{_t4}
     let _d1000002 = call elemBy$String e _t3  ; Δ{_t3 e}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _rcl2000000 = call dup key  ; Δ{} · makes String
     let _rcl2000001 = call step cwd sel marked prog hidden rows cols raw key  ; Δ{}
@@ -3070,9 +3060,6 @@
     let _t9 = rtcall axion_strcat _t3 _t8  ; Δ{_t3 _t8} · makes String
     let _t9 = rtcall axion_strcat label _t8  ; Δ{_t4 _t8 label} · makes String
     let _t9 = showInt _t8  ; Δ{} · makes String
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     let b1 = rtcall axion_read_key_timeout 25  ; Δ{k} · makes String
     let e = rtcall axion_getenv "EDITOR"  ; Δ{v} · makes String
     let j = call findChar 10 s i n  ; Δ{}
@@ -3263,6 +3250,8 @@
     ret call <=$Int c 57  ; Δ{}
     ret call >=$Int i n  ; Δ{}
     ret call >=$Int i n  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret call bottomMatch raw q from  ; Δ{}
     ret call buildInfo "" "" "" "" tabs  ; Δ{} · makes String
     ret call catOrBuiltin lsc ext  ; Δ{} · makes String
@@ -3368,8 +3357,6 @@
     ret i  ; Δ{}
     ret i  ; Δ{}
     ret i  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
     ret if _t1 then
     ret if _t1 then
     ret if _t1 then
@@ -3517,8 +3504,6 @@
   ; Δ{y ys}
   ; Δ{y ys}
   ; Δ{y ys}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -5029,8 +5014,8 @@
   let _d1000000 = rtcall axion_system _t2  ; Δ{_t2}
   let _d1000000 = rtcall axion_system _t8  ; Δ{_t8}
   let _dd0 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _t0 = + b 1  ; Δ{}
   let _t0 = + i 1  ; Δ{}
   let _t0 = + i 1  ; Δ{}
@@ -6614,8 +6599,8 @@
   ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$String
   ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
   ret if _dd0 then
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

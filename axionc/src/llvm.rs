@@ -1169,8 +1169,12 @@ impl Emit<'_> {
         self.rt("axion_alloc", true, &[(nslots as i64 * 8).to_string()])
     }
 
-    /// Writes the constructor tag at offset 0, if the type is a sum (>1 con).
+    /// Writes the constructor tag at offset 0, if its block has a tag slot (a sum type's
+    /// constructor, except a mixed type's only field-carrying one).
     fn store_tag(&mut self, con: &str, ptr: &str) {
+        if !self.records.has_tag_slot(con) {
+            return;
+        }
         if let Some(tag) = self.records.tag(con) {
             self.store(ptr, 0, &tag.to_string());
         }
@@ -1314,7 +1318,7 @@ impl Emit<'_> {
     /// `case` as an `if` chain (Int/var/`_`/tuple patterns; catch-all at the end).
     /// The effective constructor tag of a scrutinee, by its type's category:
     /// unboxed enum → the value; boxed sum → tag at offset 0; mixed →
-    /// `(v & 1) ? (v >> 1) : load[v]`.
+    /// `(v & 1) ? (v >> 1) : load[v]` (or the one boxed constructor's index, untagged).
     fn case_eff_tag(&mut self, sval: &str, con: &str) -> String {
         if self.records.is_enum_con(con) {
             return sval.to_string();
@@ -1334,7 +1338,11 @@ impl Emit<'_> {
         let ib = self.cur_block.clone();
         self.ins(&format!("br label %{lm}"));
         self.block(&lp);
-        let ep = self.load(sval, 0);
+        // a mixed type with one field-carrying constructor stores no tag: a pointer IS it
+        let ep = match self.records.pointer_tag(con) {
+            Some(t) => t.to_string(),
+            None => self.load(sval, 0),
+        };
         let pb = self.cur_block.clone();
         self.ins(&format!("br label %{lm}"));
         self.block(&lm);

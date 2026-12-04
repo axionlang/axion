@@ -94,12 +94,6 @@
       drop _t4 : List$Int
       drop _t6 : String
       let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0 _t2} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = * 3 r  ; Δ{}
       let _t0 = showInt y  ; Δ{} · makes String
       let _t1 = * _t0 r  ; Δ{}
@@ -117,11 +111,7 @@
       ret * _t1 k  ; Δ{}
       ret * _t2 k  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
       ret call g$g$go$let0 h 3  ; Δ{}
       ret case _t7 of
     Circle r ->
@@ -132,34 +122,30 @@
     Rect w h ->
     _ ->
     else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = - k 1  ; Δ{}
     let _t1 = - k 1  ; Δ{}
     let _t1 = - k 1  ; Δ{}
     let _t1 = < _p1 _p0  ; Δ{}
     let _t2 = call g$g$go$let0 h _t1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret "zero"  ; Δ{}
     ret + _t2 1  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
     ret call parity$parity$ev$let0 tag _t1  ; Δ{} · makes String
     ret call parity$parity$od$let1 tag _t1  ; Δ{} · makes String
     ret h  ; Δ{}
-    ret if _dd1 then
-    ret if _dd1 then
     ret if _t1 then
     ret rtcall axion_strcat tag ":even"  ; Δ{} · makes String
     ret rtcall axion_strcat tag ":odd"  ; Δ{} · makes String
    --> axionc/tests/fixtures/let_local_functions.axi:70:18
    |
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -196,8 +182,8 @@
   else
   else
   let _d1000000 = rtcall axion_strcat _t0 _t5  ; Δ{_t0 _t5} · makes String
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = * a 10  ; Δ{}
   let _t0 = + k k  ; Δ{}
   let _t0 = == _p1 0  ; Δ{}
@@ -243,8 +229,8 @@
   ret case xs of
   ret case xs of
   ret con Cons _t0 _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
-  ret if _dd2 then
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

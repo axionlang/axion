@@ -43,16 +43,11 @@
           ret case _t12 of
         _ ->
       drop _t7 : String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t5 = + mid 1  ; Δ{}
       let _t5 = rtcall axion_array_len arr  ; Δ{arr}
       let _t6 = call search arr 10 0 _t5  ; Δ{arr}
       let _t7 = showInt _t6  ; Δ{arr} · makes String
       let _t8 = putStrLn _t7  ; Δ{_t7 arr}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret call search a x _t5 hi  ; Δ{}
       ret call search a x lo mid  ; Δ{}
       ret case _t8 of
@@ -61,8 +56,8 @@
     _ ->
     else
     else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t0 = > x hi  ; Δ{}
     let _t1 = - hi lo  ; Δ{}
     let _t1 = rtcall axion_array_len a  ; Δ{}
@@ -78,7 +73,6 @@
     let _t4 = + i 1  ; Δ{_t3}
     let _t4 = < _t3 x  ; Δ{}
     let _t4 = call clamp k _t3  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     let mid = + lo _t2  ; Δ{}
     ret - 0 1  ; Δ{}
     ret 0  ; Δ{}
@@ -90,11 +84,11 @@
     ret == x y  ; Δ{}
     ret a  ; Δ{}
     ret acc  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
     ret call fill _t3 _t4  ; Δ{_t3} · moves{_t3} · makes Array
     ret call get a _t4  ; Δ{}
     ret call get a i  ; Δ{}
     ret call sumFrom a _t2 _t4  ; Δ{}
-    ret if _dd1 then
     ret if _t0 then
     ret if _t4 then
     ret lo  ; Δ{}
@@ -103,7 +97,6 @@
   ; Δ{arr}
   ; Δ{arr}
   ; Δ{arr}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -125,7 +118,7 @@
   else
   else
   else
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = < x y  ; Δ{}
   let _t0 = call <=$Int 0 i  ; Δ{}
   let _t0 = call >=$Int lo hi  ; Δ{}
@@ -146,7 +139,7 @@
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret case _t4 of
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t0 then
   ret if _t0 then
   ret if _t1 then

@@ -10,30 +10,23 @@
 
 
 
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = rtcall axion_str_len s  ; Δ{}
       ret + _t0 n  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
     Pair s n ->
     drop x : Pair
     drop x : String
     drop y : Pair
     drop y : String
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
+    ret call axion_drop_List _dd0  ; Δ{}
     ret x  ; Δ{}
     ret x  ; Δ{}
     ret x  ; Δ{}
     ret y  ; Δ{}
     ret y  ; Δ{}
     ret y  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -53,8 +46,8 @@
   else
   else
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = 1  ; Δ{}
   let _t0 = > n 2  ; Δ{}
@@ -97,7 +90,7 @@
   ret call pickG _t0 x y  ; Δ{}
   ret call pickG$String _t0 x y  ; Δ{} · makes String
   ret case p of
-  ret if _dd2 then
+  ret if _dd1 then
   ret if b then
   ret if b then
   ret if b then

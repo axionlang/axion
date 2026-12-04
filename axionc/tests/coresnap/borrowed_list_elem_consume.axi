@@ -8,49 +8,35 @@
       drop _t0 : String
       drop _t1 : String
       let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call consume e  ; Δ{} · makes String
       let _t1 = call work rest  ; Δ{_t0} · makes String
       ret ""  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
     Cons e rest ->
     Nil ->
     drop _t1 : String
-    else
-    else
     let $aliascopy0 = rtcall axion_strcat name ""  ; Δ{} · makes String
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = showInt n  ; Δ{} · makes String
     let _t2 = rtcall axion_strcat "e" _t1  ; Δ{_t1} · makes String
     let _t3 = - n 1  ; Δ{_t2}
     let _t4 = call mk _t3  ; Δ{_t2} · makes List$String
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret con Cons _t2 _t4  ; Δ{_t2 _t4} · moves{_t2 _t4} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
-    ret if _dd1 then
-    ret if _dd3 then
     ret rtcall axion_strcat "x" "y"  ; Δ{} · makes String
    --> axionc/tests/fixtures/borrowed_list_elem_consume.axi:17:18
    |
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -64,8 +50,8 @@
   else
   else
   let _d1000000 = putStrLn _t1  ; Δ{_t1}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _t0 = == n 0  ; Δ{}
   let _t0 = call mk 3  ; Δ{} · makes List$String
   let _t0 = rtcall axion_str_len name  ; Δ{}
@@ -73,8 +59,8 @@
   let _t1 = call work _t0  ; Δ{_t0} · makes String
   ret _d1000000  ; Δ{}
   ret case xs of
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}

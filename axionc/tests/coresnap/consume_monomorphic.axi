@@ -9,20 +9,8 @@
         Box n ->
       drop xs
       drop xs
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_free _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call appendBox zs ys  ; Δ{z zs} · moves{zs} · makes List$Box
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Box _dd1  ; Δ{}
       ret case y of
       ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z} · makes List$Box
       ret ys  ; Δ{}
@@ -30,18 +18,16 @@
     Cons z zs ->
     Nil ->
     Nil ->
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = rtcall axion_free _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
-  ; Δ{}
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Box _dd1  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -51,8 +37,8 @@
   else
   else
   let _d1000000 = call sumB _t8  ; Δ{_t8}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _t0 = con Box 1  ; Δ{} · makes Box
   let _t1 = con Box 2  ; Δ{_t0} · makes Box
   let _t2 = con Nil  ; Δ{_t0 _t1} · makes List$Box
@@ -65,8 +51,8 @@
   ret _d1000000  ; Δ{}
   ret case xs of
   ret case xs of
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
 appendBox xs ys  =
 axion_drop_Array _p  =

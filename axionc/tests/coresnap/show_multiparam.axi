@@ -125,19 +125,6 @@
       let _d1000001 = rtcall axion_strcat _t2 _t3  ; Δ{_t2 _t3} · makes String
       let _d1000001 = rtcall axion_strcat _t7 ")"  ; Δ{_t7} · makes String
       let _d1000002 = rtcall axion_strcat _t7 _t8  ; Δ{_t7 _t8} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = call axion_drop_Either$Int$Bool _dd0  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call show$Either$Int$Bool y  ; Δ{} · makes String
       let _t0 = call show$Int c0  ; Δ{} · makes String
       let _t0 = rtcall axion_strcat "Just" " "  ; Δ{} · makes String
@@ -192,9 +179,6 @@
       let _t7 = rtcall axion_strcat _t6 " "  ; Δ{_t6} · makes String
       let _t8 = call showArg$Bool a1  ; Δ{_t7} · makes String
       ret "Nothing"  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -207,9 +191,6 @@
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
       ret _d1000002  ; Δ{_d1000002} · moves{_d1000002}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Either$Int$Bool _dd1  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret case _t5 of
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
@@ -229,17 +210,17 @@
     This a0 ->
     Tri a0 a1 a2 ->
     _ ->
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = call axion_drop_Either$Int$Bool _dd0  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret "false"  ; Δ{}
     ret "true"  ; Δ{}
     ret 0  ; Δ{}
@@ -247,12 +228,9 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
-    ret if _dd3 then
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Either$Int$Bool _dd1  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -288,11 +266,11 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = loadraw _p+8  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = call axion_drop_Either$Int$Bool _dd0  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -358,9 +336,9 @@
   ret con Right _t0  ; Δ{} · makes Either$Int$Bool
   ret con Tri 1 _t0 2  ; Δ{} · makes Tri$Int$Bool$Int
   ret if _dd0 then
-  ret if _dd2 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
+  ret if _dd3 then
   ret if x then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String

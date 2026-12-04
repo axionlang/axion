@@ -95,12 +95,6 @@
         _ ->
       drop _t6 : String
       drop g
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call sumL r  ; Δ{}
       let _t0 = rtcall axion_str_len a  ; Δ{}
       let _t1 = + _t0 b  ; Δ{}
@@ -111,10 +105,6 @@
       ret + _t1 z  ; Δ{}
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
       ret case _t7 of
       ret s  ; Δ{}
     (a, b) ->
@@ -122,21 +112,17 @@
     Nil ->
     P s _ ->
     _ ->
-    else
-    else
     let $clocopy3 = rtcall axion_strcat s ""  ; Δ{} · makes String
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
     ret closure lam$3 $clocopy3 owning  ; Δ{$clocopy3} · moves{$clocopy3} · makes Closure
     ret closure lam$4 owning  ; Δ{} · makes Closure
-    ret if _dd1 then
-    ret if _dd1 then
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -174,10 +160,10 @@
   let _d1000000 = call mkL _t3 eta$1  ; Δ{_t3}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = * n 10  ; Δ{}
@@ -221,8 +207,8 @@
   ret closure lam$0 $clocopy0 owning  ; Δ{$clocopy0} · moves{$clocopy0} · makes Closure
   ret closure lam$1 k $clocopy1 owning  ; Δ{$clocopy1} · moves{$clocopy1} · makes Closure
   ret closure lam$2 $clocopy2 owning  ; Δ{$clocopy2} · moves{$clocopy2} · makes Closure
-  ret if _dd2 then
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret if b then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_bignum_add b z  ; Δ{} · makes Integer

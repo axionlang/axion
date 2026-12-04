@@ -270,22 +270,6 @@
       else
       else
       let $borrowcopy0 = rtcall axion_strcat _t0 ""  ; Δ{_t1} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = call axion_drop_Item _dd0  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = + n 1  ; Δ{}
       let _t0 = call hoflam10 x y  ; Δ{x xt}
       let _t0 = call hoflam10 x y  ; Δ{y yt}
@@ -310,17 +294,9 @@
       ret + y _t0  ; Δ{}
       ret - c 32  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret acc  ; Δ{}
       ret c  ; Δ{}
       ret c  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
-      ret call axion_drop_List$Item _dd1  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call reverseOnto$Int ys _t0  ; Δ{ys} · moves{ys} · makes List$Int
       ret call sortByMergeL$$hoflam10 x xt ys  ; Δ{x xt} · moves{x xt} · makes List$Item
       ret call sortByMergeL$$hoflam12 x xt ys  ; Δ{x xt} · moves{x xt} · makes List$Int
@@ -402,14 +378,18 @@
     _ ->
     else
     else
-    else
-    else
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = call axion_drop_Item _dd0  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = + lo 1  ; Δ{}
     let _t1 = + lo 1  ; Δ{}
     let _t1 = + lo 1  ; Δ{}
@@ -440,10 +420,6 @@
     let _t4 = + i 1  ; Δ{_t3}
     let _t5 = call toLowerGo s _t4 n  ; Δ{_t3} · makes List$String
     let _t5 = call toUpperGo s _t4 n  ; Δ{_t3} · makes List$String
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -455,6 +431,10 @@
     ret acc  ; Δ{}
     ret c  ; Δ{}
     ret c  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
+    ret call axion_drop_List$Item _dd1  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret call rangeFused _t1 hi c _t2  ; Δ{}
     ret call rangeFusedSum _t1 hi _t2  ; Δ{}
     ret call sortLeaf$Int n xs  ; Δ{} · makes tuple2$List$Int$List$Int
@@ -474,10 +454,6 @@
     ret con Nil  ; Δ{} · makes List$Int
     ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd3 then
-    ret if _dd3 then
     ret if _t1 then
     ret if _t1 then
     ret n  ; Δ{}
@@ -504,10 +480,6 @@
   ; Δ{y yt}
   ; Δ{y yt}
   ; Δ{y yt}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -595,20 +567,20 @@
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$Item _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$Item _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = call axion_drop_List$Int _dd2  ; Δ{}
   let _dd3 = call axion_drop_List$Item _dd2  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -698,10 +670,10 @@
   ret case ys of
   ret case ys of
   ret case ys of
-  ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd1 then
+  ret if _dd3 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

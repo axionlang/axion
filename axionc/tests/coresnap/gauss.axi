@@ -33,9 +33,6 @@
       drop _t2 : String
       else
       let _d1000000 = putStrLn _t2  ; Δ{_t2}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t1 = call ix n i j  ; Δ{}
       let _t1 = call ix n i j  ; Δ{}
       let _t1 = call ix n i k  ; Δ{}
@@ -95,14 +92,12 @@
       let v2 = rtcall axion_array_get m _t2  ; Δ{}
       let x2 = rtcall axion_array_set x i xi  ; Δ{} · makes Array
       let xi = /. s _t6  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
       ret acc  ; Δ{}
       ret acc  ; Δ{}
       ret best  ; Δ{}
       ret best  ; Δ{}
       ret call argmaxCol m n k _t6 best2  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret call backsub m x2 n _t7  ; Δ{x2} · moves{x2} · makes Array
       ret call elimBelow m1 n k _t5  ; Δ{m1} · moves{m1} · makes Array
       ret call elimRow m1 n k i _t6 factor  ; Δ{m1} · moves{m1} · makes Array
@@ -124,8 +119,8 @@
     else
     else
     else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t0 = < i 0  ; Δ{}
     let _t0 = > j n  ; Δ{}
     let _t0 = > j n  ; Δ{}
@@ -178,7 +173,6 @@
     let _t6 = +. acc _t5  ; Δ{}
     let _t6 = rtcall axion_array_get_nobc m _t5  ; Δ{}
     let _t7 = - i 1  ; Δ{x2}
-    let _tag = loadraw _p+0  ; Δ{}
     let best2 = if _t5 then
     let bst = call fabs _t4  ; Δ{}
     let cur = call fabs _t2  ; Δ{}
@@ -210,6 +204,7 @@
     ret best  ; Δ{}
     ret call argmaxCol$bce m n k _t6 best2  ; Δ{}
     ret call argmaxCol$bce m n k i best  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
     ret call backsub$bce m x n i  ; Δ{} · makes Array
     ret call backsub$bce m x2 n _t7  ; Δ{x2} · moves{x2} · makes Array
     ret call elimBelow$bce m n k i  ; Δ{} · makes Array
@@ -224,7 +219,6 @@
     ret call swapRow$bce m n r1 r2 j  ; Δ{} · makes Array
     ret call swapRow$bce m2 n r1 r2 _t5  ; Δ{m2} · moves{m2} · makes Array
     ret case _t3 of
-    ret if _dd1 then
     ret if _t0 then
     ret if _t0 then
     ret if _t0 then
@@ -239,7 +233,6 @@
     ret putStr ""  ; Δ{}
     ret x  ; Δ{}
     ret x  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -539,7 +532,7 @@
   let $bce9 = > $bce8 0  ; Δ{}
   let $bce9 = band $bce6 $bce8  ; Δ{}
   let _d1000000 = call report _t3 x n  ; Δ{_t3 x}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = + n 1  ; Δ{}
   let _t0 = + n 1  ; Δ{}
   let _t0 = < i 0  ; Δ{}
@@ -589,7 +582,7 @@
   ret if $bce38 then
   ret if $bce38 then
   ret if $bce58 then
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

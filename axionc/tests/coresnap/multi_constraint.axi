@@ -198,22 +198,6 @@
       else
       let $aliascopy0 = call axion_copy_P d  ; Δ{} · makes P
       let _d1000000 = rtcall axion_strcat _t3 _t4  ; Δ{_t3 _t4} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = call axion_drop_P _dd0  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = + n 1  ; Δ{}
       let _t0 = call le$Color d y  ; Δ{}
       let _t0 = call le$P d y  ; Δ{}
@@ -234,15 +218,7 @@
       ret "Green"  ; Δ{}
       ret "Red"  ; Δ{}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Color _dd0  ; Δ{}
-      ret call axion_drop_List$P _dd1  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call sortLength ys _t0  ; Δ{}
       ret call sortMergeL$String x xt ys  ; Δ{x xt} · moves{x xt} · makes List$String
       ret case _t7 of
@@ -306,20 +282,24 @@
     drop _t4 : String
     drop _t4 : String
     drop _t4 : String
-    else
-    else
-    else
-    else
     let _d1000000 = rtcall axion_strcat _t1 " twice"  ; Δ{_t1} · makes String
     let _d1000000 = rtcall axion_strcat _t1 " twice"  ; Δ{_t1} · makes String
     let _d1000000 = rtcall axion_strcat _t1 " twice"  ; Δ{_t1} · makes String
     let _d1000001 = rtcall axion_strcat _t2 _t4  ; Δ{_t2 _t4} · makes String
     let _d1000001 = rtcall axion_strcat _t2 _t4  ; Δ{_t2 _t4} · makes String
     let _d1000001 = rtcall axion_strcat _t2 _t4  ; Δ{_t2 _t4} · makes String
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = call axion_drop_P _dd0  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = call show$Color x  ; Δ{} · makes String
     let _t1 = call show$Integer x  ; Δ{} · makes String
     let _t1 = call show$P x  ; Δ{} · makes String
@@ -336,10 +316,6 @@
     let _t4 = rtcall axion_strcat " and " _t3  ; Δ{_t2 _t3} · makes String
     let _t4 = rtcall axion_strcat " and " _t3  ; Δ{_t2 _t3} · makes String
     let _t4 = rtcall axion_strcat " and " _t3  ; Δ{_t2 _t3} · makes String
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -354,23 +330,19 @@
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Color _dd0  ; Δ{}
+    ret call axion_drop_List$P _dd1  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret call sortLeaf$String n xs  ; Δ{} · makes tuple2$List$String$List$String
     ret case _t2 of
     ret case xs of
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd3 then
-    ret if _dd3 then
     ret tuple _t1 xs  ; Δ{} · makes heap
   ; Δ{_t1}
   ; Δ{_t2 _t5}
   ; Δ{_t2}
   ; Δ{x xt}
   ; Δ{y yt}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -446,12 +418,12 @@
   let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0 _t2} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = < n 1  ; Δ{}
@@ -508,10 +480,10 @@
   ret case xs of
   ret case xs of
   ret case ys of
-  ret if _dd2 then
-  ret if _dd2 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd1 then
+  ret if _dd3 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

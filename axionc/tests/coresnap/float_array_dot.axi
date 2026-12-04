@@ -5,9 +5,6 @@
 
 
 
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t1 = + i 1  ; Δ{}
       let _t1 = + i 1  ; Δ{}
       let _t2 = rtcall axion_array_get a i  ; Δ{}
@@ -17,16 +14,14 @@
       let _t4 = *. _t2 _t3  ; Δ{}
       let _t5 = +. acc _t4  ; Δ{}
       let a2 = rtcall axion_array_set a i _t2  ; Δ{} · makes Array
-      ret 0  ; Δ{}
       ret a  ; Δ{}
       ret acc  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret call dotF a _t1 _t5  ; Δ{}
       ret call fillF a2 _t3  ; Δ{a2} · moves{a2} · makes Array
     else
     else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t0 = == i 4  ; Δ{}
     let _t0 = == i 4  ; Δ{}
     let _t1 = + i 1  ; Δ{}
@@ -37,19 +32,17 @@
     let _t3 = rtcall axion_array_get_nobc a i  ; Δ{}
     let _t4 = *. _t2 _t3  ; Δ{}
     let _t5 = +. acc _t4  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     let a2 = rtcall axion_array_set_nobc a i _t2  ; Δ{} · makes Array
     ret 0  ; Δ{}
     ret a  ; Δ{}
     ret acc  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
     ret call dotF$bce a _t1 _t5  ; Δ{}
     ret call dotF$bce a i acc  ; Δ{}
     ret call fillF$bce a i  ; Δ{} · makes Array
     ret call fillF$bce a2 _t3  ; Δ{a2} · moves{a2} · makes Array
-    ret if _dd1 then
     ret if _t0 then
     ret if _t0 then
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -105,7 +98,7 @@
   let $bce9 = > $bce8 0  ; Δ{}
   let $bce9 = > $bce8 0  ; Δ{}
   let _d1000000 = putStrLn _t2  ; Δ{_t2}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = == i 4  ; Δ{}
   let _t0 = == i 4  ; Δ{}
   let _t0 = newArray 4 0f  ; Δ{} · makes Array
@@ -115,7 +108,7 @@
   ret _d1000000  ; Δ{}
   ret if $bce20 then
   ret if $bce20 then
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t0 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}

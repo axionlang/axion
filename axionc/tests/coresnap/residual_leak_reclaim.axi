@@ -16,19 +16,14 @@
       drop d : String
       let $fieldcopy0 = rtcall axion_strcat x ""  ; Δ{} · makes String
       let $fieldcopy0 = rtcall axion_strcat y ""  ; Δ{} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret d  ; Δ{}
       ret d  ; Δ{}
       ret d  ; Δ{}
@@ -40,10 +35,9 @@
     Right _ ->
     Right y ->
     else
-    else
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
@@ -54,16 +48,15 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
+    ret call axion_drop_List _dd0  ; Δ{}
     ret if _dd2 then
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -90,9 +83,9 @@
   else
   let _d1000000 = + _t23 _t25  ; Δ{_t24}
   let _d1000000 = call strAppend$fn _cap0 _t0  ; Δ{_t0} · makes String
+  let _dd1 = band _p 1  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd5 = == _tag 0  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -137,7 +130,7 @@
   ret case e of
   ret case e of
   ret con Left _t0  ; Δ{_t0} · moves{_t0} · makes Either$String$String
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _dd2 then
   ret if _dd2 then
   ret if _dd5 then

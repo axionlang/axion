@@ -86,9 +86,6 @@
       drop _t5 : String
       else
       let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = rtcall axion_strcat "Just" " "  ; Δ{} · makes String
       let _t1 = call showArg$Int a0  ; Δ{_t0} · makes String
       let _t2 = == c 10  ; Δ{}
@@ -105,10 +102,8 @@
       let _t7 = - _t6 48  ; Δ{}
       let _t8 = + _t5 _t7  ; Δ{}
       ret "Nothing"  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret call lastIndex c s _t4 i  ; Δ{}
       ret call lastIndex c s _t5 best  ; Δ{}
       ret call readIntGo s _t4 _t8  ; Δ{} · makes Maybe$Int
@@ -129,8 +124,8 @@
     else
     else
     else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = + k 1  ; Δ{}
     let _t1 = - j 1  ; Δ{}
@@ -155,8 +150,6 @@
     let _t6 = rtcall axion_str_len q  ; Δ{}
     let _t7 = rtcall axion_substr _t5 _t6 s  ; Δ{} · makes String
     let _t8 = rtcall axion_str_cmp _t7 q  ; Δ{_t7}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret "."  ; Δ{}
     ret "false"  ; Δ{}
     ret "true"  ; Δ{}
@@ -173,11 +166,11 @@
     ret == x y  ; Δ{}
     ret best  ; Δ{}
     ret call <=$Int c 57  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
     ret call readIntGo s 0 0  ; Δ{} · makes Maybe$Int
     ret con Just acc  ; Δ{} · makes Maybe$Int
     ret con Nothing  ; Δ{} · makes Maybe$Int
     ret i  ; Δ{}
-    ret if _dd1 then
     ret if _t1 then
     ret if _t3 then
     ret if _t3 then
@@ -187,7 +180,6 @@
     ret rtcall axion_strcat s ""  ; Δ{} · makes String
     ret rtcall axion_substr 0 k s  ; Δ{} · makes String
     ret rtcall axion_substr _t1 _t4 s  ; Δ{} · makes String
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -239,7 +231,7 @@
   else
   else
   let _dd0 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = - 0 1  ; Δ{}
   let _t0 = - 0 1  ; Δ{}
   let _t0 = < k 0  ; Δ{}
@@ -280,7 +272,7 @@
   ret case _t3 of
   ret case x of
   ret if _dd0 then
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

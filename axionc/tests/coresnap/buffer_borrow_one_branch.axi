@@ -4,25 +4,18 @@
 
         ret _t4  ; Δ{}
       _ ->
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
     drop b : Buffer
-    else
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t3 = * p 0  ; Δ{b}
     let _t4 = + _t3 got  ; Δ{b}
     let _t5 = rtcall axion_buf_free b  ; Δ{b} · moves{b}
-    let _tag = loadraw _p+0  ; Δ{}
     let p = rtcall axion_buf_ptr b  ; Δ{b}
     ret 0  ; Δ{}
     ret 1  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
     ret case _t5 of
-    ret if _dd1 then
   ; Δ{b}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   drop _t1 : String
@@ -32,7 +25,7 @@
   else
   else
   let _d1000000 = putStrLn _t5  ; Δ{_t5}
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = call use 2  ; Δ{}
   let _t0 = rtcall axion_poke_u64 b 0 k  ; Δ{b}
   let _t1 = rtcall axion_peek_u64 b 0  ; Δ{b}
@@ -45,7 +38,7 @@
   let b = rtcall axion_buf_new 16  ; Δ{} · makes Buffer
   let got = + _t0 _t1  ; Δ{b}
   ret _d1000000  ; Δ{}
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t2 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =

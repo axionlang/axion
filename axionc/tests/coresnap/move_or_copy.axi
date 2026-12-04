@@ -241,27 +241,7 @@
       let _d1000000 = + _t2 _t3  ; Δ{_t1 h}
       let _d1000000 = call >=$Int _t2 col  ; Δ{_t1 l}
       let _d1000000 = rtcall axion_str_len l  ; Δ{l}
-      let _d1000001 = loadraw _t1+16  ; Δ{_t1 l}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dd2 = call axion_drop_T _dd0  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _d1000001 = loadraw _t1+8  ; Δ{_t1 l}
       let _t0 = + acc y  ; Δ{xs y}
       let _t0 = < n 1  ; Δ{y ys}
       let _t0 = call big y  ; Δ{y ys}
@@ -304,22 +284,12 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
       ret _d1000000  ; Δ{}
       ret _d1000000  ; Δ{}
       ret acc  ; Δ{}
       ret acc  ; Δ{}
       ret acc  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$Int _dd0  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
-      ret call axion_drop_List$T _dd1  ; Δ{}
       ret call revAcc _t0 ys  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$String
       ret call reverse$String acc  ; Δ{} · makes List$String
       ret call reverseOnto$String ys _t0  ; Δ{ys} · moves{ys} · makes List$String
@@ -388,30 +358,31 @@
     Nothing ->
     _ ->
     drop _t1 : List$String
-    else
-    else
-    else
-    else
-    else
     let _d1000000 = call length _t1  ; Δ{_t1}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dd2 = call axion_drop_T _dd0  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t0 = call copy~$List$String xs  ; Δ{} · makes List$String
     let _t1 = call reverse$String _t0  ; Δ{_t0} · moves{_t0} · makes List$String
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret "false"  ; Δ{}
     ret "true"  ; Δ{}
+    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -422,12 +393,11 @@
     ret 1  ; Δ{}
     ret == x y  ; Δ{}
     ret _d1000000  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$Int _dd0  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
+    ret call axion_drop_List$T _dd1  ; Δ{}
     ret call length xs  ; Δ{}
-    ret if _dd1 then
-    ret if _dd1 then
-    ret if _dd2 then
-    ret if _dd3 then
-    ret if _dd3 then
   ; Δ{_t1 m}
   ; Δ{_t1}
   ; Δ{_t1}
@@ -451,11 +421,6 @@
   ; Δ{y ys}
   ; Δ{y ys}
   ; Δ{y ys}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -505,15 +470,15 @@
   let _d1000000 = call sum _t1  ; Δ{_t1}
   let _d1000000 = call sum _t1  ; Δ{_t1}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
   let _dd2 = == _tag 1  ; Δ{}
   let _dd2 = band _p 1  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = call axion_drop_List$Int _dd2  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = < x y  ; Δ{}
   let _t0 = call copy~$List$Int xs  ; Δ{} · makes List$Int
@@ -611,12 +576,12 @@
   ret case xs of
   ret case xs of
   ret case xs of
-  ret if _dd2 then
+  ret if _dd1 then
+  ret if _dd1 then
   ret if _dd2 then
   ret if _dd2 then
   ret if _dd3 then
-  ret if _dd4 then
-  ret if _dd4 then
+  ret if _dd3 then
   ret if _t0 then
   ret if b then
   ret if x then

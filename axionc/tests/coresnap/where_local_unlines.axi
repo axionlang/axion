@@ -70,24 +70,12 @@
       drop ys : List$String
       else
       else
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = + n 1  ; Δ{}
       let _t0 = call le$String x y  ; Δ{x xt}
       let _t0 = call le$String x y  ; Δ{y yt}
       let _t0 = rtcall axion_strcat y "\n"  ; Δ{} · makes String
       let _t1 = call ulines$ulTag yss  ; Δ{_t0} · makes List$String
       ret ""  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call sortLength ys _t0  ; Δ{}
       ret call sortMergeL$String x xt ys  ; Δ{x xt} · moves{x xt} · makes List$String
       ret case r of
@@ -117,33 +105,31 @@
     Nil ->
     Nil ->
     Nil ->
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = con Nil  ; Δ{}
     let _t1 = div n 2  ; Δ{}
     let _t2 = call sortTake$String _t1 xs  ; Δ{} · makes tuple2$List$String$List$String
     let _t2 = rtcall axion_str_cmp x y  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret == _t2 0  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_List$String _dd1  ; Δ{}
     ret call sortLeaf$String n xs  ; Δ{} · makes tuple2$List$String$List$String
     ret case _t2 of
     ret case xs of
-    ret if _dd1 then
-    ret if _dd3 then
     ret tuple _t1 xs  ; Δ{} · makes heap
   ; Δ{_t1}
   ; Δ{_t2 _t5}
   ; Δ{_t2}
   ; Δ{x xt}
   ; Δ{y yt}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -170,9 +156,9 @@
   let _d1000000 = call ulines$ulBal _t0  ; Δ{_t0} · makes String
   let _d1000000 = putStr _t6  ; Δ{_t6}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = < n 1  ; Δ{}
   let _t0 = < n 2  ; Δ{}
@@ -199,8 +185,8 @@
   ret case ys of
   ret case ys of
   ret case ys of
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret if _t0 then
   ret if _t0 then
   ret if _t1 then

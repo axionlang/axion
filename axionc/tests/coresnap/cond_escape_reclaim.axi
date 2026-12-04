@@ -14,14 +14,6 @@
       drop dflt : Box
       let $fieldcopy0 = call axion_copy_Box y  ; Δ{} · makes Box
       let _d1000000 = putStrLn _t17  ; Δ{_t17}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = loadraw _p+16  ; Δ{}
-      let _dd2 = rtcall axion_free _dd0  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t10 = con Box 7  ; Δ{} · makes Box
       let _t11 = con Box 8  ; Δ{_t10} · makes Box
       let _t12 = con Box 3  ; Δ{_t10 _t11} · makes Box
@@ -31,13 +23,9 @@
       let _t16 = call val _t15  ; Δ{_t15}
       let _t17 = call show$Int _t16  ; Δ{} · makes String
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
       ret a  ; Δ{}
       ret b  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-      ret call axion_drop_V _dd1  ; Δ{}
       ret dflt  ; Δ{}
       ret n  ; Δ{}
     Box n ->
@@ -46,18 +34,16 @@
     Vn ->
     Vn ->
     _ ->
-    else
-    else
-    let _dd1 = == _tag 1  ; Δ{}
-    let _dd3 = == _tag 1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+0  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = loadraw _p+8  ; Δ{}
+    let _dd2 = rtcall axion_free _dd0  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret if _dd1 then
-    ret if _dd3 then
-  ; Δ{}
-  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
+    ret call axion_drop_V _dd1  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -69,8 +55,8 @@
   drop _t8 : String
   else
   else
-  let _dd2 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _t0 = con Box 9  ; Δ{} · makes Box
   let _t1 = con Box 1  ; Δ{_t0} · makes Box
   let _t2 = con Box 2  ; Δ{_t0 _t1} · makes Box
@@ -85,8 +71,8 @@
   ret case b of
   ret case xs of
   ret case xs of
-  ret if _dd2 then
-  ret if _dd4 then
+  ret if _dd1 then
+  ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
 axion_drop_Array _p  =

@@ -3,25 +3,18 @@
 
 
 
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
-    else
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = - _p0 1  ; Δ{}
     let _t1 = rtcall axion_array_get _p1 0  ; Δ{}
     let _t2 = - _p0 1  ; Δ{}
     let _t3 = call sumK _t2 _p1  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret + _t1 _t3  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret _p1  ; Δ{}
+    ret call axion_drop_List _dd0  ; Δ{}
     ret call idArr _t1 _p1  ; Δ{} · makes Array
-    ret if _dd1 then
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -29,7 +22,7 @@
   else
   else
   else
-  let _dd2 = band _p 1  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _t0 = + x y  ; Δ{b}
   let _t0 = == _p0 0  ; Δ{}
   let _t0 = == _p0 0  ; Δ{}
@@ -39,7 +32,7 @@
   let x = call sumK 5 a  ; Δ{a}
   let y = rtcall axion_array_get_nobc a 1  ; Δ{a}
   ret + _t0 _t1  ; Δ{}
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t0 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}

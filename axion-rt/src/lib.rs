@@ -946,32 +946,45 @@ pub unsafe extern "C" fn axion_tritvec_matvec_sum(tv: i64, arr: i64, k_width: i6
     acc
 }
 
+// --- the `List` cell layout (axionc `RecordInfo`): `Nil` is the tagged immediate `(0<<1)|1`;
+// `Cons` is the only field-carrying constructor of a mixed type, so its block has no tag word:
+// element at +0, tail at +8. A list ends at the first value with its low bit set.
+const CONS_HEAD: i64 = 0;
+const CONS_TAIL: i64 = 8;
+const CONS_SIZE: i64 = 16;
+const NIL: i64 = 1;
+
+/// Is `p` a `Cons` cell (a pointer, not the `Nil` immediate)?
+#[inline]
+fn is_cons(p: i64) -> bool {
+    p != 0 && p & 1 == 0
+}
+
+/// A fresh `Cons head tail` cell.
+unsafe fn cons_cell(head: i64, tail: i64) -> i64 {
+    let cell = axion_alloc(CONS_SIZE);
+    *((cell + CONS_HEAD) as *mut i64) = head;
+    *((cell + CONS_TAIL) as *mut i64) = tail;
+    cell
+}
+
 // --- List Int ↔ Buffer, foldBytes ---
 #[no_mangle]
 pub unsafe extern "C" fn axion_list_to_buf(list: i64) -> i64 {
-    // Cons: tag=1 at +0, elem @ +8, tail @ +16; Nil = tagged immediate (low bit).
     let mut len = 0i64;
     let mut p = list;
-    while p != 0 && p & 1 == 0 {
-        if *(p as *const i64) == 1 {
-            len += 1;
-            p = *((p + 16) as *const i64);
-        } else {
-            break;
-        }
+    while is_cons(p) {
+        len += 1;
+        p = *((p + CONS_TAIL) as *const i64);
     }
     let buf = axion_buf_new(len);
     let d = (buf as *mut u8).add(8);
     let mut i = 0usize;
     let mut p = list;
-    while p != 0 && p & 1 == 0 {
-        if *(p as *const i64) == 1 {
-            *d.add(i) = (*((p + 8) as *const i64) & 0xFF) as u8;
-            i += 1;
-            p = *((p + 16) as *const i64);
-        } else {
-            break;
-        }
+    while is_cons(p) {
+        *d.add(i) = (*((p + CONS_HEAD) as *const i64) & 0xFF) as u8;
+        i += 1;
+        p = *((p + CONS_TAIL) as *const i64);
     }
     buf
 }
@@ -979,14 +992,10 @@ pub unsafe extern "C" fn axion_list_to_buf(list: i64) -> i64 {
 pub unsafe extern "C" fn axion_buf_to_list(buf: i64) -> i64 {
     let n = blen(buf);
     let d = (buf as *const u8).add(8);
-    let mut list = 1i64; // tagged Nil
+    let mut list = NIL;
     let mut i = n - 1;
     while i >= 0 {
-        let cell = axion_alloc(24); // tag + elem + tail
-        *(cell as *mut i64) = 1; // Cons tag
-        *((cell + 8) as *mut i64) = i64::from(*d.add(i as usize));
-        *((cell + 16) as *mut i64) = list;
-        list = cell;
+        list = cons_cell(i64::from(*d.add(i as usize)), list);
         i -= 1;
     }
     list
@@ -1629,19 +1638,19 @@ pub unsafe extern "C" fn axion_par_map(
     let sp = axion_sess_new();
     lock(sched(sp)).par = true;
 
-    // count inputs (Cons chain: tag=1 @ +0, elem @ +8, tail @ +16; Nil = tagged immediate)
+    // count inputs (a Cons chain, see `CONS_HEAD`)
     let mut n = 0i64;
     let mut p = inputs;
-    while p != 0 && p & 1 == 0 {
+    while is_cons(p) {
         n += 1;
-        p = *((p + 16) as *const i64);
+        p = *((p + CONS_TAIL) as *const i64);
     }
     let mut pep: Vec<i64> = Vec::with_capacity(n.max(1) as usize);
 
     let mut p = inputs;
-    while p != 0 && p & 1 == 0 {
-        let v = *((p + 8) as *const i64);
-        let next = *((p + 16) as *const i64);
+    while is_cons(p) {
+        let v = *((p + CONS_HEAD) as *const i64);
+        let next = *((p + CONS_TAIL) as *const i64);
         let a = axion_sess_channel(sp); // a = parent end, a+1 = child end
         let st = axion_sess_alloc(sp, state_size);
         *((st + ep_slot) as *mut i64) = a + 1; // the worker's endpoint parameter
@@ -1657,15 +1666,11 @@ pub unsafe extern "C" fn axion_par_map(
     }
 
     // collect replies in input order into a Cons list.
-    let mut list = 1i64; // Nil
+    let mut list = NIL;
     let mut j = n - 1;
     while j >= 0 {
         let r = axion_sess_recv(sp, pep[j as usize]);
-        let cell = axion_alloc(24);
-        *(cell as *mut i64) = 1; // Cons tag
-        *((cell + 8) as *mut i64) = r;
-        *((cell + 16) as *mut i64) = list;
-        list = cell;
+        list = cons_cell(r, list);
         j -= 1;
     }
     sess_free(sp);
@@ -2540,18 +2545,18 @@ pub unsafe extern "C" fn axion_strcat(a: i64, b: i64) -> i64 {
 /// `strJoin sep xs` — the strings of `xs` with `sep` between them, in ONE allocation: it reads
 /// the list twice (lengths, then bytes), so joining n pieces costs their total length, where a
 /// chain of `++` copies the growing result at every step. Borrows `sep` and the list (and its
-/// strings). Cons cell: tag 1 at +0, element at +8, tail at +16; Nil is a tagged immediate.
+/// strings). The list is a chain of `Cons` cells (see `CONS_HEAD`).
 #[no_mangle]
 pub unsafe extern "C" fn axion_str_join(sep: i64, list: i64) -> i64 {
     let sep = str_bytes(sep);
     let mut parts: Vec<&[u8]> = Vec::new();
     let mut p = list;
-    while p != 0 && p & 1 == 0 && *(p as *const i64) == 1 {
+    while is_cons(p) {
         if !parts.is_empty() {
             parts.push(sep);
         }
-        parts.push(str_bytes(*((p + 8) as *const i64)));
-        p = *((p + 16) as *const i64);
+        parts.push(str_bytes(*((p + CONS_HEAD) as *const i64)));
+        p = *((p + CONS_TAIL) as *const i64);
     }
     alloc_str_parts(&parts)
 }

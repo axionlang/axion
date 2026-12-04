@@ -46,9 +46,6 @@
       drop _t17 : String
       drop _t18 : String
       drop _t19 : String
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
-      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t14 = call h 5  ; Δ{} · makes String
       let _t15 = call h 42  ; Δ{_t14} · makes String
       let _t16 = rtcall axion_strcat _t15 "]"  ; Δ{_t14 _t15} · makes String
@@ -56,8 +53,6 @@
       let _t18 = rtcall axion_strcat _t14 _t17  ; Δ{_t14 _t17} · makes String
       let _t19 = rtcall axion_strcat "[" _t18  ; Δ{_t18} · makes String
       let _t20 = putStrLn _t19  ; Δ{_t19}
-      ret 0  ; Δ{}
-      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t20 of
     _ ->
     drop _t1 : String
@@ -66,7 +61,6 @@
     drop name : String
     drop p : P
     drop p : P skip{1}
-    else
     let $aliascopy0 = call axion_copy_P p  ; Δ{} · makes P
     let $updfield1 = field s p  ; Δ{}
     let $updfield1 = field s p0  ; Δ{}
@@ -76,12 +70,12 @@
     let $updfield2c0 = rtcall axion_strcat $updfield2 ""  ; Δ{} · makes String
     let _d1000000 = call use _t3  ; Δ{_t3}
     let _d1000000 = rtcall axion_strcat "n=" _t1  ; Δ{_t1} · makes String
-    let _dd1 = == _tag 1  ; Δ{}
+    let _dd0 = loadraw _p+8  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _rcl2000001 = rtcall axion_str_len _t4  ; Δ{}
     let _t1 = showInt k  ; Δ{} · makes String
     let _t3 = update p { v = 9 s = $updfield2c0}  ; Δ{$updfield2c0} · moves{$updfield2c0} · makes heap
     let _t4 = field s p  ; Δ{}
-    let _tag = loadraw _p+0  ; Δ{}
     ret ""  ; Δ{}
     ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
     ret 0  ; Δ{}
@@ -90,14 +84,13 @@
     ret _rcl2000001  ; Δ{}
     ret call axion_copy_P p0  ; Δ{} · makes P
     ret call axion_copy_P p1  ; Δ{} · makes P
+    ret call axion_drop_List _dd0  ; Δ{}
     ret call bump p1  ; Δ{} · makes P
-    ret if _dd1 then
     ret name  ; Δ{name} · moves{name}
     ret rtcall axion_strcat "none" ""  ; Δ{} · makes String
     ret update p { v = 0 s = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
     ret update p0 { v = k s = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
   ; Δ{name}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -129,8 +122,8 @@
   else
   else
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _rcl2000000 = rtcall axion_eputs _t2  ; Δ{}
   let _t0 = > k 0  ; Δ{}
@@ -174,7 +167,7 @@
   ret 0  ; Δ{}
   ret _rcl2000000  ; Δ{}
   ret case _t13 of
-  ret if _dd2 then
+  ret if _dd1 then
   ret if _t1 then
   ret if _t1 then
   ret if _t2 then
