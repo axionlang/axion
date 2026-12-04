@@ -112,11 +112,17 @@ fn split_j(e: &Sym, j: &str) -> Option<(Option<Sym>, Sym)> {
 
 /// A small pure Int function (`ix n i j = …`): its params and its result as a `Sym`.
 fn pure_int_fn(f: &CoreFn) -> Option<Sym> {
+    // a helper worth inlining is a few lines long; each `let` copies the expression built so far
+    // (`let x2 = x1 + 1` holds all of `x1`), so a long chain cost quadratic time and memory
+    const MAX_LETS: usize = 64;
     let mut env: HashMap<String, Sym> = HashMap::new();
     let mut t = &f.body;
     loop {
         match t {
             Term::Let(x, Rhs::Op(op), _, b) => {
+                if env.len() >= MAX_LETS {
+                    return None;
+                }
                 env.insert(x.clone(), op_sym(op, &env, &HashMap::new(), 0)?);
                 t = b;
             }

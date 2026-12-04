@@ -421,7 +421,8 @@ enum Bind {
 
 #[derive(Clone, Default)]
 struct Cx {
-    env: HashMap<String, Bind>,
+    /// persistent: the checker copies its context at every binding it enters
+    env: crate::pmap::PMap<Bind>,
     facts: Vec<Lin>,
     /// (totality) values known to be non-zero here (`if b == 0 then … else <here>`)
     ne: Vec<Lin>,
@@ -1611,7 +1612,7 @@ impl Checker<'_> {
                 let mut names = Vec::new();
                 pat_names(p, &mut names);
                 for n in names {
-                    cx.env.entry(n).or_insert(Bind::Other);
+                    cx.env.insert_if_absent(n, Bind::Other);
                 }
             }
             let mut vals: HashMap<String, PVal> = HashMap::new();

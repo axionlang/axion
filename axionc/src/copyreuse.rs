@@ -169,13 +169,21 @@ impl Walk<'_> {
                 self.expr(sc);
                 let b = self.next_branch;
                 self.next_branch += 1;
+                // a one-arm `case` (each statement of a `do` block) has no alternative to tell
+                // apart (`same_path`): leaving it off the path keeps each occurrence's path from
+                // growing with the block (memory quadratic in its length)
+                let branching = arms.len() > 1;
                 for (i, (p, body)) in arms.iter().enumerate() {
-                    self.path.push((b, i));
+                    if branching {
+                        self.path.push((b, i));
+                    }
                     let vs = Self::pats_vars(std::slice::from_ref(p));
                     self.bind(&vs);
                     self.expr(body);
                     self.unbind(&vs);
-                    self.path.pop();
+                    if branching {
+                        self.path.pop();
+                    }
                 }
             }
             Expr::Tuple(es, _) => es.iter().for_each(|x| self.expr(x)),

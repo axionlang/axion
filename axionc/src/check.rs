@@ -1675,7 +1675,7 @@ fn check_func(
         for w in &clause.wher {
             scope.insert(w.name.clone());
         }
-        resolve_clause(clause, &scope, globals, diags);
+        resolve_clause(clause, &mut scope, globals, diags);
 
         // --- fine linearity + Auto-Drop: %1 parameters ---
         let mut lin: HashMap<String, Lin> = HashMap::new();
@@ -1868,11 +1868,27 @@ fn lets_names(body: &Expr, lin: &HashMap<String, Lin>, ctx: &Ctx) -> HashSet<Str
 /// Checks every simple `let x = e` in `e` (a `do`-block `let` included) that is not already a
 /// tracked resource: once moved into a `%1` heap parameter, it may not be used again.
 fn check_plain_lets(e: &Expr, tracked: &HashSet<String>, ctx: &Ctx, diags: &mut Diagnostics) {
+    let mut moved = HashMap::new();
+    moved_into_heap_params(e, ctx, &mut moved);
+    check_plain_lets_in(e, tracked, ctx, &moved, diags);
+}
+
+/// The names moved somewhere in each `let`'s scope (`moved_into_heap_params`), by the scope.
+type MovedIn = HashMap<*const Expr, HashSet<String>>;
+
+fn check_plain_lets_in(
+    e: &Expr,
+    tracked: &HashSet<String>,
+    ctx: &Ctx,
+    moved: &MovedIn,
+    diags: &mut Diagnostics,
+) {
     if let Expr::Let(binds, scope, _) = e {
+        let moved_here = moved.get(&std::ptr::from_ref::<Expr>(scope));
         for b in binds {
             if simple_bind_rhs(b).is_none()
                 || tracked.contains(&b.name)
-                || !moved_into_heap_param(scope, &b.name, ctx)
+                || !moved_here.is_some_and(|m| m.contains(&b.name))
             {
                 continue;
             }
@@ -1883,22 +1899,27 @@ fn check_plain_lets(e: &Expr, tracked: &HashSet<String>, ctx: &Ctx, diags: &mut 
             }
         }
     }
-    crate::for_each_subexpr(e, &mut |sub| check_plain_lets(sub, tracked, ctx, diags));
+    crate::for_each_subexpr(e, &mut |sub| {
+        check_plain_lets_in(sub, tracked, ctx, moved, diags);
+    });
 }
 
-/// `true` if `x` is passed bare to a `%1` parameter of a known function whose declared type is
-/// a heap type — a position that takes ownership and frees it. A higher-order function (one
-/// taking a closure) and its specialized clones are skipped: whether they take ownership
-/// depends on the clone (one that only reads its list borrows it), and the editor checks the
-/// generic function while the batch compiler checks the clone, so neither may decide here. The
-/// drop verifier still checks those calls natively.
-fn moved_into_heap_param(e: &Expr, x: &str, ctx: &Ctx) -> bool {
+/// The names `e` passes bare to a `%1` parameter of a known function whose declared type is a
+/// heap type — a position that takes ownership and frees it — anywhere in it; recorded for each
+/// `let` scope inside it into `out` too. A higher-order function (one taking a closure) and its
+/// specialized clones are skipped: whether they take ownership depends on the clone (one that
+/// only reads its list borrows it), and the editor checks the generic function while the batch
+/// compiler checks the clone, so neither may decide here. The drop verifier still checks those
+/// calls natively. One pass for the whole body: asking it for each `let` of a `do` block walked
+/// the rest of the block every time.
+fn moved_into_heap_params(e: &Expr, ctx: &Ctx, out: &mut MovedIn) -> HashSet<String> {
+    let mut found = HashSet::new();
     if let Expr::App(..) = e {
         let (head, args) = spine(e);
         // `setArray a …`: the array is written in place and handed on — `a` is gone
         if let (Expr::Var(f, _), Some(Expr::Var(v, _))) = (head, args.first()) {
-            if writes_array(f) && v == x {
-                return true;
+            if writes_array(f) {
+                found.insert(v.clone());
             }
         }
         if let Expr::Var(f, _) = head {
@@ -1912,19 +1933,27 @@ fn moved_into_heap_param(e: &Expr, x: &str, ctx: &Ctx) -> bool {
                 let mults = sig.param_mults();
                 let tys = sig.param_types();
                 for (i, a) in args.iter().enumerate() {
-                    if matches!(a, Expr::Var(v, _) if v == x)
-                        && mults.get(i) == Some(&Mult::One)
-                        && tys.get(i).is_some_and(|t| owns_heap(t, ctx))
-                    {
-                        return true;
+                    if let Expr::Var(v, _) = a {
+                        if mults.get(i) == Some(&Mult::One)
+                            && tys.get(i).is_some_and(|t| owns_heap(t, ctx))
+                        {
+                            found.insert(v.clone());
+                        }
                     }
                 }
             }
         }
     }
-    let mut found = false;
+    let scope = match e {
+        Expr::Let(_, scope, _) => Some(std::ptr::from_ref::<Expr>(scope)),
+        _ => None,
+    };
     crate::for_each_subexpr(e, &mut |sub| {
-        found = found || moved_into_heap_param(sub, x, ctx);
+        let inner = moved_into_heap_params(sub, ctx, out);
+        if scope == Some(std::ptr::from_ref(sub)) {
+            out.insert(std::ptr::from_ref(sub), inner.clone());
+        }
+        found.extend(inner);
     });
     found
 }
@@ -2562,9 +2591,27 @@ pub fn collect_pat_vars(p: &Pat, out: &mut HashSet<String>) {
     }
 }
 
+/// Adds the variables `pats` bind to `scope`, returning those it did not hold (for
+/// [`unscope`]). Name resolution grows and shrinks one scope in place: copying it at every
+/// `let`, `case` arm and lambda made a long `do` block quadratic in time and memory.
+fn scope_pats(scope: &mut HashSet<String>, pats: &[Pat]) -> Vec<String> {
+    let mut names = HashSet::new();
+    pats.iter().for_each(|p| collect_pat_vars(p, &mut names));
+    names
+        .into_iter()
+        .filter(|n| scope.insert(n.clone()))
+        .collect()
+}
+
+fn unscope(scope: &mut HashSet<String>, added: Vec<String>) {
+    for n in added {
+        scope.remove(&n);
+    }
+}
+
 fn resolve_clause(
     clause: &Clause,
-    scope: &HashSet<String>,
+    scope: &mut HashSet<String>,
     globals: &HashSet<String>,
     diags: &mut Diagnostics,
 ) {
@@ -2579,11 +2626,9 @@ fn resolve_clause(
     }
     for w in &clause.wher {
         for c in &w.clauses {
-            let mut s = scope.clone();
-            for p in &c.pats {
-                collect_pat_vars(p, &mut s);
-            }
-            resolve_clause(c, &s, globals, diags);
+            let added = scope_pats(scope, &c.pats);
+            resolve_clause(c, scope, globals, diags);
+            unscope(scope, added);
         }
     }
 }
@@ -2623,7 +2668,7 @@ fn nearest_name(n: &str, scope: &HashSet<String>, globals: &HashSet<String>) -> 
 
 fn resolve_expr(
     e: &Expr,
-    scope: &HashSet<String>,
+    scope: &mut HashSet<String>,
     globals: &HashSet<String>,
     diags: &mut Diagnostics,
 ) {
@@ -2709,27 +2754,27 @@ fn resolve_expr(
             }
         }
         Expr::Let(binds, body, _) => {
-            let mut s = scope.clone();
-            for b in binds {
-                s.insert(b.name.clone());
-            }
+            let added: Vec<String> = binds
+                .iter()
+                .filter(|b| scope.insert(b.name.clone()))
+                .map(|b| b.name.clone())
+                .collect();
             for b in binds {
                 for c in &b.clauses {
-                    let mut cs = s.clone();
-                    for p in &c.pats {
-                        collect_pat_vars(p, &mut cs);
-                    }
-                    resolve_clause(c, &cs, globals, diags);
+                    let inner = scope_pats(scope, &c.pats);
+                    resolve_clause(c, scope, globals, diags);
+                    unscope(scope, inner);
                 }
             }
-            resolve_expr(body, &s, globals, diags);
+            resolve_expr(body, scope, globals, diags);
+            unscope(scope, added);
         }
         Expr::Case(scrut, arms, _) => {
             resolve_expr(scrut, scope, globals, diags);
             for (pat, body) in arms {
-                let mut s = scope.clone();
-                collect_pat_vars(pat, &mut s);
-                resolve_expr(body, &s, globals, diags);
+                let added = scope_pats(scope, std::slice::from_ref(pat));
+                resolve_expr(body, scope, globals, diags);
+                unscope(scope, added);
             }
         }
         Expr::RecordCon(_, fields, _) => {
@@ -2744,11 +2789,9 @@ fn resolve_expr(
             }
         }
         Expr::Lam(pats, body, _) => {
-            let mut s = scope.clone();
-            for p in pats {
-                collect_pat_vars(p, &mut s);
-            }
-            resolve_expr(body, &s, globals, diags);
+            let added = scope_pats(scope, pats);
+            resolve_expr(body, scope, globals, diags);
+            unscope(scope, added);
         }
     }
 }
@@ -4386,6 +4429,11 @@ fn check_released_uses(
     marks: &[Mark],
     diags: &mut Diagnostics,
 ) {
+    // nothing allocated after a mark here: no use can be reported (and walking `e` at every
+    // statement of a `do` block, each time to its end, was quadratic)
+    if bound.is_empty() {
+        return;
+    }
     let released_span = |mark: &str| {
         marks
             .iter()

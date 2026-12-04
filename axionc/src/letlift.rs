@@ -34,13 +34,13 @@ pub fn lift_let_functions(module: &mut ast::Module) {
                 ctr: &mut ctr,
                 lifted: &mut lifted,
             };
-            lift_body(&mut clause.body, &scope, &mut cx);
+            lift_body(&mut clause.body, &mut scope, &mut cx);
             // a `let` inside a `where`-local: its scope is the clause's params and its own
             for w in &mut clause.wher {
                 for wc in &mut w.clauses {
                     let mut ws = scope.clone();
                     wc.pats.iter().for_each(|p| ast::pat_vars(p, &mut ws));
-                    lift_body(&mut wc.body, &ws, &mut cx);
+                    lift_body(&mut wc.body, &mut ws, &mut cx);
                 }
             }
             clause.wher.extend(lifted);
@@ -54,7 +54,7 @@ struct Cx<'a> {
     lifted: &'a mut Vec<Func>,
 }
 
-fn lift_body(b: &mut Body, scope: &BTreeSet<String>, cx: &mut Cx) {
+fn lift_body(b: &mut Body, scope: &mut BTreeSet<String>, cx: &mut Cx) {
     match b {
         Body::Plain(e) => lift_expr(e, scope, cx),
         Body::Guarded(arms) => {
@@ -69,7 +69,25 @@ fn lift_body(b: &mut Body, scope: &BTreeSet<String>, cx: &mut Cx) {
 /// `scope`: the LOCAL names bound around `e` (parameters, `case`/lambda binders, `let`s) — the
 /// ones a lifted function must take as captures. Module functions and `where`-locals are not in
 /// it: a lifted function, itself a `where`-local of the same clause, sees them directly.
-fn lift_expr(e: &mut Expr, scope: &BTreeSet<String>, cx: &mut Cx) {
+/// Adds the variables `pats` bind to `scope`, returning those it did not hold (for [`unscope`]).
+/// The scope grows and shrinks in place: copying it at every `let`, `case` arm and lambda made a
+/// long `do` block quadratic in time and memory.
+fn scope_pats(scope: &mut BTreeSet<String>, pats: &[Pat]) -> Vec<String> {
+    let mut names = BTreeSet::new();
+    pats.iter().for_each(|p| ast::pat_vars(p, &mut names));
+    names
+        .into_iter()
+        .filter(|n| scope.insert(n.clone()))
+        .collect()
+}
+
+fn unscope(scope: &mut BTreeSet<String>, added: Vec<String>) {
+    for n in added {
+        scope.remove(&n);
+    }
+}
+
+fn lift_expr(e: &mut Expr, scope: &mut BTreeSet<String>, cx: &mut Cx) {
     match e {
         Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Var(..) | Expr::Con(..) => {}
         Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => {
@@ -89,33 +107,37 @@ fn lift_expr(e: &mut Expr, scope: &BTreeSet<String>, cx: &mut Cx) {
         }
         // a lambda's parameters are captures of a `let` function inside it
         Expr::Lam(ps, body, _) => {
-            let mut s = scope.clone();
-            ps.iter().for_each(|p| ast::pat_vars(p, &mut s));
-            lift_expr(body, &s, cx);
+            let added = scope_pats(scope, ps);
+            lift_expr(body, scope, cx);
+            unscope(scope, added);
         }
         Expr::Case(scrut, arms, _) => {
             lift_expr(scrut, scope, cx);
             for (p, body) in arms {
-                let mut s = scope.clone();
-                ast::pat_vars(p, &mut s);
-                lift_expr(body, &s, cx);
+                let added = scope_pats(scope, std::slice::from_ref(p));
+                lift_expr(body, scope, cx);
+                unscope(scope, added);
             }
         }
         Expr::Let(binds, body, _) => {
             // the binds of one `let` see each other (and themselves)
-            let mut inner = scope.clone();
-            inner.extend(binds.iter().map(|b| b.name.clone()));
+            let added: Vec<String> = binds
+                .iter()
+                .filter(|b| scope.insert(b.name.clone()))
+                .map(|b| b.name.clone())
+                .collect();
             // inner `let`s first: a nested local function is lifted with its own captures,
             // which then are ordinary variables of this one
             for b in binds.iter_mut() {
                 for c in &mut b.clauses {
-                    let mut s = inner.clone();
-                    c.pats.iter().for_each(|p| ast::pat_vars(p, &mut s));
-                    lift_body(&mut c.body, &s, cx);
+                    let inner = scope_pats(scope, &c.pats);
+                    lift_body(&mut c.body, scope, cx);
+                    unscope(scope, inner);
                 }
             }
-            lift_expr(body, &inner, cx);
-            lift_group(e, &inner, cx);
+            lift_expr(body, scope, cx);
+            lift_group(e, scope, cx);
+            unscope(scope, added);
         }
     }
 }

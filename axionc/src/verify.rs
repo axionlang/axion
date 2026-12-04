@@ -809,6 +809,7 @@ fn run_fn(
         poly_borrowed: HashSet::new(),
         elem_sink,
         deep_freed: HashSet::new(),
+        deep_freed_sharing: HashSet::new(),
         contents_freed: HashSet::new(),
         shares: HashMap::new(),
     };
@@ -856,6 +857,11 @@ struct Verifier<'a> {
     /// values freed by a FULL keyed (deep) drop — not a shell free, not a skip-destructor that
     /// leaves shared slots alone (see the reverse double-free check in `do_drop`)
     deep_freed: HashSet<String>,
+    /// the `deep_freed` values that have borrowed something (at the free, or since, by a join):
+    /// the only candidates of the reverse double-free check in `do_drop`, which scanned the whole
+    /// state at every keyed drop (quadratic in a long `do` block). A value's borrows only grow
+    /// where it is bound (once: names are unique in a function) or rebuilt at a join (`merge`).
+    deep_freed_sharing: HashSet<String>,
     /// owners part of whose contents a deep drop already freed (a value sharing their elements,
     /// freed in a `case` arm that has since closed): freeing the owner deeply afterwards frees
     /// those elements again. Unlike the per-state `borrows`, it survives the arm's scope.
@@ -1789,7 +1795,8 @@ impl Verifier<'_> {
                     // …and the other order: an OWNED value sharing `x`'s contents (a by-copy
                     // record update returned from a call, a `take`-style result) was already
                     // deep-freed, so freeing `x` deeply frees the shared part a second time.
-                    let dbl_rev = st.iter().any(|(w, wv)| {
+                    let dbl_rev = self.deep_freed_sharing.iter().any(|w| {
+                        let Some(wv) = st.get(w) else { return false };
                         w != x
                             && wv.owned
                             && wv.dead == Some(Cat::DoubleFree)
@@ -1852,6 +1859,9 @@ impl Verifier<'_> {
                 }
                 if key.is_some() && skip.is_empty() {
                     self.deep_freed.insert(x.to_string());
+                    if st.get(x).is_some_and(|v| !v.borrows.is_empty()) {
+                        self.deep_freed_sharing.insert(x.to_string());
+                    }
                 }
                 if let Some(v) = st.get_mut(x) {
                     v.dead = Some(Cat::DoubleFree);
@@ -2051,6 +2061,25 @@ impl Verifier<'_> {
             },
             _ => (None, false),
         };
+        // A TAIL `case` with one arm (each statement of a `do` block: `case r of _ -> rest`) has
+        // nothing to reconcile: its one exit is the state, which only an enclosing join reads (for
+        // the names that existed before it) or the function's end drops. Checking the arm on `st`
+        // itself, not a copy merged back, keeps a long `do` block linear (the copy and the merge
+        // cost the whole state at every statement).
+        if tail {
+            if let [(pat, body)] = arms {
+                let ret = self.arm(
+                    scrut,
+                    pat,
+                    body,
+                    scrut_var.as_deref(),
+                    scrut_owned,
+                    st,
+                    tail,
+                );
+                return merge_vals(&[ret]);
+            }
+        }
         let outer: Vec<String> = st.keys().cloned().collect();
         let mut exits: Vec<State> = Vec::new();
         let mut rets: Vec<Val> = Vec::new();
@@ -2059,37 +2088,15 @@ impl Verifier<'_> {
         for (pat, body) in arms {
             let mut s = st.clone();
             self.consumed_slots = slots_before.clone();
-            self.bind_pattern(pat, scrut_var.as_deref(), scrut_owned, &mut s);
-            // the arm's field binders → (scrutinee, slot), while the arm is checked
-            let mut saved_binders: Vec<(String, Option<(String, usize)>)> = Vec::new();
-            if let (Atom::Var(sv), CPat::Con(_, subs)) = (scrut, pat) {
-                for (i, sp) in subs.iter().enumerate() {
-                    if let CPat::Var(n) = sp {
-                        let old = self.binder_of.insert(n.clone(), (sv.clone(), i));
-                        saved_binders.push((n.clone(), old));
-                    }
-                }
-            }
-            // the arm's constructor, for raw field loads of the scrutinee inside it (`raw_slot`).
-            let prev = match (scrut, pat) {
-                (Atom::Var(v), CPat::Con(con, _)) => {
-                    Some((v.clone(), self.arm_con.insert(v.clone(), con.clone())))
-                }
-                _ => None,
-            };
-            rets.push(self.term(body, &mut s, tail));
-            if let Some((v, old)) = prev {
-                match old {
-                    Some(c) => self.arm_con.insert(v, c),
-                    None => self.arm_con.remove(&v),
-                };
-            }
-            for (n, old) in saved_binders {
-                match old {
-                    Some(o) => self.binder_of.insert(n, o),
-                    None => self.binder_of.remove(&n),
-                };
-            }
+            rets.push(self.arm(
+                scrut,
+                pat,
+                body,
+                scrut_var.as_deref(),
+                scrut_owned,
+                &mut s,
+                tail,
+            ));
             union_slots(&mut slots_after, &self.consumed_slots);
             exits.push(s);
         }
@@ -2097,6 +2104,53 @@ impl Verifier<'_> {
         self.merge(&outer, &exits, sp, st);
         self.mixed_exit(&rets, sp, tail);
         merge_vals(&rets)
+    }
+
+    /// One arm of a `case`, checked on `s`: its pattern bound, and its field binders and
+    /// constructor known while its body is checked.
+    #[allow(clippy::too_many_arguments)]
+    fn arm(
+        &mut self,
+        scrut: &Atom,
+        pat: &CPat,
+        body: &Term,
+        scrut_var: Option<&str>,
+        scrut_owned: bool,
+        s: &mut State,
+        tail: bool,
+    ) -> Val {
+        self.bind_pattern(pat, scrut_var, scrut_owned, s);
+        // the arm's field binders → (scrutinee, slot), while the arm is checked
+        let mut saved_binders: Vec<(String, Option<(String, usize)>)> = Vec::new();
+        if let (Atom::Var(sv), CPat::Con(_, subs)) = (scrut, pat) {
+            for (i, sp) in subs.iter().enumerate() {
+                if let CPat::Var(n) = sp {
+                    let old = self.binder_of.insert(n.clone(), (sv.clone(), i));
+                    saved_binders.push((n.clone(), old));
+                }
+            }
+        }
+        // the arm's constructor, for raw field loads of the scrutinee inside it (`raw_slot`).
+        let prev = match (scrut, pat) {
+            (Atom::Var(v), CPat::Con(con, _)) => {
+                Some((v.clone(), self.arm_con.insert(v.clone(), con.clone())))
+            }
+            _ => None,
+        };
+        let ret = self.term(body, s, tail);
+        if let Some((v, old)) = prev {
+            match old {
+                Some(c) => self.arm_con.insert(v, c),
+                None => self.arm_con.remove(&v),
+            };
+        }
+        for (n, old) in saved_binders {
+            match old {
+                Some(o) => self.binder_of.insert(n, o),
+                None => self.binder_of.remove(&n),
+            };
+        }
+        ret
     }
 
     /// Bind a `case` pattern's field variables: a heap field the pattern names is either a
@@ -2394,6 +2448,9 @@ impl Verifier<'_> {
             } else {
                 merged.owned = true;
                 merged.dead = None;
+            }
+            if !merged.borrows.is_empty() && self.deep_freed.contains(name) {
+                self.deep_freed_sharing.insert(name.clone());
             }
             st.insert(name.clone(), merged);
         }

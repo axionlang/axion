@@ -46,6 +46,24 @@ struct Env {
     /// typed by their uses): `generalize` must not quantify over those variables
     open_globals: std::rc::Rc<[(String, Scheme)]>,
     locals: HashMap<String, Scheme>,
+    /// what each `insert` replaced, newest last: a scope takes a [`Env::mark`] and undoes its
+    /// bindings with [`Env::restore`], so entering one costs nothing (copying the locals at every
+    /// `case` arm, lambda and `let` made a long `do` block quadratic)
+    undo: Vec<(String, Option<Scheme>)>,
+    /// the locals bound to a scheme with a type variable it does not quantify, in binding order
+    /// (a name may repeat): the only locals that can hold a free variable for `generalize`, which
+    /// walked every local in scope at every `let`. A type without such a variable never gains
+    /// one (a substitution only replaces variables). Trimmed with `undo`.
+    open: Vec<String>,
+    /// `open.len()` before each `undo` entry, so [`Env::restore`] trims it in step
+    open_marks: Vec<usize>,
+}
+
+/// `s` has a type variable it does not quantify (it may still be refined by unification).
+fn scheme_open(s: &Scheme) -> bool {
+    let mut fv = HashSet::new();
+    free_vars(&s.ty, &mut fv);
+    fv.iter().any(|v| !s.vars.contains(v))
 }
 
 impl Env {
@@ -59,7 +77,32 @@ impl Env {
     }
 
     fn insert(&mut self, name: String, scheme: Scheme) {
-        self.locals.insert(name, scheme);
+        self.open_marks.push(self.open.len());
+        if scheme_open(&scheme) {
+            self.open.push(name.clone());
+        }
+        let old = self.locals.insert(name.clone(), scheme);
+        self.undo.push((name, old));
+    }
+
+    /// The point a scope starts at: [`Env::restore`] undoes every binding made after it.
+    fn mark(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// Undo the bindings made since `mark`, newest first (a shadowed one comes back).
+    fn restore(&mut self, mark: usize) {
+        while self.undo.len() > mark {
+            if let Some((name, old)) = self.undo.pop() {
+                match old {
+                    Some(s) => self.locals.insert(name, s),
+                    None => self.locals.remove(&name),
+                };
+            }
+            if let Some(m) = self.open_marks.pop() {
+                self.open.truncate(m);
+            }
+        }
     }
 
     /// Every binding made so far becomes a shared global (`setup`, once the environment holds
@@ -84,18 +127,27 @@ impl Env {
             globals: std::rc::Rc::new(globals),
             open_globals: open.into(),
             locals: HashMap::new(),
+            undo: Vec::new(),
+            open: Vec::new(),
+            open_marks: Vec::new(),
         }
     }
 
     /// The schemes that can hold free type variables: the locals, and the open globals that no
     /// local shadows (the others are closed, so they cannot hold one).
     fn open_schemes(&self) -> impl Iterator<Item = &Scheme> {
-        self.locals.values().chain(
-            self.open_globals
-                .iter()
-                .filter(|(n, _)| !self.locals.contains_key(n))
-                .map(|(_, s)| s),
-        )
+        // each open local's CURRENT scheme (once per name); the others are closed
+        let mut seen = HashSet::new();
+        self.open
+            .iter()
+            .filter(move |n| seen.insert(n.as_str()))
+            .filter_map(|n| self.locals.get(n))
+            .chain(
+                self.open_globals
+                    .iter()
+                    .filter(|(n, _)| !self.locals.contains_key(n))
+                    .map(|(_, s)| s),
+            )
     }
 }
 /// The arms an or-pattern expanded to: their shared body span and the names they bind.
@@ -1179,7 +1231,8 @@ impl Infer<'_> {
                 self.sig_var_tys.insert(f.name.clone(), binding);
             }
         }
-        let inferred = self.infer_func(env, f, expected);
+        let mut local = env.clone();
+        let inferred = self.infer_func(&mut local, f, expected);
         if let Some(d) = &declared {
             self.unify(&inferred, d, f.span);
         }
@@ -5741,7 +5794,7 @@ impl<'a> Infer<'a> {
         (params, cur)
     }
 
-    fn infer_func(&mut self, env: &Env, f: &Func, expected: Option<&Ty>) -> Ty {
+    fn infer_func(&mut self, env: &mut Env, f: &Func, expected: Option<&Ty>) -> Ty {
         let mut result: Option<Ty> = None;
         for clause in &f.clauses {
             let t = self.infer_clause(env, clause, expected);
@@ -5755,8 +5808,9 @@ impl<'a> Infer<'a> {
         result.unwrap_or_else(|| self.fresh())
     }
 
-    fn infer_clause(&mut self, env: &Env, clause: &Clause, expected: Option<&Ty>) -> Ty {
-        let mut local = env.clone();
+    fn infer_clause(&mut self, env: &mut Env, clause: &Clause, expected: Option<&Ty>) -> Ty {
+        let mark = env.mark();
+        let local = env;
         let n = clause.pats.len();
         let (exp_params, exp_result) = match expected {
             Some(t) => {
@@ -5767,22 +5821,22 @@ impl<'a> Infer<'a> {
         };
         let mut params = Vec::new();
         for (i, p) in clause.pats.iter().enumerate() {
-            let pt = self.infer_pat(&mut local, p);
+            let pt = self.infer_pat(local, p);
             if let Some(ep) = exp_params.get(i) {
                 self.unify(&pt, ep, clause.span);
             }
             params.push(pt);
         }
         // where: a group of bindings with generalization
-        let local = self.infer_group(&local, &clause.wher, true);
+        self.infer_group(local, &clause.wher, true);
         let body_ty = match &clause.body {
-            Body::Plain(e) => self.infer_expr(&local, e),
+            Body::Plain(e) => self.infer_expr(local, e),
             Body::Guarded(arms) => {
                 let mut rty: Option<Ty> = None;
                 for (g, r) in arms {
-                    let gt = self.infer_expr(&local, g);
+                    let gt = self.infer_expr(local, g);
                     self.unify(&gt, &Ty::Con("Bool".into(), vec![]), g.span());
-                    let rt = self.infer_expr(&local, r);
+                    let rt = self.infer_expr(local, r);
                     match &rty {
                         None => rty = Some(rt),
                         Some(x) => {
@@ -5793,6 +5847,7 @@ impl<'a> Infer<'a> {
                 rty.unwrap_or_else(|| self.fresh())
             }
         };
+        local.restore(mark);
         if let Some(er) = &exp_result {
             self.unify(&body_ty, er, clause.span);
         }
@@ -5842,29 +5897,31 @@ impl<'a> Infer<'a> {
         }
     }
 
-    /// Infers a group of bindings (`let`/`where`) with generalization and
-    /// returns the extended env.
-    fn infer_group(&mut self, env: &Env, funcs: &[Func], is_where: bool) -> Env {
+    /// Infers a group of bindings (`let`/`where`) with generalization and adds them to `env`
+    /// (the caller's scope undoes them).
+    fn infer_group(&mut self, env: &mut Env, funcs: &[Func], is_where: bool) {
         if funcs.is_empty() {
-            return env.clone();
+            return;
         }
         // the number literals of this group's bodies are the entries pushed from here on
         let lit_mark = self.int_lit_vars.len();
         // monomorphic phase: each name gets a fresh var
-        let mut mono_env = env.clone();
+        let mono_mark = env.mark();
         let mut vars = HashMap::new();
         for f in funcs {
             let v = self.fresh();
             vars.insert(f.name.clone(), v.clone());
-            mono_env.insert(f.name.clone(), mono(v));
+            env.insert(f.name.clone(), mono(v));
         }
         for f in funcs {
-            let t = self.infer_func(&mono_env, f, None);
+            let t = self.infer_func(env, f, None);
             let v = vars[&f.name].clone();
             self.unify(&v, &t, f.span);
         }
-        // generalization phase: rebind with schemes closed over the outer env
-        let mut out = env.clone();
+        env.restore(mono_mark);
+        // generalization phase: rebind with schemes closed over the outer env (every scheme is
+        // computed before any is added, so each closes over the outer env alone)
+        let mut out = Vec::new();
         for f in funcs {
             let t = self.apply(&vars[&f.name]);
             // `where`-group only: record the local's (monomorphic) type under its lifted
@@ -5896,12 +5953,14 @@ impl<'a> Infer<'a> {
                     self.where_poly.insert(key, mangled);
                 }
             }
-            out.insert(f.name.clone(), scheme);
+            out.push((f.name.clone(), scheme));
         }
-        out
+        for (n, scheme) in out {
+            env.insert(n, scheme);
+        }
     }
 
-    fn infer_expr(&mut self, env: &Env, e: &Expr) -> Ty {
+    fn infer_expr(&mut self, env: &mut Env, e: &Expr) -> Ty {
         match e {
             // Phase 1b: Num-polymorphic literal — a fresh var resolved at the end of
             // inference to `Integer` (→ rewritten `fromInt n`) or defaulted to `Int`.
@@ -6193,8 +6252,11 @@ impl<'a> Infer<'a> {
                 tt
             }
             Expr::Let(binds, body, _) => {
-                let env2 = self.infer_group(env, binds, false);
-                self.infer_expr(&env2, body)
+                let mark = env.mark();
+                self.infer_group(env, binds, false);
+                let t = self.infer_expr(env, body);
+                env.restore(mark);
+                t
             }
             Expr::Case(scrut, arms, span) => {
                 let ts = self.infer_expr(env, scrut);
@@ -6205,8 +6267,9 @@ impl<'a> Infer<'a> {
                 // `Left $bindErr -> Left $bindErr` — but never with the same variables.)
                 let mut or_binders: HashMap<OrArmKey, Vec<(String, Ty)>> = HashMap::new();
                 for (pat, body) in arms {
-                    let mut local = env.clone();
-                    let tp = self.infer_pat(&mut local, pat);
+                    let mark = env.mark();
+                    let local = &mut *env;
+                    let tp = self.infer_pat(local, pat);
                     self.unify(&tp, &ts, *span);
                     let mut names = std::collections::BTreeSet::new();
                     crate::ast::pat_vars(pat, &mut names);
@@ -6227,7 +6290,8 @@ impl<'a> Infer<'a> {
                         }
                         None => {}
                     }
-                    let tb = self.infer_expr(&local, body);
+                    let tb = self.infer_expr(local, body);
+                    local.restore(mark);
                     match &rty {
                         None => rty = Some(tb),
                         Some(x) => {
@@ -6287,8 +6351,8 @@ impl<'a> Infer<'a> {
                 tb
             }
             Expr::Lam(pats, body, lspan) => {
-                let mut local = env.clone();
-                let params: Vec<Ty> = pats.iter().map(|p| self.infer_pat(&mut local, p)).collect();
+                let mark = env.mark();
+                let params: Vec<Ty> = pats.iter().map(|p| self.infer_pat(env, p)).collect();
                 // closure-linearity: record each param's type by its `Pat::Var` span so
                 // the lifted lambda can key its owned heap params for reclamation.
                 for (p, t) in pats.iter().zip(&params) {
@@ -6296,7 +6360,8 @@ impl<'a> Infer<'a> {
                         self.lam_param_tys.insert(*sp, t.clone());
                     }
                 }
-                let mut ty = self.infer_expr(&local, body);
+                let mut ty = self.infer_expr(env, body);
+                env.restore(mark);
                 for p in params.into_iter().rev() {
                     ty = Ty::Fun(Box::new(p), Box::new(ty));
                 }

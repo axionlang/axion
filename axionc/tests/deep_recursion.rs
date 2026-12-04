@@ -99,3 +99,38 @@ fn a_deeply_nested_program_does_not_overflow_the_compiler() {
     );
     assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{n}\n"));
 }
+
+#[test]
+fn a_long_program_compiles_in_about_linear_time() {
+    // a 3 000-statement `do` block and a chain of 3 000 `let`s: the compiler's passes copied
+    // their scope (or re-walked the rest of the block) at every statement, so these took minutes
+    // and gigabytes (2 000 statements: 55 s natively; 8 000: killed for lack of memory). Each now
+    // compiles in about a second; the limit is generous, for slow machines and debug builds.
+    let n = 3000;
+    let mut src = String::from("main :: IO ()\nmain = do\n");
+    for i in 0..n {
+        src.push_str(&format!("  let s{i} = showInt {i}\n  putStrLn s{i}\n"));
+    }
+    let block = write("long_do.axi", &src);
+    let mut src = String::from("f :: Int -> Int\nf x0 =\n");
+    for i in 1..n {
+        src.push_str(&format!("  let x{i} = x{} + 1 in\n", i - 1));
+    }
+    src.push_str(&format!(
+        "  x{}\n\nmain :: IO ()\nmain = putStrLn (showInt (f 1))\n",
+        n - 1
+    ));
+    let chain = write("long_let.axi", &src);
+    for (f, last) in [(&block, format!("{}\n", n - 1)), (&chain, format!("{n}\n"))] {
+        let t = std::time::Instant::now();
+        let out = run(&["--backend", "cranelift"], f);
+        let secs = t.elapsed().as_secs_f64();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(String::from_utf8_lossy(&out.stdout).ends_with(&last));
+        assert!(secs < 60.0, "{} took {secs:.1}s to compile", f.display());
+    }
+}

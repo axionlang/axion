@@ -1965,12 +1965,17 @@ pub fn build_lossless_cst(src: &str) -> Option<SyntaxNode> {
 /// includes the trailing whitespace/newlines. Used for productions whose recursive-descent
 /// span ends that way (clauses, applied-constructor and tuple patterns).
 fn span_to_next_token(node: &SyntaxNode) -> Span {
+    if let Ok(b) = solid_bounds(node) {
+        return match b {
+            Some((first, last)) => (first.0, solid_start_from(last.1).unwrap_or(last.1)),
+            None => {
+                let r = node.text_range();
+                (usize::from(r.start()), usize::from(r.end()))
+            }
+        };
+    }
     let (start, last_end) = node_span(node);
-    let last_tok = node
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| !is_trivia(t.kind()))
-        .last();
+    let last_tok = last_solid_token(node);
     let end = match last_tok {
         Some(t) => {
             let mut next = t.next_token();
@@ -1987,14 +1992,53 @@ fn span_to_next_token(node: &SyntaxNode) -> Span {
     (start, end)
 }
 
+/// The first non-trivia token inside `node`. Reached from its first token, not by walking its
+/// whole subtree: spans are taken for every expression, so a walk per node was quadratic in a
+/// nested chain (`let … in let … in …`).
+fn first_solid_token(node: &SyntaxNode) -> Option<rowan::SyntaxToken<AxionLang>> {
+    let range = node.text_range();
+    let mut t = node.first_token();
+    while let Some(tok) = t {
+        if !range.contains_range(tok.text_range()) {
+            return None;
+        }
+        if !is_trivia(tok.kind()) {
+            return Some(tok);
+        }
+        t = tok.next_token();
+    }
+    None
+}
+
+/// The last non-trivia token inside `node` (see [`first_solid_token`]).
+fn last_solid_token(node: &SyntaxNode) -> Option<rowan::SyntaxToken<AxionLang>> {
+    let range = node.text_range();
+    let mut t = node.last_token();
+    while let Some(tok) = t {
+        if !range.contains_range(tok.text_range()) {
+            return None;
+        }
+        if !is_trivia(tok.kind()) {
+            return Some(tok);
+        }
+        t = tok.prev_token();
+    }
+    None
+}
+
 fn node_span(node: &SyntaxNode) -> Span {
-    let mut toks = node
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| !is_trivia(t.kind()));
-    match toks.next() {
+    if let Ok(b) = solid_bounds(node) {
+        return match b {
+            Some((first, last)) => (first.0, last.1),
+            None => {
+                let r = node.text_range();
+                (usize::from(r.start()), usize::from(r.end()))
+            }
+        };
+    }
+    match first_solid_token(node) {
         Some(first) => {
-            let last = toks.last().unwrap_or_else(|| first.clone());
+            let last = last_solid_token(node).unwrap_or_else(|| first.clone());
             (
                 usize::from(first.text_range().start()),
                 usize::from(last.text_range().end()),
@@ -2792,6 +2836,56 @@ fn assemble_funcs_at(decls: impl Iterator<Item = SyntaxNode>, top: bool) -> Opti
 
 /// Lower a token-driven module CST to `ast::Module`.
 fn lower_module(cst: &SyntaxNode) -> Option<crate::ast::Module> {
+    // the tree's non-trivia tokens, in order, for `node_span`/`span_to_next_token` (each a binary
+    // search instead of a walk under the node: quadratic in a nested `let … in` chain)
+    let solid: Vec<(usize, usize)> = cst
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| !is_trivia(t.kind()))
+        .map(|t| {
+            let r = t.text_range();
+            (usize::from(r.start()), usize::from(r.end()))
+        })
+        .collect();
+    let prev = SOLID_TOKENS.with(|c| c.replace(Some(solid)));
+    let out = lower_module_in(cst);
+    SOLID_TOKENS.with(|c| c.replace(prev));
+    out
+}
+
+/// A token's (start, end) offsets.
+type TokRange = (usize, usize);
+
+thread_local! {
+    /// The non-trivia token ranges of the tree `lower_module` is lowering (see there).
+    static SOLID_TOKENS: std::cell::RefCell<Option<Vec<TokRange>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// `node`'s first and last non-trivia token ranges, from the tree's token index when one is
+/// set; `None` for a node with no such token. `Err(())` when no index is set.
+fn solid_bounds(node: &SyntaxNode) -> Result<Option<(TokRange, TokRange)>, ()> {
+    SOLID_TOKENS.with(|c| {
+        let c = c.borrow();
+        let v = c.as_ref().ok_or(())?;
+        let r = node.text_range();
+        let (a, b) = (usize::from(r.start()), usize::from(r.end()));
+        let i = v.partition_point(|t| t.0 < a);
+        let j = v.partition_point(|t| t.1 <= b);
+        Ok((i < j).then(|| (v[i], v[j - 1])))
+    })
+}
+
+/// The start of the first non-trivia token at or after `at`, from the tree's token index.
+fn solid_start_from(at: usize) -> Option<usize> {
+    SOLID_TOKENS.with(|c| {
+        let c = c.borrow();
+        let v = c.as_ref()?;
+        v.get(v.partition_point(|t| t.0 < at)).map(|t| t.0)
+    })
+}
+
+fn lower_module_in(cst: &SyntaxNode) -> Option<crate::ast::Module> {
     use crate::ast;
     let funcs = assemble_funcs_at(cst.children(), true)?;
     let mut refinements = Vec::new();

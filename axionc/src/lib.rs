@@ -73,6 +73,7 @@ mod lexer;
 mod llvm;
 mod par;
 mod parser;
+mod pmap;
 mod refine;
 mod simd;
 mod total;
@@ -2055,7 +2056,7 @@ fn rename_uses_in_func(
     fn go(
         e: &mut ast::Expr,
         renames: &std::collections::HashMap<ast::Span, (String, String)>,
-        bound: &std::collections::HashSet<String>,
+        bound: &mut std::collections::HashSet<String>,
     ) {
         if let ast::Expr::Var(n, sp) = e {
             if let Some((old, new)) = renames.get(sp) {
@@ -2071,11 +2072,11 @@ fn rename_uses_in_func(
         c.pats.iter().for_each(|p| pat_bound(p, &mut b));
         b.extend(c.wher.iter().map(|w| w.name.clone()));
         match &mut c.body {
-            ast::Body::Plain(e) => go(e, renames, &b),
+            ast::Body::Plain(e) => go(e, renames, &mut b),
             ast::Body::Guarded(gs) => {
                 for (g, r) in gs {
-                    go(g, renames, &b);
-                    go(r, renames, &b);
+                    go(g, renames, &mut b);
+                    go(r, renames, &mut b);
                 }
             }
         }
@@ -2576,7 +2577,7 @@ fn wrap_builtin_closure_args(module: &mut ast::Module) {
     }
     fn visit(
         e: &mut ast::Expr,
-        bound: &HashSet<String>,
+        bound: &mut HashSet<String>,
         arrows: &HashMap<String, Vec<usize>>,
         sigs: &HashMap<String, ast::Type>,
         wanted: &mut HashMap<String, ast::Span>,
@@ -2625,11 +2626,11 @@ fn wrap_builtin_closure_args(module: &mut ast::Module) {
                 bound.insert(w.name.clone());
             }
             match &mut c.body {
-                ast::Body::Plain(e) => visit(e, &bound, &arrows, &sigs, &mut wanted),
+                ast::Body::Plain(e) => visit(e, &mut bound, &arrows, &sigs, &mut wanted),
                 ast::Body::Guarded(arms) => {
                     for (g, r) in arms {
-                        visit(g, &bound, &arrows, &sigs, &mut wanted);
-                        visit(r, &bound, &arrows, &sigs, &mut wanted);
+                        visit(g, &mut bound, &arrows, &sigs, &mut wanted);
+                        visit(r, &mut bound, &arrows, &sigs, &mut wanted);
                     }
                 }
             }
@@ -3143,7 +3144,7 @@ fn inline_let_lambdas(
         name: &str,
         lam: &ast::Expr,
         lam_refs: &HashSet<String>,
-        bound: &HashSet<String>,
+        bound: &mut HashSet<String>,
         all_arrows: &std::collections::HashMap<String, Vec<usize>>,
     ) {
         if bound.contains(name) || lam_refs.iter().any(|r| bound.contains(r)) {
@@ -3190,6 +3191,11 @@ fn inline_let_lambdas(
             (c.pats.is_empty() && c.wher.is_empty()).then(|| (b.name.clone(), lam.clone()))
         })
         .collect();
+    // no lambda bound here: nothing to inline or drop (and collecting the body's references
+    // below walked the whole rest of a `do` block at each of its `let`s)
+    if lets.is_empty() && !binds.is_empty() {
+        return;
+    }
     for (name, lam) in &lets {
         let mut lam_refs = HashSet::new();
         collect_expr_refs(lam, &mut lam_refs);
@@ -3197,7 +3203,7 @@ fn inline_let_lambdas(
             continue; // refers to itself
         }
         // a sibling binding of the same `let` is in scope in the body, but not a re-binding
-        subst(body, name, lam, &lam_refs, &HashSet::new(), all_arrows);
+        subst(body, name, lam, &lam_refs, &mut HashSet::new(), all_arrows);
     }
     // drop the lambda bindings nothing refers to any more
     let mut used = HashSet::new();
@@ -3308,7 +3314,7 @@ fn lift_capturing_lambdas(
     }
     fn walk(
         e: &mut ast::Expr,
-        bound: &HashSet<String>,
+        bound: &mut HashSet<String>,
         sig_binders: &HashMap<String, ast::Type>,
         ctx: &mut Ctx,
     ) {
@@ -3473,10 +3479,10 @@ fn lift_capturing_lambdas(
                     .map(|w| w.name.clone()),
             );
             match &mut c.body {
-                ast::Body::Plain(e) => walk(e, &b, &binders, ctx),
+                ast::Body::Plain(e) => walk(e, &mut b, &binders, ctx),
                 ast::Body::Guarded(arms) => arms.iter_mut().for_each(|(g, r)| {
-                    walk(g, &b, &binders, ctx);
-                    walk(r, &b, &binders, ctx);
+                    walk(g, &mut b, &binders, ctx);
+                    walk(r, &mut b, &binders, ctx);
                 }),
             }
             for w in &mut c.wher {
@@ -3531,10 +3537,12 @@ fn build_lambda_candidates(
             // a lambda naming a `where` binding captures it, like a parameter
             b.extend(c.wher.iter().map(|w| w.name.clone()));
             match &c.body {
-                ast::Body::Plain(e) => walk_expr(e, &b, hof_arrow, candidates, new_funcs, counter),
+                ast::Body::Plain(e) => {
+                    walk_expr(e, &mut b, hof_arrow, candidates, new_funcs, counter);
+                }
                 ast::Body::Guarded(arms) => arms.iter().for_each(|(g, r)| {
-                    walk_expr(g, &b, hof_arrow, candidates, new_funcs, counter);
-                    walk_expr(r, &b, hof_arrow, candidates, new_funcs, counter);
+                    walk_expr(g, &mut b, hof_arrow, candidates, new_funcs, counter);
+                    walk_expr(r, &mut b, hof_arrow, candidates, new_funcs, counter);
                 }),
             }
             for w in &c.wher {
@@ -3544,7 +3552,7 @@ fn build_lambda_candidates(
     }
     fn walk_expr(
         e: &ast::Expr,
-        bound: &std::collections::HashSet<String>,
+        bound: &mut std::collections::HashSet<String>,
         hof_arrow: &std::collections::HashMap<String, Vec<usize>>,
         candidates: &mut Vec<(String, ast::Span)>,
         new_funcs: &mut Vec<ast::Func>,
@@ -3672,7 +3680,7 @@ fn lift_constrained_lambdas(
     }
     fn walk_expr(
         e: &ast::Expr,
-        bound: &HashSet<String>,
+        bound: &mut HashSet<String>,
         hof_arrow: &HashMap<String, Vec<usize>>,
         csigs: &Sigs,
         out: &mut Lift,
@@ -3724,10 +3732,10 @@ fn lift_constrained_lambdas(
             let mut b = HashSet::new();
             c.pats.iter().for_each(|p| pat_bound(p, &mut b));
             match &c.body {
-                ast::Body::Plain(e) => walk_expr(e, &b, hof_arrow, csigs, &mut out),
+                ast::Body::Plain(e) => walk_expr(e, &mut b, hof_arrow, csigs, &mut out),
                 ast::Body::Guarded(arms) => arms.iter().for_each(|(g, r)| {
-                    walk_expr(g, &b, hof_arrow, csigs, &mut out);
-                    walk_expr(r, &b, hof_arrow, csigs, &mut out);
+                    walk_expr(g, &mut b, hof_arrow, csigs, &mut out);
+                    walk_expr(r, &mut b, hof_arrow, csigs, &mut out);
                 }),
             }
         }
@@ -3847,10 +3855,10 @@ fn collect_func_demands(
         let mut b = outer_bound.clone();
         c.pats.iter().for_each(|p| pat_bound(p, &mut b));
         match &c.body {
-            ast::Body::Plain(e) => collect_hof_demands(e, hof_arrow, fn_names, &b, out),
+            ast::Body::Plain(e) => collect_hof_demands(e, hof_arrow, fn_names, &mut b, out),
             ast::Body::Guarded(arms) => arms.iter().for_each(|(g, r)| {
-                collect_hof_demands(g, hof_arrow, fn_names, &b, out);
-                collect_hof_demands(r, hof_arrow, fn_names, &b, out);
+                collect_hof_demands(g, hof_arrow, fn_names, &mut b, out);
+                collect_hof_demands(r, hof_arrow, fn_names, &mut b, out);
             }),
         }
         for w in &c.wher {
@@ -3871,10 +3879,10 @@ fn rewrite_func_calls(
         let mut b = outer_bound.clone();
         c.pats.iter().for_each(|p| pat_bound(p, &mut b));
         match &mut c.body {
-            ast::Body::Plain(e) => rewrite_hof_calls(e, generated, hof_arrow, fn_names, &b),
+            ast::Body::Plain(e) => rewrite_hof_calls(e, generated, hof_arrow, fn_names, &mut b),
             ast::Body::Guarded(arms) => arms.iter_mut().for_each(|(g, r)| {
-                rewrite_hof_calls(g, generated, hof_arrow, fn_names, &b);
-                rewrite_hof_calls(r, generated, hof_arrow, fn_names, &b);
+                rewrite_hof_calls(g, generated, hof_arrow, fn_names, &mut b);
+                rewrite_hof_calls(r, generated, hof_arrow, fn_names, &mut b);
             }),
         }
         for w in &mut c.wher {
@@ -4073,7 +4081,7 @@ fn collect_hof_demands(
     e: &ast::Expr,
     hof_arrow: &std::collections::HashMap<String, usize>,
     fn_names: &std::collections::HashSet<String>,
-    bound: &std::collections::HashSet<String>,
+    bound: &mut std::collections::HashSet<String>,
     out: &mut std::collections::HashSet<(String, String)>,
 ) {
     if let ast::Expr::App(..) = e {
@@ -4107,8 +4115,8 @@ fn collect_hof_demands(
 /// `for_each_subexpr_scoped_mut`.
 fn for_each_subexpr_scoped(
     e: &ast::Expr,
-    bound: &std::collections::HashSet<String>,
-    g: &mut dyn FnMut(&ast::Expr, &std::collections::HashSet<String>),
+    bound: &mut std::collections::HashSet<String>,
+    g: &mut dyn FnMut(&ast::Expr, &mut std::collections::HashSet<String>),
 ) {
     match e {
         ast::Expr::App(a, b, _) | ast::Expr::BinOp(_, a, b, _) => {
@@ -4123,30 +4131,28 @@ fn for_each_subexpr_scoped(
         ast::Expr::Case(s, arms, _) => {
             g(s, bound);
             for (pat, body) in arms {
-                let mut b = bound.clone();
-                pat_bound(pat, &mut b);
-                g(body, &b);
+                let added = scope_pats(bound, std::slice::from_ref(pat));
+                g(body, bound);
+                unscope(bound, added);
             }
         }
         ast::Expr::Let(binds, body, _) => {
-            let mut b = bound.clone();
-            for f in binds {
-                b.insert(f.name.clone());
-            }
+            let added = scope_names(bound, binds.iter().map(|f| &f.name));
             for f in binds {
                 for c in &f.clauses {
-                    let mut b2 = b.clone();
-                    c.pats.iter().for_each(|p| pat_bound(p, &mut b2));
+                    let inner = scope_pats(bound, &c.pats);
                     match &c.body {
-                        ast::Body::Plain(be) => g(be, &b2),
+                        ast::Body::Plain(be) => g(be, bound),
                         ast::Body::Guarded(arms) => arms.iter().for_each(|(gg, r)| {
-                            g(gg, &b2);
-                            g(r, &b2);
+                            g(gg, bound);
+                            g(r, bound);
                         }),
                     }
+                    unscope(bound, inner);
                 }
             }
-            g(body, &b);
+            g(body, bound);
+            unscope(bound, added);
         }
         ast::Expr::Tuple(es, _) => es.iter().for_each(|x| g(x, bound)),
         ast::Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, x)| g(x, bound)),
@@ -4155,18 +4161,48 @@ fn for_each_subexpr_scoped(
             fs.iter().for_each(|(_, x)| g(x, bound));
         }
         ast::Expr::Lam(pats, body, _) => {
-            let mut b = bound.clone();
-            pats.iter().for_each(|p| pat_bound(p, &mut b));
-            g(body, &b);
+            let added = scope_pats(bound, pats);
+            g(body, bound);
+            unscope(bound, added);
         }
         _ => {}
     }
 }
 
+/// Adds `names` to the scope `bound`, returning the ones it did not hold (for [`unscope`]).
+/// A scope grows and shrinks in place: copying it at every `let`, `case` arm and lambda made a
+/// long `do` block quadratic.
+fn scope_names<'a>(
+    bound: &mut std::collections::HashSet<String>,
+    names: impl Iterator<Item = &'a String>,
+) -> Vec<String> {
+    names
+        .filter(|n| bound.insert((*n).clone()))
+        .cloned()
+        .collect()
+}
+
+/// [`scope_names`] for the variables `pats` bind.
+fn scope_pats(bound: &mut std::collections::HashSet<String>, pats: &[ast::Pat]) -> Vec<String> {
+    let mut names = std::collections::HashSet::new();
+    pats.iter().for_each(|p| pat_bound(p, &mut names));
+    names
+        .into_iter()
+        .filter(|n| bound.insert(n.clone()))
+        .collect()
+}
+
+/// Undoes a [`scope_names`]/[`scope_pats`].
+fn unscope(bound: &mut std::collections::HashSet<String>, added: Vec<String>) {
+    for n in added {
+        bound.remove(&n);
+    }
+}
+
 fn for_each_subexpr_scoped_mut(
     e: &mut ast::Expr,
-    bound: &std::collections::HashSet<String>,
-    g: &mut dyn FnMut(&mut ast::Expr, &std::collections::HashSet<String>),
+    bound: &mut std::collections::HashSet<String>,
+    g: &mut dyn FnMut(&mut ast::Expr, &mut std::collections::HashSet<String>),
 ) {
     match e {
         ast::Expr::App(a, b, _) | ast::Expr::BinOp(_, a, b, _) => {
@@ -4181,30 +4217,28 @@ fn for_each_subexpr_scoped_mut(
         ast::Expr::Case(s, arms, _) => {
             g(s, bound);
             for (pat, body) in arms {
-                let mut b = bound.clone();
-                pat_bound(pat, &mut b);
-                g(body, &b);
+                let added = scope_pats(bound, std::slice::from_ref(pat));
+                g(body, bound);
+                unscope(bound, added);
             }
         }
         ast::Expr::Let(binds, body, _) => {
-            let mut b = bound.clone();
-            for f in binds.iter() {
-                b.insert(f.name.clone());
-            }
+            let added = scope_names(bound, binds.iter().map(|f| &f.name));
             for f in binds.iter_mut() {
                 for c in &mut f.clauses {
-                    let mut b2 = b.clone();
-                    c.pats.iter().for_each(|p| pat_bound(p, &mut b2));
+                    let inner = scope_pats(bound, &c.pats);
                     match &mut c.body {
-                        ast::Body::Plain(be) => g(be, &b2),
+                        ast::Body::Plain(be) => g(be, bound),
                         ast::Body::Guarded(arms) => arms.iter_mut().for_each(|(gg, r)| {
-                            g(gg, &b2);
-                            g(r, &b2);
+                            g(gg, bound);
+                            g(r, bound);
                         }),
                     }
+                    unscope(bound, inner);
                 }
             }
-            g(body, &b);
+            g(body, bound);
+            unscope(bound, added);
         }
         ast::Expr::Tuple(es, _) => es.iter_mut().for_each(|x| g(x, bound)),
         ast::Expr::RecordCon(_, fs, _) => fs.iter_mut().for_each(|(_, x)| g(x, bound)),
@@ -4213,9 +4247,9 @@ fn for_each_subexpr_scoped_mut(
             fs.iter_mut().for_each(|(_, x)| g(x, bound));
         }
         ast::Expr::Lam(pats, body, _) => {
-            let mut b = bound.clone();
-            pats.iter().for_each(|p| pat_bound(p, &mut b));
-            g(body, &b);
+            let added = scope_pats(bound, pats);
+            g(body, bound);
+            unscope(bound, added);
         }
         _ => {}
     }
@@ -4230,7 +4264,7 @@ fn rewrite_hof_calls(
     generated: &std::collections::HashSet<(String, String)>,
     hof_arrow: &std::collections::HashMap<String, usize>,
     fn_names: &std::collections::HashSet<String>,
-    bound: &std::collections::HashSet<String>,
+    bound: &mut std::collections::HashSet<String>,
 ) {
     for_each_subexpr_scoped_mut(e, bound, &mut |c, b| {
         rewrite_hof_calls(c, generated, hof_arrow, fn_names, b);
@@ -4970,9 +5004,8 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                 // from its list): the batch lowering keeps such a parameter, so the parent owns it
                 let seen = with_where_consumers(f, &consuming, &con_field_heap);
                 let handed_off = f.clauses.iter().any(|c| {
-                    let shadow = std::collections::HashSet::new();
                     let off = |e: &ast::Expr| {
-                        hands_off_whole(n, e, &f.name, &seen, &shadow)
+                        hands_off_whole(n, e, &f.name, &seen, &mut HashSet::new())
                             || field_handed_off(n, e, &f.name, &seen, &con_field_heap)
                     };
                     match &c.body {
@@ -5408,10 +5441,9 @@ fn field_handed_off(
                 let Some(heaps) = con_field_heap.get(con) else {
                     continue;
                 };
-                let shadow = std::collections::HashSet::new();
                 let hit = subs.iter().enumerate().any(|(fi, sp)| {
                     matches!(sp, ast::Pat::Var(b, _) if heaps.get(fi).copied().unwrap_or(false)
-                        && hands_off_whole(b, body, me, consuming, &shadow))
+                        && hands_off_whole(b, body, me, consuming, &mut std::collections::HashSet::new()))
                 });
                 if hit {
                     return true;
@@ -5443,11 +5475,18 @@ fn with_where_consumers<'a>(
     let mut local = consuming.clone();
     for w in f.clauses.iter().flat_map(|c| &c.wher) {
         let mut owned = rebuilding_params_with(w, con_field_heap);
-        let shadow = std::collections::HashSet::new();
         for c in &w.clauses {
             for (i, p) in c.pats.iter().enumerate() {
                 let ast::Pat::Var(n, _) = p else { continue };
-                let off = |e: &ast::Expr| hands_off_whole(n, e, &w.name, consuming, &shadow);
+                let off = |e: &ast::Expr| {
+                    hands_off_whole(
+                        n,
+                        e,
+                        &w.name,
+                        consuming,
+                        &mut std::collections::HashSet::new(),
+                    )
+                };
                 let hands = match &c.body {
                     ast::Body::Plain(e) => off(e),
                     ast::Body::Guarded(arms) => arms.iter().any(|(g, r)| off(g) || off(r)),
@@ -5471,7 +5510,7 @@ fn hands_off_whole(
     e: &ast::Expr,
     me: &str,
     consuming: &Consuming,
-    shadow: &std::collections::HashSet<String>,
+    shadow: &mut std::collections::HashSet<String>,
 ) -> bool {
     if shadow.contains(v) {
         return false;
@@ -9508,7 +9547,7 @@ fn prelude_users_of_shadowed(
         .collect();
     // the free names of each prelude function (a parameter or local binder named like a
     // user function is not a use of it)
-    fn names_in(e: &ast::Expr, bound: &HashSet<String>, out: &mut HashSet<String>) {
+    fn names_in(e: &ast::Expr, bound: &mut HashSet<String>, out: &mut HashSet<String>) {
         // an operator (`BinOp`, backticks included) keeps its built-in meaning in the prelude
         // whatever the program defines (`desugar_user_operators`), so only names count
         if let ast::Expr::Var(n, _) = e {
@@ -9524,11 +9563,11 @@ fn prelude_users_of_shadowed(
             c.pats.iter().for_each(|p| pat_bound(p, &mut b));
             b.extend(c.wher.iter().map(|w| w.name.clone()));
             match &c.body {
-                ast::Body::Plain(e) => names_in(e, &b, out),
+                ast::Body::Plain(e) => names_in(e, &mut b, out),
                 ast::Body::Guarded(gs) => {
                     for (g, r) in gs {
-                        names_in(g, &b, out);
-                        names_in(r, &b, out);
+                        names_in(g, &mut b, out);
+                        names_in(r, &mut b, out);
                     }
                 }
             }

@@ -1722,6 +1722,27 @@ pub fn pat_vars(p: &Pat, out: &mut Vec<String>) {
 }
 
 pub fn free_vars(e: &Expr, bound: &HashSet<String>, out: &mut HashSet<String>) {
+    free_vars_in(e, &mut bound.clone(), out);
+}
+
+/// Adds the names not in `bound` to it, returning them (undone by [`unbind_names`]): a scope grows
+/// and shrinks in place — copying it at every `let`, `case` arm and lambda made a long `do`
+/// block quadratic.
+fn bind_names(bound: &mut HashSet<String>, names: Vec<String>) -> Vec<String> {
+    names
+        .into_iter()
+        .filter(|n| bound.insert(n.clone()))
+        .collect()
+}
+
+fn unbind_names(bound: &mut HashSet<String>, added: Vec<String>) {
+    for n in added {
+        bound.remove(&n);
+    }
+}
+
+/// [`free_vars`] with a scope it extends and restores in place.
+fn free_vars_in(e: &Expr, bound: &mut HashSet<String>, out: &mut HashSet<String>) {
     match e {
         Expr::Var(n, _) => {
             if !bound.contains(n) {
@@ -1730,8 +1751,8 @@ pub fn free_vars(e: &Expr, bound: &HashSet<String>, out: &mut HashSet<String>) {
         }
         Expr::Int(_, _) | Expr::Float(_, _) | Expr::Str(_, _) | Expr::Con(_, _) => {}
         Expr::App(f, a, _) => {
-            free_vars(f, bound, out);
-            free_vars(a, bound, out);
+            free_vars_in(f, bound, out);
+            free_vars_in(a, bound, out);
         }
         Expr::BinOp(op, f, a, _) => {
             // an operator resolved to an instance method (`==` over `Box a` → `eq$Box`) is a
@@ -1740,52 +1761,52 @@ pub fn free_vars(e: &Expr, bound: &HashSet<String>, out: &mut HashSet<String>) {
             if op.contains('$') {
                 out.insert(op.clone());
             }
-            free_vars(f, bound, out);
-            free_vars(a, bound, out);
+            free_vars_in(f, bound, out);
+            free_vars_in(a, bound, out);
         }
         Expr::If(c, t, el, _) => {
-            free_vars(c, bound, out);
-            free_vars(t, bound, out);
-            free_vars(el, bound, out);
+            free_vars_in(c, bound, out);
+            free_vars_in(t, bound, out);
+            free_vars_in(el, bound, out);
         }
-        Expr::Tuple(es, _) => es.iter().for_each(|x| free_vars(x, bound, out)),
-        Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, x)| free_vars(x, bound, out)),
+        Expr::Tuple(es, _) => es.iter().for_each(|x| free_vars_in(x, bound, out)),
+        Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, x)| free_vars_in(x, bound, out)),
         Expr::RecordUpd(b, fs, _) => {
-            free_vars(b, bound, out);
-            fs.iter().for_each(|(_, x)| free_vars(x, bound, out));
+            free_vars_in(b, bound, out);
+            fs.iter().for_each(|(_, x)| free_vars_in(x, bound, out));
         }
         Expr::Lam(ps, body, _) => {
-            let mut b2 = bound.clone();
             let mut vs = Vec::new();
             ps.iter().for_each(|p| pat_vars(p, &mut vs));
-            b2.extend(vs);
-            free_vars(body, &b2, out);
+            let added = bind_names(bound, vs);
+            free_vars_in(body, bound, out);
+            unbind_names(bound, added);
         }
         Expr::Case(scrut, arms, _) => {
-            free_vars(scrut, bound, out);
+            free_vars_in(scrut, bound, out);
             for (pat, body) in arms {
-                let mut b2 = bound.clone();
                 let mut vs = Vec::new();
                 pat_vars(pat, &mut vs);
-                b2.extend(vs);
-                free_vars(body, &b2, out);
+                let added = bind_names(bound, vs);
+                free_vars_in(body, bound, out);
+                unbind_names(bound, added);
             }
         }
         Expr::Let(binds, body, _) => {
-            let mut b2 = bound.clone();
-            b2.extend(binds.iter().map(|f| f.name.clone()));
+            let added = bind_names(bound, binds.iter().map(|f| f.name.clone()).collect());
             for f in binds {
                 for c in &f.clauses {
-                    let mut b3 = b2.clone();
                     let mut vs = Vec::new();
                     c.pats.iter().for_each(|p| pat_vars(p, &mut vs));
-                    b3.extend(vs);
+                    let inner = bind_names(bound, vs);
                     if let Body::Plain(e) = &c.body {
-                        free_vars(e, &b3, out);
+                        free_vars_in(e, bound, out);
                     }
+                    unbind_names(bound, inner);
                 }
             }
-            free_vars(body, &b2, out);
+            free_vars_in(body, bound, out);
+            unbind_names(bound, added);
         }
     }
 }
@@ -11632,6 +11653,7 @@ fn uniquify_fn(f: &mut CoreFn) {
     let mut ctr = Uq {
         n: 0,
         seen: env.keys().cloned().collect(),
+        undo: Vec::new(),
     };
     uq_term(&mut f.body, &mut env, &mut ctr);
 }
@@ -11656,6 +11678,28 @@ pub fn source_name(x: &str) -> &str {
 struct Uq {
     n: u32,
     seen: HashSet<String>,
+    /// what each binding replaced in the scope, newest last: a branch undoes its own bindings
+    /// ([`uq_scoped`]) instead of working on a copy of the scope, which made a long `do` block
+    /// quadratic
+    undo: Vec<(String, Option<String>)>,
+}
+
+/// Runs `f` in a scope of its own: the bindings it makes are undone afterwards.
+fn uq_scoped(
+    env: &mut HashMap<String, String>,
+    ctr: &mut Uq,
+    f: impl FnOnce(&mut HashMap<String, String>, &mut Uq),
+) {
+    let mark = ctr.undo.len();
+    f(env, ctr);
+    while ctr.undo.len() > mark {
+        if let Some((name, old)) = ctr.undo.pop() {
+            match old {
+                Some(o) => env.insert(name, o),
+                None => env.remove(&name),
+            };
+        }
+    }
 }
 
 /// Renames the binder `x` (in place) to a fresh `x$N` iff the function already binds that name —
@@ -11677,7 +11721,8 @@ fn uq_bind(x: &mut String, env: &mut HashMap<String, String>, ctr: &mut Uq) {
     };
     ctr.seen.insert(x.clone());
     ctr.seen.insert(x2.clone());
-    env.insert(x.clone(), x2.clone());
+    let old = env.insert(x.clone(), x2.clone());
+    ctr.undo.push((x.clone(), old));
     *x = x2;
 }
 
@@ -11714,17 +11759,16 @@ fn uq_rhs(rhs: &mut Rhs, env: &mut HashMap<String, String>, ctr: &mut Uq) {
         Rhs::Op(op) => uq_op(op, env),
         Rhs::If(c, t, e) => {
             uq_atom(c, env);
-            let mut te = env.clone();
-            uq_term(t, &mut te, ctr);
-            let mut ee = env.clone();
-            uq_term(e, &mut ee, ctr);
+            uq_scoped(env, ctr, |env, ctr| uq_term(t, env, ctr));
+            uq_scoped(env, ctr, |env, ctr| uq_term(e, env, ctr));
         }
         Rhs::Case(s, arms) => {
             uq_atom(s, env);
             for (pat, body) in arms.iter_mut() {
-                let mut ae = env.clone();
-                uq_pat(pat, &mut ae, ctr);
-                uq_term(body, &mut ae, ctr);
+                uq_scoped(env, ctr, |env, ctr| {
+                    uq_pat(pat, env, ctr);
+                    uq_term(body, env, ctr);
+                });
             }
         }
     }
@@ -17523,20 +17567,66 @@ impl Elab<'_> {
     /// `live_out` = droppables live *after* `t` (to be freed by the context
     /// enclosing), which `t` must not free.
     fn go(&mut self, t: Term, live_out: &HashSet<String>) -> Term {
+        self.go_fv(t, live_out).0
+    }
+
+    /// The names `fv_drop` reads: the droppables, and the borrows standing for them.
+    fn wide(&self) -> std::borrow::Cow<'_, HashSet<String>> {
+        if self.aliases.is_empty() {
+            std::borrow::Cow::Borrowed(&self.drp)
+        } else {
+            let mut w = self.drp.clone();
+            w.extend(self.aliases.keys().cloned());
+            std::borrow::Cow::Owned(w)
+        }
+    }
+
+    /// `fv_drop` of a term from its RAW set (its free names among [`Elab::wide`]).
+    fn expand(&self, raw: &HashSet<String>) -> HashSet<String> {
+        if self.aliases.is_empty() {
+            return raw
+                .iter()
+                .filter(|v| self.drp.contains(*v))
+                .cloned()
+                .collect();
+        }
+        let mut out = HashSet::new();
+        self.expand_borrows(raw.clone(), &mut out);
+        out
+    }
+
+    fn raw_op(&self, op: &Op) -> HashSet<String> {
+        let mut out = HashSet::new();
+        fv_op_in(op, &self.wide(), self.ba, &HashSet::new(), &mut out);
+        out
+    }
+
+    fn raw_atom(&self, a: &Atom, out: &mut HashSet<String>) {
+        atom_use(a, &self.wide(), &HashSet::new(), out);
+    }
+
+    /// [`Elab::go`], also giving the term's RAW free set (its free names among [`Elab::wide`],
+    /// `fv_drop` before expansion), built bottom-up: each `let` takes its body's set instead of
+    /// walking the body again, which made a long `do` block quadratic. The sets match a walk made
+    /// before elaborating: elaboration adds only drops (not uses) and fresh temporaries, and the
+    /// droppables it adds are pattern binders, never free in the term they are bound in (a
+    /// binder's name is unique along its scope path).
+    fn go_fv(&mut self, t: Term, live_out: &HashSet<String>) -> (Term, HashSet<String>) {
         let sp = term_span(&t);
         match t {
             Term::Drop(v, ty, _, _, body) => {
-                let b = self.go(*body, live_out);
-                Term::Drop(v, ty, Vec::new(), sp, Box::new(b))
+                let (b, raw) = self.go_fv(*body, live_out);
+                (Term::Drop(v, ty, Vec::new(), sp, Box::new(b)), raw)
             }
             Term::Ret(rhs, _) => match rhs {
                 Rhs::Op(op) => {
+                    let raw = self.raw_op(&op);
                     let mut u = HashSet::new();
                     self.fv_op(&op, &mut u);
                     let dying: Vec<String> =
                         u.into_iter().filter(|v| !live_out.contains(v)).collect();
                     if dying.is_empty() {
-                        return Term::Ret(Rhs::Op(op), sp);
+                        return (Term::Ret(Rhs::Op(op), sp), raw);
                     }
                     // introduces a temporary, frees the dying ones, returns it
                     let tmp = self.fresh();
@@ -17545,22 +17635,23 @@ impl Elab<'_> {
                         let (ty, skip) = self.drop_target(&v);
                         inner = Term::Drop(v, ty, skip, term_span(&inner), Box::new(inner));
                     }
-                    Term::Let(tmp, Rhs::Op(op), sp, Box::new(inner))
+                    (Term::Let(tmp, Rhs::Op(op), sp, Box::new(inner)), raw)
                 }
                 Rhs::If(c, th, el) => {
-                    let (th2, el2) = self.branches2(*th, *el, live_out);
-                    Term::Ret(Rhs::If(c, Box::new(th2), Box::new(el2)), sp)
+                    let (th2, el2, mut raw) = self.branches2(*th, *el, live_out);
+                    self.raw_atom(&c, &mut raw);
+                    (Term::Ret(Rhs::If(c, Box::new(th2), Box::new(el2)), sp), raw)
                 }
                 Rhs::Case(s, arms) => {
-                    let arms2 = self.case_arms(&s, arms, live_out);
-                    Term::Ret(Rhs::Case(s, arms2), sp)
+                    let (arms2, mut raw) = self.case_arms(&s, arms, live_out);
+                    self.raw_atom(&s, &mut raw);
+                    (Term::Ret(Rhs::Case(s, arms2), sp), raw)
                 }
             },
             Term::Let(x, rhs, _, body) => match rhs {
                 Rhs::Op(op) => {
-                    let mut fvb = HashSet::new();
-                    self.fv_drop(&body, &mut fvb);
-                    let body2 = self.go(*body, live_out);
+                    let (body2, mut raw) = self.go_fv(*body, live_out);
+                    let fvb = self.expand(&raw);
                     let mut u = HashSet::new();
                     self.fv_op(&op, &mut u);
                     let mut dying: Vec<String> = u
@@ -17576,30 +17667,37 @@ impl Elab<'_> {
                         let (ty, skip) = self.drop_target(&v);
                         inner = Term::Drop(v, ty, skip, term_span(&inner), Box::new(inner));
                     }
-                    Term::Let(x, Rhs::Op(op), sp, Box::new(inner))
+                    raw.remove(&x);
+                    raw.extend(self.raw_op(&op));
+                    (Term::Let(x, Rhs::Op(op), sp, Box::new(inner)), raw)
                 }
                 Rhs::If(c, th, el) => {
-                    let mut fvb = HashSet::new();
-                    self.fv_drop(&body, &mut fvb);
-                    let body2 = self.go(*body, live_out);
+                    let (body2, mut raw) = self.go_fv(*body, live_out);
                     let mut lo = live_out.clone();
-                    lo.extend(fvb);
-                    let (th2, el2) = self.branches2(*th, *el, &lo);
-                    Term::Let(
-                        x,
-                        Rhs::If(c, Box::new(th2), Box::new(el2)),
-                        sp,
-                        Box::new(body2),
+                    lo.extend(self.expand(&raw));
+                    let (th2, el2, raw_if) = self.branches2(*th, *el, &lo);
+                    raw.remove(&x);
+                    raw.extend(raw_if);
+                    self.raw_atom(&c, &mut raw);
+                    (
+                        Term::Let(
+                            x,
+                            Rhs::If(c, Box::new(th2), Box::new(el2)),
+                            sp,
+                            Box::new(body2),
+                        ),
+                        raw,
                     )
                 }
                 Rhs::Case(s, arms) => {
-                    let mut fvb = HashSet::new();
-                    self.fv_drop(&body, &mut fvb);
-                    let body2 = self.go(*body, live_out);
+                    let (body2, mut raw) = self.go_fv(*body, live_out);
                     let mut lo = live_out.clone();
-                    lo.extend(fvb);
-                    let arms2 = self.case_arms(&s, arms, &lo);
-                    Term::Let(x, Rhs::Case(s, arms2), sp, Box::new(body2))
+                    lo.extend(self.expand(&raw));
+                    let (arms2, raw_case) = self.case_arms(&s, arms, &lo);
+                    raw.remove(&x);
+                    raw.extend(raw_case);
+                    self.raw_atom(&s, &mut raw);
+                    (Term::Let(x, Rhs::Case(s, arms2), sp, Box::new(body2)), raw)
                 }
             },
         }
@@ -17607,13 +17705,17 @@ impl Elab<'_> {
 
     /// Elaborates the two branches of an `if`, balancing: a droppable used in only one
     /// branch is freed at the entry of the other (to free once per path).
-    fn branches2(&mut self, th: Term, el: Term, live_out: &HashSet<String>) -> (Term, Term) {
-        let mut fth = HashSet::new();
-        self.fv_drop(&th, &mut fth);
-        let mut fel = HashSet::new();
-        self.fv_drop(&el, &mut fel);
-        let mut th2 = self.go(th, live_out);
-        let mut el2 = self.go(el, live_out);
+    /// Also gives the two branches' RAW free set (see [`Elab::go_fv`]).
+    fn branches2(
+        &mut self,
+        th: Term,
+        el: Term,
+        live_out: &HashSet<String>,
+    ) -> (Term, Term, HashSet<String>) {
+        let (mut th2, raw_th) = self.go_fv(th, live_out);
+        let (mut el2, raw_el) = self.go_fv(el, live_out);
+        let fth = self.expand(&raw_th);
+        let fel = self.expand(&raw_el);
         for v in fth.difference(&fel) {
             if !live_out.contains(v) {
                 let sp = term_span(&el2);
@@ -17628,7 +17730,9 @@ impl Elab<'_> {
                 th2 = Term::Drop(v.clone(), ty, skip, sp, Box::new(th2));
             }
         }
-        (th2, el2)
+        let mut raw = raw_th;
+        raw.extend(raw_el);
+        (th2, el2, raw)
     }
 
     /// Elaborates the arms of a `case`, balancing across arms and freeing the
@@ -17638,16 +17742,35 @@ impl Elab<'_> {
         scrut: &Atom,
         arms: Vec<(CPat, Term)>,
         live_out: &HashSet<String>,
-    ) -> Vec<(CPat, Term)> {
+    ) -> (Vec<(CPat, Term)>, HashSet<String>) {
         // --- precomputation (single pass) ---
         let infos: Vec<ArmInfo> = arms
             .iter()
             .map(|(pat, body)| ArmInfo::compute(pat, body, self.recinfo))
             .collect();
+        // One arm whose scrutinee is neither droppable here nor a borrow of droppable owners (each
+        // statement of a `do` block, `case r of _ -> rest`): nothing below reads its free
+        // variables (no other arm to balance against, no view to detect), and computing them
+        // walked the whole rest of the block at every statement.
+        let lone_plain = arms.len() == 1
+            && match scrut {
+                Atom::Var(n) => {
+                    !(self.drp.contains(n) && !live_out.contains(n))
+                        && self.aliases.get(n).is_none_or(|owners| {
+                            !owners
+                                .iter()
+                                .any(|o| self.drp.contains(o) && !live_out.contains(o))
+                        })
+                }
+                _ => true,
+            };
         let fvs: Vec<HashSet<String>> = arms
             .iter()
             .map(|(p, b)| {
                 let mut s = HashSet::new();
+                if lone_plain {
+                    return s;
+                }
                 self.fv_drop(b, &mut s);
                 // the arm's own binders are not free in it (see `fv_rhs_in`)
                 let mut binders = Vec::new();
@@ -17678,6 +17801,8 @@ impl Elab<'_> {
         };
 
         let mut out = Vec::with_capacity(arms.len());
+        // the arms' RAW free set (see `go_fv`), each without its pattern's binders
+        let mut raw_all: HashSet<String> = HashSet::new();
         for (i, (pat, body)) in arms.into_iter().enumerate() {
             let info = &infos[i];
             // A VIEW arm: one that reads its scrutinee again as a whole value (a fall-through to a
@@ -17727,7 +17852,10 @@ impl Elab<'_> {
             // too would double-free it (`firstOr xs = case xs of Cons y ys -> a y`, tail
             // ignored → whole-list deep drop). The non-deep paths (a spine escapes, or a heap
             // result) shell-free the scrutinee and leave the element for us.
-            let deep_safe0 = !info.non_owning && !result_may_be_heap(&body, self.recinfo);
+            // (only read with a droppable scrutinee: `result_may_be_heap` walks to the arm's
+            // result, which in a `do` block is the end of the block, at every statement)
+            let result_heap = scrut_drop.is_some() && result_may_be_heap(&body, self.recinfo);
+            let deep_safe0 = !info.non_owning && !result_heap;
             if let (false, false, Some(_), CPat::Con(con, subs), Atom::Var(sname)) =
                 (deep_safe0, view_arm, &scrut_drop, &pat, scrut)
             {
@@ -17791,7 +17919,6 @@ impl Elab<'_> {
                 }
             }
 
-            let result_heap = result_may_be_heap(&body, self.recinfo);
             // the set of non-`%1` heap field bindings that are actually USED
             // (mentioned) in the arm body.  Only these need alias protection;
             // unused bindings can be safely deep-dropped.
@@ -17832,7 +17959,13 @@ impl Elab<'_> {
                     }
                 }
             }
-            let mut b = self.go(body, live_out);
+            let (mut b, mut raw) = self.go_fv(body, live_out);
+            let mut binders = Vec::new();
+            cpat_binders(&pat, &mut binders);
+            for n in &binders {
+                raw.remove(n);
+            }
+            raw_all.extend(raw);
             for (n, key) in unused {
                 b = Term::Drop(n, key, Vec::new(), term_span(&b), Box::new(b));
             }
@@ -18066,7 +18199,7 @@ impl Elab<'_> {
             }
             out.push((pat, b));
         }
-        out
+        (out, raw_all)
     }
 
     /// The concrete drop key of a heap field `fi` of `con` extracted from a consumed
