@@ -66,6 +66,10 @@ struct Cg {
     records: RecordInfo,
     /// the program's SIMD vector values (`simd::analyze`); a vector is passed as its lanes
     sigs: crate::simd::Sigs,
+    /// `axion_stack_grow<N>` by arity `N` (`axion_rt::segstack`)
+    grow_ids: Vec<FuncId>,
+    /// the functions that check their stack (`core::with_stack_twins`)
+    stack_checked: std::collections::HashSet<String>,
 }
 
 impl Cg {
@@ -269,6 +273,9 @@ impl Cg {
         ] {
             rt_fns.insert(name.into(), (import(&mut module, name, nparams, ret)?, ret));
         }
+        let grow_ids = (0..=axion_rt::segstack::MAX_ARGS)
+            .map(|n| import(&mut module, &format!("axion_stack_grow{n}"), n + 1, true))
+            .collect::<Result<Vec<_>, _>>()?;
 
         Ok(Cg {
             module,
@@ -284,6 +291,8 @@ impl Cg {
             rt_fns,
             records,
             sigs: crate::simd::Sigs::new(),
+            grow_ids,
+            stack_checked: Default::default(),
         })
     }
 
@@ -296,9 +305,16 @@ impl Cg {
         }
     }
 
-    fn declare_all(&mut self, fns: &[CoreFn]) -> Result<(), String> {
-        self.sigs = crate::simd::analyze(fns, "main").map_err(|(m, _)| format!("AX0915: {m}"))?;
-        for f in fns {
+    /// Declares the functions, with the unchecked twins of those that check their stack
+    /// (`core::with_stack_twins`), and returns them all.
+    fn declare_all(&mut self, fns: Vec<CoreFn>) -> Result<Vec<CoreFn>, String> {
+        self.sigs = crate::simd::analyze(&fns, "main").map_err(|(m, _)| format!("AX0915: {m}"))?;
+        let sigs = &self.sigs;
+        let (fns, checked) = core::with_stack_twins(fns, |f| {
+            !sigs.contains_key(&f.name) && f.params.len() <= axion_rt::segstack::MAX_ARGS
+        });
+        self.stack_checked = checked;
+        for f in &fns {
             let mut sig = self.module.make_signature();
             // closures receive the env pointer as the 1st parameter
             let (pw, rw) = self.widths(f);
@@ -315,7 +331,7 @@ impl Cg {
                 .map_err(|e| e.to_string())?;
             self.ids.insert(f.name.clone(), (id, f.params.len()));
         }
-        Ok(())
+        Ok(fns)
     }
 
     /// Reclamation-TV symbol maps, keyed by `FuncId` index (the `u0:N` in emitted CLIF, since
@@ -331,7 +347,13 @@ impl Cg {
             fn_names.insert(id.as_u32(), name.clone());
             // a generated destructor called as reclamation → token `ax_axion_drop_KEY`.
             if name.starts_with("axion_drop_") {
-                reclaim.insert(id.as_u32(), format!("ax_{name}"));
+                reclaim.insert(
+                    id.as_u32(),
+                    format!(
+                        "ax_{}",
+                        name.strip_suffix(core::UNCHECKED_TWIN).unwrap_or(name)
+                    ),
+                );
             }
         }
         reclaim.insert(self.free_id.as_u32(), "axion_free".to_string());
@@ -371,6 +393,21 @@ impl Cg {
             builder.seal_block(entry);
             let argvals: Vec<Value> = builder.block_params(entry).to_vec();
 
+            // A function that can recurse without bound checks its stack (`core::with_stack_twins`)
+            // before the first operation on each path that is not pure (`core::op_is_pure`):
+            // within `segstack::RED` of a segment boundary, it calls itself again on a fresh segment.
+            let checked = rw == 1
+                && nparams <= axion_rt::segstack::MAX_ARGS
+                && pw.iter().all(|&w| w == 1)
+                && self.stack_checked.contains(&f.name);
+            let stk_fns = checked.then(|| {
+                (
+                    self.module.declare_func_in_func(id, builder.func),
+                    self.module
+                        .declare_func_in_func(self.grow_ids[nparams], builder.func),
+                )
+            });
+
             let mut fx = Fx {
                 builder,
                 vars: HashMap::new(),
@@ -391,6 +428,8 @@ impl Cg {
                 vvars: HashMap::new(),
                 fvars: self.sigs.get(&f.name).map(|s| &s.vars),
                 want: rw,
+                stk: None,
+                pending: false,
             };
 
             if f.is_closure {
@@ -408,6 +447,15 @@ impl Cg {
                 fx.bind_vals(p, argvals[at..at + w].to_vec());
                 at += w;
             }
+            if let Some((me, grow)) = stk_fns {
+                fx.stk = Some(Stk {
+                    me,
+                    grow,
+                    env: f.is_closure.then(|| argvals[0]),
+                    params: f.params.iter().map(|p| fx.vars[p]).collect(),
+                });
+                fx.pending = true;
+            }
 
             // Tail-call optimization: a self-tail-recursive function loops instead
             // of recursing. The params are already bound to (mutable) Variables; we
@@ -420,6 +468,9 @@ impl Cg {
                 fx.tco = Some((header, f.name.clone(), f.params.clone()));
                 fx.emit_term_tail(&f.body)?;
                 fx.builder.seal_block(header); // all back-edges emitted
+            } else if stk_fns.is_some() {
+                // in tail position, a path that only returns a pure value needs no check
+                fx.emit_term_tail(&f.body)?;
             } else {
                 let ret = fx.emit_term(&f.body)?;
                 let ret = fx.fit(ret);
@@ -458,6 +509,21 @@ struct Fx<'a, 'b> {
     fvars: Option<&'a HashMap<String, crate::simd::VTy>>,
     /// how many values the term being emitted yields: the lanes of a vector, else 1
     want: usize,
+    /// the stack check of a function that checks its stack
+    stk: Option<Stk>,
+    /// the check is still to come on the path being emitted: nothing but pure operations so far
+    pending: bool,
+}
+
+/// What a checked function's slow path calls: `axion_stack_grow<N>(itself, its arguments)`.
+#[derive(Clone)]
+struct Stk {
+    me: cranelift::codegen::ir::FuncRef,
+    grow: cranelift::codegen::ir::FuncRef,
+    /// a closure's environment, its first argument
+    env: Option<Value>,
+    /// the parameters' variables (a loop's header reassigns them)
+    params: Vec<Variable>,
 }
 
 impl Fx<'_, '_> {
@@ -844,6 +910,40 @@ impl Fx<'_, '_> {
         xs.iter().map(|a| self.atom(a)).collect()
     }
 
+    /// The stack check, if this path still owes it (`core::op_is_pure`): near a segment's bottom,
+    /// return what the function computes when called again on a fresh segment.
+    fn stack_check(&mut self) {
+        if !std::mem::take(&mut self.pending) {
+            return;
+        }
+        let Some(stk) = self.stk.clone() else {
+            return;
+        };
+        use axion_rt::segstack::{RED, SEG};
+        let sp = self.builder.ins().get_stack_pointer(types::I64);
+        let off = self.builder.ins().band_imm(sp, (SEG - 1) as i64);
+        let low = self
+            .builder
+            .ins()
+            .icmp_imm(IntCC::UnsignedLessThan, off, RED as i64);
+        let grow = self.builder.create_block();
+        let cont = self.builder.create_block();
+        self.builder.ins().brif(low, grow, &[], cont, &[]);
+        self.builder.switch_to_block(grow);
+        self.builder.seal_block(grow);
+        self.builder.set_cold_block(grow);
+        let mut args = vec![self.builder.ins().func_addr(types::I64, stk.me)];
+        args.extend(stk.env);
+        for var in stk.params {
+            args.push(self.builder.use_var(var));
+        }
+        let call = self.builder.ins().call(stk.grow, &args);
+        let r = self.builder.inst_results(call)[0];
+        self.builder.ins().return_(&[r]);
+        self.builder.switch_to_block(cont);
+        self.builder.seal_block(cont);
+    }
+
     fn emit_term(&mut self, t: &Term) -> Result<Vec<Value>, String> {
         match t {
             Term::Let(name, rhs, _, body) => {
@@ -855,6 +955,7 @@ impl Fx<'_, '_> {
                 self.emit_term(body)
             }
             Term::Drop(name, ty, skip, _, body) => {
+                self.stack_check();
                 self.emit_drop(name, ty.as_deref(), skip)?;
                 self.emit_term(body)
             }
@@ -933,6 +1034,7 @@ impl Fx<'_, '_> {
                 self.emit_term_tail(body)
             }
             Term::Drop(name, ty, skip, _, body) => {
+                self.stack_check();
                 self.emit_drop(name, ty.as_deref(), skip)?;
                 self.emit_term_tail(body)
             }
@@ -968,6 +1070,9 @@ impl Fx<'_, '_> {
                 Ok(())
             }
             Rhs::Op(op) => {
+                if !core::op_is_pure(op) {
+                    self.stack_check();
+                }
                 let v = self.emit_op_v(op)?;
                 let v = self.fit(v);
                 self.builder.ins().return_(&v);
@@ -978,9 +1083,11 @@ impl Fx<'_, '_> {
                 let then_b = self.builder.create_block();
                 let else_b = self.builder.create_block();
                 self.builder.ins().brif(c, then_b, &[], else_b, &[]);
+                let pending = self.pending;
                 self.builder.switch_to_block(then_b);
                 self.builder.seal_block(then_b);
                 self.emit_term_tail(t)?;
+                self.pending = pending;
                 self.builder.switch_to_block(else_b);
                 self.builder.seal_block(else_b);
                 self.emit_term_tail(e)
@@ -994,7 +1101,12 @@ impl Fx<'_, '_> {
 
     fn emit_rhs(&mut self, rhs: &Rhs) -> Result<Vec<Value>, String> {
         match rhs {
-            Rhs::Op(op) => self.emit_op_v(op),
+            Rhs::Op(op) => {
+                if !core::op_is_pure(op) {
+                    self.stack_check();
+                }
+                self.emit_op_v(op)
+            }
             Rhs::If(cond, t, e) => {
                 let c = self.atom(cond)?;
                 let then_b = self.builder.create_block();
@@ -1005,15 +1117,21 @@ impl Fx<'_, '_> {
                 }
                 self.builder.ins().brif(c, then_b, &[], else_b, &[]);
 
+                // what follows the join may not be pure: a path that still owes its stack check
+                // makes it at the end of its branch
+                let pending = self.pending;
                 self.builder.switch_to_block(then_b);
                 self.builder.seal_block(then_b);
                 let tv = self.emit_term(t)?;
+                self.stack_check();
                 let tv = self.fit(tv);
                 self.builder.ins().jump(merge_b, &tv);
 
+                self.pending = pending;
                 self.builder.switch_to_block(else_b);
                 self.builder.seal_block(else_b);
                 let ev = self.emit_term(e)?;
+                self.stack_check();
                 let ev = self.fit(ev);
                 self.builder.ins().jump(merge_b, &ev);
 
@@ -1589,9 +1707,11 @@ impl Fx<'_, '_> {
         let then_b = self.builder.create_block();
         let else_b = self.builder.create_block();
         self.builder.ins().brif(cond, then_b, &[], else_b, &[]);
+        let pending = self.pending;
         self.builder.switch_to_block(then_b);
         self.builder.seal_block(then_b);
         then(self)?;
+        self.pending = pending;
         self.builder.switch_to_block(else_b);
         self.builder.seal_block(else_b);
         self.emit_case_tail(sval, arms, i + 1)
@@ -1642,15 +1762,19 @@ impl Fx<'_, '_> {
                 }
                 self.builder.ins().brif(cond, then_b, &[], else_b, &[]);
 
+                let pending = self.pending;
                 self.builder.switch_to_block(then_b);
                 self.builder.seal_block(then_b);
                 let tv = self.emit_term(body)?;
+                self.stack_check();
                 let tv = self.fit(tv);
                 self.builder.ins().jump(merge_b, &tv);
 
+                self.pending = pending;
                 self.builder.switch_to_block(else_b);
                 self.builder.seal_block(else_b);
                 let ev = self.emit_case(sval, arms, i + 1)?;
+                self.stack_check();
                 let ev = self.fit(ev);
                 self.builder.ins().jump(merge_b, &ev);
 
@@ -1682,16 +1806,20 @@ impl Fx<'_, '_> {
                         }
                         self.builder.ins().brif(cond, then_b, &[], else_b, &[]);
 
+                        let pending = self.pending;
                         self.builder.switch_to_block(then_b);
                         self.builder.seal_block(then_b);
                         self.destructure_con(con, subpats, sval)?;
                         let tv = self.emit_term(body)?;
+                        self.stack_check();
                         let tv = self.fit(tv);
                         self.builder.ins().jump(merge_b, &tv);
 
+                        self.pending = pending;
                         self.builder.switch_to_block(else_b);
                         self.builder.seal_block(else_b);
                         let ev = self.emit_case(sval, arms, i + 1)?;
+                        self.stack_check();
                         let ev = self.fit(ev);
                         self.builder.ins().jump(merge_b, &ev);
 
@@ -1768,7 +1896,7 @@ pub fn run(
     crate::ffi::load_libs(&module.foreign_libs())?;
 
     let mut cg = Cg::new(RecordInfo::build(module))?;
-    cg.declare_all(&fns)?;
+    let fns = cg.declare_all(fns)?;
     for f in &fns {
         let mut ctx = cg.build(f)?;
         let id = cg.ids[&f.name].0;
@@ -1870,7 +1998,7 @@ pub fn emit_ir(
         return Ok("; no natively compilable function (Int core).\n".into());
     }
     let mut cg = Cg::new(RecordInfo::build(module))?;
-    cg.declare_all(&fns)?;
+    let fns = cg.declare_all(fns)?;
     let mut out = String::new();
     for f in &fns {
         let ctx = cg.build(f)?;
@@ -1891,9 +2019,9 @@ pub type TvClif = (String, HashMap<u32, String>, HashMap<u32, String>);
 
 pub fn emit_ir_tv(lowered: &core::Lowered, records: RecordInfo) -> Result<TvClif, String> {
     let mut cg = Cg::new(records)?;
-    cg.declare_all(&lowered.fns)?;
+    let fns = cg.declare_all(lowered.fns.clone())?;
     let mut out = String::new();
-    for f in &lowered.fns {
+    for f in &fns {
         let ctx = cg.build(f)?;
         out.push_str(&format!("{}\n", ctx.func.display()));
     }

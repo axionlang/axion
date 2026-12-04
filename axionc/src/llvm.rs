@@ -180,6 +180,17 @@ declare i64 @ax_net_wouldblock()
 declare i64 @ax_net_set_nonblocking(i64)
 declare i32 @printf(ptr, ...)
 declare i64 @axion_run_main(i64)
+declare ptr @llvm.stacksave.p0()
+declare i1 @llvm.expect.i1(i1, i1)
+declare i64 @axion_stack_grow0(i64)
+declare i64 @axion_stack_grow1(i64, i64)
+declare i64 @axion_stack_grow2(i64, i64, i64)
+declare i64 @axion_stack_grow3(i64, i64, i64, i64)
+declare i64 @axion_stack_grow4(i64, i64, i64, i64, i64)
+declare i64 @axion_stack_grow5(i64, i64, i64, i64, i64, i64)
+declare i64 @axion_stack_grow6(i64, i64, i64, i64, i64, i64, i64)
+declare i64 @axion_stack_grow7(i64, i64, i64, i64, i64, i64, i64, i64)
+declare i64 @axion_stack_grow8(i64, i64, i64, i64, i64, i64, i64, i64, i64)
 declare void @axion_print_float(double)
 declare double @llvm.sqrt.f64(double)
 declare double @llvm.floor.f64(double)
@@ -263,6 +274,10 @@ pub fn emit_ir(
     )
     .fns;
     let sigs = crate::simd::analyze(&fns, "main").map_err(|(m, _)| format!("AX0915: {m}"))?;
+    // the functions that check their stack, each with an unchecked twin (`core::with_stack_twins`)
+    let (fns, stack_checked) = core::with_stack_twins(fns, |f| {
+        !sigs.contains_key(&f.name) && f.params.len() <= axion_rt::segstack::MAX_ARGS
+    });
     let records = RecordInfo::build(module);
     // type keys with a generated destructor `axion_drop_<key>` — includes the
     // monomorphized ones (`List$P`), whose key is not a `needs_deep_drop` type.
@@ -353,7 +368,14 @@ pub fn emit_ir(
     let nowrap: HashSet<(Span, String)> = module.nowrap_ops.iter().cloned().collect();
     for f in &fns {
         out.push_str(&emit_fn(
-            f, &records, &strings, &drop_keys, &fn_arity, &sigs, &nowrap,
+            f,
+            &records,
+            &strings,
+            &drop_keys,
+            &fn_arity,
+            &sigs,
+            &nowrap,
+            stack_checked.contains(&f.name),
         )?);
         out.push('\n');
     }
@@ -687,6 +709,7 @@ fn emit_fn(
     fn_arity: &HashMap<String, usize>,
     sigs: &crate::simd::Sigs,
     nowrap: &HashSet<(Span, String)>,
+    stack_checked: bool,
 ) -> Result<String, String> {
     let mut e = Emit {
         nowrap,
@@ -702,6 +725,9 @@ fn emit_fn(
         fn_arity,
         sigs,
         vt: HashMap::new(),
+        stk: None,
+        pending: false,
+        tail: true,
     };
     let mine = sigs.get(&f.name);
     let mut params: Vec<String> = Vec::new();
@@ -736,6 +762,22 @@ fn emit_fn(
         f.name,
         params.join(", ")
     );
+    // A function that can recurse without bound checks its stack (`core::with_stack_twins`)
+    // before the first operation on each path that is not pure (`core::op_is_pure`): within
+    // `segstack::RED` of a segment boundary, it calls itself again on a fresh segment instead.
+    let nargs = params.len();
+    if stack_checked
+        && ret_ty.is_none()
+        && nargs <= axion_rt::segstack::MAX_ARGS
+        && params.iter().all(|p| p.starts_with("i64 "))
+    {
+        let args: String = params.iter().flat_map(|p| [", ", p.as_str()]).collect();
+        e.stk = Some(format!(
+            "call i64 @axion_stack_grow{nargs}(i64 ptrtoint (ptr @\"ax_{}\" to i64){args})",
+            f.name
+        ));
+        e.pending = true;
+    }
     // loads the captures from env[(i+3)*8] (after `fn_ptr`, `dtor` and `copier`)
     if f.is_closure {
         for (i, cap) in f.captures.iter().enumerate() {
@@ -765,6 +807,13 @@ struct Emit<'a> {
     ssa: u32,
     blk: u32,
     cur_block: String,
+    /// the stack check's slow path, `call @axion_stack_grow<N>(this function, its arguments)`,
+    /// for a function that checks its stack
+    stk: Option<String>,
+    /// the check is still to come on the path being emitted: nothing but pure operations so far
+    pending: bool,
+    /// the term being emitted is in tail position: only the function's `ret` follows it
+    tail: bool,
     scope: HashMap<String, String>,
     records: &'a RecordInfo,
     strings: &'a HashMap<String, usize>,
@@ -1225,15 +1274,54 @@ impl Emit<'_> {
         xs.iter().map(|a| self.atom(a)).collect()
     }
 
+    /// The stack check, if this path still owes it (`core::op_is_pure`): near a segment's bottom,
+    /// return what the function computes when called again on a fresh segment.
+    fn stack_check(&mut self) {
+        if !std::mem::take(&mut self.pending) {
+            return;
+        }
+        let Some(call) = self.stk.clone() else {
+            return;
+        };
+        use axion_rt::segstack::{RED, SEG};
+        let (sp, spi, off, near, low) =
+            (self.val(), self.val(), self.val(), self.val(), self.val());
+        let (grow, cont) = (self.label("stk.grow"), self.label("stk.body"));
+        self.ins(&format!("{sp} = call ptr @llvm.stacksave.p0()"));
+        self.ins(&format!("{spi} = ptrtoint ptr {sp} to i64"));
+        self.ins(&format!("{off} = and i64 {spi}, {}", SEG - 1));
+        self.ins(&format!("{near} = icmp ult i64 {off}, {RED}"));
+        self.ins(&format!(
+            "{low} = call i1 @llvm.expect.i1(i1 {near}, i1 false)"
+        ));
+        self.ins(&format!("br i1 {low}, label %{grow}, label %{cont}"));
+        self.block(&grow);
+        let r = self.val();
+        self.ins(&format!("{r} = {call}"));
+        self.ins(&format!("ret i64 {r}"));
+        self.block(&cont);
+    }
+
+    /// The end of a branch: unless only the function's `ret` follows, what follows the join may
+    /// not be pure, so a path that has not checked its stack yet does it here.
+    fn branch_end(&mut self) {
+        if !self.tail {
+            self.stack_check();
+        }
+    }
+
     fn term(&mut self, t: &Term) -> Result<String, String> {
         match t {
             Term::Let(x, rhs, sp, body) => {
                 self.span = *sp;
-                let v = self.rhs(rhs)?;
-                self.scope.insert(x.clone(), v);
+                let tail = std::mem::replace(&mut self.tail, false);
+                let v = self.rhs(rhs);
+                self.tail = tail;
+                self.scope.insert(x.clone(), v?);
                 self.term(body)
             }
             Term::Drop(x, ty, skip, _, body) => {
+                self.stack_check();
                 let v = self.atom(&Atom::Var(x.clone()))?;
                 // a String is reclaimed by the tagged runtime drop (frees a heap
                 // string, skips a static literal via its zero size-header) — never
@@ -1287,7 +1375,12 @@ impl Emit<'_> {
 
     fn rhs(&mut self, rhs: &Rhs) -> Result<String, String> {
         match rhs {
-            Rhs::Op(op) => self.op(op),
+            Rhs::Op(op) => {
+                if !core::op_is_pure(op) {
+                    self.stack_check();
+                }
+                self.op(op)
+            }
             Rhs::If(cond, then, els) => {
                 let c = self.atom(cond)?;
                 let c1 = self.val();
@@ -1295,13 +1388,17 @@ impl Emit<'_> {
                 let (lt, le, lm) = (self.label("then"), self.label("else"), self.label("merge"));
                 self.ins(&format!("br i1 {c1}, label %{lt}, label %{le}"));
 
+                let pending = self.pending;
                 self.block(&lt);
                 let tv = self.term(then)?;
+                self.branch_end();
                 let tb = self.cur_block.clone();
                 self.ins(&format!("br label %{lm}"));
 
+                self.pending = pending;
                 self.block(&le);
                 let ev = self.term(els)?;
+                self.branch_end();
                 let eb = self.cur_block.clone();
                 self.ins(&format!("br label %{lm}"));
 
@@ -1385,13 +1482,17 @@ impl Emit<'_> {
                 let (lt, le, lm) = (self.label("then"), self.label("else"), self.label("merge"));
                 self.ins(&format!("br i1 {c1}, label %{lt}, label %{le}"));
 
+                let pending = self.pending;
                 self.block(&lt);
                 let tv = self.term(body)?;
+                self.branch_end();
                 let tb = self.cur_block.clone();
                 self.ins(&format!("br label %{lm}"));
 
+                self.pending = pending;
                 self.block(&le);
                 let ev = self.case(sval, arms, i + 1)?;
+                self.branch_end();
                 let eb = self.cur_block.clone();
                 self.ins(&format!("br label %{lm}"));
 
@@ -1419,14 +1520,18 @@ impl Emit<'_> {
                             (self.label("then"), self.label("else"), self.label("merge"));
                         self.ins(&format!("br i1 {c1}, label %{lt}, label %{le}"));
 
+                        let pending = self.pending;
                         self.block(&lt);
                         self.destructure_con(con, subpats, sval)?;
                         let tv = self.term(body)?;
+                        self.branch_end();
                         let tb = self.cur_block.clone();
                         self.ins(&format!("br label %{lm}"));
 
+                        self.pending = pending;
                         self.block(&le);
                         let ev = self.case(sval, arms, i + 1)?;
+                        self.branch_end();
                         let eb = self.cur_block.clone();
                         self.ins(&format!("br label %{lm}"));
 

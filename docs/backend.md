@@ -71,11 +71,13 @@ happened in the AST→Core lowering, so codegen only walks the ANF.
   — no per-iteration call overhead, no stack growth. Axion has no surface loops, so
   this is the natural lowering of tail recursion, not an optimization pass; it
   applies in `--dev` (Cranelift; `--release`'s LLVM already does it) and makes deep
-  tail recursion safe. **Non-tail** recursion still uses the call stack, but `main`
-  runs on a thread with a large, lazily-committed stack (`EVAL_STACK_SIZE`, 2 GiB —
-  a `std::thread` for `--dev`/interp, a `pthread` via `axion_run_main` for
-  `--release`), so deep recursion grows toward RAM (millions of native frames)
-  instead of overflowing the ~8 MB default; at worst it hits the clean OOM abort.
+  tail recursion safe. **Non-tail** recursion uses the call stack, which grows in
+  segments: a function on a cycle of calls (`core::with_stack_twins`) tests its stack
+  pointer before the first call, allocation or drop on each path, and within 1 MiB of
+  a 64 MiB boundary calls itself again on a fresh segment (`axion_rt::segstack`), so
+  its depth is bounded by memory (a quarter of it, or `AXION_STACK_LIMIT`), past which
+  it ends with `axion: stack exhausted (recursion too deep)` — see
+  docs/deep-recursion-plan.md.
 - `let v = <Int> in …`.
 - **Strings / IO** (via a minimal runtime): string literals (data objects,
   C-strings), the `Show` class (`showInt`/`showFloat` primitives →

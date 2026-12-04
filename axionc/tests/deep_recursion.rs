@@ -1,8 +1,9 @@
 //! Deep recursion on every executor: a deep non-tail recursion returns its result, and a runaway
 //! one ends with `axion: stack exhausted (recursion too deep)` and status 1 — never a signal or a
-//! silent exit (docs/deep-recursion-plan.md, step 0). The interpreter grows its stack on the heap
-//! up to a budget (`AXION_STACK_LIMIT`, small here); the native builds run `main` on a 1 GiB stack
-//! with a guard (`axion_rt::stack_guard`).
+//! silent exit (docs/deep-recursion-plan.md). The interpreter grows its stack on the heap up to a
+//! budget (`AXION_STACK_LIMIT`, small here); natively, a function that can recurse without bound
+//! continues on a new stack segment when its stack runs low (`axion_rt::segstack`), within the
+//! same budget, and the guard (`axion_rt::stack_guard`) catches what overflows anyway.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::process::Command;
@@ -181,4 +182,96 @@ fn a_list_destructor_frees_its_spine_in_a_loop() {
             "{flags:?}"
         );
     }
+}
+
+#[test]
+fn native_recursion_continues_on_new_stack_segments() {
+    // two functions recursing into each other, 6 000 000 deep: at least 90 MB of stack natively, past
+    // the 64 MiB that a stack meets a segment boundary within (`axion_rt::segstack`)
+    let f = write(
+        "segments.axi",
+        "evens :: Int -> List Int\n\
+         evens n = if n == 0 then Nil else Cons n (odds (n - 1))\n\n\
+         odds :: Int -> List Int\n\
+         odds n = if n == 0 then Nil else Cons 0 (evens (n - 1))\n\n\
+         main :: IO ()\n\
+         main = putStrLn (showInt (length (evens 6000000)))\n",
+    );
+    for flags in [&["--backend", "cranelift"][..], &["--release"]] {
+        let out = run(flags, &f);
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "6000000\n",
+            "{flags:?}"
+        );
+        // the recursion did leave its first stack: with no segment allowed, it stops cleanly
+        let out = Command::new(env!("CARGO_BIN_EXE_axionc"))
+            .args(flags)
+            .arg(&f)
+            .env("AXION_STACK_LIMIT", "1")
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{flags:?}: {err}");
+        assert!(err.contains(MSG), "{flags:?}: {err}");
+    }
+}
+
+#[test]
+fn only_unbounded_recursion_checks_its_stack() {
+    let f = write(
+        "checked.axi",
+        "fib :: Int -> Int\n\
+         fib n = if n < 2 then n else fib (n - 1) + fib (n - 2)\n\n\
+         loop :: Int -> Int -> Int\n\
+         loop n acc = if n == 0 then acc else loop (n - 1) (acc + n)\n\n\
+         twice :: Int -> Int\n\
+         twice x = x * 2\n\n\
+         main :: Int\n\
+         main = twice (fib 20 + loop 10 0)\n",
+    );
+    let out = run(&["--release", "--emit", "llvm"], &f);
+    let ir = String::from_utf8_lossy(&out.stdout);
+    let body = |name: &str| -> String {
+        ir.lines()
+            .skip_while(|l| !l.starts_with(&format!("define internal i64 @\"ax_{name}\"")))
+            .take_while(|l| *l != "}")
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert!(
+        body("fib").contains("@axion_stack_grow1"),
+        "{}",
+        body("fib")
+    );
+    // every other level: `fib` calls its unchecked twin, which calls `fib`
+    let twin = body("fib$nochk");
+    assert!(
+        body("fib").contains("@\"ax_fib$nochk\"("),
+        "{}",
+        body("fib")
+    );
+    assert!(twin.contains("call i64 @\"ax_fib\"("), "{twin}");
+    assert!(!twin.contains("axion_stack_grow"), "{twin}");
+    // a loop and a function that does not recurse keep their stack, unchecked
+    assert!(
+        !body("loop").contains("axion_stack_grow"),
+        "{}",
+        body("loop")
+    );
+    assert!(
+        !body("twice").contains("axion_stack_grow"),
+        "{}",
+        body("twice")
+    );
+    assert!(
+        !body("main").contains("axion_stack_grow"),
+        "{}",
+        body("main")
+    );
 }

@@ -412,6 +412,244 @@ pub fn has_tail_self_call(f: &CoreFn) -> bool {
     term(&f.body, &f.name)
 }
 
+/// The functions that can recurse without bound, which the backends give the stack-segment check
+/// (`axion_rt::segstack`): those on a cycle of direct calls through other functions, and those
+/// that call themselves other than in tail position. A function whose only recursion is a tail
+/// call to itself is a loop and needs none. Recursion only through closures is not seen: it
+/// still ends with the clean `stack exhausted` at the end of its stack.
+///
+/// Each with the cycle it is on: functions that call each other share a number.
+fn stack_components(fns: &[CoreFn]) -> HashMap<String, usize> {
+    fn term(t: &Term, tail: bool, out: &mut Vec<(String, bool)>) {
+        match t {
+            Term::Let(_, rhs, _, body) => {
+                rhs_calls(rhs, false, out);
+                term(body, tail, out);
+            }
+            Term::Drop(_, _, _, _, body) => term(body, tail, out),
+            Term::Ret(rhs, _) => rhs_calls(rhs, tail, out),
+        }
+    }
+    fn rhs_calls(rhs: &Rhs, tail: bool, out: &mut Vec<(String, bool)>) {
+        match rhs {
+            Rhs::Op(Op::CallDirect(g, _, _)) => out.push((g.clone(), tail)),
+            Rhs::Op(_) => {}
+            Rhs::If(_, t, e) => {
+                term(t, tail, out);
+                term(e, tail, out);
+            }
+            Rhs::Case(_, arms) => arms.iter().for_each(|(_, b)| term(b, tail, out)),
+        }
+    }
+    let index: HashMap<&str, usize> = fns
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.name.as_str(), i))
+        .collect();
+    let mut checked = HashMap::new();
+    // callees of each function (by index), and whether it calls itself other than in tail position
+    let mut succ: Vec<Vec<usize>> = Vec::with_capacity(fns.len());
+    for (i, f) in fns.iter().enumerate() {
+        let mut calls = Vec::new();
+        term(&f.body, true, &mut calls);
+        if calls.iter().any(|(g, tail)| *g == f.name && !tail) {
+            checked.insert(f.name.clone(), i);
+        }
+        let mut s: Vec<usize> = calls
+            .iter()
+            .filter(|(g, _)| *g != f.name)
+            .filter_map(|(g, _)| index.get(g.as_str()).copied())
+            .collect();
+        s.sort_unstable();
+        s.dedup();
+        succ.push(s);
+    }
+    // the components of more than one function (Tarjan, iterative)
+    let n = fns.len();
+    let (mut idx, mut low, mut on) = (vec![usize::MAX; n], vec![0; n], vec![false; n]);
+    let (mut stack, mut next) = (Vec::new(), 0);
+    for root in 0..n {
+        if idx[root] != usize::MAX {
+            continue;
+        }
+        let mut work = vec![(root, 0usize)];
+        idx[root] = next;
+        low[root] = next;
+        next += 1;
+        stack.push(root);
+        on[root] = true;
+        while let Some(&mut (v, ref mut i)) = work.last_mut() {
+            if let Some(&w) = succ[v].get(*i) {
+                *i += 1;
+                if idx[w] == usize::MAX {
+                    idx[w] = next;
+                    low[w] = next;
+                    next += 1;
+                    stack.push(w);
+                    on[w] = true;
+                    work.push((w, 0));
+                } else if on[w] {
+                    low[v] = low[v].min(idx[w]);
+                }
+                continue;
+            }
+            work.pop();
+            if let Some(&(u, _)) = work.last() {
+                low[u] = low[u].min(low[v]);
+            }
+            if low[v] == idx[v] {
+                let mut comp = Vec::new();
+                while let Some(w) = stack.pop() {
+                    on[w] = false;
+                    comp.push(w);
+                    if w == v {
+                        break;
+                    }
+                }
+                if comp.len() > 1 {
+                    checked.extend(comp.into_iter().map(|w| (fns[w].name.clone(), v)));
+                }
+            }
+        }
+    }
+    checked
+}
+
+/// The suffix of a checked function's unchecked twin ([`with_stack_twins`]).
+pub const UNCHECKED_TWIN: &str = "$nochk";
+
+/// The functions the backends compile, with the ones that check their stack
+/// ([`stack_components`]) checking only every other level of a recursion: each checked function
+/// `f` that `twin(f)` allows gets an unchecked copy `f$nochk`, and the calls between the functions
+/// of a cycle alternate — the checked ones call the copies, the copies call the checked ones. A
+/// tail call of a function to itself keeps its target, as it is a loop. So at most two frames
+/// separate two checks, well within `segstack::RED`, and a recursion pays for half as many
+/// (LLVM inlines the copy into its caller: in `fib`, the checked version then cost nothing
+/// measurable). Returns the functions and the set that checks.
+pub fn with_stack_twins(
+    mut fns: Vec<CoreFn>,
+    twin: impl Fn(&CoreFn) -> bool,
+) -> (Vec<CoreFn>, HashSet<String>) {
+    let comps = stack_components(&fns);
+    let twinned: HashSet<String> = fns
+        .iter()
+        .filter(|f| comps.contains_key(&f.name) && !f.is_closure && twin(f))
+        .map(|f| f.name.clone())
+        .collect();
+    // `to_twin`: calls from a checked function go to the copies; from a copy, to the checked ones
+    #[allow(clippy::too_many_arguments)]
+    fn retarget(
+        t: &mut Term,
+        tail: bool,
+        me: &str,
+        own: &str,
+        comp: usize,
+        comps: &HashMap<String, usize>,
+        twinned: &HashSet<String>,
+        to_twin: bool,
+    ) {
+        let go =
+            |t: &mut Term, tail: bool| retarget(t, tail, me, own, comp, comps, twinned, to_twin);
+        match t {
+            Term::Let(_, rhs, _, body) => {
+                retarget_rhs(rhs, false, me, own, comp, comps, twinned, to_twin);
+                go(body, tail);
+            }
+            Term::Drop(_, _, _, _, body) => go(body, tail),
+            Term::Ret(rhs, _) => retarget_rhs(rhs, tail, me, own, comp, comps, twinned, to_twin),
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn retarget_rhs(
+        rhs: &mut Rhs,
+        tail: bool,
+        me: &str,
+        own: &str,
+        comp: usize,
+        comps: &HashMap<String, usize>,
+        twinned: &HashSet<String>,
+        to_twin: bool,
+    ) {
+        match rhs {
+            Rhs::Op(Op::CallDirect(g, _, _)) => {
+                if tail && g == me {
+                    *g = own.to_string(); // a loop: stays in the same function
+                } else if to_twin
+                    && comps.get(g.as_str()) == Some(&comp)
+                    && twinned.contains(g.as_str())
+                {
+                    *g = format!("{g}{UNCHECKED_TWIN}");
+                }
+            }
+            Rhs::Op(_) => {}
+            Rhs::If(_, t, e) => {
+                retarget(t, tail, me, own, comp, comps, twinned, to_twin);
+                retarget(e, tail, me, own, comp, comps, twinned, to_twin);
+            }
+            Rhs::Case(_, arms) => {
+                for (_, b) in arms {
+                    retarget(b, tail, me, own, comp, comps, twinned, to_twin);
+                }
+            }
+        }
+    }
+    let mut twins = Vec::new();
+    for f in &mut fns {
+        let Some(&comp) = comps.get(&f.name) else {
+            continue;
+        };
+        if twinned.contains(&f.name) {
+            let mut copy = f.clone();
+            copy.name = format!("{}{UNCHECKED_TWIN}", f.name);
+            retarget(
+                &mut copy.body,
+                true,
+                &f.name,
+                &copy.name,
+                comp,
+                &comps,
+                &twinned,
+                false,
+            );
+            twins.push(copy);
+        }
+        let name = f.name.clone();
+        retarget(
+            &mut f.body,
+            true,
+            &name,
+            &name,
+            comp,
+            &comps,
+            &twinned,
+            true,
+        );
+    }
+    fns.extend(twins);
+    (fns, comps.into_keys().collect())
+}
+
+/// An operation that can run twice without anyone seeing it: it calls, allocates, frees and
+/// writes nothing (a division by zero aborts on the first run). A checked function tests its stack
+/// just before its first other operation on each path (`with_stack_twins`): its slow path calls
+/// the function again from the start, on a new segment, so only these may come before the test —
+/// and a path that does nothing else, such as a recursion's base case, does not test at all.
+pub fn op_is_pure(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::Atom(_)
+            | Op::Prim(..)
+            | Op::PrimF(..)
+            | Op::IntToFloat(_)
+            | Op::FloatToInt(_)
+            | Op::Vec(..)
+            | Op::FloatUnary(..)
+            | Op::Field { .. }
+            | Op::LoadRaw(..)
+            | Op::FuncAddr(_)
+    )
+}
+
 /// Unary Float math builtins (`Float -> Float`), lowered to `Op::FloatUnary`.
 pub fn is_float_unary(name: &str) -> bool {
     matches!(name, "sqrt" | "floor" | "abs")

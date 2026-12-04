@@ -2448,6 +2448,14 @@ fn refine_proven_arithmetic_is_nsw_and_unsigned_in_llvm() {
     let fx = fixture("nowrap_proven.axi");
     let ir = axionc().args(["--emit", "llvm", &fx]).output().unwrap();
     let ir = String::from_utf8_lossy(&ir.stdout);
+    // the unchecked twin of a recursive function (`halves$nochk`) is a copy of it: count once
+    let ir: String = ir
+        .split_inclusive("\n}\n")
+        .filter(|f| {
+            !f.lines()
+                .any(|l| l.starts_with("define") && l.contains("$nochk\"("))
+        })
+        .collect();
     assert!(ir.contains("add nsw i64 %arg0, 7"), "{ir}");
     assert!(ir.contains("urem i64"), "{ir}");
     assert!(ir.contains("udiv i64 %arg0, 2"), "{ir}");

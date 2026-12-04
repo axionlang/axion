@@ -160,15 +160,26 @@ fn expected(lowered: &Lowered, self_tail_is_jump: bool) -> HashMap<String, Bag> 
     out
 }
 
+/// A function's name without the suffix of an unchecked twin (`core::with_stack_twins`): a twin
+/// is a copy of the function, so it frees what the function frees, and a call to a destructor's
+/// twin is a call to that destructor.
+fn untwin(name: &str) -> &str {
+    name.strip_suffix(crate::core::UNCHECKED_TWIN)
+        .unwrap_or(name)
+}
+
 /// The reclamation call token on an IR line, if any (`call ... @<callee>(...)`).
 fn call_token(line: &str) -> Option<String> {
-    if !line.contains("call ") {
+    // the stack check's slow path names the function itself as an argument
+    // (`@axion_stack_grow<N>(i64 ptrtoint (ptr @"ax_f" …`): it calls `f` again with the same
+    // arguments, on a new stack segment, and frees nothing
+    if !line.contains("call ") || line.contains("@axion_stack_grow") {
         return None;
     }
     if let Some(rest) = line.split("@\"ax_axion_drop_").nth(1) {
         // deep drop: @"ax_axion_drop_KEY"(...)
         if let Some(key) = rest.split('"').next() {
-            return Some(format!("ax_axion_drop_{key}"));
+            return Some(format!("ax_axion_drop_{}", untwin(key)));
         }
     }
     for name in [
@@ -301,7 +312,12 @@ pub struct TvFinding {
 /// Per-function multiset diff between EXPECTED (Core) and OBSERVED (emitted IR) reclamation.
 fn diff(exp: &HashMap<String, Bag>, obs: &HashMap<String, Bag>) -> Vec<TvFinding> {
     let mut findings = Vec::new();
-    for (func, ebag) in exp {
+    // an unchecked twin is held to what its original's Core expects
+    let twins = obs
+        .keys()
+        .filter(|f| untwin(f) != f.as_str())
+        .filter_map(|f| exp.get(untwin(f)).map(|b| (f, b)));
+    for (func, ebag) in exp.iter().chain(twins) {
         let obag = obs.get(func).cloned().unwrap_or_default();
         // union of kinds
         let mut kinds: std::collections::HashSet<&String> = ebag.keys().collect();

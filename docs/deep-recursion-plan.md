@@ -1,7 +1,8 @@
 # Design plan — unbounded recursion without stack overflow (grow-on-demand)
 
-**Status:** step 0 (clean failure) done, 2026-12-03 — see §0. The transform (§3–§8) is a
-proposal. **Goal:** make it a *language-level guarantee* that no Axion
+**Status:** step 0 (clean failure) done, 2026-12-03 — see §0. Step 1, native stacks that grow
+in segments, done 2026-12-04 — see §0b; it replaces the heap-frame transform of §3–§8, which is
+kept below as the road not taken. **Goal:** make it a *language-level guarantee* that no Axion
 program can crash with a stack overflow. Deep recursion grows on the **heap**
 (bounded by RAM), and the only failure at exhaustion is the **clean OOM abort**
 (`axion: out of memory …`) already implemented — never a `SIGSEGV`/`stack
@@ -36,8 +37,65 @@ and a `--release` standalone binary died of a bare SIGSEGV (exit 139, no message
   interpreter, Cranelift and `--release`; a runaway one ends with the message and status 1 on all
   three and in a standalone binary.
 
-What remains is the guarantee itself: native depth is still capped by a fixed stack (1 GiB for
-`main`), now with a clean message. The transform below removes the cap.
+What remained after step 0 was the guarantee itself: native depth was still capped by a fixed
+stack (1 GiB for `main`), with a clean message. §0b removes the cap.
+
+## 0b. Step 1 — the native stack grows in segments (done)
+
+Instead of moving recursion onto a heap frame stack (§3), the native stack itself grows: when a
+recursive function's stack runs low, its next activation runs on a new stack segment, and the
+frames already on the old one stay where they are.
+
+- **Which functions** (`core::with_stack_twins`): those on a cycle of direct calls through other
+  functions (Tarjan's SCCs), and those that call themselves other than in tail position. A function
+  whose only recursion is a tail call to itself is a loop and is left alone, as is everything that
+  does not recurse. Generated destructors and copiers are included, so freeing a deep tree is
+  covered too.
+- **The check.** Before the first operation on each path that is not pure (`core::op_is_pure`: a
+  call, an allocation, a drop, a write), the function tests `(sp & (SEG-1)) < RED`, with segments
+  of `SEG` = 64 MiB aligned to their size and a red zone `RED` = 1 MiB. Only pure operations
+  (arithmetic, comparisons, field reads) come before it, so the slow path can **call the function
+  again from the start**, with the same arguments, through `axion_stack_grow<N>(f, a1…aN)`, and
+  return its result. A path that does nothing else (a base case) never tests. On x86-64 the test
+  is one `test`+branch.
+- **Every other level** (`core::with_stack_twins`): each checked function `f` also gets an
+  unchecked copy `f$nochk`, and the calls within a cycle alternate: checked functions call the
+  copies, the copies call the checked ones (a tail call of a function to itself keeps its target,
+  as it is a loop). At most two frames lie between two tests, far within `RED`. LLVM inlines the
+  copy into its caller, which also unrolls the recursion once; the reclamation checks hold a copy
+  to what its original's Core expects.
+- **The switch** (`axion_rt::segstack`): `axion_stack_grow<N>` takes a segment (an `mmap`
+  committed as used, a guard page at its bottom), registers it with the stack guard, moves the
+  stack pointer to its top (four instructions of inline assembly on x86-64 and aarch64), calls `f`,
+  and moves back. Each thread keeps its last freed segment, so recursion that goes back and forth
+  across a boundary does not map and unmap one per call. The segments a process holds are bounded
+  like the interpreter's stack (a quarter of physical memory, or `AXION_STACK_LIMIT` bytes); past
+  that, `axion: stack exhausted (recursion too deep)`, status 1.
+- **No aligned stacks needed.** A stack of at least `SEG + RED` bytes always meets a segment
+  boundary before its end, so `main`'s 1 GiB stack, the JIT's 2 GiB thread and the 256 MiB pool
+  and session workers (previously 2 MiB, now as large as the pool's) move onto segments on their
+  own once a recursion goes deep enough.
+- **Untouched:** Core, the verifier and the drop analysis (the check is emitted by the backends,
+  in each function's code), and the interpreter (already growing its stack on the heap, §0). The
+  codegen reclamation checks ignore the slow path's call: it frees nothing.
+- **Not covered:** recursion only through closures (no named function on a cycle). It still ends
+  with the clean message at the end of its stack.
+- **Why §2 does not apply.** §2 rejected LLVM's split stacks (every function, LLVM only, a
+  boundary check that can thrash) and switching stacks mid-frame (needs to copy frames). Here only
+  recursive functions check, both backends emit the same check, a call that crosses a boundary
+  reuses the thread's spare segment, and no frame is ever copied: the new activation starts on the
+  new segment.
+- **Cost** (best of 7, interleaved, against the same compiler without it): none measurable.
+  Under `--release`, `fib 40` 300 → 270 ms (the unrolling of the twins), `bench/trees` 2.40 →
+  2.31 s, the other kernels unchanged; under Cranelift fib 640 → 640 ms, trees 4.10 → 4.12 s. On
+  the way: a test at every function entry cost fib +20 %, after the base case +10 %, before the
+  twins.
+- **Tests** (`tests/deep_recursion.rs`): two functions recursing into each other 6 000 000 deep
+  return the right answer on Cranelift and `--release`, and with `AXION_STACK_LIMIT=1` stop with
+  the message (so they did leave their first stack); `--emit llvm` shows the check in `fib` and not
+  in a loop, a plain function or `main`, and that `fib` calls `fib$nochk`, which calls `fib` and
+  does not test. Measured by hand: 50 000 000-deep `sumL (build n)` on both
+  backends; 200 000 000-deep `count` stops cleanly at the 1.9 GB cap of a 7 GB machine.
 
 ## 1. Success criteria (and non-goals)
 
@@ -65,7 +123,7 @@ What remains is the guarantee itself: native depth is still capped by a fixed st
   `SIGSEGV`/OOM-kill, **not** a clean abort. It is approach (1) with a bigger
   number, not a guarantee.
 - **Segmented native stacks** (LLVM `-fsplit-stack` + a `__morestack` runtime, à la
-  old Rust / Go's first design): works only for `--release` (LLVM), **not**
+  old Rust / Go's first design; *what §0b built avoids these problems, see there*): works only for `--release` (LLVM), **not**
   Cranelift, so it splits the two backends; and it has the well-known **hot-split**
   performance cliff (a call at a segment boundary inside a loop repeatedly
   grows/shrinks). Rust removed it for these reasons.

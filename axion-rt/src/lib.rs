@@ -1581,7 +1581,15 @@ unsafe fn run_pool(sched_p: i64) {
     let n = sess_nthreads();
     for _ in 0..n {
         let p = sched_p; // i64 is Send; each thread derefs it under the mutex.
-        handles.push(std::thread::spawn(move || unsafe { sess_worker(p) }));
+                         // a worker runs task code, which may recurse: a stack as large as the pool's, so its
+                         // recursion meets a segment boundary (`segstack`) before the end of the stack
+        let h = std::thread::Builder::new()
+            .stack_size(1 << 28)
+            .spawn(move || unsafe {
+                let _guard = stack_guard::enter(1 << 28);
+                sess_worker(p)
+            });
+        handles.push(h.unwrap_or_else(|_| std::thread::spawn(move || unsafe { sess_worker(p) })));
     }
     for h in handles {
         let _ = h.join();
@@ -1897,6 +1905,14 @@ pub mod stack_guard {
         Entered { alt }
     }
 
+    /// Registers `(lowest usable address, highest)` as the stack this thread now runs on and
+    /// returns the previous one: [`super::segstack`] moves the thread onto a new segment and
+    /// back.
+    pub(crate) fn swap_bounds(new: (usize, usize)) -> (usize, usize) {
+        INSTALL.call_once(install);
+        BOUNDS.with(|b| b.replace(new))
+    }
+
     /// Restores the thread's state on drop (the stack is no longer an Axion one).
     pub struct Entered {
         alt: *mut libc::c_void,
@@ -1922,7 +1938,8 @@ pub mod stack_guard {
     /// A signal stack for this thread, unless it has one already (then null: nothing to free).
     unsafe fn alt_stack() -> *mut libc::c_void {
         let mut cur: libc::stack_t = std::mem::zeroed();
-        if libc::sigaltstack(std::ptr::null(), &mut cur) == 0 && cur.ss_flags & libc::SS_DISABLE == 0
+        if libc::sigaltstack(std::ptr::null(), &mut cur) == 0
+            && cur.ss_flags & libc::SS_DISABLE == 0
         {
             return std::ptr::null_mut();
         }
@@ -2007,6 +2024,224 @@ pub mod stack_guard {
             }
         }
     }
+}
+
+/// Recursion bounded by memory, not by a stack: a function that can recurse without bound (on a
+/// cycle of calls, other than a loop) starts by testing whether its stack pointer is within
+/// [`RED`] bytes above a multiple of [`SEG`]. If it is, it calls itself through
+/// `axion_stack_grow<N>`, which runs that call on a fresh `SEG`-aligned segment and returns to the
+/// old stack when it returns, so the frames already on the old stack never move. A stack that is
+/// at least `SEG + RED` long always meets such a boundary before its end, so `main`'s and the
+/// worker threads' stacks need no alignment; a segment's top is aligned, its check fires only
+/// at its own bottom.
+///
+/// The segments a process holds are bounded like the interpreter's (a quarter of physical memory,
+/// or `AXION_STACK_LIMIT` bytes); past that, `axion: stack exhausted (recursion too deep)`. Each
+/// thread keeps one freed segment for the next, so recursion that goes back and forth across a
+/// boundary does not map and unmap a segment per call.
+pub mod segstack {
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::OnceLock;
+
+    /// The size and alignment of a segment (address space; pages are committed as used).
+    pub const SEG: usize = 64 << 20;
+    /// How close to a segment's bottom a checked function switches: room for its own frame and
+    /// for the non-recursive code it calls before the next check.
+    pub const RED: usize = 1 << 20;
+    /// The most `i64` arguments `axion_stack_grow<N>` passes (a function with more is not checked).
+    pub const MAX_ARGS: usize = 8;
+
+    /// bytes of segments in use, across threads
+    static IN_USE: AtomicUsize = AtomicUsize::new(0);
+
+    /// a thread's freed segment, kept for its next switch
+    struct Spare(Cell<usize>);
+    impl Drop for Spare {
+        fn drop(&mut self) {
+            let base = self.0.get();
+            if base != 0 {
+                unsafe {
+                    libc::munmap(base as *mut libc::c_void, SEG);
+                }
+            }
+        }
+    }
+    thread_local! {
+        static SPARE: Spare = const { Spare(Cell::new(0)) };
+    }
+
+    fn limit() -> usize {
+        static LIMIT: OnceLock<usize> = OnceLock::new();
+        *LIMIT.get_or_init(|| {
+            if let Some(n) = std::env::var("AXION_STACK_LIMIT")
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok())
+            {
+                return n;
+            }
+            super::stack_guard::physical_memory().map_or(usize::MAX, |m| m / 4)
+        })
+    }
+
+    fn page() -> usize {
+        static PAGE: OnceLock<usize> = OnceLock::new();
+        *PAGE.get_or_init(|| {
+            usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })
+                .ok()
+                .filter(|&p| p > 0)
+                .unwrap_or(4096)
+        })
+    }
+
+    fn exhausted() -> ! {
+        let msg = b"axion: stack exhausted (recursion too deep)\n";
+        unsafe {
+            libc::write(2, msg.as_ptr().cast(), msg.len());
+            libc::_exit(1);
+        }
+    }
+
+    /// A new segment: `SEG` bytes at a multiple of `SEG`, its lowest page a guard.
+    unsafe fn map_segment() -> usize {
+        let p = libc::mmap(
+            std::ptr::null_mut(),
+            2 * SEG,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_STACK,
+            -1,
+            0,
+        );
+        if p == libc::MAP_FAILED {
+            exhausted();
+        }
+        let start = p as usize;
+        let base = (start + SEG - 1) & !(SEG - 1);
+        if base > start {
+            libc::munmap(start as *mut libc::c_void, base - start);
+        }
+        let end = start + 2 * SEG;
+        if end > base + SEG {
+            libc::munmap((base + SEG) as *mut libc::c_void, end - base - SEG);
+        }
+        libc::mprotect(base as *mut libc::c_void, page(), libc::PROT_NONE);
+        base
+    }
+
+    fn take() -> usize {
+        if IN_USE.fetch_add(SEG, Ordering::Relaxed) + SEG > limit() {
+            exhausted();
+        }
+        let spare = SPARE.with(|s| s.0.replace(0));
+        if spare != 0 {
+            spare
+        } else {
+            unsafe { map_segment() }
+        }
+    }
+
+    fn give_back(base: usize) {
+        IN_USE.fetch_sub(SEG, Ordering::Relaxed);
+        let kept = SPARE.with(|s| {
+            if s.0.get() == 0 {
+                s.0.set(base);
+                true
+            } else {
+                false
+            }
+        });
+        if !kept {
+            unsafe {
+                libc::munmap(base as *mut libc::c_void, SEG);
+            }
+        }
+    }
+
+    extern "C" fn run<F: FnOnce() -> i64>(job: *mut u8) {
+        // SAFETY: `grow` passes a live `(Option<F>, i64)` it waits on
+        let job = unsafe { &mut *job.cast::<(Option<F>, i64)>() };
+        if let Some(f) = job.0.take() {
+            job.1 = f();
+        }
+    }
+
+    /// Calls `f(job)` with the stack pointer at `top`, and restores it after.
+    #[cfg(target_arch = "x86_64")]
+    unsafe fn call_on(top: usize, f: extern "C" fn(*mut u8), job: *mut u8) {
+        std::arch::asm!(
+            "mov r12, rsp",
+            "mov rsp, {top}",
+            "call {f}",
+            "mov rsp, r12",
+            top = in(reg) top,
+            f = in(reg) f,
+            in("rdi") job,
+            out("r12") _,
+            clobber_abi("C"),
+        );
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    unsafe fn call_on(top: usize, f: extern "C" fn(*mut u8), job: *mut u8) {
+        std::arch::asm!(
+            "mov x20, sp",
+            "mov sp, {top}",
+            "blr {f}",
+            "mov sp, x20",
+            top = in(reg) top,
+            f = in(reg) f,
+            in("x0") job,
+            out("x20") _,
+            clobber_abi("C"),
+        );
+    }
+
+    /// Elsewhere the call stays on the current stack (bounded by it, as before).
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    unsafe fn call_on(_top: usize, f: extern "C" fn(*mut u8), job: *mut u8) {
+        f(job);
+    }
+
+    /// `f()` on a fresh segment.
+    pub fn grow<F: FnOnce() -> i64>(f: F) -> i64 {
+        let base = take();
+        let old = super::stack_guard::swap_bounds((base + page(), base + SEG));
+        let mut job: (Option<F>, i64) = (Some(f), 0);
+        unsafe {
+            call_on(
+                base + SEG,
+                run::<F>,
+                std::ptr::addr_of_mut!(job).cast::<u8>(),
+            );
+        }
+        super::stack_guard::swap_bounds(old);
+        give_back(base);
+        job.1
+    }
+}
+
+/// `axion_stack_grow<N>(f, a1 … aN)`: `f(a1 … aN)` on a fresh stack segment ([`segstack`]) —
+/// what a recursive function's prologue calls when its stack is nearly used up.
+macro_rules! stack_grow {
+    ($($name:ident($($a:ident),*);)*) => {$(
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(f: i64 $(, $a: i64)*) -> i64 {
+            let f = std::mem::transmute::<i64, extern "C" fn($(stack_grow!(@i64 $a)),*) -> i64>(f);
+            segstack::grow(move || f($($a),*))
+        }
+    )*};
+    (@i64 $a:ident) => { i64 };
+}
+stack_grow! {
+    axion_stack_grow0();
+    axion_stack_grow1(a1);
+    axion_stack_grow2(a1, a2);
+    axion_stack_grow3(a1, a2, a3);
+    axion_stack_grow4(a1, a2, a3, a4);
+    axion_stack_grow5(a1, a2, a3, a4, a5);
+    axion_stack_grow6(a1, a2, a3, a4, a5, a6);
+    axion_stack_grow7(a1, a2, a3, a4, a5, a6, a7);
+    axion_stack_grow8(a1, a2, a3, a4, a5, a6, a7, a8);
 }
 
 // ─── networking (Stage 4a) ───────────────────────────────────────────────────────────────────
@@ -2285,10 +2520,7 @@ unsafe fn chunk_free(c: *mut ChunkHdr) {
 
 unsafe fn chunk_new(cap: i64, prev: *mut ChunkHdr) -> *mut ChunkHdr {
     let spare = if cap == ARENA_CHUNK {
-        SPARE
-            .try_with(|s| s.borrow_mut().0.pop())
-            .ok()
-            .flatten()
+        SPARE.try_with(|s| s.borrow_mut().0.pop()).ok().flatten()
     } else {
         None
     };
@@ -3572,6 +3804,15 @@ pub fn runtime_symbols() -> Vec<(&'static str, *const u8)> {
             axion_tritvec_matvec_sum as *const u8,
         ),
         ("axion_alloc", axion_alloc as *const u8),
+        ("axion_stack_grow0", axion_stack_grow0 as *const u8),
+        ("axion_stack_grow1", axion_stack_grow1 as *const u8),
+        ("axion_stack_grow2", axion_stack_grow2 as *const u8),
+        ("axion_stack_grow3", axion_stack_grow3 as *const u8),
+        ("axion_stack_grow4", axion_stack_grow4 as *const u8),
+        ("axion_stack_grow5", axion_stack_grow5 as *const u8),
+        ("axion_stack_grow6", axion_stack_grow6 as *const u8),
+        ("axion_stack_grow7", axion_stack_grow7 as *const u8),
+        ("axion_stack_grow8", axion_stack_grow8 as *const u8),
         ("axion_arena_alloc", axion_arena_alloc as *const u8),
         ("axion_arena_mark", axion_arena_mark as *const u8),
         ("axion_arena_new", axion_arena_new as *const u8),
