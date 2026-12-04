@@ -134,15 +134,18 @@
       else
       let _d1000000 = rtcall axion_strcat s _t1  ; Δ{_t1} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$P _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = call axion_drop_P _dd2  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = call axion_drop_P _dd0  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call showP y  ; Δ{} · makes String
       let _t0 = showInt n  ; Δ{} · makes String
       let _t1 = call map$$showP ys  ; Δ{_t0} · makes List$String
@@ -190,9 +193,6 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret a  ; Δ{}
       ret a  ; Δ{}
@@ -200,6 +200,9 @@
       ret a  ; Δ{}
       ret c  ; Δ{}
       ret c  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$P _dd1  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call sortArrDown$arr$P a lo _t4 i  ; Δ{}
       ret call sortArrDown$arr$String a lo _t4 i  ; Δ{}
       ret call sortArrHeap$arr$P a lo hi  ; Δ{} · makes Array$P
@@ -258,15 +261,9 @@
     else
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _t1 = + lo n  ; Δ{}
     let _t1 = + lo n  ; Δ{}
     let _t1 = - k 1  ; Δ{}
@@ -351,9 +348,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret == _t2 0  ; Δ{}
@@ -389,6 +383,9 @@
     ret con Nil  ; Δ{} · makes List$String
     ret i  ; Δ{}
     ret i  ; Δ{}
+    ret if _dd1 then
+    ret if _dd3 then
+    ret if _dd3 then
     ret if _t14 then
     ret if _t14 then
     ret if _t3 then
@@ -511,12 +508,9 @@
   let _d1000000 = call map$$showP _t1  ; Δ{_t1} · makes List$String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
+  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -627,9 +621,6 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -652,6 +643,9 @@
   ret case p of
   ret case x of
   ret case xs of
+  ret if _dd2 then
+  ret if _dd4 then
+  ret if _dd4 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

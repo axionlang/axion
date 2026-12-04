@@ -176,8 +176,11 @@
       let _d1000001 = callclo _t1 v  ; Δ{_t1}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
       let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = closure lam$0 k  ; Δ{} · makes Closure
       let _t0 = rtcall axion_str_cmp s "a"  ; Δ{}
       let _t0 = showInt k  ; Δ{} · makes String
@@ -207,11 +210,11 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret _d1000000  ; Δ{}
       ret _d1000001  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case $nf1 of
       ret case $nf1 of
       ret case $nf1 of
@@ -244,12 +247,8 @@
     _ ->
     else
     else
+    let _dd1 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
@@ -258,8 +257,8 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
+    ret if _dd2 then
   ; Δ{_t70}
   ; Δ{}
   ; Δ{}
@@ -303,14 +302,11 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = call axion_drop_Maybe$String _dd0  ; Δ{}
-  let _dd1 = if _dd0 then
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = call axion_drop_Maybe$String _dd2  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -328,9 +324,6 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret case _t9 of
   ret case c of
   ret case m of
@@ -340,6 +333,9 @@
   ret case p of
   ret case p of
   ret case s of
+  ret if _dd0 then
+  ret if _dd2 then
+  ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
 apply o v  =
 axion_drop_Array _p  =

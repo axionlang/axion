@@ -2241,8 +2241,56 @@ struct Mark {
     off: i64,
 }
 
+/// Freed standard-size chunks kept for reuse, per thread (at most [`SPARE_CHUNKS`]). Handing a
+/// chunk back to `malloc` at every arena reset made a loop of short-lived arenas shrink and regrow
+/// the main heap each time (`brk`), about 10 % of `bench/alloc` once `main` stopped running on a
+/// second thread, whose heap was not trimmed.
+struct SpareChunks(Vec<*mut ChunkHdr>);
+
+impl Drop for SpareChunks {
+    fn drop(&mut self) {
+        for c in self.0.drain(..) {
+            unsafe { libc::free(c.cast()) };
+        }
+    }
+}
+
+const SPARE_CHUNKS: usize = 8;
+
+thread_local! {
+    static SPARE: std::cell::RefCell<SpareChunks> =
+        const { std::cell::RefCell::new(SpareChunks(Vec::new())) };
+}
+
+/// Frees a chunk, or keeps it for reuse when it has the standard size and the cache has room.
+unsafe fn chunk_free(c: *mut ChunkHdr) {
+    if (*c).cap == ARENA_CHUNK {
+        let kept = SPARE
+            .try_with(|s| {
+                let mut s = s.borrow_mut();
+                (s.0.len() < SPARE_CHUNKS).then(|| s.0.push(c)).is_some()
+            })
+            .unwrap_or(false);
+        if kept {
+            return;
+        }
+    }
+    libc::free(c.cast());
+}
+
 unsafe fn chunk_new(cap: i64, prev: *mut ChunkHdr) -> *mut ChunkHdr {
-    let c = libc::malloc(std::mem::size_of::<ChunkHdr>() + cap as usize) as *mut ChunkHdr;
+    let spare = if cap == ARENA_CHUNK {
+        SPARE
+            .try_with(|s| s.borrow_mut().0.pop())
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
+    let c = match spare {
+        Some(c) => c,
+        None => libc::malloc(std::mem::size_of::<ChunkHdr>() + cap as usize) as *mut ChunkHdr,
+    };
     if c.is_null() {
         oom();
     }
@@ -2297,7 +2345,7 @@ pub unsafe extern "C" fn axion_arena_reset(arena: i64) {
     let mut c = (*a).cur;
     while !c.is_null() {
         let prev = (*c).prev;
-        libc::free(c as *mut libc::c_void);
+        chunk_free(c);
         c = prev;
     }
     libc::free(a as *mut libc::c_void);
@@ -2324,7 +2372,7 @@ pub unsafe extern "C" fn axion_arena_release(mark: i64) {
     let a = (*m).arena;
     while (*a).cur != (*m).chunk {
         let prev = (*(*a).cur).prev;
-        libc::free((*a).cur as *mut libc::c_void);
+        chunk_free((*a).cur);
         (*a).cur = prev;
     }
     (*(*a).cur).off = (*m).off;

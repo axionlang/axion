@@ -9,16 +9,15 @@
 
 
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
    --> axionc/tests/fixtures/ffi_effects.axi:22:5
    --> axionc/tests/fixtures/ffi_effects.axi:23:5
    |
@@ -28,20 +27,19 @@
   ; Δ{}
   ; Δ{}
   else
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = - 0 7  ; Δ{}
   let _t1 = call apply$$cabs$fn _t0  ; Δ{}
   let _t2 = call shadowed 1  ; Δ{}
   ret + _t1 _t2  ; Δ{}
   ret + cabs 1  ; Δ{}
-  ret 0  ; Δ{}
   ret call cabs$fn x  ; Δ{}
   ret call logLine "wrapped"  ; Δ{}
   ret ffi labs x0  ; Δ{}
   ret ffi puts "direct"  ; Δ{}
   ret ffi puts s  ; Δ{}
   ret ffi sqrt 2f [f->f]  ; Δ{}
+  ret if _dd2 then
   ret rtcall axion_array_free _p  ; Δ{}
 22 |     direct = cputs "direct"
 23 |     wrapped = logLine "wrapped"

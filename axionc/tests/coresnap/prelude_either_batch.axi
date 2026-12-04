@@ -214,16 +214,20 @@
       let _d1000001 = rtcall axion_strcat _t2 _t3  ; Δ{_t2 _t3} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Either$Int$Int _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = call axion_drop_Either$Int$Int _dd2  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = call axion_drop_Either$Int$Int _dd0  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call hoflam10 x  ; Δ{}
       let _t0 = call hoflam12 y  ; Δ{}
       let _t0 = call hoflam14 y  ; Δ{}
@@ -259,16 +263,16 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
       ret acc  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Either$Int$Int _dd1  ; Δ{}
+      ret call axion_drop_List$Int _dd0  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call consEither$Int$Int e _t2  ; Δ{_t2 e} · moves{_t2 e} · makes tuple2$List$Int$List$Int
       ret call reverseOnto$String ys _t0  ; Δ{ys} · moves{ys} · makes List$String
       ret case _t7 of
@@ -336,16 +340,12 @@
     else
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -365,13 +365,13 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret == x y  ; Δ{}
     ret con GT  ; Δ{}
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd3 then
+    ret if _dd3 then
     ret if _t1 then
   ; Δ{p}
   ; Δ{}
@@ -446,20 +446,12 @@
   let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
   let _dd3 = call axion_drop_List$Int _dd2  ; Δ{}
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -496,12 +488,6 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret == _t0 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
@@ -529,6 +515,12 @@
   ret con Left "hi"  ; Δ{} · makes Either$String$Int
   ret con Left 7  ; Δ{} · makes Either$Int$Int
   ret con Right 8  ; Δ{} · makes Either$Int$Int
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd4 then
+  ret if _dd4 then
   ret if _t0 then
   ret if _t0 then
   ret if x then

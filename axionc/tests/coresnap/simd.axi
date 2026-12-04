@@ -95,7 +95,8 @@
       drop _t8 : String
       else
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = vec.splat.I64x4 0  ; Δ{}
       let _t1 = vec.make.I64x4 1 1 1 1  ; Δ{}
       let _t2 = call go 20 _t1  ; Δ{}
@@ -112,7 +113,7 @@
       let _t8 = showInt _t7  ; Δ{} · makes String
       let _t9 = putStrLn _t8  ; Δ{_t8}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t6 of
       ret case _t9 of
       ret con Mul  ; Δ{}
@@ -127,9 +128,7 @@
     _ ->
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _t1 = - n 1  ; Δ{}
     let _t1 = toFloat i  ; Δ{}
     let _t10 = rtcall axion_array_get_nobc xs _t9  ; Δ{}
@@ -186,7 +185,6 @@
     let _t9 = rtcall axion_array_get_nobc a _t8  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret == x y  ; Δ{}
     ret a  ; Δ{}
@@ -196,6 +194,7 @@
     ret call fill _t2 _t3 n  ; Δ{_t2} · moves{_t2} · makes Array
     ret call go _t1 _t8  ; Δ{}
     ret call scaleAll _t24 _t25 n  ; Δ{_t24} · moves{_t24} · makes Array
+    ret if _dd1 then
     ret vec.sum.F64x4 acc  ; Δ{}
     ret x  ; Δ{}
     ret x  ; Δ{}
@@ -232,8 +231,7 @@
   else
   else
   else
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = + i 4  ; Δ{}
   let _t0 = + i 4  ; Δ{}
   let _t0 = < i n  ; Δ{}
@@ -253,11 +251,11 @@
   let _t3 = vec.make.I64x4 0 1 2 3  ; Δ{}
   let v = vec.make.F64x4 1f 2f 3f 4f  ; Δ{}
   let w = call axpy 0.5f v _t0  ; Δ{}
-  ret 0  ; Δ{}
   ret call le$Int x y  ; Δ{}
   ret case _t0 of
   ret case _t3 of
   ret case op of
+  ret if _dd2 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

@@ -99,7 +99,8 @@
       drop _t6 : Pair$Int$Bool
       drop _t8 : String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t5 = call p2  ; Δ{} · makes Pair$Int$Bool
       let _t6 = call p1  ; Δ{_t5} · makes Pair$Int$Bool
       let _t7 = call le$Pair$Int$Bool _t5 _t6  ; Δ{_t5 _t6}
@@ -107,8 +108,8 @@
       let _t9 = putStrLn _t8  ; Δ{_t8}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t9 of
       ret case y of
       ret case y of
@@ -127,17 +128,15 @@
     _ ->
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret "false"  ; Δ{}
     ret "true"  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret == x y  ; Δ{}
+    ret if _dd1 then
     ret if y then
     ret y  ; Δ{}
     ret y  ; Δ{}
@@ -178,10 +177,7 @@
   else
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
-  let _dd1 = call axion_drop_Eit$Int$Bool _dd0  ; Δ{}
-  let _dd1 = call axion_drop_Eit$Int$Bool _dd0  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -207,10 +203,9 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret == x y  ; Δ{}
+  ret call axion_drop_Eit$Int$Bool _dd0  ; Δ{}
+  ret call axion_drop_Eit$Int$Bool _dd0  ; Δ{}
   ret case _t4 of
   ret case x of
   ret case x of
@@ -223,6 +218,7 @@
   ret con Pair _t1 5  ; Δ{_t1} · moves{_t1} · makes Pair$Eit$Int$Bool$Int
   ret con Pair _t1 5  ; Δ{_t1} · moves{_t1} · makes Pair$Eit$Int$Bool$Int
   ret con Rgt _t0  ; Δ{} · makes Eit$Int$Bool
+  ret if _dd2 then
   ret if _t0 then
   ret if x then
   ret if x then

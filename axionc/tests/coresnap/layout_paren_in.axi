@@ -4,18 +4,17 @@
 
 
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      ret 0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       ret 0  ; Δ{}
       ret _t4  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
     _ ->
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -25,8 +24,7 @@
   drop _t5 : String
   else
   let _d1000000 = putStrLn _t5  ; Δ{_t5}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = + m 1  ; Δ{}
   let _t0 = call f 4  ; Δ{}
   let _t0 = rtcall axion_poke_u64 b 0 n  ; Δ{b}
@@ -47,8 +45,8 @@
   let q = + n _t0  ; Δ{}
   let w = + _t2 _t6  ; Δ{}
   ret * q 10  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
+  ret if _dd2 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret w  ; Δ{}
 axion_drop_Array _p  =

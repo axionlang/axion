@@ -45,8 +45,10 @@
       else
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = + i 1  ; Δ{}
       let _t0 = call half y  ; Δ{} · makes Maybe$Int
       let _t0 = call hoflamc0$Int _cap0 y  ; Δ{}
@@ -57,11 +59,11 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret a  ; Δ{}
       ret a  ; Δ{}
       ret b  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Int _dd0  ; Δ{}
       ret call minus a b  ; Δ{}
       ret case _t0 of
       ret con Cons x _t0  ; Δ{x} · moves{x}
@@ -94,12 +96,8 @@
     Nothing ->
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
@@ -108,8 +106,8 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
+    ret if _dd1 then
   ; Δ{_t0}
   ; Δ{}
   ; Δ{}
@@ -142,11 +140,8 @@
   else
   let _d1000000 = putStrLn _t38  ; Δ{_t38}
   let _dd0 = band _p 1  ; Δ{}
-  let _dd1 = if _dd0 then
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = + n n  ; Δ{}
   let _t0 = tuple 10 99  ; Δ{} · makes heap
@@ -191,9 +186,6 @@
   let _t9 = tuple 30 1  ; Δ{} · makes heap
   ret - x y  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret == x y  ; Δ{}
   ret _d1000000  ; Δ{}
   ret call eq$Int x y  ; Δ{}
@@ -212,6 +204,9 @@
   ret case xs of
   ret case xs of
   ret con Just _t0  ; Δ{} · makes Maybe$Int
+  ret if _dd0 then
+  ret if _dd2 then
+  ret if _dd2 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
   ret x  ; Δ{}

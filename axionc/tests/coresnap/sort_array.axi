@@ -282,12 +282,15 @@
       else
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = + n 1  ; Δ{}
       let _t0 = call le$Int x y  ; Δ{x xt}
       let _t0 = call le$Int x y  ; Δ{y yt}
@@ -360,9 +363,6 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret a  ; Δ{}
       ret a  ; Δ{}
       ret a  ; Δ{}
@@ -374,6 +374,9 @@
       ret c  ; Δ{}
       ret c  ; Δ{}
       ret c  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Int _dd0  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call fillDesc _t2 _t3 n  ; Δ{_t2} · moves{_t2} · makes Array
       ret call fillWith _t2 _t3 n _t4 m  ; Δ{_t2} · moves{_t2} · makes Array
       ret call sortArrDown$Bool a lo _t4 i  ; Δ{}
@@ -454,15 +457,9 @@
     else
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _t0 = call >=$Int i n  ; Δ{}
     let _t0 = call >=$Int i n  ; Δ{}
     let _t1 = + lo n  ; Δ{}
@@ -595,9 +592,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
@@ -656,6 +650,9 @@
     ret i  ; Δ{}
     ret i  ; Δ{}
     ret i  ; Δ{}
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd3 then
     ret if _t0 then
     ret if _t0 then
     ret if _t14 then
@@ -877,12 +874,9 @@
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = * 2 i  ; Δ{}
   let _t0 = * 2 i  ; Δ{}
@@ -1028,9 +1022,6 @@
   let y = rtcall axion_array_get a j  ; Δ{}
   let y = rtcall axion_array_get a j  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret == x y  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
@@ -1056,6 +1047,9 @@
   ret case ys of
   ret if $bce17 then
   ret if $bce17 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd4 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

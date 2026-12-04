@@ -150,6 +150,9 @@
           drop pr : tuple2$Json$Int skip{0}
           else
           else
+          let _dd0 = loadraw _p+8  ; Δ{}
+          let _dfree = rtcall axion_free _p  ; Δ{}
+          let _dfree = rtcall axion_free _p  ; Δ{}
           let _t0 = call showMember k val  ; Δ{} · makes String
           let _t0 = rtcall axion_str_cmp key k  ; Δ{}
           let _t1 = == _t0 0  ; Δ{}
@@ -160,7 +163,9 @@
           let _t16 = tuple _t14 _t15  ; Δ{_t14} · moves{_t14} · makes heap
           let _t18 = == c 45  ; Δ{}
           ret 0  ; Δ{}
+          ret 0  ; Δ{}
           ret 1  ; Δ{}
+          ret call axion_drop_List$tuple2$String$Json _dd0  ; Δ{}
           ret call parseStr s i  ; Δ{} · makes Either$String$tuple2$Json$Int
           ret case kp of
           ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
@@ -183,6 +188,10 @@
         drop y : tuple2$String$Json
         else
         else
+        else
+        let _dd1 = == _tag 5  ; Δ{}
+        let _dd2 = loadraw _p+8  ; Δ{}
+        let _dfree = rtcall axion_free _p  ; Δ{}
         let _t1 = call filter$$hoflam10 ys  ; Δ{y ys} · moves{ys} · makes List$tuple2$String$Json
         let _t10 = tuple _t8 _t9  ; Δ{_t8} · moves{_t8} · makes heap
         let _t12 = call litMatch s i "false" 0  ; Δ{}
@@ -198,12 +207,14 @@
         ret 1  ; Δ{}
         ret == c 13  ; Δ{}
         ret call any$$keyIs _cap0 ys  ; Δ{}
+        ret call axion_drop_List$Json _dd2  ; Δ{}
         ret call filter$$hoflam10 ys  ; Δ{ys} · moves{ys} · makes List$tuple2$String$Json
         ret case pr of
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y} · makes List$tuple2$String$Json
         ret con Left "bad literal"  ; Δ{} · makes Either$String$tuple2$Json$Int
         ret con Left e  ; Δ{e} · moves{e} · makes Either$String$tuple2$Json$Int
         ret con Right _t10  ; Δ{_t10} · moves{_t10} · makes Either$String$tuple2$Json$Int
+        ret if _dd1 then
         ret if _t12 then
         ret if _t17 then
       Left e ->
@@ -248,6 +259,7 @@
       else
       else
       else
+      else
       let _d1000000 = call length _t0  ; Δ{_t0}
       let _d1000000 = putStrLn _t2  ; Δ{_t2}
       let _d1000000 = rtcall axion_strcat "ERROR: " e  ; Δ{e} · makes String
@@ -258,25 +270,33 @@
       let _d1000001 = rtcall axion_strcat _t1 _t11  ; Δ{_t1 _t11} · makes String
       let _d1000002 = rtcall axion_strcat "{" _t4  ; Δ{_t4} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Json _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$tuple2$String$Json _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$tuple2$String$Json _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = call axion_drop_Json _dd2  ; Δ{}
-      let _dd3 = call axion_drop_tuple2$String$Json _dd2  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = call axion_drop_Json _dd0  ; Δ{}
+      let _dd2 = call axion_drop_tuple2$String$Json _dd0  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dd3 = == _tag 4  ; Δ{}
       let _dd4 = loadraw _p+8  ; Δ{}
-      let _dd5 = call axion_drop_List$Json _dd4  ; Δ{}
-      let _dd8 = loadraw _p+8  ; Δ{}
-      let _dd9 = rtcall axion_str_drop _dd8  ; Δ{}
+      let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call filter$$hoflam10 ms  ; Δ{ms} · moves{ms} · makes List$tuple2$String$Json
       let _t0 = call hoflam10 y  ; Δ{y ys}
       let _t0 = call keyIs _cap0 y  ; Δ{}
@@ -329,13 +349,6 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret == _t0 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -350,6 +363,12 @@
       ret acc  ; Δ{}
       ret acc  ; Δ{}
       ret call any$$keyIs k ms  ; Δ{}
+      ret call axion_drop_Json _dd0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Json _dd1  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
+      ret call axion_drop_List$tuple2$String$Json _dd1  ; Δ{}
+      ret call axion_drop_tuple2$Json$Int _dd0  ; Δ{}
       ret call fieldIn k ms  ; Δ{} · makes String
       ret call litMatch s _t5 lit _t6  ; Δ{}
       ret call reverseOnto$(String,Json) ys _t0  ; Δ{ys} · moves{ys} · makes List$tuple2$String$Json
@@ -369,6 +388,7 @@
       ret con Nil  ; Δ{} · makes List$tuple2$String$Json
       ret con Right _t4  ; Δ{_t4} · moves{_t4} · makes Either$String$tuple2$Json$Int
       ret i  ; Δ{}
+      ret if _dd3 then
       ret if _t0 then
       ret if _t0 then
       ret if _t11 then
@@ -427,30 +447,18 @@
     else
     else
     let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = call axion_drop_Json _dd0  ; Δ{}
-    let _dd1 = call axion_drop_tuple2$Json$Int _dd0  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-    let _dd10 = == _tag 3  ; Δ{}
-    let _dd11 = if _dd10 then
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 5  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = loadraw _p+8  ; Δ{}
-    let _dd4 = loadraw _p+8  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
-    let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
-    let _dd6 = == _tag 4  ; Δ{}
-    let _dd7 = if _dd6 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd2 = loadraw _p+8  ; Δ{}
+    let _dd2 = loadraw _p+8  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+    let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+    let _dd6 = == _tag 3  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -516,17 +524,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 0f  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
@@ -550,6 +547,13 @@
     ret i  ; Δ{}
     ret i  ; Δ{}
     ret i  ; Δ{}
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd3 then
+    ret if _dd3 then
+    ret if _dd3 then
+    ret if _dd6 then
     ret if _t1 then
     ret if _t1 then
     ret if _t4 then
@@ -677,8 +681,6 @@
   else
   else
   else
-  else
-  else
   let _d1000000 = rtcall axion_str_join "," _t0  ; Δ{_t0} · makes String
   let _d1000000 = rtcall axion_str_join "," _t0  ; Δ{_t0} · makes String
   let _d1000000 = rtcall axion_strcat "\"" _t2  ; Δ{_t2} · makes String
@@ -686,31 +688,16 @@
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = call axion_drop_Json _dd0  ; Δ{}
   let _dd1 = call axion_drop_Json _dd0  ; Δ{}
-  let _dd12 = band _p 1  ; Δ{}
-  let _dd13 = if _dd12 then
   let _dd2 = == _tag 0  ; Δ{}
-  let _dd2 = == _tag 1  ; Δ{}
-  let _dd2 = == _tag 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
   let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+  let _dd4 = == _tag 0  ; Δ{}
+  let _dd4 = == _tag 0  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd6 = == _tag 0  ; Δ{}
-  let _dd6 = == _tag 0  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dd4 = band _p 1  ; Δ{}
+  let _dd4 = band _p 1  ; Δ{}
+  let _dd7 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = + i 1  ; Δ{}
@@ -771,14 +758,6 @@
   let neg = == _t0 45  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -805,6 +784,14 @@
   ret case xs of
   ret case xs of
   ret con Right _t6  ; Δ{_t6} · moves{_t6} · makes Either$String$tuple2$Json$Int
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd7 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

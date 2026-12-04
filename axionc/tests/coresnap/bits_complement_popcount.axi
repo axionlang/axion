@@ -57,18 +57,17 @@
         _ ->
       drop _t4 : String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t3 = call complement 5  ; Δ{}
       let _t4 = showInt _t3  ; Δ{} · makes String
       let _t5 = putStrLn _t4  ; Δ{_t4}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t5 of
     _ ->
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _t1 = - x 1  ; Δ{}
     let _t2 = .&. x _t1  ; Δ{}
     let _t3 = call popCount _t2  ; Δ{}
@@ -76,7 +75,7 @@
     ret + 1 _t3  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -92,15 +91,14 @@
   drop _t1 : String
   else
   else
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = == x 0  ; Δ{}
   let _t0 = call complement 0  ; Δ{}
   let _t1 = showInt _t0  ; Δ{} · makes String
   let _t2 = putStrLn _t1  ; Δ{_t1}
   ret - -1 x  ; Δ{}
-  ret 0  ; Δ{}
   ret case _t2 of
+  ret if _dd2 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =

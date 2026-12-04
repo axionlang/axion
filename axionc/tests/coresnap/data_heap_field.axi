@@ -15,11 +15,13 @@
         ret == c 13  ; Δ{}
       else
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t2 = == c 10  ; Δ{}
       let _t3 = + i 1  ; Δ{}
@@ -27,9 +29,9 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call wordEnd s _t3 n  ; Δ{}
       ret i  ; Δ{}
       ret if _t2 then
@@ -39,12 +41,8 @@
     else
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _t1 = == c 9  ; Δ{}
     let _t1 = rtcall axion_str_at i s  ; Δ{}
     let _t2 = + i 1  ; Δ{}
@@ -54,14 +52,14 @@
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret call consWord s i n _t3  ; Δ{} · makes List$String
     ret call wordsFrom s _t2 n  ; Δ{} · makes List$String
     ret call wordsStep s i n  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret i  ; Δ{}
+    ret if _dd1 then
+    ret if _dd3 then
     ret if _t1 then
     ret if _t2 then
   ; Δ{}
@@ -85,11 +83,8 @@
   else
   let _d1000000 = call sizeBox b  ; Δ{b}
   let _dd0 = loadraw _p+0  ; Δ{}
-  let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = - j i  ; Δ{}
   let _t0 = < i n  ; Δ{}
@@ -106,13 +101,13 @@
   let _t2 = field tag b  ; Δ{}
   let b = record Box { items = _t0 tag = 7}  ; Δ{_t0} · moves{_t0} · makes Box
   ret + _t1 _t2  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
+  ret call axion_drop_List$String _dd0  ; Δ{}
   ret call wordsFrom s 0 _t0  ; Δ{} · makes List$String
   ret case xs of
   ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$String
+  ret if _dd2 then
+  ret if _dd4 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

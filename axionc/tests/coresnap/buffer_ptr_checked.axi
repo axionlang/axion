@@ -5,29 +5,27 @@
       drop b : Buffer
       let _d1000000 = putStrLn _t11  ; Δ{_t11}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t10 = + _t8 _t9  ; Δ{}
       let _t11 = showInt _t10  ; Δ{} · makes String
       let _t8 = rtcall axion_peek_u32 b 4  ; Δ{b}
       let _t9 = - p4 p4  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
     _ ->
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
   ; Δ{b}
   ; Δ{}
   ; Δ{}
   drop _t6 : String
   else
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = rtcall axion_poke_u32 b 0 11  ; Δ{b}
   let _t1 = rtcall axion_poke_u32 b 4 22  ; Δ{b}
   let _t2 = rtcall axion_peek_u32 b 0  ; Δ{b}
@@ -40,8 +38,8 @@
   let p16 = rtcall axion_buf_ptr_n b 16  ; Δ{b}
   let p4 = rtcall axion_buf_ptr_n b 4  ; Δ{b}
   let w = + _t0 _t1  ; Δ{b}
-  ret 0  ; Δ{}
   ret case _t7 of
+  ret if _dd2 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =

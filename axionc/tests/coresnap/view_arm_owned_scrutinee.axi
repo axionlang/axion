@@ -27,13 +27,17 @@
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
       let _dd1 = rtcall axion_closure_drop _dd0  ; Δ{}
       let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t3 = con Just "hi"  ; Δ{g} · makes Maybe$String
       let _t4 = con Just "yo"  ; Δ{_t3 g} · makes Maybe$String
       let w = call keepS _t3 _t4  ; Δ{_t3 _t4 g} · moves{_t3 _t4} · makes Maybe$String
-      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -44,6 +48,7 @@
       ret a  ; Δ{a s} · moves{a}
       ret b  ; Δ{}
       ret b  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case w of
     Just f ->
     Just g ->
@@ -54,24 +59,18 @@
     else
     else
     else
+    let _dd1 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
+    ret if _dd2 then
+    ret if _dd2 then
   ; Δ{g w}
   ; Δ{k}
   ; Δ{}
@@ -85,23 +84,20 @@
   else
   else
   else
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _t0 = closure lam$0 owning  ; Δ{} · makes Closure
   let _t1 = con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$Closure
   let _t2 = con Nothing  ; Δ{_t1} · makes Maybe$Closure
   let k = call keepOr _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes Maybe$Closure
   ret + x 1  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret case a of
   ret case a of
   ret case k of
+  ret if _dd2 then
+  ret if _dd3 then
+  ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_free _p  ; Δ{}
 axion_drop_Array _p  =

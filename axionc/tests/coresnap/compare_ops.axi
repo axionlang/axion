@@ -30,9 +30,10 @@
         _ ->
         _ ->
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case y of
       ret case y of
       ret case y of
@@ -40,12 +41,9 @@
     Low ->
     Mid ->
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _t2 = rtcall axion_str_cmp x y  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
-    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 1  ; Δ{}
@@ -55,6 +53,7 @@
     ret == _t2 0  ; Δ{}
     ret == x y  ; Δ{}
     ret ==. x y  ; Δ{}
+    ret if _dd1 then
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -70,8 +69,7 @@
   else
   else
   else
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = < x y  ; Δ{}
   let _t0 = <. x y  ; Δ{}
   let _t0 = call >=$Int 3 3  ; Δ{}
@@ -104,13 +102,13 @@
   let _t8 = + 1 2  ; Δ{}
   let _t9 = call >=$Int _t8 3  ; Δ{}
   ret + _t22 _t26  ; Δ{}
-  ret 0  ; Δ{}
   ret call le$Float x y  ; Δ{}
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret call le$Rank y x  ; Δ{}
   ret call le$String x y  ; Δ{}
   ret case x of
+  ret if _dd2 then
   ret if _t0 then
   ret if _t0 then
   ret if _t1 then

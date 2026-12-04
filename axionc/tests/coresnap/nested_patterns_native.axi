@@ -309,20 +309,28 @@
       let $nfok17 = case xs of
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd1 = call axion_drop_Maybe$Int _dd0  ; Δ{}
-      let _dd1 = call axion_drop_Named _dd0  ; Δ{}
-      let _dd1 = call axion_drop_tuple2$tuple2$Int$Int$String _dd0  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
       let _dd1 = rtcall axion_free _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t12 = con Nil  ; Δ{} · makes List$Int
       let _t13 = con Cons 0 _t12  ; Δ{_t12} · moves{_t12} · makes List$Int
@@ -346,12 +354,12 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Int _dd0  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
+      ret call axion_drop_Maybe$Int _dd0  ; Δ{}
+      ret call axion_drop_Named _dd0  ; Δ{}
+      ret call axion_drop_tuple2$tuple2$Int$Int$String _dd0  ; Δ{}
       ret case $nf1 of
       ret case $nf1 of
       ret case $nf1 of
@@ -388,27 +396,13 @@
     else
     else
     let $nfok13 = case xs of
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t0 = call length xs  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
@@ -428,16 +422,16 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret case xs of
     ret case xs of
     ret if $nfok13 then
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd2 then
+    ret if _dd3 then
     ret showInt _t0  ; Δ{} · makes String
   ; Δ{}
   ; Δ{}
@@ -535,29 +529,21 @@
   let $nfok3 = case xs of
   let $nfok8 = case xs of
   let _dd0 = band _p 1  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd1 = if _dd0 then
-  let _dd1 = rtcall axion_free _dd0  ; Δ{}
+  let _dd1 = loadraw _p+8  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
-  let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd2 = rtcall axion_free _dd1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = call axion_drop_tuple2$Int$Int _dd2  ; Δ{}
-  let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+  let _dd3 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -576,14 +562,6 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret case _t11 of
   ret case m of
   ret case m of
@@ -593,6 +571,14 @@
   ret case xs of
   ret if $nfok3 then
   ret if $nfok8 then
+  ret if _dd0 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd3 then
+  ret if _dd4 then
   ret rtcall axion_array_free _p  ; Δ{}
 area m  =
 axion_drop_Array _p  =

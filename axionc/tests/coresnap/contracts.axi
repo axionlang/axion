@@ -191,8 +191,10 @@
       let _d1000000 = rtcall axion_contract_fail _t13  ; Δ{_t13}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call hoflam10 y  ; Δ{}
       let _t0 = call hoflamcap0 _cap0 y  ; Δ{}
       let _t0 = call sumL rest  ; Δ{}
@@ -218,10 +220,10 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
       ret call <=$Int contract$r9 contract$a8  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Int _dd0  ; Δ{}
       ret case _t7 of
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
@@ -270,12 +272,8 @@
     let _d1000000 = rtcall axion_contract_fail _t7  ; Δ{_t7}
     let _d1000000 = rtcall axion_contract_fail _t7  ; Δ{_t7}
     let _d1000001 = rtcall axion_contract_fail _t20  ; Δ{_t20}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _t1 = - n 1  ; Δ{}
     let _t1 = closure lam$0 contract$g1  ; Δ{} · makes Closure
     let _t1 = rtcall axion_strcat "axion: contract violated: `scale` requires `n >= 0`" " (n = "  ; Δ{} · makes String
@@ -318,8 +316,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret == x y  ; Δ{}
     ret _d1000000  ; Δ{}
@@ -335,6 +331,8 @@
     ret contract$r11  ; Δ{}
     ret contract$r13  ; Δ{}
     ret contract$r3  ; Δ{}
+    ret if _dd1 then
+    ret if _dd1 then
     ret if _t3 then
   ; Δ{a}
   ; Δ{a}
@@ -381,10 +379,8 @@
   else
   else
   else
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = + i 1  ; Δ{}
   let _t0 = < x y  ; Δ{}
   let _t0 = call <=$Int 0 contract$p7  ; Δ{}
@@ -408,8 +404,6 @@
   ret * n x  ; Δ{}
   ret + _t1 _t2  ; Δ{}
   ret - balance amount  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret call safeDiv x 3  ; Δ{}
@@ -418,6 +412,8 @@
   ret case xs of
   ret case xs of
   ret div x d  ; Δ{}
+  ret if _dd2 then
+  ret if _dd2 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

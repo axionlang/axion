@@ -31,8 +31,11 @@
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
       let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t10 = 0  ; Δ{_t8 h}
       let _t11 = call boxOr _t10 h  ; Δ{_t8 h} · makes Box
       let _t12 = call unbox _t11  ; Δ{_t11 _t8 h}
@@ -46,8 +49,8 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret b  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t14 of
       ret s  ; Δ{}
     Box s ->
@@ -59,20 +62,16 @@
     else
     let $fieldcopy0 = call axion_copy_Box $fieldget0  ; Δ{} · makes Box
     let $fieldget0 = call boxOf h  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret con Box "fresh"  ; Δ{} · makes Box
+    ret if _dd1 then
+    ret if _dd2 then
   ; Δ{h}
   ; Δ{h}
   ; Δ{h}
@@ -90,12 +89,9 @@
   else
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
-  let _dd1 = call axion_drop_Box _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = con Box "inner"  ; Δ{} · makes Box
@@ -107,13 +103,13 @@
   let _t6 = putStrLn _t5  ; Δ{_t5 h}
   let h = con Holder _t0 1  ; Δ{_t0} · moves{_t0} · makes Holder
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
+  ret call axion_drop_Box _dd0  ; Δ{}
   ret case _t6 of
   ret case b of
   ret case h of
   ret case m of
+  ret if _dd2 then
+  ret if _dd3 then
   ret if b then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =

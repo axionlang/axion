@@ -1783,11 +1783,13 @@
       let _d1000001 = call doUserCmd cwd sel marked prog hidden rows cols raw _t7  ; Δ{_t7}
       let _d1000001 = rtcall axion_system _t3  ; Δ{_t3}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = + i 1  ; Δ{}
       let _t0 = == i 0  ; Δ{}
       let _t0 = == k ai  ; Δ{}
@@ -2069,8 +2071,6 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{nm}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
@@ -2110,6 +2110,8 @@
       ret call </> cwd nm  ; Δ{} · makes String
       ret call <=$Int _t3 126  ; Δ{}
       ret call <=$Int _t4 57  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call clGo s _t3 n  ; Δ{}
       ret call confirm "overwrite existing file(s)? [y/N] " rows  ; Δ{}
       ret call dblNl s _t7 n  ; Δ{}
@@ -2703,12 +2705,8 @@
     let _d1000001 = rtcall axion_system _t18  ; Δ{_t18}
     let _d1000001 = rtcall axion_system _t4  ; Δ{_t4}
     let _d1000002 = call elemBy$String e _t3  ; Δ{_t3 e}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _rcl2000000 = call dup key  ; Δ{} · makes String
     let _rcl2000001 = call step cwd sel marked prog hidden rows cols raw key  ; Δ{}
@@ -3165,8 +3163,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{nm}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
@@ -3372,6 +3368,8 @@
     ret i  ; Δ{}
     ret i  ; Δ{}
     ret i  ; Δ{}
+    ret if _dd1 then
+    ret if _dd3 then
     ret if _t1 then
     ret if _t1 then
     ret if _t1 then
@@ -5031,11 +5029,8 @@
   let _d1000000 = rtcall axion_system _t2  ; Δ{_t2}
   let _d1000000 = rtcall axion_system _t8  ; Δ{_t8}
   let _dd0 = band _p 1  ; Δ{}
-  let _dd1 = if _dd0 then
+  let _dd2 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
   let _t0 = + b 1  ; Δ{}
   let _t0 = + i 1  ; Δ{}
   let _t0 = + i 1  ; Δ{}
@@ -6354,9 +6349,6 @@
   ret + _t0 2  ; Δ{}
   ret + _t1 1  ; Δ{}
   ret + poff _t0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret 40  ; Δ{}
   ret 60  ; Δ{}
   ret == _t0 0  ; Δ{}
@@ -6621,6 +6613,9 @@
   ret con Cons "zip" _t8  ; Δ{_t8} · moves{_t8} · makes List$String
   ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$String
   ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
+  ret if _dd0 then
+  ret if _dd2 then
+  ret if _dd4 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

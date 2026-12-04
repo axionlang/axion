@@ -17,11 +17,18 @@
       let $fieldcopy0 = rtcall axion_strcat x ""  ; Δ{} · makes String
       let $fieldcopy0 = rtcall axion_strcat y ""  ; Δ{} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret d  ; Δ{}
       ret d  ; Δ{}
       ret d  ; Δ{}
@@ -33,16 +40,19 @@
     Right _ ->
     Right y ->
     else
+    else
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd4 = loadraw _p+8  ; Δ{}
-    let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
+    let _dd3 = loadraw _p+8  ; Δ{}
+    let _dd4 = rtcall axion_str_drop _dd3  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
@@ -51,10 +61,8 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
+    ret if _dd2 then
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -80,22 +88,12 @@
   else
   else
   else
-  else
   let _d1000000 = + _t23 _t25  ; Δ{_t24}
   let _d1000000 = call strAppend$fn _cap0 _t0  ; Δ{_t0} · makes String
   let _dd2 = == _tag 0  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
-  let _dd2 = == _tag 1  ; Δ{}
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd6 = == _tag 0  ; Δ{}
-  let _dd7 = if _dd6 then
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd5 = == _tag 0  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = call strAppend$fn _cap0 s  ; Δ{} · makes String
@@ -133,16 +131,16 @@
   let _tag = loadraw _p+0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
   ret case e of
   ret case e of
   ret case e of
   ret con Left _t0  ; Δ{_t0} · moves{_t0} · makes Either$String$String
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd5 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_strcat x0 x1  ; Δ{} · makes String
 axion_drop_Array _p  =

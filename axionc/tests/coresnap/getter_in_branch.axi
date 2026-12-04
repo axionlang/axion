@@ -72,7 +72,8 @@
       let $fieldcopy0 = rtcall axion_strcat $fieldget0 ""  ; Δ{} · makes String
       let $fieldget0 = call getName r  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call getName r  ; Δ{}
       let _t10 = 1  ; Δ{h h2 r}
       let _t11 = call pickVia _t10 r  ; Δ{h h2 r} · makes String
@@ -83,9 +84,9 @@
       ret "one"  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret a  ; Δ{}
       ret b  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t15 of
       ret n  ; Δ{}
       ret rtcall axion_strcat _t0 "!"  ; Δ{} · makes String
@@ -107,9 +108,7 @@
     let $fieldget0 = call getName r  ; Δ{}
     let $fieldget0 = call nm r  ; Δ{}
     let $fieldget0 = call numOf h  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret "x"  ; Δ{}
     ret "y"  ; Δ{}
@@ -118,8 +117,8 @@
     ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret con Box "fresh"  ; Δ{} · makes Box
+    ret if _dd1 then
     ret rtcall axion_bignum_from_i64 7  ; Δ{} · makes Integer
   ; Δ{h h2 r}
   ; Δ{h h2 r}
@@ -147,14 +146,12 @@
   else
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
-  let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd1 = rtcall axion_bignum_free _dd0  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = loadraw _p+8  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = loadraw _p+0  ; Δ{}
-  let _dd3 = call axion_drop_Box _dd2  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = rtcall axion_bignum_free _dd1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -173,8 +170,7 @@
   let r = con R "abc" 1  ; Δ{} · makes R
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
+  ret call axion_drop_Box _dd0  ; Δ{}
   ret call getName r  ; Δ{}
   ret case _t9 of
   ret case b of
@@ -182,6 +178,7 @@
   ret case h of
   ret case k of
   ret case r of
+  ret if _dd2 then
   ret if b then
   ret if b then
   ret if b then

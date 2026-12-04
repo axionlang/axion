@@ -278,8 +278,10 @@
       else
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_Lst _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t10 = con LNil  ; Δ{l3} · makes Lst
       let _t11 = con LCons 5 _t10  ; Δ{_t10 l3} · moves{_t10} · makes Lst
       let _t12 = call second _t11  ; Δ{_t11 l3}
@@ -307,8 +309,6 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
@@ -318,6 +318,8 @@
       ret 1  ; Δ{}
       ret 2  ; Δ{}
       ret 200  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_Lst _dd0  ; Δ{}
       ret case $nf1 of
       ret case $nf1 of
       ret case _p0 of
@@ -358,12 +360,8 @@
     else
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = case _p1 of
     let _t1 = case _p1 of
@@ -382,8 +380,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 100  ; Δ{}
     ret 3  ; Δ{}
     ret _p1  ; Δ{}
@@ -391,6 +387,8 @@
     ret case _p0 of
     ret case _p0 of
     ret case _p0 of
+    ret if _dd1 then
+    ret if _dd1 then
     ret if _t1 then
     ret if _t1 then
     ret if _t1 then
@@ -487,11 +485,8 @@
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = call axion_drop_tuple2$Int$Int _dd0  ; Δ{}
-  let _dd1 = if _dd0 then
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -518,14 +513,14 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret call total$go l 0  ; Δ{}
   ret case _p0 of
   ret case _t8 of
   ret case b of
   ret case p of
+  ret if _dd0 then
+  ret if _dd2 then
+  ret if _dd2 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

@@ -181,16 +181,20 @@
       else
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$P _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = rtcall axion_free _dd2  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = rtcall axion_free _dd0  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = == x y  ; Δ{}
       let _t0 = call eq$P x y  ; Δ{}
       let _t0 = call hoflamc2 x y  ; Δ{rest y}
@@ -216,10 +220,10 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Int _dd0  ; Δ{}
+      ret call axion_drop_List$P _dd1  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
       ret case _t11 of
       ret case b of
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
@@ -252,26 +256,14 @@
     else
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -279,6 +271,10 @@
     ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret call dropOne$Int x ys  ; Δ{} · makes List$Int
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd3 then
+    ret if _dd3 then
     ret ys  ; Δ{}
   ; Δ{rest y}
   ; Δ{rest y}
@@ -331,14 +327,10 @@
   else
   let _d1000000 = call delBy$Int _t0 x ys  ; Δ{_t0} · makes List$Int
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
   let _t0 = == x x  ; Δ{}
   let _t0 = call showListItems$Int xs  ; Δ{} · makes List$String
   let _t0 = closure lam$1  ; Δ{} · makes Closure
@@ -352,10 +344,6 @@
   let _t4 = call show$Int _t3  ; Δ{} · makes String
   let _t5 = putStrLn _t4  ; Δ{_t4}
   ret + x x  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret == _t0 0  ; Δ{}
   ret == p q  ; Δ{}
   ret == p q  ; Δ{}
@@ -379,6 +367,10 @@
   ret case ys of
   ret case ys of
   ret case ys of
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd4 then
+  ret if _dd4 then
   ret if _t0 then
   ret if b then
   ret rtcall axion_array_free _p  ; Δ{}

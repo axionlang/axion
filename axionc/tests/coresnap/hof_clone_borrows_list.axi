@@ -44,11 +44,13 @@
       drop _t16 : String
       drop v2 : List$String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call hoflam10 x  ; Δ{}
       let _t0 = call hoflam12 x  ; Δ{}
       let _t0 = call length ys  ; Δ{}
@@ -80,8 +82,8 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
       ret case _t17 of
     Cons x rest ->
     Cons x rest ->
@@ -96,18 +98,14 @@
     _ ->
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
+    ret if _dd3 then
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -129,10 +127,8 @@
   let $aliascopy0 = rtcall axion_strcat x ""  ; Δ{} · makes String
   let _d1000000 = rtcall axion_str_len _t0  ; Δ{_t0}
   let _d1000000 = rtcall axion_str_len _t0  ; Δ{_t0}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
   let _t0 = call idG$String s  ; Δ{} · makes String
   let _t0 = rtcall axion_strcat s "!"  ; Δ{} · makes String
   let _t0 = showInt 123  ; Δ{} · makes String
@@ -146,8 +142,6 @@
   let _t8 = putStrLn _t7  ; Δ{_t7}
   let v1 = con Cons "ab" _t3  ; Δ{_t3} · moves{_t3} · makes List$String
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret case _t8 of
@@ -156,6 +150,8 @@
   ret case xs of
   ret case xs of
   ret case xs of
+  ret if _dd2 then
+  ret if _dd4 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_str_len s  ; Δ{}
   ret rtcall axion_str_len x0  ; Δ{}

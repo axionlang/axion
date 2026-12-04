@@ -69,11 +69,13 @@
       let $fieldcopy1000 = rtcall axion_strcat y ""  ; Δ{} · makes String
       let _d1000000 = rtcall axion_strcat a _t1  ; Δ{_t1} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call catL rest  ; Δ{} · makes String
       let _t0 = call copied$cp rest  ; Δ{rest y} · moves{rest} · makes List$String
       let _t0 = call lenL rest  ; Δ{}
@@ -93,10 +95,10 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call catL _p0  ; Δ{} · makes String
       ret call wordEnd s _t3 n  ; Δ{}
       ret case _t6 of
@@ -122,12 +124,8 @@
     else
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _t1 = < _p1 2  ; Δ{}
     let _t1 = < _p1 2  ; Δ{}
     let _t1 = < _p1 5  ; Δ{}
@@ -143,14 +141,14 @@
     ret "zero"  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret call consWord s i n _t3  ; Δ{} · makes List$String
     ret call wordsFrom s _t2 n  ; Δ{} · makes List$String
     ret call wordsStep s i n  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret i  ; Δ{}
+    ret if _dd1 then
+    ret if _dd3 then
     ret if _t1 then
     ret if _t1 then
     ret if _t1 then
@@ -211,10 +209,8 @@
   let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0 _t2} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
+  let _dd2 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
   let _t0 = - j i  ; Δ{}
   let _t0 = < i n  ; Δ{}
   let _t0 = < i n  ; Δ{}
@@ -245,8 +241,6 @@
   let _t3 = rtcall axion_strcat _t1 _t2  ; Δ{_t0 _t1 _t2} · makes String
   let _t3 = rtcall axion_strcat _t1 _t2  ; Δ{_t0 _t1 _t2} · makes String
   ret + _t1 1  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -257,6 +251,8 @@
   ret case ys of
   ret case ys of
   ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$String
+  ret if _dd2 then
+  ret if _dd4 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

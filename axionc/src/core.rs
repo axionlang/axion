@@ -8700,6 +8700,10 @@ fn gen_destructors(
 /// `single` marks a tagless 1-constructor type; `mixed` marks a type whose nullary
 /// constructors are tagged immediates (guard the whole body on the low bit so a
 /// non-pointer is never dereferenced/freed). `p` is the block pointer parameter.
+///
+/// Every path ends in a `ret`, and a constructor with heap fields frees its own block
+/// before dropping them, the last nested value in tail position ([`drop_cell`]): freeing
+/// a list is a loop, not one stack frame per cell.
 fn destructor_body(
     cons: &[(i64, Vec<(i32, DropWay)>)],
     single: bool,
@@ -8707,37 +8711,33 @@ fn destructor_body(
     p: &str,
     ctr: &mut u32,
 ) -> Term {
-    let free_ret = free_then_ret(p);
     let body = if single {
         match cons.first() {
-            Some((_, slots)) => emit_field_drops(slots, p, ctr, free_ret),
-            None => free_ret,
+            Some((_, slots)) => drop_cell(slots, p, ctr),
+            None => free_then_ret(p),
         }
     } else {
-        // multi-con: load the tag and one independent `if` per constructor with
-        // fields; only the matching tag fires at runtime.
-        let mut chain = free_ret;
+        // multi-con: load the tag, then an if-else chain over the constructors with heap
+        // fields; the others (no heap fields) only free the block.
+        let mut chain = free_then_ret(p);
         for (tag, slots) in cons.iter().rev() {
-            if slots.is_empty() {
+            if slots.iter().all(|(_, w)| matches!(w, DropWay::None)) {
                 continue;
             }
-            let branch = emit_field_drops(slots, p, ctr, unit0());
+            let branch = drop_cell(slots, p, ctr);
             let cmp = fresh_dd(ctr);
-            let ifstep = Term::Let(
-                fresh_dd(ctr),
-                Rhs::If(Atom::Var(cmp.clone()), Box::new(branch), Box::new(unit0())),
-                NO_SPAN,
-                Box::new(chain),
-            );
             chain = Term::Let(
-                cmp,
+                cmp.clone(),
                 Rhs::Op(Op::Prim(
                     "==".into(),
                     Atom::Var("_tag".into()),
                     Atom::Int(*tag),
                 )),
                 NO_SPAN,
-                Box::new(ifstep),
+                Box::new(Term::Ret(
+                    Rhs::If(Atom::Var(cmp), Box::new(branch), Box::new(chain)),
+                    NO_SPAN,
+                )),
             );
         }
         Term::Let(
@@ -8749,7 +8749,6 @@ fn destructor_body(
     };
     if mixed {
         let bit = fresh_dd(ctr);
-        let res = fresh_dd(ctr);
         Term::Let(
             bit.clone(),
             Rhs::Op(Op::Prim(
@@ -8758,11 +8757,9 @@ fn destructor_body(
                 Atom::Int(1),
             )),
             NO_SPAN,
-            Box::new(Term::Let(
-                res,
+            Box::new(Term::Ret(
                 Rhs::If(Atom::Var(bit), Box::new(unit0()), Box::new(body)),
                 NO_SPAN,
-                Box::new(unit0()),
             )),
         )
     } else {
@@ -8770,61 +8767,88 @@ fn destructor_body(
     }
 }
 
-/// Frees a constructor's owned heap fields (loaded by offset from `p`) before
-/// `cont`: each field's destructor (`Deep`) or a flat `free` (`Flat`); non-heap
-/// slots (`None`) are skipped. Folded in reverse so earlier fields free first.
-fn emit_field_drops(slots: &[(i32, DropWay)], p: &str, ctr: &mut u32, cont: Term) -> Term {
-    let mut term = cont;
-    for (off, way) in slots.iter().rev() {
-        let fp = fresh_dd(ctr);
-        let call = match way {
-            DropWay::Deep(name) => Op::CallDirect(
-                format!("axion_drop_{name}"),
-                vec![Atom::Var(fp.clone())],
-                None,
-            ),
-            DropWay::Flat => Op::RtCall {
-                func: "axion_free".into(),
-                args: vec![Atom::Var(fp.clone())],
-                returns: false,
-            },
-            DropWay::Str => Op::RtCall {
-                func: "axion_str_drop".into(),
-                args: vec![Atom::Var(fp.clone())],
-                returns: false,
-            },
-            DropWay::Bignum => Op::RtCall {
-                func: "axion_bignum_free".into(),
-                args: vec![Atom::Var(fp.clone())],
-                returns: false,
-            },
-            DropWay::Buf => Op::RtCall {
-                func: "axion_buf_free".into(),
-                args: vec![Atom::Var(fp.clone())],
-                returns: false,
-            },
-            DropWay::Closure => Op::RtCall {
-                func: "axion_closure_drop".into(),
-                args: vec![Atom::Var(fp.clone())],
-                returns: false,
-            },
-            // non-heap fields are filtered out before this point; skip defensively
-            // so a stray `None` never emits a wild `free`.
-            DropWay::None => continue,
+/// Frees one constructor's block and the heap values it owns: loads every heap field, frees
+/// the block, drops the fields, and returns. The last field with a generated destructor is
+/// dropped by a TAIL call (destructors return 0, as this one does), so a recursive type's
+/// spine (a list's tail, a tree's last child) is freed by a loop: LLVM turns the
+/// self-recursive tail call into a jump. The fields are read before the block is freed, and
+/// none of their destructors reads the parent block.
+fn drop_cell(slots: &[(i32, DropWay)], p: &str, ctr: &mut u32) -> Term {
+    let heap: Vec<&(i32, DropWay)> = slots
+        .iter()
+        .filter(|(_, w)| !matches!(w, DropWay::None))
+        .collect();
+    let tail = heap
+        .iter()
+        .rposition(|(_, w)| matches!(w, DropWay::Deep(_)));
+    let names: Vec<String> = heap.iter().map(|_| fresh_dd(ctr)).collect();
+    // after the block is freed: each non-tail field's drop, then the tail call (or `ret 0`)
+    let mut term = match tail {
+        Some(t) => {
+            let DropWay::Deep(name) = &heap[t].1 else {
+                unreachable!("tail slot is Deep")
+            };
+            Term::Ret(
+                Rhs::Op(Op::CallDirect(
+                    format!("axion_drop_{name}"),
+                    vec![Atom::Var(names[t].clone())],
+                    None,
+                )),
+                NO_SPAN,
+            )
+        }
+        None => unit0(),
+    };
+    for (i, (_, way)) in heap.iter().enumerate().rev() {
+        if Some(i) == tail {
+            continue;
+        }
+        let Some(op) = field_drop_op(way, &names[i]) else {
+            continue;
         };
+        term = Term::Let(fresh_dd(ctr), Rhs::Op(op), NO_SPAN, Box::new(term));
+    }
+    term = Term::Let(
+        "_dfree".into(),
+        Rhs::Op(Op::RtCall {
+            func: "axion_free".into(),
+            args: vec![Atom::Var(p.to_string())],
+            returns: false,
+        }),
+        NO_SPAN,
+        Box::new(term),
+    );
+    for (i, (off, _)) in heap.iter().enumerate().rev() {
         term = Term::Let(
-            fp.clone(),
+            names[i].clone(),
             Rhs::Op(Op::LoadRaw(Atom::Var(p.to_string()), *off)),
             NO_SPAN,
-            Box::new(Term::Let(
-                fresh_dd(ctr),
-                Rhs::Op(call),
-                NO_SPAN,
-                Box::new(term),
-            )),
+            Box::new(term),
         );
     }
     term
+}
+
+/// The call that drops one heap field value `fp` of the given way; none for a non-heap field.
+fn field_drop_op(way: &DropWay, fp: &str) -> Option<Op> {
+    let rt = |func: &str| Op::RtCall {
+        func: func.into(),
+        args: vec![Atom::Var(fp.to_string())],
+        returns: false,
+    };
+    Some(match way {
+        DropWay::Deep(name) => Op::CallDirect(
+            format!("axion_drop_{name}"),
+            vec![Atom::Var(fp.to_string())],
+            None,
+        ),
+        DropWay::Flat => rt("axion_free"),
+        DropWay::Str => rt("axion_str_drop"),
+        DropWay::Bignum => rt("axion_bignum_free"),
+        DropWay::Buf => rt("axion_buf_free"),
+        DropWay::Closure => rt("axion_closure_drop"),
+        DropWay::None => return None,
+    })
 }
 
 /// R-5 deep-copier (docs/call-site-ownership.md): generate a per-type `axion_copy_<key>`

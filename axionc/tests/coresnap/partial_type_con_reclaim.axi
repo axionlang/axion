@@ -29,9 +29,12 @@
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = call axion_drop_Either$String$Int _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t8 = rtcall axion_str_len s$2  ; Δ{rest s$2}
       let _t9 = call length rest  ; Δ{rest}
@@ -43,10 +46,10 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000001  ; Δ{b c}
+      ret call axion_drop_Either$String$Int _dd0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Int _dd0  ; Δ{}
       ret case e of
     Box s$2 rest ->
     Cons y ys ->
@@ -60,14 +63,12 @@
     else
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -81,9 +82,9 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd1 then
   ; Δ{a b c}
   ; Δ{b c}
   ; Δ{c e}
@@ -102,28 +103,18 @@
   else
   else
   else
+  let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd1 = call axion_drop_List _dd0  ; Δ{}
-  let _dd1 = call axion_drop_List _dd0  ; Δ{}
-  let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
+  let _dd1 = loadraw _p+8  ; Δ{}
+  let _dd1 = loadraw _p+8  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
-  let _dd2 = loadraw _p+0  ; Δ{}
-  let _dd2 = loadraw _p+0  ; Δ{}
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
-  let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-  let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -142,15 +133,15 @@
   let b = con Just _t2  ; Δ{_t2 a} · moves{_t2} · makes Maybe$Either$String$Int
   let c = con Box _t3 _t4  ; Δ{_t3 _t4 a b} · moves{_t3 _t4} · makes Box$String$Int
   ret + _t7 _t10  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
+  ret call axion_drop_List _dd0  ; Δ{}
+  ret call axion_drop_List _dd1  ; Δ{}
+  ret call axion_drop_List$Int _dd1  ; Δ{}
   ret case xs of
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd2 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_Box _p  =

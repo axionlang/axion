@@ -342,30 +342,37 @@
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+40  ; Δ{}
-      let _dd0 = loadraw _p+40  ; Δ{}
-      let _dd0 = loadraw _p+40  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Name _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Ordering _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd1 = call axion_drop_Map _dd0  ; Δ{}
-      let _dd1 = call axion_drop_Map _dd0  ; Δ{}
-      let _dd1 = call axion_drop_Map$Name$Int _dd0  ; Δ{}
-      let _dd2 = loadraw _p+32  ; Δ{}
-      let _dd2 = loadraw _p+32  ; Δ{}
-      let _dd2 = loadraw _p+32  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = call axion_drop_Map _dd2  ; Δ{}
-      let _dd3 = call axion_drop_Map _dd2  ; Δ{}
-      let _dd3 = call axion_drop_Map$Name$Int _dd2  ; Δ{}
-      let _dd3 = call axion_drop_Name _dd2  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-      let _dd4 = loadraw _p+16  ; Δ{}
-      let _dd4 = loadraw _p+16  ; Δ{}
-      let _dd5 = call axion_drop_Name _dd4  ; Δ{}
-      let _dd5 = call axion_drop_Name _dd4  ; Δ{}
+      let _dd0 = loadraw _p+32  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+32  ; Δ{}
+      let _dd1 = loadraw _p+32  ; Δ{}
+      let _dd1 = loadraw _p+40  ; Δ{}
+      let _dd2 = call axion_drop_Map _dd0  ; Δ{}
+      let _dd2 = call axion_drop_Name _dd0  ; Δ{}
+      let _dd2 = loadraw _p+40  ; Δ{}
+      let _dd2 = loadraw _p+40  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dd3 = call axion_drop_Map _dd1  ; Δ{}
+      let _dd3 = call axion_drop_Map$Name$Int _dd1  ; Δ{}
+      let _dd4 = call axion_drop_Name _dd0  ; Δ{}
+      let _dd4 = call axion_drop_Name _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = + n 1  ; Δ{}
       let _t0 = call le$Name d y  ; Δ{}
       let _t0 = call le$Name x y  ; Δ{x xt}
@@ -414,14 +421,14 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret acc  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Name _dd1  ; Δ{}
+      ret call axion_drop_List$Ordering _dd0  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
+      ret call axion_drop_Map _dd1  ; Δ{}
+      ret call axion_drop_Map _dd2  ; Δ{}
+      ret call axion_drop_Map$Name$Int _dd2  ; Δ{}
       ret call mapKeysAcc$Name l _t1  ; Δ{} · makes List$Name
       ret call mapNode$Name$Int k v _t0 r  ; Δ{} · makes Map$Name$Int
       ret call mapNode$Name$Int k v l _t0  ; Δ{} · makes Map$Name$Int
@@ -536,27 +543,13 @@
     else
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dd6 = == _tag 1  ; Δ{}
-    let _dd6 = == _tag 1  ; Δ{}
-    let _dd7 = if _dd6 then
-    let _dd7 = if _dd6 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd5 = == _tag 1  ; Δ{}
+    let _dd5 = == _tag 1  ; Δ{}
     let _t1 = call le$Int y x  ; Δ{}
     let _t1 = call le$Name y x  ; Δ{}
     let _t1 = con Nil  ; Δ{}
@@ -585,13 +578,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
@@ -608,6 +594,13 @@
     ret con GT  ; Δ{}
     ret hl  ; Δ{}
     ret hr  ; Δ{}
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd3 then
+    ret if _dd3 then
+    ret if _dd3 then
+    ret if _dd5 then
+    ret if _dd5 then
     ret if _t1 then
     ret if _t1 then
     ret if _t3 then
@@ -755,20 +748,13 @@
   let _dd1 = call axion_drop_List$Name _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$Ordering _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
+  let _dd4 = band _p 1  ; Δ{}
   let _dd6 = band _p 1  ; Δ{}
   let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd8 = band _p 1  ; Δ{}
-  let _dd8 = band _p 1  ; Δ{}
-  let _dd9 = if _dd8 then
-  let _dd9 = if _dd8 then
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -812,13 +798,6 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call le$Name x y  ; Δ{}
   ret call le$String x y  ; Δ{}
@@ -852,6 +831,13 @@
   ret case ys of
   ret con MapBin _t2 k v l r  ; Δ{}
   ret con MapTip  ; Δ{}
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd6 then
+  ret if _dd6 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

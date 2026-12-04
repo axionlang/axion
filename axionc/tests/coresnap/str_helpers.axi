@@ -87,7 +87,8 @@
       else
       let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = rtcall axion_strcat "Just" " "  ; Δ{} · makes String
       let _t1 = call showArg$Int a0  ; Δ{_t0} · makes String
       let _t2 = == c 10  ; Δ{}
@@ -105,9 +106,9 @@
       let _t8 = + _t5 _t7  ; Δ{}
       ret "Nothing"  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret call lastIndex c s _t4 i  ; Δ{}
       ret call lastIndex c s _t5 best  ; Δ{}
       ret call readIntGo s _t4 _t8  ; Δ{} · makes Maybe$Int
@@ -129,9 +130,7 @@
     else
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = + k 1  ; Δ{}
     let _t1 = - j 1  ; Δ{}
@@ -167,7 +166,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret == _t5 0  ; Δ{}
@@ -179,6 +177,7 @@
     ret con Just acc  ; Δ{} · makes Maybe$Int
     ret con Nothing  ; Δ{} · makes Maybe$Int
     ret i  ; Δ{}
+    ret if _dd1 then
     ret if _t1 then
     ret if _t3 then
     ret if _t3 then
@@ -240,9 +239,7 @@
   else
   else
   let _dd0 = band _p 1  ; Δ{}
-  let _dd1 = if _dd0 then
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = - 0 1  ; Δ{}
   let _t0 = - 0 1  ; Δ{}
   let _t0 = < k 0  ; Δ{}
@@ -276,14 +273,14 @@
   let _t3 = call trimStart s 0  ; Δ{}
   let _t3 = putStrLn _t2  ; Δ{_t2}
   let _t4 = - _t2 _t3  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret call baseAfter s _t1  ; Δ{} · makes String
   ret call dirBefore s _t1  ; Δ{} · makes String
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret case _t3 of
   ret case x of
+  ret if _dd0 then
+  ret if _dd2 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

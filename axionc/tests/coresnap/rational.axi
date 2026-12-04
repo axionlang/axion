@@ -98,14 +98,15 @@
       drop _t7 : Rational
       drop _t8 : String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t5 = call half  ; Δ{} · makes Rational
       let _t6 = call third  ; Δ{_t5} · makes Rational
       let _t7 = call +$Rational _t5 _t6  ; Δ{_t5 _t6} · makes Rational
       let _t8 = call showR _t7  ; Δ{_t7} · makes String
       let _t9 = putStrLn _t8  ; Δ{_t8}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t9 of
       ret d  ; Δ{}
       ret n  ; Δ{}
@@ -113,14 +114,11 @@
     Rational n d ->
     _ ->
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _t1 = mod a b  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret - 0 1  ; Δ{}
     ret - 0 x  ; Δ{}
-    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 1  ; Δ{}
@@ -131,6 +129,7 @@
     ret a  ; Δ{}
     ret call gcdI b _t1  ; Δ{}
     ret g  ; Δ{}
+    ret if _dd1 then
     ret x  ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -167,8 +166,7 @@
   else
   else
   let _d1000000 = rtcall axion_strcat _t1 _t4  ; Δ{_t1 _t4} · makes String
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = < x 0  ; Δ{}
   let _t0 = < x y  ; Δ{}
   let _t0 = == b 0  ; Δ{}
@@ -238,7 +236,6 @@
   let g = call gcdI _t0 _t1  ; Δ{}
   let g2 = if _t2 then
   let s = if _t3 then
-  ret 0  ; Δ{}
   ret == _t2 _t5  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call <=$Int _t2 _t5  ; Δ{}
@@ -260,6 +257,7 @@
   ret con Rational 1 3  ; Δ{} · makes Rational
   ret con Rational _t5 _t7  ; Δ{} · makes Rational
   ret con Rational n 1  ; Δ{} · makes Rational
+  ret if _dd2 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

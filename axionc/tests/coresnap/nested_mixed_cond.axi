@@ -27,7 +27,8 @@
       let _d1000000 = putStrLn _t16  ; Δ{_t16}
       let _d1000000 = rtcall axion_strcat " d" _t2  ; Δ{_t2} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t10 = call kind _t9  ; Δ{} · makes String
       let _t11 = call kind 0  ; Δ{_t10} · makes String
       let _t12 = call kind 1  ; Δ{_t10 _t11} · makes String
@@ -38,25 +39,23 @@
       let _t2 = showInt d  ; Δ{} · makes String
       let _t9 = - 0 3  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret rtcall axion_strcat "" ""  ; Δ{} · makes String
     _ ->
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _t1 = call /=$Int d 0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
-    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret case n of
+    ret if _dd1 then
     ret if _t1 then
     ret rtcall axion_strcat " off" ""  ; Δ{} · makes String
     ret rtcall axion_strcat "neg" ""  ; Δ{} · makes String
@@ -83,8 +82,7 @@
   else
   else
   let _d1000000 = rtcall axion_strcat "<" _t3  ; Δ{_t3} · makes String
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _rcl2000000 = rtcall axion_strcat "x" _t3  ; Δ{} · makes String
   let _t0 = 1  ; Δ{}
   let _t0 = < n 0  ; Δ{}
@@ -103,12 +101,12 @@
   let _t6 = rtcall axion_strcat _t3 _t5  ; Δ{_t1 _t3 _t5} · makes String
   let _t7 = rtcall axion_strcat _t1 _t6  ; Δ{_t1 _t6} · makes String
   let _t8 = putStrLn _t7  ; Δ{_t7}
-  ret 0  ; Δ{}
   ret == x y  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _rcl2000000  ; Δ{_rcl2000000} · moves{_rcl2000000}
   ret callclo g _t0 _t1  ; Δ{}
   ret case _t8 of
+  ret if _dd2 then
   ret if _t0 then
   ret if b then
   ret rtcall axion_array_free _p  ; Δ{}

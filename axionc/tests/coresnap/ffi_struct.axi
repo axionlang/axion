@@ -25,26 +25,25 @@
         _ ->
       drop _t10 : String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t10 = showInt _t9  ; Δ{p} · makes String
       let _t11 = putStrLn _t10  ; Δ{_t10 p}
       let _t9 = call a p  ; Δ{p}
       let p = call mk__Pad 1 777 9  ; Δ{} · makes Buffer
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t11 of
     _ ->
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret axsb  ; Δ{axsb} · moves{axsb}
     ret axsb  ; Δ{axsb} · moves{axsb}
     ret axsb  ; Δ{axsb} · moves{axsb}
     ret axsb  ; Δ{axsb} · moves{axsb}
+    ret if _dd1 then
   ; Δ{axsb}
   ; Δ{axsb}
   ; Δ{p}
@@ -57,8 +56,7 @@
   else
   else
   else
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = call x r  ; Δ{r}
   let _t0 = rtcall axion_poke_u32 axsb 0 x  ; Δ{axsb}
   let _t0 = rtcall axion_poke_u8 axsb 0 a  ; Δ{axsb}
@@ -85,8 +83,8 @@
   let axst = + _t2 _t3  ; Δ{axsb}
   let axst = + _t4 _t5  ; Δ{axsb}
   let r = call mk__SDL_Rect 10 20 640 480  ; Δ{} · makes Buffer
-  ret 0  ; Δ{}
   ret case _t8 of
+  ret if _dd2 then
   ret if _t4 then
   ret if _t6 then
   ret rtcall axion_array_free _p  ; Δ{}

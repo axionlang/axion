@@ -609,11 +609,13 @@
       else
       let _d1000001 = rtcall axion_strcat base ""  ; Δ{base} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = == i 0  ; Δ{}
       let _t0 = call baseName y  ; Δ{} · makes String
       let _t0 = call kmKey y  ; Δ{} · makes String
@@ -727,8 +729,6 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret == _t6 115  ; Δ{}
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
@@ -736,6 +736,8 @@
       ret c  ; Δ{}
       ret call animPlay win ren n idx anim nf fp dp fi  ; Δ{}
       ret call animReopen win ren anim n _t5  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
       ret call findChar c s _t3 n  ; Δ{}
       ret call frame win ren n idx tex tw th z px py rot ""  ; Δ{}
       ret call lastIndex c s _t4 i  ; Δ{}
@@ -862,12 +864,8 @@
     let _d1000000 = call findByBase _t2 _t3 0  ; Δ{_t2 _t3}
     let _d1000000 = rtcall axion_strcat _t6 _t9  ; Δ{_t9} · makes String
     let _d1000001 = rtcall axion_strcat _t5 "%"  ; Δ{_t0 _t2 _t3 _t5} · makes String
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = + i 1  ; Δ{}
     let _t1 = + k 1  ; Δ{}
@@ -961,8 +959,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
@@ -1010,6 +1006,8 @@
     ret fitPct  ; Δ{}
     ret i  ; Δ{}
     ret i  ; Δ{}
+    ret if _dd1 then
+    ret if _dd3 then
     ret if _t1 then
     ret if _t1 then
     ret if _t1 then
@@ -1368,11 +1366,8 @@
   let _d1000000 = rtcall axion_system _t11  ; Δ{_t11}
   let _d1000000 = rtcall axion_system _t15  ; Δ{_t15}
   let _dd0 = band _p 1  ; Δ{}
-  let _dd1 = if _dd0 then
+  let _dd2 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
   let _t0 = * pct 100  ; Δ{}
   let _t0 = * tw pct  ; Δ{}
   let _t0 = + i 1  ; Δ{}
@@ -1612,9 +1607,6 @@
   let surf = ffi IMG_Load _t0  ; Δ{_t0}
   let v = call lookupAction _t1 _t2  ; Δ{_t1 _t2} · makes String
   let v = rtcall axion_getenv name  ; Δ{} · makes String
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret > _t0 0  ; Δ{}
   ret > _t1 0  ; Δ{}
   ret > _t1 0  ; Δ{}
@@ -1669,6 +1661,9 @@
   ret case xs of
   ret case xs of
   ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
+  ret if _dd0 then
+  ret if _dd2 then
+  ret if _dd4 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

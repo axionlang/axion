@@ -18,14 +18,15 @@
       drop _t3 : Named
       drop _t5 : String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t3 = con Named "bob" 42  ; Δ{} · makes Named
       let _t4 = call age _t3  ; Δ{_t3}
       let _t5 = call show$Int _t4  ; Δ{} · makes String
       let _t6 = putStrLn _t5  ; Δ{_t5}
       ret + a b  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t6 of
       ret k  ; Δ{}
       ret rtcall axion_strcat s "!"  ; Δ{} · makes String
@@ -34,12 +35,10 @@
     Named s k ->
     _ ->
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -52,8 +51,7 @@
   else
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = con Named "hi" 3  ; Δ{} · makes Named
@@ -61,11 +59,11 @@
   let _t2 = putStrLn _t1  ; Δ{_t1}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret case _p0 of
   ret case _p0 of
   ret case _p0 of
   ret case _t2 of
+  ret if _dd2 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
 age _p0  =

@@ -3,13 +3,12 @@
 
 
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _t1 = * i 37  ; Δ{}
     let _t2 = mod _t1 255  ; Δ{}
     let _t3 = - _t2 127  ; Δ{}
@@ -17,9 +16,9 @@
     let _tag = loadraw _p+0  ; Δ{}
     let a2 = rtcall axion_i8_set a i _t3  ; Δ{} · makes I8Array
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret a  ; Δ{}
     ret call seed a2 _t4 n  ; Δ{a2} · moves{a2} · makes I8Array
+    ret if _dd1 then
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -30,8 +29,7 @@
   drop w : I8Array
   else
   else
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = == i n  ; Δ{}
   let _t0 = rtcall axion_i8_iota 40000  ; Δ{} · makes I8Array
   let _t1 = + d1 d2  ; Δ{}
@@ -52,7 +50,7 @@
   let v = rtcall axion_i8_iota 40000  ; Δ{w} · makes I8Array
   let w = call seed _t0 0 40000  ; Δ{_t0} · moves{_t0} · makes I8Array
   ret + _t5 s3  ; Δ{}
-  ret 0  ; Δ{}
+  ret if _dd2 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =

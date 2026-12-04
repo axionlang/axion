@@ -134,3 +134,51 @@ fn a_long_program_compiles_in_about_linear_time() {
         assert!(secs < 60.0, "{} took {secs:.1}s to compile", f.display());
     }
 }
+
+#[test]
+fn a_list_destructor_frees_its_spine_in_a_loop() {
+    // the generated destructor frees the cell, then drops the tail by a tail call (a loop
+    // after LLVM), so freeing a list takes no stack per element
+    let f = write(
+        "drop_loop.axi",
+        "build :: Int -> List Int -> List Int\n\
+         build n acc = if n == 0 then acc else build (n - 1) (Cons n acc)\n\n\
+         total :: List Int -> Int -> Int\n\
+         total xs acc = case xs of\n  Nil -> acc\n  Cons y ys -> total ys (acc + y)\n\n\
+         main :: Int\n\
+         main = total (build 2000000 Nil) 0\n",
+    );
+    let core = run(&["--emit", "core"], &f);
+    let text = String::from_utf8_lossy(&core.stdout);
+    let body: String = text
+        .lines()
+        .skip_while(|l| !l.starts_with("axion_drop_List"))
+        .skip(1)
+        .take_while(|l| l.starts_with(' '))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        body.contains("ret call axion_drop_List"),
+        "the tail is not dropped by a tail call:\n{body}"
+    );
+    let free = body.find("rtcall axion_free _p").expect("frees the cell");
+    let tail = body.find("ret call axion_drop_List").unwrap();
+    assert!(
+        free < tail,
+        "the cell must be freed before the tail call:\n{body}"
+    );
+    // native backends only: the interpreter frees a value this long recursively itself
+    for flags in [&["--backend", "cranelift"][..], &["--release"]] {
+        let out = run(flags, &f);
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "2000001000000\n",
+            "{flags:?}"
+        );
+    }
+}

@@ -287,6 +287,9 @@
                 else
                 else
                 else
+                let _dd0 = loadraw _p+8  ; Δ{}
+                let _dfree = rtcall axion_free _p  ; Δ{}
+                let _dfree = rtcall axion_free _p  ; Δ{}
                 let _t10 = con Cons first body  ; Δ{after body l} · moves{body} · makes List$String
                 let _t11 = call itemLoose blocks  ; Δ{after blocks l}
                 let _t12 = if tight then
@@ -314,10 +317,12 @@
                 let loose = if _t11 then
                 let next = if gap then
                 ret 0  ; Δ{rest}
+                ret 0  ; Δ{}
                 ret 1  ; Δ{}
                 ret 1  ; Δ{}
                 ret == c 96  ; Δ{}
                 ret call autolink refs s st i  ; Δ{} · makes List$Tok
+                ret call axion_drop_List$Ref _dd0  ; Δ{}
                 ret call listGo kind start _t12 _t13 next  ; Δ{_t13} · moves{_t13} · makes List$Block
                 ret call not _t3  ; Δ{rest}
                 ret call resolve _t5 rest  ; Δ{_t5 rest} · moves{_t5 rest} · makes List$Tok
@@ -347,6 +352,10 @@
               else
               else
               else
+              else
+              let _dd1 = == _tag 7  ; Δ{}
+              let _dd2 = loadraw _p+32  ; Δ{}
+              let _dfree = rtcall axion_free _p  ; Δ{}
               let _t10 = call atxLevel t  ; Δ{l rest t}
               let _t11 = call atxLevel t  ; Δ{l rest t}
               let _t12 = 0  ; Δ{}
@@ -377,6 +386,7 @@
               ret 1  ; Δ{}
               ret 1  ; Δ{}
               ret == num 1  ; Δ{}
+              ret call axion_drop_List$List$Block _dd2  ; Δ{}
               ret call bracketEnd s _t13 _t14  ; Δ{}
               ret call link refs s st i _t12  ; Δ{} · makes List$Tok
               ret call not _t22  ; Δ{l rest}
@@ -386,6 +396,7 @@
               ret con Split _t22 after$2  ; Δ{_t22 after$2} · moves{_t22 after$2} · makes Split
               ret con Split _t8 after  ; Δ{_t8 after} · moves{_t8 after} · makes Split
               ret i  ; Δ{}
+              ret if _dd1 then
               ret if _t13 then
               ret if _t15 then
               ret if _t2 then
@@ -421,8 +432,12 @@
             else
             else
             else
+            else
             let _d1000000 = call fenced ind t rest  ; Δ{l rest t} · makes List$Block
             let _d1000000 = call startsList t  ; Δ{t}
+            let _dd3 = == _tag 4  ; Δ{}
+            let _dd4 = loadraw _p+8  ; Δ{}
+            let _dfree = rtcall axion_free _p  ; Δ{}
             let _rcl2000003 = call finishList kind start tight acc _t5  ; Δ{_t5} · moves{_t5} · makes List$Block
             let _t0 = 1  ; Δ{}
             let _t0 = call inline refs s  ; Δ{} · makes String
@@ -502,6 +517,7 @@
             ret _d1000000  ; Δ{}
             ret _rcl2000003  ; Δ{_rcl2000003} · moves{_rcl2000003}
             ret call attrs s v  ; Δ{}
+            ret call axion_drop_List$Block _dd4  ; Δ{}
             ret call bareEnd s _t12 _t13  ; Δ{}
             ret call bracketEnd s _t15 depth  ; Δ{}
             ret call findOpener c corig cOpen _t7 rest  ; Δ{_t7 rest} · moves{_t7 rest} · makes Found
@@ -527,6 +543,7 @@
             ret con Split _t7 after  ; Δ{_t7 after} · moves{_t7 after} · makes Split
             ret con Split _t7 blanks  ; Δ{_t7 blanks} · moves{_t7 blanks} · makes Split
             ret i  ; Δ{}
+            ret if _dd3 then
             ret if _t11 then
             ret if _t12 then
             ret if _t18 then
@@ -591,11 +608,18 @@
           else
           else
           else
+          else
           let _d1000000 = call from 2 t  ; Δ{l rest t} · makes String
           let _d1000000 = call isBlank _t8  ; Δ{_t8}
           let _d1000000 = loadraw r+0  ; Δ{d r t}
           let _d1000000 = rtcall axion_strcat "<ol start=\"" _t28  ; Δ{_t28} · makes String
           let _d1000001 = call from 1 t  ; Δ{l rest t} · makes String
+          let _dd5 = == _tag 3  ; Δ{}
+          let _dd6 = loadraw _p+8  ; Δ{}
+          let _dd7 = loadraw _p+16  ; Δ{}
+          let _dd8 = rtcall axion_str_drop _dd7  ; Δ{}
+          let _dd9 = rtcall axion_str_drop _dd6  ; Δ{}
+          let _dfree = rtcall axion_free _p  ; Δ{}
           let _rcl2000001 = call finishPara acc _t12  ; Δ{_t12} · moves{_t12} · makes List$Block
           let _t0 = if cl then
           let _t0 = rtcall axion_str_cmp l label  ; Δ{}
@@ -694,6 +718,7 @@
           ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
+          ret 0  ; Δ{}
           ret 1  ; Δ{l rest}
           ret 1  ; Δ{}
           ret 1  ; Δ{}
@@ -748,6 +773,7 @@
           ret con Marker kind num w _t9  ; Δ{} · makes Marker
           ret con Split _t23 _t24  ; Δ{_t23 _t24} · moves{_t23 _t24} · makes Split
           ret con Split _t9 _t10  ; Δ{_t10 _t9} · moves{_t10 _t9} · makes Split
+          ret if _dd5 then
           ret if _t0 then
           ret if _t1 then
           ret if _t10 then
@@ -844,8 +870,13 @@
         else
         else
         else
+        else
         let $borrowcopy0 = call axion_copy_List$String rest  ; Δ{_t10} · makes List$String
         let $borrowcopy1 = call axion_copy_List$String rest  ; Δ{} · makes List$String
+        let _dd10 = == _tag 2  ; Δ{}
+        let _dd11 = loadraw _p+16  ; Δ{}
+        let _dd12 = rtcall axion_str_drop _dd11  ; Δ{}
+        let _dfree = rtcall axion_free _p  ; Δ{}
         let _rcl2000004 = call finishList kind start tight acc _t14  ; Δ{_t14} · moves{_t14} · makes List$Block
         let _t1 = call indentOf l  ; Δ{}
         let _t1 = call indentOf m  ; Δ{}
@@ -993,6 +1024,7 @@
         ret 0  ; Δ{}
         ret 0  ; Δ{}
         ret 0  ; Δ{}
+        ret 0  ; Δ{}
         ret 1  ; Δ{inner outer}
         ret 1  ; Δ{l rest}
         ret 1  ; Δ{}
@@ -1068,6 +1100,7 @@
         ret con Split _t8 _t9  ; Δ{_t8 _t9} · moves{_t8 _t9} · makes Split
         ret e  ; Δ{}
         ret i  ; Δ{}
+        ret if _dd10 then
         ret if _t10 then
         ret if _t10 then
         ret if _t11 then
@@ -1252,51 +1285,57 @@
       else
       else
       else
+      else
       let $fieldcopy0 = rtcall axion_strcat l ""  ; Δ{} · makes String
       let _d1000000 = call inlineLink refs s st i img text close  ; Δ{text} · makes List$Tok
       let _d1000001 = call refLink refs s st i img text close  ; Δ{text} · makes List$Tok
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Block _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$List$Block _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$List$Ref _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Ref _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Ref _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Tok _dd0  ; Δ{}
-      let _dd1 = call axion_drop_Ref _dd0  ; Δ{}
-      let _dd12 = loadraw _p+16  ; Δ{}
-      let _dd13 = rtcall axion_str_drop _dd12  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dd13 = == _tag 1  ; Δ{}
       let _dd14 = loadraw _p+8  ; Δ{}
       let _dd15 = rtcall axion_str_drop _dd14  ; Δ{}
-      let _dd18 = loadraw _p+16  ; Δ{}
-      let _dd19 = rtcall axion_str_drop _dd18  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd22 = loadraw _p+8  ; Δ{}
-      let _dd23 = rtcall axion_str_drop _dd22  ; Δ{}
-      let _dd3 = call axion_drop_Block _dd2  ; Δ{}
-      let _dd3 = call axion_drop_List$Block _dd2  ; Δ{}
-      let _dd3 = call axion_drop_List$Ref _dd2  ; Δ{}
-      let _dd3 = call axion_drop_Ref _dd2  ; Δ{}
-      let _dd3 = call axion_drop_Tok _dd2  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-      let _dd4 = loadraw _p+32  ; Δ{}
-      let _dd5 = call axion_drop_List$List$Block _dd4  ; Δ{}
-      let _dd8 = loadraw _p+8  ; Δ{}
-      let _dd9 = call axion_drop_List$Block _dd8  ; Δ{}
+      let _dd2 = call axion_drop_Block _dd0  ; Δ{}
+      let _dd2 = call axion_drop_List$Block _dd0  ; Δ{}
+      let _dd2 = call axion_drop_List$Ref _dd0  ; Δ{}
+      let _dd2 = call axion_drop_Ref _dd0  ; Δ{}
+      let _dd2 = call axion_drop_Tok _dd0  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _rcl2000000 = call finishPara acc _t0  ; Δ{_t0} · moves{_t0} · makes List$Block
       let _rcl2000002 = call finishList kind start tight acc _t0  ; Δ{_t0} · moves{_t0} · makes List$Block
       let _t0 = 0  ; Δ{}
@@ -1628,22 +1667,6 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
@@ -1686,6 +1709,15 @@
       ret call append$Tok _t19 withOpen  ; Δ{_t19} · moves{_t19} · makes List$Tok
       ret call attrs s n$1  ; Δ{}
       ret call autoEnd s _t4  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Block _dd1  ; Δ{}
+      ret call axion_drop_List$List$Block _dd1  ; Δ{}
+      ret call axion_drop_List$List$Ref _dd1  ; Δ{}
+      ret call axion_drop_List$Ref _dd1  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
+      ret call axion_drop_List$Tok _dd0  ; Δ{}
+      ret call axion_drop_List$Tok _dd1  ; Δ{}
+      ret call axion_drop_Ref _dd0  ; Δ{}
       ret call backslash refs s st i  ; Δ{} · makes List$Tok
       ret call bareEnd s _t6 depth  ; Δ{}
       ret call blankFrom s _t2  ; Δ{}
@@ -1787,6 +1819,7 @@
       ret i  ; Δ{}
       ret i  ; Δ{}
       ret i  ; Δ{}
+      ret if _dd13 then
       ret if _t0 then
       ret if _t0 then
       ret if _t0 then
@@ -2075,9 +2108,6 @@
     else
     else
     else
-    else
-    else
-    else
     let _d1000000 = call isBlank _t3  ; Δ{_t3}
     let _d1000000 = call titleText _t9  ; Δ{_t9} · makes String
     let _d1000000 = call unescape _t14  ; Δ{_t14} · makes String
@@ -2087,49 +2117,20 @@
     let _d1000001 = rtcall axion_read_file path  ; Δ{path} · makes String
     let _d1000001 = rtcall axion_strcat "<a href=\"" _t18  ; Δ{_t18} · makes String
     let _d1000002 = rtcall axion_strcat " title=\"" _t3  ; Δ{_t3} · makes String
-    let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = call axion_drop_List$Tok _dd0  ; Δ{}
-    let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-    let _dd10 = == _tag 3  ; Δ{}
-    let _dd11 = if _dd10 then
-    let _dd16 = == _tag 2  ; Δ{}
-    let _dd17 = if _dd16 then
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd16 = == _tag 0  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 7  ; Δ{}
-    let _dd20 = == _tag 1  ; Δ{}
-    let _dd21 = if _dd20 then
-    let _dd24 = == _tag 0  ; Δ{}
-    let _dd25 = if _dd24 then
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = loadraw _p+8  ; Δ{}
-    let _dd4 = loadraw _p+8  ; Δ{}
-    let _dd5 = call axion_drop_Match _dd4  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
-    let _dd6 = == _tag 4  ; Δ{}
-    let _dd7 = if _dd6 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd2 = loadraw _p+8  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = loadraw _p+8  ; Δ{}
+    let _dd4 = rtcall axion_str_drop _dd3  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -2426,22 +2427,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
@@ -2509,6 +2494,7 @@
     ret call >=$Int _t3 3  ; Δ{}
     ret call angleEnd s _t2  ; Δ{}
     ret call attrNameEnd s _t5  ; Δ{}
+    ret call axion_drop_Match _dd2  ; Δ{}
     ret call bareEnd s i 0  ; Δ{}
     ret call consLine s i n _t1  ; Δ{} · makes List$String
     ret call consWord s i n _t3  ; Δ{} · makes List$String
@@ -2568,6 +2554,17 @@
     ret i  ; Δ{}
     ret i  ; Δ{}
     ret i  ; Δ{}
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd16 then
+    ret if _dd2 then
+    ret if _dd3 then
+    ret if _dd3 then
+    ret if _dd3 then
+    ret if _dd3 then
+    ret if _dd3 then
+    ret if _dd3 then
     ret if _t1 then
     ret if _t1 then
     ret if _t1 then
@@ -3271,8 +3268,6 @@
   else
   else
   else
-  else
-  else
   let $aliascopy0 = call axion_copy_List$List$Block x  ; Δ{} · makes List$List$Block
   let $aliascopy1 = call axion_copy_List$String x  ; Δ{} · makes List$String
   let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
@@ -3291,49 +3286,29 @@
   let _d1000000 = call toLower _t1  ; Δ{_t1} · makes String
   let _d1000000 = putStr _t2  ; Δ{_t2}
   let _dd0 = band _p 1  ; Δ{}
-  let _dd0 = loadraw _p+16  ; Δ{}
-  let _dd0 = loadraw _p+56  ; Δ{}
-  let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-  let _dd1 = call axion_drop_List$Tok _dd0  ; Δ{}
-  let _dd1 = if _dd0 then
-  let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-  let _dd2 = == _tag 1  ; Δ{}
-  let _dd2 = == _tag 1  ; Δ{}
-  let _dd2 = loadraw _p+0  ; Δ{}
-  let _dd2 = loadraw _p+0  ; Δ{}
-  let _dd2 = loadraw _p+8  ; Δ{}
-  let _dd26 = band _p 1  ; Δ{}
-  let _dd27 = if _dd26 then
-  let _dd3 = call axion_drop_List$String _dd2  ; Δ{}
-  let _dd3 = call axion_drop_List$Tok _dd2  ; Δ{}
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
+  let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = loadraw _p+56  ; Δ{}
+  let _dd1 = loadraw _p+8  ; Δ{}
+  let _dd1 = loadraw _p+8  ; Δ{}
+  let _dd17 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = call axion_drop_List$String _dd0  ; Δ{}
+  let _dd2 = call axion_drop_List$Tok _dd0  ; Δ{}
+  let _dd2 = loadraw _p+16  ; Δ{}
+  let _dd3 = == _tag 0  ; Δ{}
   let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = loadraw _p+0  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
-  let _dd6 = == _tag 0  ; Δ{}
-  let _dd6 = == _tag 0  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dd4 = band _p 1  ; Δ{}
+  let _dd4 = band _p 1  ; Δ{}
+  let _dd4 = band _p 1  ; Δ{}
+  let _dd4 = band _p 1  ; Δ{}
+  let _dd4 = rtcall axion_str_drop _dd1  ; Δ{}
+  let _dd5 = == _tag 0  ; Δ{}
+  let _dd5 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -3681,20 +3656,6 @@
   ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
   ret - x _t1  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret < _t1 _t2  ; Δ{}
   ret == x y  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -3712,6 +3673,8 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
+  ret call axion_drop_List$String _dd1  ; Δ{}
+  ret call axion_drop_List$Tok _dd1  ; Δ{}
   ret call blankFrom s 0  ; Δ{}
   ret call concat$Ref _t0  ; Δ{_t0} · moves{_t0} · makes List$Ref
   ret call from _t1 s  ; Δ{} · makes String
@@ -3787,6 +3750,18 @@
   ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
   ret con Cons _t3 _t4  ; Δ{_t3 _t4} · moves{_t3 _t4} · makes List$Block
   ret con Ref label _t9 title  ; Δ{_t9 label title} · moves{_t9 label title} · makes Ref
+  ret if _dd0 then
+  ret if _dd17 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd3 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd5 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

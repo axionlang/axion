@@ -30,8 +30,10 @@
       drop xs
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call app zs ys  ; Δ{z zs} · moves{zs} · makes List$Int
       let _t0 = call length ys  ; Δ{}
       let _t2 = call orDefault "" "x"  ; Δ{} · makes String
@@ -40,8 +42,8 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Int _dd0  ; Δ{}
       ret case _t3 of
       ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z} · makes List$Int
       ret ys  ; Δ{}
@@ -54,19 +56,15 @@
     drop s : String
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret d  ; Δ{}
+    ret if _dd1 then
+    ret if _dd1 then
     ret s  ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -82,20 +80,18 @@
   else
   else
   else
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = call ident "ok"  ; Δ{} · makes String
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = putStrLn _t0  ; Δ{_t0}
   ret + x 1  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret case _t1 of
   ret case xs of
   ret case xs of
+  ret if _dd2 then
+  ret if _dd2 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret x  ; Δ{}

@@ -27,35 +27,32 @@
       Pair a b ->
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Int _dd0  ; Δ{}
+      ret call axion_drop_List$String _dd1  ; Δ{}
     Cons y ys ->
     Nil ->
     else
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _t1 = - _p0 1  ; Δ{}
     let _t2 = - _p0 1  ; Δ{}
     let _t2 = - k 1  ; Δ{}
@@ -67,15 +64,15 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret call bumpClause _t2 xs$1  ; Δ{} · makes List$Int
     ret call bumpIf _t2 xs  ; Δ{} · makes List$Int
     ret call rest _t1 _p1  ; Δ{} · makes List$String
     ret case _p1 of
     ret case xs of
     ret case xs of
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd3 then
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -99,16 +96,12 @@
   else
   else
   else
-  let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
-  let _dd2 = loadraw _p+0  ; Δ{}
-  let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = loadraw _p+8  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = == _p0 0  ; Δ{}
   let _t0 = == k 0  ; Δ{}
@@ -133,11 +126,11 @@
   let _t8 = con Cons 5 _t7  ; Δ{_t7} · moves{_t7} · makes List$Int
   let _t9 = con Cons 4 _t8  ; Δ{_t8} · moves{_t8} · makes List$Int
   ret + _t12 _t18  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
+  ret call axion_drop_List$String _dd1  ; Δ{}
   ret case xs of
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd4 then
   ret if _t0 then
   ret if _t0 then
   ret if _t1 then

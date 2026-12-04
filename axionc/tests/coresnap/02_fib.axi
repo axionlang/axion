@@ -6,29 +6,28 @@
 
 
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t2 = - _p0 1  ; Δ{}
       let _t3 = call fib _t2  ; Δ{}
       let _t4 = - _p0 2  ; Δ{}
       let _t5 = call fib _t4  ; Δ{}
       ret + _t3 _t5  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret 1  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _t1 = - _p0 1  ; Δ{}
     let _t1 = == _p0 1  ; Δ{}
     let _t2 = + _p1 _p2  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret _p1  ; Δ{}
     ret call fibFast$go _t1 _p2 _t2  ; Δ{}
+    ret if _dd1 then
     ret if _t1 then
   ; Δ{}
   ; Δ{}
@@ -40,15 +39,14 @@
   else
   else
   let _d1000000 = putStrLn _t1  ; Δ{_t1}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = == _p0 0  ; Δ{}
   let _t0 = == _p0 0  ; Δ{}
   let _t0 = call fibFast 30  ; Δ{}
   let _t1 = call show$Int _t0  ; Δ{} · makes String
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
   ret call fibFast$go n 0 1  ; Δ{}
+  ret if _dd2 then
   ret if _t0 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}

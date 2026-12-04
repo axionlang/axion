@@ -39,14 +39,15 @@
       drop _t7 : Complex
       drop _t8 : String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t5 = con Complex 5f 6f  ; Δ{} · makes Complex
       let _t6 = con Complex 1f 2f  ; Δ{_t5} · makes Complex
       let _t7 = call -$Complex _t5 _t6  ; Δ{_t5 _t6} · makes Complex
       let _t8 = call showC _t7  ; Δ{_t7} · makes String
       let _t9 = putStrLn _t8  ; Δ{_t8}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t9 of
       ret i  ; Δ{}
       ret r  ; Δ{}
@@ -54,12 +55,10 @@
     Complex r i ->
     _ ->
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -77,8 +76,7 @@
   drop _t5 : String
   else
   let _d1000000 = rtcall axion_strcat _t1 _t5  ; Δ{_t1 _t5} · makes String
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = call reC a  ; Δ{}
   let _t0 = call reC a  ; Δ{}
   let _t0 = call reC a  ; Δ{}
@@ -139,7 +137,6 @@
   let _t9 = *. _t7 _t8  ; Δ{}
   let _t9 = call imC a  ; Δ{}
   let d = +. _t2 _t5  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call addC a b  ; Δ{} · makes Complex
   ret call divC a b  ; Δ{} · makes Complex
@@ -152,6 +149,7 @@
   ret con Complex _t2 _t5  ; Δ{} · makes Complex
   ret con Complex _t2 _t5  ; Δ{} · makes Complex
   ret con Complex _t6 _t13  ; Δ{} · makes Complex
+  ret if _dd2 then
   ret rtcall axion_array_free _p  ; Δ{}
 *$Complex a b  =
 +$Complex a b  =

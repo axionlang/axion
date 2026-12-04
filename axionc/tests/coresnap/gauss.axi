@@ -34,7 +34,8 @@
       else
       let _d1000000 = putStrLn _t2  ; Δ{_t2}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t1 = call ix n i j  ; Δ{}
       let _t1 = call ix n i j  ; Δ{}
       let _t1 = call ix n i k  ; Δ{}
@@ -95,13 +96,13 @@
       let x2 = rtcall axion_array_set x i xi  ; Δ{} · makes Array
       let xi = /. s _t6  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
       ret acc  ; Δ{}
       ret acc  ; Δ{}
       ret best  ; Δ{}
       ret best  ; Δ{}
       ret call argmaxCol m n k _t6 best2  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret call backsub m x2 n _t7  ; Δ{x2} · moves{x2} · makes Array
       ret call elimBelow m1 n k _t5  ; Δ{m1} · moves{m1} · makes Array
       ret call elimRow m1 n k i _t6 factor  ; Δ{m1} · moves{m1} · makes Array
@@ -124,9 +125,7 @@
     else
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _t0 = < i 0  ; Δ{}
     let _t0 = > j n  ; Δ{}
     let _t0 = > j n  ; Δ{}
@@ -204,7 +203,6 @@
     ret "ok"  ; Δ{}
     ret -. 0f x  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret == x y  ; Δ{}
     ret acc  ; Δ{}
@@ -226,6 +224,7 @@
     ret call swapRow$bce m n r1 r2 j  ; Δ{} · makes Array
     ret call swapRow$bce m2 n r1 r2 _t5  ; Δ{m2} · moves{m2} · makes Array
     ret case _t3 of
+    ret if _dd1 then
     ret if _t0 then
     ret if _t0 then
     ret if _t0 then
@@ -540,8 +539,7 @@
   let $bce9 = > $bce8 0  ; Δ{}
   let $bce9 = band $bce6 $bce8  ; Δ{}
   let _d1000000 = call report _t3 x n  ; Δ{_t3 x}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = + n 1  ; Δ{}
   let _t0 = + n 1  ; Δ{}
   let _t0 = < i 0  ; Δ{}
@@ -580,7 +578,6 @@
   let n = 3  ; Δ{}
   let x = call backsub m _t1 n _t2  ; Δ{_t1 m} · moves{_t1} · makes Array
   ret + _t1 j  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret call put m$11 n 2 3 -3f  ; Δ{m$11} · moves{m$11} · makes Array
@@ -592,6 +589,7 @@
   ret if $bce38 then
   ret if $bce38 then
   ret if $bce58 then
+  ret if _dd2 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

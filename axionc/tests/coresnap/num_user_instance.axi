@@ -55,14 +55,15 @@
       drop _t7 : V2
       drop _t8 : String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t5 = con V2 10 9  ; Δ{} · makes V2
       let _t6 = con V2 3 4  ; Δ{_t5} · makes V2
       let _t7 = call -$V2 _t5 _t6  ; Δ{_t5 _t6} · makes V2
       let _t8 = call showV _t7  ; Δ{_t7} · makes String
       let _t9 = putStrLn _t8  ; Δ{_t8}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t9 of
       ret case b of
       ret case b of
@@ -78,12 +79,10 @@
     V2 x y ->
     _ ->
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -108,8 +107,7 @@
   drop _t4 : String
   else
   let _d1000000 = rtcall axion_strcat _t1 _t4  ; Δ{_t1 _t4} · makes String
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = call fstV v  ; Δ{}
   let _t0 = con V2 1 2  ; Δ{} · makes V2
   let _t1 = con V2 3 4  ; Δ{_t0} · makes V2
@@ -120,7 +118,6 @@
   let _t3 = showInt _t2  ; Δ{_t1} · makes String
   let _t4 = putStrLn _t3  ; Δ{_t3}
   let _t4 = rtcall axion_strcat " " _t3  ; Δ{_t1 _t3} · makes String
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call addV a b  ; Δ{} · makes V2
   ret call divV a b  ; Δ{} · makes V2
@@ -133,6 +130,7 @@
   ret case a of
   ret case v of
   ret case v of
+  ret if _dd2 then
   ret rtcall axion_array_free _p  ; Δ{}
 *$V2 a b  =
 +$V2 a b  =

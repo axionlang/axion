@@ -16,16 +16,18 @@
       else
       let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call evenN y  ; Δ{y ys}
       let _t0 = call foldr$$hoflam11 z ys  ; Δ{}
       let _t0 = call sq y  ; Δ{}
       let _t1 = call map$$sq ys  ; Δ{} · makes List$Int
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Int _dd0  ; Δ{}
       ret call hoflam11 y _t0  ; Δ{}
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
@@ -40,18 +42,14 @@
     Nil ->
     else
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
+    ret if _dd1 then
   ; Δ{y ys}
   ; Δ{}
   ; Δ{}
@@ -65,10 +63,8 @@
   else
   else
   let _d1000000 = call foldr$$hoflam11 0 _t8  ; Δ{_t8}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t0 = mod n 2  ; Δ{}
   let _t1 = con Cons 6 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
@@ -81,13 +77,13 @@
   let _t8 = call map$$sq _t7  ; Δ{_t7} · makes List$Int
   ret * n n  ; Δ{}
   ret + x a  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret == _t0 0  ; Δ{}
   ret _d1000000  ; Δ{}
   ret case xs of
   ret case xs of
   ret case xs of
+  ret if _dd2 then
+  ret if _dd2 then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_List _p  =

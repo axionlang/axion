@@ -50,21 +50,20 @@
         _ ->
       drop _t4 : String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t3 = call twice 9  ; Δ{}
       let _t4 = call show$Int _t3  ; Δ{} · makes String
       let _t5 = putStrLn _t4  ; Δ{_t4}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
       ret case _t5 of
     _ ->
     else
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -92,8 +91,7 @@
   let _d1000000 = callclo _t0 33  ; Δ{_t0}
   let _d1000000 = callclo g 1  ; Δ{g s}
   let _d1000000 = callclo k 10  ; Δ{g k s}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
+  let _dd2 = band _p 1  ; Δ{}
   let _t0 = call once 9  ; Δ{}
   let _t0 = callclo a 1  ; Δ{a b}
   let _t0 = callclo f 1  ; Δ{f}
@@ -143,11 +141,11 @@
   ret + g y  ; Δ{}
   ret + s y  ; Δ{}
   ret - _t4 6  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret case _t2 of
+  ret if _dd2 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
 axion_drop_Array _p  =

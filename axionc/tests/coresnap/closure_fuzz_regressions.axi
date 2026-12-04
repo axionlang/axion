@@ -110,13 +110,17 @@
       let $fieldcopy0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
       let _d1000000 = + _t1 _t2  ; Δ{_t0}
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Closure _dd0  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
       let _dd1 = rtcall axion_closure_drop _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = rtcall axion_closure_drop _dd2  ; Δ{}
+      let _dd2 = rtcall axion_closure_drop _dd0  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = callclo f x  ; Δ{}
       let _t0 = rtcall axion_str_len a  ; Δ{}
       let _t1 = + _t0 b  ; Δ{}
@@ -138,9 +142,9 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Closure _dd1  ; Δ{}
       ret case _t13 of
       ret closure lam$2  ; Δ{} · makes Closure
     (a, b) ->
@@ -155,15 +159,9 @@
     else
     let $aliascopy0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
     let $aliascopy1 = rtcall axion_closure_copy g  ; Δ{} · makes Closure
+    let _dd1 = == _tag 1  ; Δ{}
     let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = if _dd2 then
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
@@ -172,9 +170,9 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
+    ret if _dd2 then
+    ret if _dd3 then
   ; Δ{_t0}
   ; Δ{}
   ; Δ{}
@@ -219,14 +217,11 @@
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = rtcall axion_closure_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd3 = band _p 1  ; Δ{}
   let _dd3 = rtcall axion_closure_drop _dd2  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = 1  ; Δ{}
@@ -252,9 +247,6 @@
   ret + z 1  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
   ret call hoflam9 eta$5  ; Δ{}
   ret call mkS "bc" eta$3  ; Δ{}
@@ -268,6 +260,9 @@
   ret con Cons $clocp0 _t1  ; Δ{$clocp0 _t1} · moves{$clocp0 _t1} · makes List$Closure
   ret con Just $clocp0  ; Δ{$clocp0} · moves{$clocp0} · makes Maybe$Closure
   ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$Closure
+  ret if _dd2 then
+  ret if _dd3 then
+  ret if _dd4 then
   ret if b then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_free _p  ; Δ{}

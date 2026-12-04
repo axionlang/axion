@@ -139,17 +139,33 @@
           let hs = con Cons _t7 _t12  ; Δ{_t12 _t7} · moves{_t12 _t7} · makes List$Handler
           ret case _t15 of
         _ ->
+        let _dd0 = loadraw _p+8  ; Δ{}
+        let _dd1 = loadraw _p+16  ; Δ{}
+        let _dd2 = rtcall axion_closure_drop _dd1  ; Δ{}
+        let _dd3 = rtcall axion_str_drop _dd0  ; Δ{}
+        let _dfree = rtcall axion_free _p  ; Δ{}
+        let _dfree = rtcall axion_free _p  ; Δ{}
+        ret 0  ; Δ{}
+        ret 0  ; Δ{}
       drop _t5 : String
+      else
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Btn _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Handler _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = call axion_drop_Btn _dd2  ; Δ{}
-      let _dd3 = call axion_drop_Handler _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd2 = call axion_drop_Btn _dd0  ; Δ{}
+      let _dd2 = call axion_drop_Handler _dd0  ; Δ{}
+      let _dd4 = == _tag 2  ; Δ{}
+      let _dd5 = loadraw _p+8  ; Δ{}
+      let _dd6 = rtcall axion_closure_drop _dd5  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = call press b x  ; Δ{}
       let _t0 = call runH h x  ; Δ{}
       let _t0 = rtcall axion_str_len s  ; Δ{}
@@ -170,12 +186,14 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret 0  ; Δ{}
-      ret 0  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Btn _dd1  ; Δ{}
+      ret call axion_drop_List$Handler _dd1  ; Δ{}
       ret callclo f x  ; Δ{}
       ret callclo f x  ; Δ{}
       ret callclo g x x  ; Δ{}
       ret case _t6 of
+      ret if _dd4 then
       ret n  ; Δ{}
     Binary g ->
     Cons b r ->
@@ -190,22 +208,13 @@
     else
     else
     else
-    let _dd0 = loadraw _p+16  ; Δ{}
-    let _dd1 = rtcall axion_closure_drop _dd0  ; Δ{}
-    let _dd10 = loadraw _p+8  ; Δ{}
-    let _dd11 = rtcall axion_closure_drop _dd10  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = loadraw _p+8  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dd6 = loadraw _p+8  ; Δ{}
-    let _dd7 = rtcall axion_closure_drop _dd6  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
-    let _dfree = rtcall axion_free _p  ; Δ{}
+    else
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd7 = == _tag 1  ; Δ{}
+    let _dd8 = loadraw _p+8  ; Δ{}
+    let _dd9 = rtcall axion_closure_drop _dd8  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
     let _tag = loadraw _p+0  ; Δ{}
@@ -214,14 +223,10 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
+    ret if _dd1 then
+    ret if _dd3 then
+    ret if _dd3 then
+    ret if _dd7 then
   ; Δ{b2}
   ; Δ{b2}
   ; Δ{b}
@@ -253,8 +258,6 @@
   else
   else
   else
-  else
-  else
   let $clocopy0 = rtcall axion_strcat tag ""  ; Δ{tag} · makes String
   let $updfield1 = field label b  ; Δ{_t0}
   let $updfield1 = field onClick b  ; Δ{_t1}
@@ -262,27 +265,18 @@
   let $updfield1c0 = rtcall axion_strcat $updfield1 ""  ; Δ{_t0} · makes String
   let _c0 = loadraw _p+24  ; Δ{}
   let _c1 = loadraw _p+32  ; Δ{}
-  let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd0 = loadraw _p+8  ; Δ{}
-  let _dd1 = rtcall axion_closure_drop _dd0  ; Δ{}
-  let _dd1 = rtcall axion_closure_drop _dd0  ; Δ{}
-  let _dd12 = == _tag 0  ; Δ{}
-  let _dd13 = if _dd12 then
-  let _dd2 = loadraw _p+0  ; Δ{}
-  let _dd2 = loadraw _p+0  ; Δ{}
-  let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-  let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-  let _dd4 = == _tag 2  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd1 = loadraw _p+8  ; Δ{}
+  let _dd1 = loadraw _p+8  ; Δ{}
+  let _dd10 = == _tag 0  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = rtcall axion_closure_drop _dd1  ; Δ{}
+  let _dd2 = rtcall axion_closure_drop _dd1  ; Δ{}
+  let _dd3 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd3 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd5 = if _dd4 then
-  let _dd5 = if _dd4 then
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd8 = == _tag 1  ; Δ{}
-  let _dd9 = if _dd8 then
-  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dd4 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = + z k  ; Δ{}
@@ -313,10 +307,6 @@
   ret - z 1  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret call hoflam10 eta$1  ; Δ{}
   ret call hoflam9 eta$3  ; Δ{}
   ret case _t1 of
@@ -326,6 +316,10 @@
   ret case hs of
   ret case op of
   ret con Handler n _t0  ; Δ{_t0} · moves{_t0} · makes Handler
+  ret if _dd10 then
+  ret if _dd2 then
+  ret if _dd4 then
+  ret if _dd4 then
   ret record Btn { label = s onClick = _t0 clicks = 0}  ; Δ{_t0} · moves{_t0} · makes Btn
   ret record Btn { label = s onClick = _t0 clicks = 0}  ; Δ{_t0} · moves{_t0} · makes Btn
   ret rtcall axion_array_free _p  ; Δ{}

@@ -101,47 +101,98 @@
                           ret _d1000000  ; Δ{}
                         _ ->
                       drop _t10 : String
+                      let _dd0 = loadraw _p+8  ; Δ{}
+                      let _dd1 = loadraw _p+16  ; Δ{}
+                      let _dd2 = loadraw _p+24  ; Δ{}
+                      let _dd3 = call axion_drop_Expr _dd1  ; Δ{}
+                      let _dd4 = call axion_drop_Expr _dd0  ; Δ{}
+                      let _dfree = rtcall axion_free _p  ; Δ{}
+                      let _dfree = rtcall axion_free _p  ; Δ{}
                       let _t10 = call run "nope + 1"  ; Δ{} · makes String
                       let _t11 = putStrLn _t10  ; Δ{_t10}
+                      ret 0  ; Δ{}
+                      ret call axion_drop_Expr _dd2  ; Δ{}
                       ret case _t11 of
                     _ ->
+                    else
+                    let _dd10 = rtcall axion_str_drop _dd6  ; Δ{}
+                    let _dd5 = == _tag 10  ; Δ{}
+                    let _dd6 = loadraw _p+8  ; Δ{}
+                    let _dd7 = loadraw _p+16  ; Δ{}
+                    let _dd8 = loadraw _p+24  ; Δ{}
+                    let _dd9 = call axion_drop_Expr _dd7  ; Δ{}
+                    let _dfree = rtcall axion_free _p  ; Δ{}
+                    ret call axion_drop_Expr _dd8  ; Δ{}
+                    ret if _dd5 then
                   drop _t3
                   drop _t3
                   drop _t8 : String
+                  else
+                  let _dd11 = == _tag 9  ; Δ{}
+                  let _dd12 = loadraw _p+8  ; Δ{}
+                  let _dd13 = loadraw _p+16  ; Δ{}
+                  let _dd14 = call axion_drop_Expr _dd12  ; Δ{}
+                  let _dfree = rtcall axion_free _p  ; Δ{}
                   let _t4 = call applyOp op na nb  ; Δ{na nb}
                   let _t5 = con IntV _t4  ; Δ{na nb} · makes Value
                   let _t8 = call run "let x = 5 in x * x"  ; Δ{} · makes String
                   let _t9 = putStrLn _t8  ; Δ{_t8}
+                  ret call axion_drop_Expr _dd13  ; Δ{}
                   ret case _t9 of
                   ret con Left $bindErr  ; Δ{$bindErr na} · moves{$bindErr} · makes Either$String$Value
                   ret con Right _t5  ; Δ{_t5 na nb} · moves{_t5} · makes Either$String$Value
+                  ret if _dd11 then
                 Left $bindErr ->
                 Right nb ->
                 _ ->
+                else
+                let _dd15 = == _tag 8  ; Δ{}
+                let _dd16 = loadraw _p+8  ; Δ{}
+                let _dd17 = loadraw _p+16  ; Δ{}
+                let _dd18 = rtcall axion_str_drop _dd16  ; Δ{}
+                let _dfree = rtcall axion_free _p  ; Δ{}
+                ret call axion_drop_Expr _dd17  ; Δ{}
+                ret if _dd15 then
               drop _t2
               drop _t2
               drop _t6 : String
               drop vb : Value
+              else
+              let _dd19 = == _tag 7  ; Δ{}
+              let _dd20 = loadraw _p+8  ; Δ{}
+              let _dd21 = loadraw _p+16  ; Δ{}
+              let _dd22 = call axion_drop_Expr _dd20  ; Δ{}
+              let _dfree = rtcall axion_free _p  ; Δ{}
               let _t3 = call asInt vb  ; Δ{na vb} · makes Either$String$Int
               let _t6 = call run "if 1 < 2 then 10 else 20"  ; Δ{} · makes String
               let _t7 = putStrLn _t6  ; Δ{_t6}
+              ret call axion_drop_Expr _dd21  ; Δ{}
               ret case _t3 of
               ret case _t7 of
               ret con Left $bindErr$1  ; Δ{$bindErr$1 na} · moves{$bindErr$1} · makes Either$String$Value
+              ret if _dd19 then
             Left $bindErr$1 ->
             Right vb ->
             _ ->
+            else
+            let _dd23 = == _tag 6  ; Δ{}
+            let _dd24 = loadraw _p+8  ; Δ{}
+            let _dd25 = loadraw _p+16  ; Δ{}
+            let _dd26 = call axion_drop_Expr _dd24  ; Δ{}
+            let _dfree = rtcall axion_free _p  ; Δ{}
             let _t3 = call copyValue val  ; Δ{} · makes Value
             ret 0  ; Δ{}
             ret 0  ; Δ{}
             ret 1  ; Δ{}
             ret 1  ; Δ{}
+            ret call axion_drop_Expr _dd25  ; Δ{}
             ret call envLookup k rest  ; Δ{} · makes Either$String$Value
             ret call eval env el  ; Δ{nc} · makes Either$String$Value
             ret call eval env t  ; Δ{nc} · makes Either$String$Value
             ret con Left "trailing tokens after expression"  ; Δ{$bind14755} · makes Either$String$Expr
             ret con Right _t3  ; Δ{_t3} · moves{_t3} · makes Either$String$Value
             ret con Right e  ; Δ{$bind14755} · makes Either$String$Expr
+            ret if _dd23 then
           drop $bind10005 : tuple2$Expr$Int skip{0}
           drop $bind10190 : tuple2$Expr$Int skip{0}
           drop $bind10481 : tuple2$Expr$Int skip{0}
@@ -175,7 +226,13 @@
           else
           else
           else
+          else
           let _d1000000 = call eval _t2 body  ; Δ{_t2 body} · makes Either$String$Value
+          let _dd27 = == _tag 5  ; Δ{}
+          let _dd28 = loadraw _p+8  ; Δ{}
+          let _dd29 = loadraw _p+16  ; Δ{}
+          let _dd30 = call axion_drop_Expr _dd28  ; Δ{}
+          let _dfree = rtcall axion_free _p  ; Δ{}
           let _t0 = call copyStr k  ; Δ{} · makes String
           let _t1 = call copyValue val  ; Δ{_t0} · makes Value
           let _t1 = call kindAt toks p  ; Δ{$bind14755}
@@ -212,6 +269,7 @@
           ret 1  ; Δ{}
           ret == _t8 0  ; Δ{}
           ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+          ret call axion_drop_Expr _dd29  ; Δ{}
           ret call expectWord toks ")" e p1  ; Δ{$bind11899} · makes Either$String$tuple2$Expr$Int
           ret call pAddLoop toks _t2 p2  ; Δ{$bind9528 _t2} · moves{_t2} · makes Either$String$tuple2$Expr$Int
           ret call pAddLoop toks l p1  ; Δ{$bind9148} · makes Either$String$tuple2$Expr$Int
@@ -237,6 +295,7 @@
           ret con Right _t2  ; Δ{$bind13717 _t2} · moves{_t2} · makes Either$String$tuple2$Expr$Int
           ret con Right _t2  ; Δ{$bind14574 _t2} · moves{_t2} · makes Either$String$tuple2$Expr$Int
           ret con Right _t3  ; Δ{$bind8802 _t3} · moves{_t3} · makes Either$String$tuple2$Expr$Int
+          ret if _dd27 then
           ret if _t2 then
           ret if _t2 then
           ret if _t2 then
@@ -273,6 +332,12 @@
         else
         else
         else
+        else
+        let _dd31 = == _tag 4  ; Δ{}
+        let _dd32 = loadraw _p+8  ; Δ{}
+        let _dd33 = loadraw _p+16  ; Δ{}
+        let _dd34 = call axion_drop_Expr _dd32  ; Δ{}
+        let _dfree = rtcall axion_free _p  ; Δ{}
         let _t1 = - i 1  ; Δ{}
         let _t1 = - i 1  ; Δ{}
         let _t1 = - i 1  ; Δ{}
@@ -299,6 +364,7 @@
         ret == _t16 61  ; Δ{}
         ret == _t6 0  ; Δ{}
         ret == c 13  ; Δ{}
+        ret call axion_drop_Expr _dd33  ; Δ{}
         ret call kindAt rest _t1  ; Δ{}
         ret call numAt rest _t1  ; Δ{}
         ret call pAtomSym toks p  ; Δ{} · makes Either$String$tuple2$Expr$Int
@@ -309,6 +375,7 @@
         ret call wordAt rest _t1  ; Δ{} · makes String
         ret con Left "unexpected end of input"  ; Δ{} · makes Either$String$tuple2$Expr$Int
         ret con Mul l r  ; Δ{} · makes Expr
+        ret if _dd31 then
         ret if _t10 then
         ret if _t3 then
         ret if _t3 then
@@ -395,21 +462,43 @@
       else
       else
       else
+      else
       let _d1000000 = call eval _t4 body  ; Δ{_t4} · makes Either$String$Value
       let _d1000000 = rtcall axion_strcat "eval error: " msg  ; Δ{msg} · makes String
       let _d1000000 = rtcall axion_strcat "parse error: " msg  ; Δ{msg} · makes String
       let _d1000001 = call runEval e  ; Δ{e} · makes String
       let _d1000001 = call showValue v  ; Δ{v} · makes String
       let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd0 = loadraw _p+16  ; Δ{}
-      let _dd1 = call axion_drop_List _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$Tok _dd0  ; Δ{}
-      let _dd1 = call axion_drop_List$tuple2$String$Value _dd0  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd2 = loadraw _p+8  ; Δ{}
-      let _dd3 = call axion_drop_Tok _dd2  ; Δ{}
-      let _dd3 = call axion_drop_tuple2$String$Value _dd2  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd0 = loadraw _p+8  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = loadraw _p+16  ; Δ{}
+      let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+      let _dd2 = call axion_drop_Tok _dd0  ; Δ{}
+      let _dd2 = call axion_drop_tuple2$String$Value _dd0  ; Δ{}
+      let _dd35 = == _tag 3  ; Δ{}
+      let _dd36 = loadraw _p+8  ; Δ{}
+      let _dd37 = loadraw _p+16  ; Δ{}
+      let _dd38 = call axion_drop_Expr _dd36  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
+      let _dfree = rtcall axion_free _p  ; Δ{}
       let _t0 = == i 0  ; Δ{}
       let _t0 = == i 0  ; Δ{}
       let _t0 = == i 0  ; Δ{}
@@ -510,6 +599,8 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
@@ -526,6 +617,13 @@
       ret acc  ; Δ{}
       ret call <=$Int c 90  ; Δ{}
       ret call applyClo fv env a  ; Δ{fv} · moves{fv} · makes Either$String$Value
+      ret call axion_drop_Expr _dd0  ; Δ{}
+      ret call axion_drop_Expr _dd37  ; Δ{}
+      ret call axion_drop_List _dd0  ; Δ{}
+      ret call axion_drop_List$Tok _dd1  ; Δ{}
+      ret call axion_drop_List$tuple2$String$Value _dd1  ; Δ{}
+      ret call axion_drop_Value _dd0  ; Δ{}
+      ret call axion_drop_tuple2$Expr$Int _dd0  ; Δ{}
       ret call copyStr x  ; Δ{} · makes String
       ret call copyStr x$1  ; Δ{} · makes String
       ret call envLookup x env  ; Δ{} · makes Either$String$Value
@@ -622,6 +720,7 @@
       ret con Var _t0  ; Δ{_t0} · moves{_t0} · makes Expr
       ret d  ; Δ{}
       ret i  ; Δ{}
+      ret if _dd35 then
       ret if _t0 then
       ret if _t0 then
       ret if _t0 then
@@ -770,81 +869,47 @@
     else
     else
     else
+    else
+    else
+    else
+    else
+    else
     let _d1000000 = putStrLn _t3  ; Δ{_t3}
-    let _dd0 = loadraw _p+24  ; Δ{}
-    let _dd0 = loadraw _p+24  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd0 = loadraw _p+8  ; Δ{}
-    let _dd1 = call axion_drop_Expr _dd0  ; Δ{}
-    let _dd1 = call axion_drop_Expr _dd0  ; Δ{}
-    let _dd1 = call axion_drop_List$tuple2$String$Value _dd0  ; Δ{}
-    let _dd1 = call axion_drop_Value _dd0  ; Δ{}
-    let _dd1 = call axion_drop_tuple2$Expr$Int _dd0  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = == _tag 1  ; Δ{}
+    let _dd1 = loadraw _p+16  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
     let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-    let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
-    let _dd10 = loadraw _p+16  ; Δ{}
-    let _dd11 = call axion_drop_Expr _dd10  ; Δ{}
-    let _dd12 = loadraw _p+8  ; Δ{}
-    let _dd13 = rtcall axion_str_drop _dd12  ; Δ{}
-    let _dd16 = loadraw _p+16  ; Δ{}
-    let _dd17 = call axion_drop_Expr _dd16  ; Δ{}
-    let _dd18 = loadraw _p+8  ; Δ{}
-    let _dd19 = call axion_drop_Expr _dd18  ; Δ{}
-    let _dd2 = == _tag 1  ; Δ{}
-    let _dd2 = loadraw _p+16  ; Δ{}
-    let _dd2 = loadraw _p+16  ; Δ{}
-    let _dd22 = loadraw _p+16  ; Δ{}
-    let _dd23 = call axion_drop_Expr _dd22  ; Δ{}
-    let _dd24 = loadraw _p+8  ; Δ{}
-    let _dd25 = rtcall axion_str_drop _dd24  ; Δ{}
-    let _dd28 = loadraw _p+16  ; Δ{}
-    let _dd29 = call axion_drop_Expr _dd28  ; Δ{}
-    let _dd3 = call axion_drop_Expr _dd2  ; Δ{}
-    let _dd3 = call axion_drop_Expr _dd2  ; Δ{}
-    let _dd3 = if _dd2 then
-    let _dd30 = loadraw _p+8  ; Δ{}
-    let _dd31 = call axion_drop_Expr _dd30  ; Δ{}
-    let _dd34 = loadraw _p+16  ; Δ{}
-    let _dd35 = call axion_drop_Expr _dd34  ; Δ{}
-    let _dd36 = loadraw _p+8  ; Δ{}
-    let _dd37 = call axion_drop_Expr _dd36  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = == _tag 1  ; Δ{}
-    let _dd4 = loadraw _p+8  ; Δ{}
-    let _dd4 = loadraw _p+8  ; Δ{}
-    let _dd4 = loadraw _p+8  ; Δ{}
-    let _dd4 = loadraw _p+8  ; Δ{}
-    let _dd4 = loadraw _p+8  ; Δ{}
-    let _dd4 = loadraw _p+8  ; Δ{}
-    let _dd40 = loadraw _p+16  ; Δ{}
-    let _dd41 = call axion_drop_Expr _dd40  ; Δ{}
-    let _dd42 = loadraw _p+8  ; Δ{}
-    let _dd43 = call axion_drop_Expr _dd42  ; Δ{}
-    let _dd46 = loadraw _p+16  ; Δ{}
-    let _dd47 = call axion_drop_Expr _dd46  ; Δ{}
-    let _dd48 = loadraw _p+8  ; Δ{}
-    let _dd49 = call axion_drop_Expr _dd48  ; Δ{}
-    let _dd5 = call axion_drop_Expr _dd4  ; Δ{}
-    let _dd5 = if _dd4 then
-    let _dd5 = if _dd4 then
-    let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
-    let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
-    let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
-    let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
-    let _dd5 = rtcall axion_str_drop _dd4  ; Δ{}
-    let _dd52 = loadraw _p+16  ; Δ{}
-    let _dd53 = call axion_drop_Expr _dd52  ; Δ{}
-    let _dd54 = loadraw _p+8  ; Δ{}
-    let _dd55 = call axion_drop_Expr _dd54  ; Δ{}
-    let _dd58 = loadraw _p+8  ; Δ{}
-    let _dd59 = rtcall axion_str_drop _dd58  ; Δ{}
-    let _dd8 = loadraw _p+24  ; Δ{}
-    let _dd9 = call axion_drop_Expr _dd8  ; Δ{}
+    let _dd2 = == _tag 2  ; Δ{}
+    let _dd2 = loadraw _p+24  ; Δ{}
+    let _dd2 = loadraw _p+8  ; Δ{}
+    let _dd2 = loadraw _p+8  ; Δ{}
+    let _dd2 = loadraw _p+8  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = == _tag 1  ; Δ{}
+    let _dd3 = call axion_drop_Expr _dd1  ; Δ{}
+    let _dd3 = loadraw _p+8  ; Δ{}
+    let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+    let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+    let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
+    let _dd39 = == _tag 2  ; Δ{}
+    let _dd4 = rtcall axion_str_drop _dd0  ; Δ{}
+    let _dd4 = rtcall axion_str_drop _dd3  ; Δ{}
+    let _dd40 = loadraw _p+8  ; Δ{}
+    let _dd41 = rtcall axion_str_drop _dd40  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
+    let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -931,41 +996,6 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
-    ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
@@ -979,6 +1009,7 @@
     ret call <=$Int c 122  ; Δ{}
     ret call <=$Int c 57  ; Δ{}
     ret call <=$Int c 57  ; Δ{}
+    ret call axion_drop_List$tuple2$String$Value _dd2  ; Δ{}
     ret call isDigitCh c  ; Δ{}
     ret call pAddStep toks 0 l p  ; Δ{} · makes Either$String$tuple2$Expr$Int
     ret call pAppStep toks l p  ; Δ{} · makes Either$String$tuple2$Expr$Int
@@ -1012,6 +1043,14 @@
     ret con Right _t4  ; Δ{_t4} · moves{_t4} · makes Either$String$tuple2$Expr$Int
     ret con Right _t4  ; Δ{_t4} · moves{_t4} · makes Either$String$tuple2$Expr$Int
     ret i  ; Δ{}
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd1 then
+    ret if _dd2 then
+    ret if _dd3 then
+    ret if _dd3 then
+    ret if _dd39 then
     ret if _t1 then
     ret if _t1 then
     ret if _t1 then
@@ -1256,19 +1295,6 @@
   else
   else
   else
-  else
-  else
-  else
-  else
-  else
-  else
-  else
-  else
-  else
-  else
-  else
-  else
-  else
   let _d1000000 = call dispatch _t0  ; Δ{_t0}
   let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call runToks _t0  ; Δ{_t0} · makes String
@@ -1277,65 +1303,19 @@
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = call axion_drop_Expr _dd0  ; Δ{}
   let _dd1 = call axion_drop_Value _dd0  ; Δ{}
-  let _dd1 = if _dd0 then
-  let _dd14 = == _tag 9  ; Δ{}
-  let _dd15 = if _dd14 then
   let _dd2 = == _tag 0  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
-  let _dd2 = == _tag 1  ; Δ{}
-  let _dd2 = == _tag 1  ; Δ{}
-  let _dd2 = == _tag 1  ; Δ{}
-  let _dd2 = == _tag 2  ; Δ{}
+  let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
-  let _dd20 = == _tag 8  ; Δ{}
-  let _dd21 = if _dd20 then
-  let _dd26 = == _tag 7  ; Δ{}
-  let _dd27 = if _dd26 then
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
-  let _dd3 = if _dd2 then
   let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
-  let _dd32 = == _tag 6  ; Δ{}
-  let _dd33 = if _dd32 then
-  let _dd38 = == _tag 5  ; Δ{}
-  let _dd39 = if _dd38 then
+  let _dd4 = == _tag 0  ; Δ{}
+  let _dd4 = == _tag 0  ; Δ{}
+  let _dd4 = == _tag 0  ; Δ{}
   let _dd4 = band _p 1  ; Δ{}
-  let _dd44 = == _tag 4  ; Δ{}
-  let _dd45 = if _dd44 then
-  let _dd5 = if _dd4 then
-  let _dd50 = == _tag 3  ; Δ{}
-  let _dd51 = if _dd50 then
-  let _dd56 = == _tag 2  ; Δ{}
-  let _dd57 = if _dd56 then
-  let _dd6 = == _tag 0  ; Δ{}
-  let _dd6 = == _tag 0  ; Δ{}
-  let _dd6 = == _tag 0  ; Δ{}
-  let _dd6 = == _tag 1  ; Δ{}
-  let _dd6 = == _tag 1  ; Δ{}
-  let _dd6 = == _tag 10  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd6 = band _p 1  ; Δ{}
-  let _dd60 = == _tag 1  ; Δ{}
-  let _dd61 = if _dd60 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dd7 = if _dd6 then
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
-  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dd4 = band _p 1  ; Δ{}
+  let _dd42 = == _tag 1  ; Δ{}
+  let _dd5 = == _tag 1  ; Δ{}
+  let _dd5 = == _tag 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = + p 1  ; Δ{}
@@ -1447,18 +1427,6 @@
   let s = call wordAt toks p  ; Δ{} · makes String
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
-  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
@@ -1507,6 +1475,18 @@
   ret case v of
   ret case v of
   ret case v of
+  ret if _dd0 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd2 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd4 then
+  ret if _dd42 then
+  ret if _dd5 then
+  ret if _dd5 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then

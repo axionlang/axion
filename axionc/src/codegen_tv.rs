@@ -88,30 +88,46 @@ fn bump(bag: &mut Bag, k: String) {
 }
 
 /// Expected reclamation multiset per user function, from the Core `Drop` walk.
-fn expected(lowered: &Lowered) -> HashMap<String, Bag> {
+///
+/// `self_tail_is_jump`: the Cranelift backend compiles a self-recursive function's tail
+/// self-calls as a jump back to a loop header (`codegen`'s TCO, enabled exactly when
+/// [`crate::core::has_tail_self_call`] holds), so such a call is not a `call` in its CLIF. A
+/// destructor's tail self-call (a list freeing its tail) is then the loop's next iteration,
+/// whose frees are the body's own, already counted; LLVM keeps it a call in the emitted IR.
+fn expected(lowered: &Lowered, self_tail_is_jump: bool) -> HashMap<String, Bag> {
     let drop_keys: std::collections::HashSet<String> = lowered
         .fns
         .iter()
         .filter_map(|f| f.name.strip_prefix("axion_drop_").map(String::from))
         .collect();
 
-    fn walk(t: &Term, keys: &std::collections::HashSet<String>, bag: &mut Bag) {
+    type Keys = std::collections::HashSet<String>;
+    // `looped`: this function's name when its tail self-calls are jumps; `tail`: in tail position
+    fn walk(t: &Term, keys: &Keys, bag: &mut Bag, looped: Option<&str>, tail: bool) {
         match t {
             Term::Let(_, rhs, _, body) => {
-                walk_rhs(rhs, keys, bag);
-                walk(body, keys, bag);
+                walk_rhs(rhs, keys, bag, looped, false);
+                walk(body, keys, bag, looped, tail);
             }
             Term::Drop(_, ty, skip, _, body) => {
                 // user-function reclamation: one classified free per Drop.
                 bump(bag, classify(ty.as_deref(), skip, keys));
-                walk(body, keys, bag);
+                walk(body, keys, bag, looped, tail);
             }
-            Term::Ret(rhs, _) => walk_rhs(rhs, keys, bag),
+            Term::Ret(rhs, _) => walk_rhs(rhs, keys, bag, looped, tail),
         }
     }
-    fn walk_rhs(rhs: &crate::core::Rhs, keys: &std::collections::HashSet<String>, bag: &mut Bag) {
+    fn walk_rhs(
+        rhs: &crate::core::Rhs,
+        keys: &Keys,
+        bag: &mut Bag,
+        looped: Option<&str>,
+        tail: bool,
+    ) {
         use crate::core::Rhs;
         match rhs {
+            // a tail self-call compiled as the loop's back edge
+            Rhs::Op(Op::CallDirect(g, _, _)) if tail && looped == Some(g.as_str()) => {}
             // destructor-body reclamation: child-drops + shell free are `Op`-level.
             Rhs::Op(op) => {
                 if let Some(tok) = op_free_token(op) {
@@ -119,12 +135,12 @@ fn expected(lowered: &Lowered) -> HashMap<String, Bag> {
                 }
             }
             Rhs::If(_, a, b) => {
-                walk(a, keys, bag);
-                walk(b, keys, bag);
+                walk(a, keys, bag, looped, tail);
+                walk(b, keys, bag, looped, tail);
             }
             Rhs::Case(_, arms) => {
                 for (_, b) in arms {
-                    walk(b, keys, bag);
+                    walk(b, keys, bag, looped, tail);
                 }
             }
         }
@@ -135,8 +151,10 @@ fn expected(lowered: &Lowered) -> HashMap<String, Bag> {
         if is_copier(&f.name) {
             continue;
         }
+        let looped =
+            (self_tail_is_jump && crate::core::has_tail_self_call(f)).then_some(f.name.as_str());
         let mut bag = Bag::new();
-        walk(&f.body, &drop_keys, &mut bag);
+        walk(&f.body, &drop_keys, &mut bag, looped, true);
         out.insert(f.name.clone(), bag);
     }
     out
@@ -309,7 +327,7 @@ fn diff(exp: &HashMap<String, Bag>, obs: &HashMap<String, Bag>) -> Vec<TvFinding
 
 /// Check that the emitted LLVM IR's reclamation matches the Core's drop sites, per function.
 pub fn check(lowered: &Lowered, ir: &str) -> Vec<TvFinding> {
-    diff(&expected(lowered), &observed(ir))
+    diff(&expected(lowered, false), &observed(ir))
 }
 
 /// Check that the emitted Cranelift CLIF's reclamation matches the Core's drop sites, per function
@@ -321,7 +339,7 @@ pub fn check_clif(
     reclaim_callees: &HashMap<u32, String>,
 ) -> Vec<TvFinding> {
     diff(
-        &expected(lowered),
+        &expected(lowered, true),
         &observed_clif(clif, fn_names, reclaim_callees),
     )
 }
@@ -329,7 +347,7 @@ pub fn check_clif(
 /// Human-readable report for `--emit codegen-tv`.
 pub fn report(lowered: &Lowered, ir: &str) -> String {
     let findings = check(lowered, ir);
-    let exp = expected(lowered);
+    let exp = expected(lowered, false);
     let total: i64 = exp.values().flat_map(|b| b.values()).sum();
     let mut out = format!(
         "codegen-tv: {} reclamation call(s) across {} user function(s); {} discrepancy(ies)\n",
@@ -357,7 +375,7 @@ pub fn report_clif(
     reclaim_callees: &HashMap<u32, String>,
 ) -> String {
     let findings = check_clif(lowered, clif, fn_names, reclaim_callees);
-    let exp = expected(lowered);
+    let exp = expected(lowered, true);
     let total: i64 = exp.values().flat_map(|b| b.values()).sum();
     let mut out = format!(
         "codegen-tv-clif: {} reclamation call(s) across {} user function(s); {} discrepancy(ies)\n",
