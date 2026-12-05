@@ -468,7 +468,64 @@ pub fn borrowed_elem_params(
     ba: &BorrowArgs,
     recinfo: &RecordInfo,
 ) -> HashMap<String, HashSet<usize>> {
-    let (summaries, elem_aliases) = compute_summaries(fns, ba, recinfo, &HashMap::new());
+    borrowed_elem_params_with(fns, ba, recinfo, &alias_summaries(fns, ba, recinfo))
+}
+
+/// The alias summaries of a program as `borrow_return_summary` and `borrowed_elem_params` read
+/// them, so a caller asking both of the same program computes them once (`cached_summaries`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct AliasSummaries {
+    sums: Summaries,
+    elem: ElemAliases,
+}
+
+pub fn alias_summaries(fns: &[CoreFn], ba: &BorrowArgs, recinfo: &RecordInfo) -> AliasSummaries {
+    let (sums, elem) = compute_summaries(fns, ba, recinfo, &HashMap::new());
+    AliasSummaries { sums, elem }
+}
+
+/// The summaries of `fns` and `ba` kept in `cache`, computed when it is empty: the caller empties
+/// it whenever it changes either. Debug builds (and AXION_CHECK_SUMMARIES) compute them again and
+/// check a kept answer is still the one they give.
+pub fn cached_summaries<'a>(
+    cache: &'a mut Option<AliasSummaries>,
+    fns: &[CoreFn],
+    ba: &BorrowArgs,
+    recinfo: &RecordInfo,
+) -> &'a AliasSummaries {
+    if let Some(kept) = cache.as_ref() {
+        if check_summaries() {
+            assert!(
+                *kept == alias_summaries(fns, ba, recinfo),
+                "verify: kept alias summaries no longer match the program"
+            );
+        }
+    }
+    cache.get_or_insert_with(|| alias_summaries(fns, ba, recinfo))
+}
+
+impl AliasSummaries {
+    /// The interprocedural alias summary as a REUSABLE analysis over ANY Core (pre- or
+    /// post-drop — a function's return classification is drop-independent), keyed to the
+    /// functions that actually return a borrow (non-empty entries only). The lowering pass
+    /// consumes this to null the ownership annotation on calls to a borrow-returning function,
+    /// so Auto-Drop stops freeing a borrowed result (the `grab w = inner w` class); the
+    /// verifier then re-derives its own summary from the emitted Core and CHECKS the outcome.
+    pub fn borrow_return_summary(&self) -> Summaries {
+        let mut sums = self.sums.clone();
+        sums.retain(|_, params| !params.is_empty());
+        sums
+    }
+}
+
+/// `borrowed_elem_params` from summaries already computed for `fns` and `ba`.
+pub fn borrowed_elem_params_with(
+    fns: &[CoreFn],
+    ba: &BorrowArgs,
+    recinfo: &RecordInfo,
+    sums: &AliasSummaries,
+) -> HashMap<String, HashSet<usize>> {
+    let (summaries, elem_aliases) = (&sums.sums, &sums.elem);
     let ret_alias = ret_alias_summary(fns);
     let no_fh: HashMap<String, HashSet<usize>> = HashMap::new();
     let no_pk: HashMap<String, Vec<Option<String>>> = HashMap::new();
@@ -481,8 +538,8 @@ pub fn borrowed_elem_params(
             f,
             ba,
             recinfo,
-            &summaries,
-            &elem_aliases,
+            summaries,
+            elem_aliases,
             &ret_alias,
             &no_fh,
             &no_pk,
@@ -496,18 +553,6 @@ pub fn borrowed_elem_params(
         );
     }
     sink
-}
-
-/// The interprocedural alias summary as a REUSABLE analysis over ANY Core (pre- or
-/// post-drop — a function's return classification is drop-independent), keyed to the
-/// functions that actually return a borrow (non-empty entries only). The lowering pass
-/// consumes this to null the ownership annotation on calls to a borrow-returning function,
-/// so Auto-Drop stops freeing a borrowed result (the `grab w = inner w` class); the
-/// verifier then re-derives its own summary from the emitted Core and CHECKS the outcome.
-pub fn borrow_return_summary(fns: &[CoreFn], ba: &BorrowArgs, recinfo: &RecordInfo) -> Summaries {
-    let (mut sums, _elem) = compute_summaries(fns, ba, recinfo, &HashMap::new());
-    sums.retain(|_, params| !params.is_empty());
-    sums
 }
 
 // ---- R-1: whole-value param-return relation (call-site-ownership.md) --------------------
@@ -682,76 +727,149 @@ fn compute_summaries(
             .map(|(i, _)| i)
             .collect()
     };
+    // One function's summaries, given the current ones of the functions it calls: (the params its
+    // return is a pure interior alias of, the params whose heap elements a fresh return shares).
+    let step = |f: &CoreFn,
+                sums: &Summaries,
+                elem: &ElemAliases|
+     -> (HashSet<usize>, HashSet<usize>) {
+        // PURE-alias pass: field-tracking OFF + no elem hook → identical to the original
+        // analysis, so the summary that feeds core.rs drop insertion is unchanged. A
+        // NON-owned return that borrows a param is a pure interior alias (`grab`).
+        let pure_mode = PassMode {
+            track_fields: false,
+            poly_elem: false,
+        };
+        let rv = run_fn(
+            f, ba, recinfo, sums, &no_elem, &no_ret, &no_fh, &no_pk, &no_pk, pure_mode, None, None,
+        );
+        let pure_borrowed = params_borrowed(&rv, f);
+        let orig_pure = if rv.owned {
+            HashSet::new()
+        } else {
+            pure_borrowed.clone()
+        };
+        // ELEM-alias pass: field-tracking ON so a case-extracted borrowed ELEMENT is seen.
+        // The params the return borrows ONLY under element-tracking (`P_elem − P_pure`) are
+        // the ones shared via a CONSTRUCTOR embed (`take`: `Cons y …` embeds a borrowed
+        // element) — as opposed to a pure interior alias (`grab`, already in P_pure).
+        // Dropping BOTH the input and such a result double-frees the shared heap element.
+        let elem_mode = PassMode {
+            track_fields: true,
+            poly_elem: true,
+        };
+        let rve = run_fn(
+            f, ba, recinfo, sums, elem, &no_ret, &no_fh, param_keys, &no_pk, elem_mode, None, None,
+        );
+        let elem_full = params_borrowed(&rve, f);
+        // GRAB-VIA-CASE promotion: the track_fields-OFF pure pass cannot see a case-extracted
+        // field (`getName r = case r of R a b -> a`), so it classifies the bare-field return as
+        // a fresh OWNED value and records NO pure alias — core.rs then drops the call result,
+        // double-freeing the borrowed field (a verifier-blind UAF). Field-tracking (`rve`) sees
+        // the return IS a borrowed interior (`owned == false`); if the return is also
+        // structurally a bare var (a grab, not an embedding constructor) and the pure pass
+        // missed it, promote those borrows into the PURE summary. That makes
+        // `borrow_return_summary` null the call's ownership (no stray drop) AND lets the CHECK
+        // pass see the alias — closing the hole without touching the embed/AX0912 path. A
+        // SINGLE insert of the final pure set keeps the fixpoint monotone (two inserts would
+        // oscillate orig↔promoted and never converge).
+        let grab_via_case =
+            !rve.owned && orig_pure.is_empty() && !elem_full.is_empty() && ret_is_bare_var(&f.body);
+        let params = if grab_via_case {
+            elem_full.clone()
+        } else {
+            orig_pure
+        };
+        // Embed share (ELEM): the borrows a FRESH-container return carries that the pure
+        // relation does not. Non-grab: subtract the original pure set (`P_elem − P_pure`,
+        // unchanged). Grab: everything was promoted to pure → empty.
+        let elem_sub = if grab_via_case {
+            &elem_full
+        } else {
+            &pure_borrowed
+        };
+        let elem_params: HashSet<usize> = elem_full.difference(elem_sub).copied().collect();
+        (params, elem_params)
+    };
+    // Each summary depends only on those of the functions it calls directly (the verifier reads
+    // them at `Op::CallDirect`), so a function is run again only when one of those changed after
+    // it last ran: anything else would compute what it already holds. That is the same fixpoint,
+    // reached by the same steps, as running every function again each round
+    // (`summaries_round_robin`, which debug builds and AXION_CHECK_SUMMARIES compare against).
+    let callees: Vec<HashSet<String>> = fns
+        .iter()
+        .map(|f| {
+            let mut out = HashSet::new();
+            crate::core::direct_callees(&f.body, &mut out);
+            out
+        })
+        .collect();
+    let mut tick = 0u64;
+    let mut changed_at: HashMap<&str, u64> = HashMap::new();
+    let mut ran_at: Vec<Option<u64>> = vec![None; fns.len()];
+    loop {
+        let mut changed = false;
+        for (i, f) in fns.iter().enumerate() {
+            if is_generated(&f.name) {
+                continue;
+            }
+            if let Some(t) = ran_at[i] {
+                let stale = callees[i]
+                    .iter()
+                    .any(|g| changed_at.get(g.as_str()).is_some_and(|&c| c > t));
+                if !stale {
+                    continue;
+                }
+            }
+            ran_at[i] = Some(tick);
+            let (params, elem_params) = step(f, &sums, &elem);
+            if sums.get(&f.name) != Some(&params) {
+                sums.insert(f.name.clone(), params);
+                tick += 1;
+                changed_at.insert(&f.name, tick);
+                changed = true;
+            }
+            if elem.get(&f.name) != Some(&elem_params) {
+                elem.insert(f.name.clone(), elem_params);
+                tick += 1;
+                changed_at.insert(&f.name, tick);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    if check_summaries() {
+        let reference = summaries_round_robin(fns, &step);
+        assert!(
+            reference == (sums.clone(), elem.clone()),
+            "verify: the summaries computed by callee change differ from the round-robin ones"
+        );
+    }
+    (sums, elem)
+}
+
+/// One function's summaries from those of its callees: (pure alias params, element-share params).
+type SummaryStep<'a> =
+    dyn Fn(&CoreFn, &Summaries, &ElemAliases) -> (HashSet<usize>, HashSet<usize>) + 'a;
+
+/// The summaries by the plain fixpoint: every function again each round until a round changes
+/// nothing. `compute_summaries` reaches the same one while skipping the runs that cannot change.
+fn summaries_round_robin(fns: &[CoreFn], step: &SummaryStep) -> (Summaries, ElemAliases) {
+    let mut sums: Summaries = HashMap::new();
+    let mut elem: ElemAliases = HashMap::new();
     loop {
         let mut changed = false;
         for f in fns {
             if is_generated(&f.name) {
                 continue;
             }
-            // PURE-alias pass: field-tracking OFF + no elem hook → identical to the original
-            // analysis, so the summary that feeds core.rs drop insertion is unchanged. A
-            // NON-owned return that borrows a param is a pure interior alias (`grab`).
-            let pure_mode = PassMode {
-                track_fields: false,
-                poly_elem: false,
-            };
-            let rv = run_fn(
-                f, ba, recinfo, &sums, &no_elem, &no_ret, &no_fh, &no_pk, &no_pk, pure_mode, None,
-                None,
-            );
-            let pure_borrowed = params_borrowed(&rv, f);
-            let orig_pure = if rv.owned {
-                HashSet::new()
-            } else {
-                pure_borrowed.clone()
-            };
-            // ELEM-alias pass: field-tracking ON so a case-extracted borrowed ELEMENT is seen.
-            // The params the return borrows ONLY under element-tracking (`P_elem − P_pure`) are
-            // the ones shared via a CONSTRUCTOR embed (`take`: `Cons y …` embeds a borrowed
-            // element) — as opposed to a pure interior alias (`grab`, already in P_pure).
-            // Dropping BOTH the input and such a result double-frees the shared heap element.
-            let elem_mode = PassMode {
-                track_fields: true,
-                poly_elem: true,
-            };
-            let rve = run_fn(
-                f, ba, recinfo, &sums, &elem, &no_ret, &no_fh, param_keys, &no_pk, elem_mode, None,
-                None,
-            );
-            let elem_full = params_borrowed(&rve, f);
-            // GRAB-VIA-CASE promotion: the track_fields-OFF pure pass cannot see a case-extracted
-            // field (`getName r = case r of R a b -> a`), so it classifies the bare-field return as
-            // a fresh OWNED value and records NO pure alias — core.rs then drops the call result,
-            // double-freeing the borrowed field (a verifier-blind UAF). Field-tracking (`rve`) sees
-            // the return IS a borrowed interior (`owned == false`); if the return is also
-            // structurally a bare var (a grab, not an embedding constructor) and the pure pass
-            // missed it, promote those borrows into the PURE summary. That makes
-            // `borrow_return_summary` null the call's ownership (no stray drop) AND lets the CHECK
-            // pass see the alias — closing the hole without touching the embed/AX0912 path. A
-            // SINGLE insert of the final pure set keeps the fixpoint monotone (two inserts would
-            // oscillate orig↔promoted and never converge).
-            let grab_via_case = !rve.owned
-                && orig_pure.is_empty()
-                && !elem_full.is_empty()
-                && ret_is_bare_var(&f.body);
-            let params = if grab_via_case {
-                elem_full.clone()
-            } else {
-                orig_pure
-            };
+            let (params, elem_params) = step(f, &sums, &elem);
             if sums.get(&f.name) != Some(&params) {
-                sums.insert(f.name.clone(), params.clone());
+                sums.insert(f.name.clone(), params);
                 changed = true;
             }
-            // Embed share (ELEM): the borrows a FRESH-container return carries that the pure
-            // relation does not. Non-grab: subtract the original pure set (`P_elem − P_pure`,
-            // unchanged). Grab: everything was promoted to pure → empty.
-            let elem_sub = if grab_via_case {
-                &elem_full
-            } else {
-                &pure_borrowed
-            };
-            let elem_params: HashSet<usize> = elem_full.difference(elem_sub).copied().collect();
             if elem.get(&f.name) != Some(&elem_params) {
                 elem.insert(f.name.clone(), elem_params);
                 changed = true;
@@ -762,6 +880,15 @@ fn compute_summaries(
         }
     }
     (sums, elem)
+}
+
+/// Whether to check the summaries against the round-robin fixpoint: always in debug builds, and
+/// with `AXION_CHECK_SUMMARIES` set.
+fn check_summaries() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        cfg!(debug_assertions) || std::env::var_os("AXION_CHECK_SUMMARIES").is_some()
+    })
 }
 
 /// How the verifier starts each parameter of `f`: owned (a resource this function must free or

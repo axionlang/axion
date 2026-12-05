@@ -8351,11 +8351,16 @@ pub fn lower_with(
     };
     let mut borrow_args =
         compute_borrow_args(&out, &param_mults, &con_recursive_fields(&module.datas));
+    // The alias summaries of `out` under `borrow_args`, shared by the passes below until either
+    // changes (emptied where they do).
+    let mut alias_sums: Option<crate::verify::AliasSummaries> = None;
     // A copy the front end gave a reused prelude argument (`copyreuse`) is pointless where the
     // (specialized) callee only reads it: pass the original, which is alive (it is used again).
     {
         let ret_alias = crate::verify::ret_alias_summary(&out);
-        let borrow_ret = crate::verify::borrow_return_summary(&out, &borrow_args, &recinfo);
+        let borrow_ret =
+            crate::verify::cached_summaries(&mut alias_sums, &out, &borrow_args, &recinfo)
+                .borrow_return_summary();
         let mut elided = false;
         for f in &mut out {
             let body = std::mem::replace(
@@ -8376,6 +8381,7 @@ pub fn lower_with(
             });
             borrow_args =
                 compute_borrow_args(&out, &param_mults, &con_recursive_fields(&module.datas));
+            alias_sums = None;
         }
     }
     // A function that may return a parameter WHOLE (`consume n = if … then n else …`) hands the
@@ -8398,8 +8404,10 @@ pub fn lower_with(
             if ret_alias.is_empty() {
                 break;
             }
+            let sums =
+                crate::verify::cached_summaries(&mut alias_sums, &out, &borrow_args, &recinfo);
             let mut fed_borrowed =
-                crate::verify::borrowed_elem_params(&out, &borrow_args, &recinfo);
+                crate::verify::borrowed_elem_params_with(&out, &borrow_args, &recinfo, sums);
             for (g, idx) in live_scrutinee_field_args(&out) {
                 fed_borrowed.entry(g).or_default().extend(idx);
             }
@@ -8455,6 +8463,7 @@ pub fn lower_with(
             }
             borrow_args =
                 compute_borrow_args(&out, &param_mults, &con_recursive_fields(&module.datas));
+            alias_sums = None;
         }
     }
 
@@ -8466,7 +8475,10 @@ pub fn lower_with(
     // it). Reuses the drop-balance verifier's alias summary (return classification is
     // drop-independent); the verifier then re-derives it from the emitted Core and checks
     // the drops. Idempotent + a no-op for programs with no borrow-returning function.
-    let borrow_ret = crate::verify::borrow_return_summary(&out, &borrow_args, &recinfo);
+    let borrow_ret = crate::verify::cached_summaries(&mut alias_sums, &out, &borrow_args, &recinfo)
+        .borrow_return_summary();
+    // `out` changes from here on: the kept summaries are not used again
+    drop(alias_sums);
     let mut borrow_kinds: HashMap<String, CopyKind> = HashMap::new();
     if !borrow_ret.is_empty() {
         // A borrow MOVED into a new owned value (`Just (unboxS b)`, a consuming call) would end
@@ -15140,7 +15152,7 @@ fn pattern_field_types(p: &CPat, st: &Type, datas: &[ast::DataDecl]) -> Vec<(Str
 }
 
 /// The names of the functions `t` calls directly.
-fn direct_callees(t: &Term, out: &mut HashSet<String>) {
+pub fn direct_callees(t: &Term, out: &mut HashSet<String>) {
     fn rhs(r: &Rhs, out: &mut HashSet<String>) {
         match r {
             Rhs::Op(Op::CallDirect(g, _, _)) => {
