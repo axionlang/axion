@@ -415,30 +415,45 @@ pub fn has_tail_self_call(f: &CoreFn) -> bool {
 /// The functions that can recurse without bound, which the backends give the stack-segment check
 /// (`axion_rt::segstack`): those on a cycle of direct calls through other functions, and those
 /// that call themselves other than in tail position. A function whose only recursion is a tail
-/// call to itself is a loop and needs none. Recursion only through closures is not seen: it
-/// still ends with the clean `stack exhausted` at the end of its stack.
+/// call to itself is a loop and needs none.
+///
+/// A call through a closure may reach any function a closure is made of: a function that calls
+/// one (`callclo`, `withArena`, or a runtime helper that calls back on the same stack,
+/// [`CALLS_BACK`]) is taken to call every such function, other than in tail position (an indirect
+/// tail call is not a jump on every backend). So a recursion that only goes through closures (a
+/// continuation, a function kept in a data value) is on a cycle too. Functions handed to `spawn`
+/// or `parMap` (`FuncAddr`, the session workers) run on stacks of their own and add no edge.
 ///
 /// Each with the cycle it is on: functions that call each other share a number.
 fn stack_components(fns: &[CoreFn]) -> HashMap<String, usize> {
-    fn term(t: &Term, tail: bool, out: &mut Vec<(String, bool)>) {
+    /// The runtime helpers that call a closure they are given on the caller's own stack.
+    const CALLS_BACK: &[&str] = &["axion_fold_bytes", "axion_par_for"];
+    /// A call found in a body: a named function, or (`None`) a call through a closure.
+    type Call = (Option<String>, bool);
+    fn term(t: &Term, tail: bool, out: &mut Vec<Call>, made: &mut Vec<String>) {
         match t {
             Term::Let(_, rhs, _, body) => {
-                rhs_calls(rhs, false, out);
-                term(body, tail, out);
+                rhs_calls(rhs, false, out, made);
+                term(body, tail, out, made);
             }
-            Term::Drop(_, _, _, _, body) => term(body, tail, out),
-            Term::Ret(rhs, _) => rhs_calls(rhs, tail, out),
+            Term::Drop(_, _, _, _, body) => term(body, tail, out, made),
+            Term::Ret(rhs, _) => rhs_calls(rhs, tail, out, made),
         }
     }
-    fn rhs_calls(rhs: &Rhs, tail: bool, out: &mut Vec<(String, bool)>) {
+    fn rhs_calls(rhs: &Rhs, tail: bool, out: &mut Vec<Call>, made: &mut Vec<String>) {
         match rhs {
-            Rhs::Op(Op::CallDirect(g, _, _)) => out.push((g.clone(), tail)),
+            Rhs::Op(Op::CallDirect(g, _, _)) => out.push((Some(g.clone()), tail)),
+            Rhs::Op(Op::CallClosure(..) | Op::WithArena { .. }) => out.push((None, false)),
+            Rhs::Op(Op::RtCall { func, .. }) if CALLS_BACK.contains(&func.as_str()) => {
+                out.push((None, false));
+            }
+            Rhs::Op(Op::MakeClosure { func, .. }) => made.push(func.clone()),
             Rhs::Op(_) => {}
             Rhs::If(_, t, e) => {
-                term(t, tail, out);
-                term(e, tail, out);
+                term(t, tail, out, made);
+                term(e, tail, out, made);
             }
-            Rhs::Case(_, arms) => arms.iter().for_each(|(_, b)| term(b, tail, out)),
+            Rhs::Case(_, arms) => arms.iter().for_each(|(_, b)| term(b, tail, out, made)),
         }
     }
     let index: HashMap<&str, usize> = fns
@@ -449,20 +464,43 @@ fn stack_components(fns: &[CoreFn]) -> HashMap<String, usize> {
     let mut checked = HashMap::new();
     // callees of each function (by index), and whether it calls itself other than in tail position
     let mut succ: Vec<Vec<usize>> = Vec::with_capacity(fns.len());
-    for (i, f) in fns.iter().enumerate() {
+    let (mut made, mut indirect) = (Vec::new(), Vec::with_capacity(fns.len()));
+    for f in fns {
         let mut calls = Vec::new();
-        term(&f.body, true, &mut calls);
-        if calls.iter().any(|(g, tail)| *g == f.name && !tail) {
-            checked.insert(f.name.clone(), i);
-        }
+        term(&f.body, true, &mut calls, &mut made);
+        indirect.push(calls.iter().any(|(g, _)| g.is_none()));
         let mut s: Vec<usize> = calls
             .iter()
-            .filter(|(g, _)| *g != f.name)
-            .filter_map(|(g, _)| index.get(g.as_str()).copied())
+            .filter_map(|(g, _)| g.as_deref().and_then(|g| index.get(g).copied()))
             .collect();
         s.sort_unstable();
         s.dedup();
         succ.push(s);
+        // a call to itself other than in tail position
+        if calls
+            .iter()
+            .any(|(g, tail)| g.as_deref() == Some(&f.name) && !tail)
+        {
+            checked.insert(f.name.clone(), succ.len() - 1);
+        }
+    }
+    // a call through a closure reaches every function a closure is made of
+    let mut made: Vec<usize> = made
+        .iter()
+        .filter_map(|g| index.get(g.as_str()).copied())
+        .collect();
+    made.sort_unstable();
+    made.dedup();
+    for (i, s) in succ.iter_mut().enumerate() {
+        if indirect[i] {
+            if made.binary_search(&i).is_ok() {
+                checked.insert(fns[i].name.clone(), i); // may call itself, and not as a jump
+            }
+            s.extend(&made);
+            s.sort_unstable();
+            s.dedup();
+        }
+        s.retain(|&j| j != i);
     }
     // the components of more than one function (Tarjan, iterative)
     let n = fns.len();

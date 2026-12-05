@@ -244,6 +244,47 @@ fn native_recursion_continues_on_new_stack_segments() {
 }
 
 #[test]
+fn recursion_through_a_closure_continues_on_new_stack_segments() {
+    // `down` reaches itself only through the function kept in an `F`: a call through a closure is
+    // an edge to every function a closure is made of (`core::stack_components`), so the cycle
+    // down -> apply -> lam -> down checks its stack like a cycle of direct calls. 2 000 000 deep is
+    // past a 64 MiB segment on both backends.
+    let f = write(
+        "closure_segments.axi",
+        "data F = F (Int -> List Int)\n\n\
+         apply :: F -> Int -> List Int\n\
+         apply f n = case f of\n  F k -> k n\n\n\
+         down :: Int -> List Int\n\
+         down n = if n == 0 then Nil else Cons n (apply (F down) (n - 1))\n\n\
+         main :: IO ()\n\
+         main = putStrLn (showInt (length (down 2000000)))\n",
+    );
+    for flags in [&["--backend", "cranelift"][..], &["--release"]] {
+        let out = run(flags, &f);
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "2000000\n",
+            "{flags:?}"
+        );
+        // it did leave its first stack: with no segment allowed, it stops cleanly
+        let out = Command::new(env!("CARGO_BIN_EXE_axionc"))
+            .args(flags)
+            .arg(&f)
+            .env("AXION_STACK_LIMIT", "1")
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{flags:?}: {err}");
+        assert!(err.contains(MSG), "{flags:?}: {err}");
+    }
+}
+
+#[test]
 fn only_unbounded_recursion_checks_its_stack() {
     let f = write(
         "checked.axi",
