@@ -10,6 +10,16 @@ use std::process::Command;
 
 const MSG: &str = "axion: stack exhausted (recursion too deep)";
 
+/// The tests that recurse millions of levels deep each take one to two gigabytes; run together on
+/// a small machine they fail for lack of memory, not for a fault. They take turns: this lock under
+/// `cargo test` (one process, a thread per test), the `deep-recursion` test group of
+/// `.config/nextest.toml` under nextest (a process per test).
+fn heavy() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn write(name: &str, src: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("axion_deep_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -29,13 +39,24 @@ fn run(flags: &[&str], file: &std::path::Path) -> std::process::Output {
 
 #[test]
 fn deep_non_tail_recursion_returns_on_every_executor() {
-    // a list built by non-tail recursion, 200 000 deep: past the interpreter's old fixed stack
+    let _turn = heavy();
+    // a list built by non-tail recursion, 200 000 deep: past the interpreter's old fixed stack.
+    // An unoptimized interpreter takes about 19 KB of stack per level (2.5 KB optimized), so a
+    // debug build goes 50 000 deep, which still leaves the thread's stack for heap segments
+    // within the 512 MiB budget (200 000 would need 3.7 GB).
+    let depth = if cfg!(debug_assertions) {
+        50_000
+    } else {
+        200_000
+    };
     let f = write(
         "deep_build.axi",
-        "build :: Int -> List Int\n\
-         build n = if n == 0 then Nil else Cons (mod (n * 7) 1000) (build (n - 1))\n\n\
-         main :: IO ()\n\
-         main = putStrLn (showInt (length (build 200000)))\n",
+        &format!(
+            "build :: Int -> List Int\n\
+             build n = if n == 0 then Nil else Cons (mod (n * 7) 1000) (build (n - 1))\n\n\
+             main :: IO ()\n\
+             main = putStrLn (showInt (length (build {depth})))\n"
+        ),
     );
     for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
         let out = run(flags, &f);
@@ -46,7 +67,7 @@ fn deep_non_tail_recursion_returns_on_every_executor() {
         );
         assert_eq!(
             String::from_utf8_lossy(&out.stdout),
-            "200000\n",
+            format!("{depth}\n"),
             "{flags:?}"
         );
     }
@@ -54,6 +75,7 @@ fn deep_non_tail_recursion_returns_on_every_executor() {
 
 #[test]
 fn runaway_recursion_ends_cleanly_on_every_executor() {
+    let _turn = heavy();
     // never returns: each executor must stop with the message and status 1
     let f = write(
         "runaway.axi",
@@ -101,18 +123,14 @@ fn a_deeply_nested_program_does_not_overflow_the_compiler() {
     assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{n}\n"));
 }
 
-#[test]
-fn a_long_program_compiles_in_about_linear_time() {
-    // a 3 000-statement `do` block and a chain of 3 000 `let`s: the compiler's passes copied
-    // their scope (or re-walked the rest of the block) at every statement, so these took minutes
-    // and gigabytes (2 000 statements: 55 s natively; 8 000: killed for lack of memory). Each now
-    // compiles in about a second; the limit is generous, for slow machines and debug builds.
-    let n = 3000;
+/// Three long programs of `n` statements: a `do` block, a chain of `let`s, and a chain of
+/// `<-?` binds, each with the last line it prints.
+fn long_programs(n: usize) -> Vec<(std::path::PathBuf, String)> {
     let mut src = String::from("main :: IO ()\nmain = do\n");
     for i in 0..n {
         src.push_str(&format!("  let s{i} = showInt {i}\n  putStrLn s{i}\n"));
     }
-    let block = write("long_do.axi", &src);
+    let block = write(&format!("long_do_{n}.axi"), &src);
     let mut src = String::from("f :: Int -> Int\nf x0 =\n");
     for i in 1..n {
         src.push_str(&format!("  let x{i} = x{} + 1 in\n", i - 1));
@@ -121,40 +139,80 @@ fn a_long_program_compiles_in_about_linear_time() {
         "  x{}\n\nmain :: IO ()\nmain = putStrLn (showInt (f 1))\n",
         n - 1
     ));
-    let chain = write("long_let.axi", &src);
-    // a chain of 4 000 `<-?` binds, each a two-arm `case` inside the last: passes that walked
-    // or copied the rest of the chain at every bind made it quadratic in time and memory (the
-    // verifier's state, drop insertion's free variables and per-binder questions, the linearity
-    // check's scope, copyreuse's paths, the owning-clone search, Cranelift variables; 4 000 binds
-    // took 17 s and 1.3 GB, now 1.6 s and 120 MB; the limit leaves room for a loaded machine)
-    let m = 4000;
+    let chain = write(&format!("long_let_{n}.axi"), &src);
     let mut src = String::from(
         "step :: Int -> Maybe Int\nstep x = if x > 100000000 then Nothing else Just (x + 1)\n\n\
          f :: Int -> Maybe Int\nf x0 = do\n",
     );
-    for i in 1..=m {
+    for i in 1..=n {
         src.push_str(&format!("  x{i} <-? step x{}\n", i - 1));
     }
     src.push_str(&format!(
-        "  Just x{m}\n\nmain :: IO ()\nmain = case f 0 of\n  Nothing -> putStrLn \"none\"\n  \
+        "  Just x{n}\n\nmain :: IO ()\nmain = case f 0 of\n  Nothing -> putStrLn \"none\"\n  \
          Just v -> putStrLn (showInt v)\n"
     ));
-    let binds = write("long_binds.axi", &src);
-    for (f, last) in [
-        (&block, format!("{}\n", n - 1)),
-        (&chain, format!("{n}\n")),
-        (&binds, format!("{m}\n")),
-    ] {
-        let t = std::time::Instant::now();
-        let out = run(&["--backend", "cranelift"], f);
-        let secs = t.elapsed().as_secs_f64();
+    let binds = write(&format!("long_binds_{n}.axi"), &src);
+    vec![
+        (block, format!("{}\n", n - 1)),
+        (chain, format!("{n}\n")),
+        (binds, format!("{n}\n")),
+    ]
+}
+
+/// CPU seconds (user + system) used so far by this process's finished children: unlike the time
+/// on the clock, it hardly moves when other processes share the machine.
+fn children_cpu_secs() -> f64 {
+    // SAFETY: getrusage only writes the struct it is given
+    #[allow(unsafe_code)]
+    let ru = unsafe {
+        let mut ru: libc::rusage = std::mem::zeroed();
+        libc::getrusage(libc::RUSAGE_CHILDREN, &raw mut ru);
+        ru
+    };
+    let time = |t: libc::timeval| {
+        std::time::Duration::from_secs(u64::try_from(t.tv_sec).unwrap_or(0))
+            + std::time::Duration::from_micros(u64::try_from(t.tv_usec).unwrap_or(0))
+    };
+    (time(ru.ru_utime) + time(ru.ru_stime)).as_secs_f64()
+}
+
+#[test]
+fn a_long_program_compiles_in_about_linear_time() {
+    let _turn = heavy();
+    // a `do` block, a chain of `let`s and a chain of `<-?` binds (each bind a two-arm `case`
+    // inside the last): passes that copied their scope or re-walked the rest of the program at
+    // every statement made these quadratic (2 000 statements took 55 s; 4 000 binds 17 s and
+    // 1.3 GB). Each is compiled at n and 4n statements: linear work takes about 4 times the CPU
+    // time, quadratic 16; the test fails past 8. CPU time, not the clock, so a busy machine does
+    // not fail it. Debug builds check every cached free-variable answer against a fresh walk
+    // (AXION_CHECK_ARM_FVS), which is quadratic on purpose: there only the output is checked.
+    let (small, large) = (1000, 4000);
+    let mut cpu = Vec::new();
+    for n in [small, large] {
+        for (f, last) in long_programs(n) {
+            let before = children_cpu_secs();
+            let out = run(&["--backend", "cranelift"], &f);
+            let secs = children_cpu_secs() - before;
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(String::from_utf8_lossy(&out.stdout).ends_with(&last));
+            cpu.push((f, secs));
+        }
+    }
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let (at_small, at_large) = cpu.split_at(cpu.len() / 2);
+    for ((_, s), (f, l)) in at_small.iter().zip(at_large) {
+        let ratio = l / s.max(0.05);
         assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
+            ratio < 8.0,
+            "{}: {l:.2}s of CPU at {large} statements, {s:.2}s at {small}: {ratio:.1}x",
+            f.display()
         );
-        assert!(String::from_utf8_lossy(&out.stdout).ends_with(&last));
-        assert!(secs < 60.0, "{} took {secs:.1}s to compile", f.display());
     }
 }
 
@@ -208,6 +266,7 @@ fn a_list_destructor_frees_its_spine_in_a_loop() {
 
 #[test]
 fn native_recursion_continues_on_new_stack_segments() {
+    let _turn = heavy();
     // two functions recursing into each other, 6 000 000 deep: at least 90 MB of stack natively, past
     // the 64 MiB that a stack meets a segment boundary within (`axion_rt::segstack`)
     let f = write(
@@ -246,6 +305,7 @@ fn native_recursion_continues_on_new_stack_segments() {
 
 #[test]
 fn recursion_through_a_closure_continues_on_new_stack_segments() {
+    let _turn = heavy();
     // `down` reaches itself only through the function kept in an `F`: a call through a closure is
     // an edge to every function a closure is made of (`core::stack_components`), so the cycle
     // down -> apply -> lam -> down checks its stack like a cycle of direct calls. 2 000 000 deep is

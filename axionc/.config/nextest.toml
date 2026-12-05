@@ -1,0 +1,9 @@
+# The deep-recursion tests each take one to two gigabytes (millions of levels of recursion, or a
+# long program compiled twice); run side by side on a small machine they fail for lack of memory.
+# They take turns, while the other tests run beside them (tests/deep_recursion.rs, `heavy`).
+[test-groups]
+deep-recursion = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = "binary(deep_recursion)"
+test-group = "deep-recursion"
