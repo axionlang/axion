@@ -100,6 +100,15 @@
 
 
 
+
+
+
+
+
+
+
+
+
                                                                   drop _t100 : String
                                                                   drop _t98 : Set$Int
                                                                   drop _t99 : List$Int
@@ -280,14 +289,20 @@
           drop l
           drop l
           drop l : Map$Int$String
+          drop l : Map$Int$String
+          drop l : Map$Int$String
           drop l : Map$String$Int
           drop p : tuple2$Int$String skip{1}
           drop p : tuple2$String$String skip{0 1}
+          drop r : Map$Int$String
           drop t : tuple3$Int$String$Map$Int$String skip{1 2}
           drop t : tuple3$String$Int$Map$String$Int skip{0 2}
           drop v : String
+          drop v : String
+          drop v : String
           drop v2 : String
           drop v2 : String
+          let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{k2 l r v} · makes String
           let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{} · makes String
           let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{} · makes String
           let _t0 = call mapInsert$Int$String k v m  ; Δ{p rest} · makes Map$Int$String
@@ -327,6 +342,7 @@
           ret call mapGlue$Int$String l r  ; Δ{k2 l r} · moves{l r} · makes Map$Int$String
           ret call mapGlue$String$Int l r  ; Δ{l r v} · moves{l r} · makes Map$String$Int
           ret call mapLookup$Int$String k r  ; Δ{} · makes Maybe$String
+          ret call mapLookup$Int$String$own1 k r  ; Δ{k2 r} · moves{r} · makes Maybe$String
           ret call mapLookup$String k r  ; Δ{} · makes Maybe
           ret call mapLookup$String$String k r  ; Δ{} · makes Maybe$String
           ret call mapMember$Int k r  ; Δ{}
@@ -334,6 +350,7 @@
           ret case _t19 of
           ret case _t2 of
           ret case _t2 of
+          ret con Just $borrowcopy0  ; Δ{$borrowcopy0 k2} · moves{$borrowcopy0}
           ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
           ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
           ret con Just _t0  ; Δ{_t0} · moves{_t0}
@@ -354,6 +371,8 @@
         MapTip ->
         Nothing ->
         _ ->
+        drop r : Map$Int$String
+        drop v : String
         else
         else
         else
@@ -365,6 +384,8 @@
         else
         else
         else
+        else
+        let _t1 = < k2 k  ; Δ{k2 l r v}
         let _t1 = < k2 k  ; Δ{}
         let _t1 = < k2 k  ; Δ{}
         let _t1 = call mapDelete$Int$String k l  ; Δ{k2 l r v} · moves{l} · makes Map$Int$String
@@ -403,6 +424,7 @@
         ret call mapBalance$String$Int k2 v2 _t4 r  ; Δ{_t4 k2 r v2} · moves{_t4 k2 r v2} · makes Map$String$Int
         ret call mapBalance$String$String k2 v2 _t4 r  ; Δ{_t4 k2 r v2} · moves{_t4 k2 r v2} · makes Map$String$String
         ret call mapLookup$Int$String k l  ; Δ{} · makes Maybe$String
+        ret call mapLookup$Int$String$own1 k l  ; Δ{k2 l} · moves{l} · makes Maybe$String
         ret call mapLookup$String k l  ; Δ{} · makes Maybe
         ret call mapLookup$String$String k l  ; Δ{} · makes Maybe$String
         ret call mapMember$Int k l  ; Δ{}
@@ -425,6 +447,7 @@
         ret call mapRotRL$String$String k v lk lv ll lr r  ; Δ{lk ll lr lv} · moves{lk ll lr lv} · makes Map$String$String
         ret if _t1 then
         ret if _t1 then
+        ret if _t1 then
         ret if _t2 then
         ret if _t3 then
         ret if _t3 then
@@ -439,9 +462,12 @@
       drop _t0
       drop _t0
       drop _t0 : String
+      drop _t0 : String
+      drop _t1 : String
       drop _t1 : String
       drop _t14 : Maybe$Int
       drop _t15 : String
+      drop k : String
       drop l
       drop l
       drop l
@@ -468,7 +494,15 @@
       drop m
       drop m
       drop m
+      drop m
+      drop m
+      drop m
+      drop m
+      drop m
+      drop m : Map
+      drop m : Map
       drop m : Map$Int$Int
+      drop m : Map$Int$String
       drop m : Map$Int$String
       drop m : Map$Int$String
       drop m : Map$Int$String
@@ -476,6 +510,7 @@
       drop m : Map$String$Int
       drop m : Map$String$Int
       drop m : Map$String$String
+      drop p : tuple2$String$Int skip{0}
       drop r
       drop r
       drop r
@@ -495,6 +530,9 @@
       drop s
       drop s
       drop s
+      drop s
+      drop s
+      drop s : String
       drop ws
       drop ws
       drop xs
@@ -505,6 +543,11 @@
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      else
       else
       else
       else
@@ -526,8 +569,13 @@
       else
       let $borrowcopy0 = rtcall axion_strcat k ""  ; Δ{_t0} · makes String
       let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{_t0} · makes String
+      let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
+      let _d1000000 = call mapKeys$Int m  ; Δ{m} · makes List$Int
+      let _d1000000 = call mapKeys$String m  ; Δ{m} · makes List$String
+      let _d1000000 = rtcall axion_strcat k _t1  ; Δ{_t1 p} · makes String
       let _d1000000 = rtcall axion_strcat k _t1  ; Δ{_t1} · makes String
+      let _t0 = < k k2  ; Δ{k2 l r v}
       let _t0 = < k k2  ; Δ{k2 l r v}
       let _t0 = < k k2  ; Δ{}
       let _t0 = < k k2  ; Δ{}
@@ -540,9 +588,12 @@
       let _t0 = call mapLookup$String w m  ; Δ{rest w} · makes Maybe$Int
       let _t0 = call mapSize l  ; Δ{}
       let _t0 = call pairText y  ; Δ{} · makes String
+      let _t0 = call pairText$own0 y  ; Δ{y ys} · moves{y} · makes String
       let _t0 = call setInsert$Int x s  ; Δ{rest x} · moves{x} · makes Set$Int
       let _t0 = call setInsert$String x s  ; Δ{rest x} · moves{x} · makes Set$String
+      let _t0 = call show$Int n  ; Δ{p} · makes String
       let _t0 = call show$Int n  ; Δ{} · makes String
+      let _t0 = call show$Int y  ; Δ{y ys} · moves{y} · makes String
       let _t0 = call show$Int y  ; Δ{} · makes String
       let _t0 = con MapTip  ; Δ{m}
       let _t0 = con MapTip  ; Δ{m}
@@ -575,6 +626,7 @@
       let _t1 = < _t0 0  ; Δ{}
       let _t1 = < _t0 0  ; Δ{}
       let _t1 = call map$$pairText ys  ; Δ{_t0} · makes List$String
+      let _t1 = call map$$pairText$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
       let _t1 = call mapHeight ll  ; Δ{lk ll lr lv}
       let _t1 = call mapHeight ll  ; Δ{lk ll lr lv}
       let _t1 = call mapHeight ll  ; Δ{lk ll lr lv}
@@ -593,6 +645,7 @@
       let _t1 = call mapNode$String$String k v l _t0  ; Δ{} · makes Map$String$String
       let _t1 = call mapToListAcc$String$Int r acc  ; Δ{_t0 l r} · moves{r} · makes List$tuple2$String$Int
       let _t1 = call showListItems$Int ys  ; Δ{_t0} · makes List$String
+      let _t1 = call showListItems$Int$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
       let _t1 = con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0}
       let _t1 = con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0}
       let _t1 = con Cons k _t0  ; Δ{_t0} · moves{_t0}
@@ -600,6 +653,7 @@
       let _t1 = con MapTip  ; Δ{m}
       let _t1 = con MapTip  ; Δ{m}
       let _t1 = con MapTip  ; Δ{m}
+      let _t1 = rtcall axion_strcat "=" _t0  ; Δ{_t0 p} · makes String
       let _t1 = rtcall axion_strcat "=" _t0  ; Δ{_t0} · makes String
       let _t14 = call mapLookup$String "or" c  ; Δ{c} · makes Maybe$Int
       let _t15 = call showMI _t14  ; Δ{_t14 c} · makes String
@@ -646,12 +700,18 @@
       let _t3 = call mapNode$String$String rk rv mr rr  ; Δ{_t2 mk mr mv} · moves{mr} · makes Map$String$String
       ret "none"  ; Δ{}
       ret "none"  ; Δ{}
+      ret "none"  ; Δ{}
+      ret "none"  ; Δ{}
+      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret + _t1 _t2  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
+      ret _d1000000  ; Δ{_d1000000 p} · moves{_d1000000}
+      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret acc  ; Δ{}
       ret acc  ; Δ{}
@@ -699,6 +759,7 @@
       ret call mapToListAcc$String$Int l _t2  ; Δ{l} · moves{l} · makes List$tuple2$String$Int
       ret call setFromListAcc$Int rest _t0  ; Δ{_t0 rest} · moves{_t0 rest} · makes Set$Int
       ret call setFromListAcc$String rest _t0  ; Δ{_t0 rest} · moves{_t0 rest} · makes Set$String
+      ret call show$Int n  ; Δ{n} · moves{n} · makes String
       ret call show$Int n  ; Δ{} · makes String
       ret case _t0 of
       ret case _t16 of
@@ -710,6 +771,8 @@
       ret case t of
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con MapBin 1 k v _t0 _t1  ; Δ{}
       ret con MapBin 1 k v _t0 _t1  ; Δ{}
       ret con MapBin 1 k v _t0 _t1  ; Δ{}
@@ -721,12 +784,16 @@
       ret con MkSet _t0  ; Δ{_t0} · moves{_t0}
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
       ret h  ; Δ{}
+      ret if _t0 then
       ret if _t0 then
       ret if _t0 then
       ret if _t0 then
@@ -754,6 +821,7 @@
       ret s  ; Δ{}
       ret s  ; Δ{}
     (k, n) ->
+    (k, n) ->
     Cons p rest ->
     Cons p rest ->
     Cons w rest ->
@@ -761,7 +829,11 @@
     Cons x rest ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
     Just n ->
+    Just n ->
+    Just s ->
     Just s ->
     Just t ->
     Just t ->
@@ -774,6 +846,7 @@
     MapBin _ k v l r ->
     MapBin _ k2 _ l r ->
     MapBin _ k2 _ l r ->
+    MapBin _ k2 v l r ->
     MapBin _ k2 v l r ->
     MapBin _ k2 v l r ->
     MapBin _ k2 v l r ->
@@ -835,6 +908,9 @@
     MapTip ->
     MapTip ->
     MapTip ->
+    MapTip ->
+    MkSet m ->
+    MkSet m ->
     MkSet m ->
     MkSet m ->
     MkSet m ->
@@ -849,6 +925,10 @@
     Nil ->
     Nil ->
     Nil ->
+    Nil ->
+    Nil ->
+    Nothing ->
+    Nothing ->
     Nothing ->
     Nothing ->
     Nothing ->
@@ -1016,6 +1096,8 @@
   ; Δ{k2 l r v}
   ; Δ{k2 l r v}
   ; Δ{k2 l r v}
+  ; Δ{k2 l r v}
+  ; Δ{k2 l r v}
   ; Δ{lk ll lr lv}
   ; Δ{lk ll lr lv}
   ; Δ{lk ll lr lv}
@@ -1035,6 +1117,14 @@
   ; Δ{t}
   ; Δ{t}
   ; Δ{t}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -1134,9 +1224,12 @@
   ; Δ{}
   ; Δ{}
   drop _t0 : List$String
+  drop _t0 : List$String
+  drop _t1 : String
   drop _t1 : String
   drop _t11 : Maybe$Int
   drop _t12 : String
+  drop _t2 : String
   drop _t2 : String
   else
   else
@@ -1165,6 +1258,7 @@
   else
   else
   else
+  let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -1222,6 +1316,7 @@
   let _t0 = call mapDeleteMin$Int$String r  ; Δ{} · makes Maybe$tuple3$Int$String$Map$Int$String
   let _t0 = call mapDeleteMin$String$Int r  ; Δ{} · makes Maybe$tuple3$String$Int$Map$String$Int
   let _t0 = call showListItems$Int xs  ; Δ{} · makes List$String
+  let _t0 = call showListItems$Int$own0 xs  ; Δ{} · makes List$String
   let _t0 = con MapTip  ; Δ{}
   let _t0 = con MapTip  ; Δ{}
   let _t0 = con MapTip  ; Δ{}
@@ -1242,6 +1337,7 @@
   let _t1 = if _t0 then
   let _t1 = if _t0 then
   let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
+  let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_strcat "be" ""  ; Δ{_t0} · makes String
   let _t10 = call mapEmpty  ; Δ{_t9} · makes Map
   let _t11 = call mapLookup$String "to" c  ; Δ{c} · makes Maybe$Int
@@ -1252,6 +1348,7 @@
   let _t2 = + 1 _t1  ; Δ{}
   let _t2 = + 1 _t1  ; Δ{}
   let _t2 = rtcall axion_strcat "be" ""  ; Δ{_t0 _t1} · makes String
+  let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t3 = con Nil  ; Δ{_t0 _t1 _t2} · makes List$String
   let _t4 = con Cons _t2 _t3  ; Δ{_t0 _t1 _t2 _t3} · moves{_t2 _t3} · makes List$String
@@ -1282,6 +1379,7 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call axion_drop_Map _dd0  ; Δ{}
   ret call axion_drop_Map$Int$Int _dd0  ; Δ{}
@@ -1326,6 +1424,10 @@
   ret case m of
   ret case m of
   ret case m of
+  ret case m of
+  ret case m of
+  ret case m of
+  ret case p of
   ret case p of
   ret case r of
   ret case r of
@@ -1342,7 +1444,11 @@
   ret case s of
   ret case s of
   ret case s of
+  ret case s of
+  ret case s of
   ret case ws of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -1409,6 +1515,7 @@ build i m  =
 countWords ws m  =
 main  =
 map$$pairText xs  =
+map$$pairText$own0 xs  =
 mapBalance$Int$Int k v l r  =
 mapBalance$Int$String k v l r  =
 mapBalance$String$Int k v l r  =
@@ -1436,6 +1543,7 @@ mapKeys$String m  =
 mapKeysAcc$Int m acc  =
 mapKeysAcc$String m acc  =
 mapLookup$Int$String k m  =
+mapLookup$Int$String$own1 k m  =
 mapLookup$String k m  =
 mapLookup$String$String k m  =
 mapMember$Int k m  =
@@ -1464,6 +1572,7 @@ mapSize m  =
 mapToList$String$Int m  =
 mapToListAcc$String$Int m acc  =
 pairText p  =
+pairText$own0 p  =
 setDelete$String x s  =
 setFromList$Int xs  =
 setFromList$String xs  =
@@ -1474,10 +1583,16 @@ setInsert$String x s  =
 setMember$String x s  =
 setSize s  =
 setToList$Int s  =
+setToList$Int$own0 s  =
 setToList$String s  =
+setToList$String$own0 s  =
 show$Bool x  =
 show$Int x  =
 show$List$Int xs  =
+show$List$Int$own0 xs  =
 showListItems$Int xs  =
+showListItems$Int$own0 xs  =
 showMI m  =
+showMI$own0 m  =
 showMS m  =
+showMS$own0 m  =

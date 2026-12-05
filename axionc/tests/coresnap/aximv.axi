@@ -102,6 +102,11 @@
 
 
 
+
+
+
+
+
                                                 let _t33 = + fi 1  ; Δ{}
                                                 let _t34 = mod _t33 nf  ; Δ{}
                                                 ret call animAct win ren n idx anim nf fp dp fi ty key md  ; Δ{}
@@ -497,6 +502,14 @@
         drop _t1 : String
         drop _t8 : String
         drop cact : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop ys : List$String
+        drop ys : List$String
+        drop ys : List$String
+        drop ys : List$String
         else
         else
         else
@@ -507,7 +520,10 @@
         else
         else
         let _d1000000 = call animCmd win ren n idx anim cact  ; Δ{cact}
+        let _d1000000 = call dup y  ; Δ{y ys} · makes String
+        let _d1000000 = call kmVal y  ; Δ{y ys} · makes String
         let _rcl2000000 = call animNamed win ren n idx anim nf fp dp fi _t8  ; Δ{}
+        let _t1 = - i 1  ; Δ{ys}
         let _t1 = - i 1  ; Δ{}
         let _t10 = - _t9 1  ; Δ{}
         let _t10 = mod _t9 n  ; Δ{}
@@ -518,6 +534,7 @@
         let _t12 = == _t11 0  ; Δ{}
         let _t12 = rtcall axion_str_cmp act "first"  ; Δ{}
         let _t13 = == _t12 0  ; Δ{}
+        let _t3 = + i 1  ; Δ{ys}
         let _t3 = + i 1  ; Δ{}
         let _t3 = == key 1073741905  ; Δ{}
         let _t3 = > tries 0  ; Δ{}
@@ -542,21 +559,29 @@
         ret "rotate_ccw"  ; Δ{}
         ret 1  ; Δ{}
         ret 1  ; Δ{}
+        ret 1  ; Δ{}
         ret 100  ; Δ{}
         ret == c 13  ; Δ{}
+        ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+        ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
         ret _d1000000  ; Δ{}
         ret _rcl2000000  ; Δ{}
         ret call animReopen win ren anim n _t10  ; Δ{}
         ret call dup y  ; Δ{} · makes String
         ret call findByBase ys b _t3  ; Δ{}
+        ret call findByBase$own0 ys b _t3  ; Δ{ys} · moves{ys}
         ret call ippGo ys acc  ; Δ{}
+        ret call ippGo$own0 ys acc  ; Δ{ys} · moves{ys}
         ret call kmVal y  ; Δ{} · makes String
         ret call laGo ys k  ; Δ{} · makes String
+        ret call laGo$own0 ys k  ; Δ{ys} · moves{ys} · makes String
         ret call nthLine ys _t1  ; Δ{} · makes String
+        ret call nthLine$own0 ys _t1  ; Δ{ys} · moves{ys} · makes String
         ret call reopen win ren tex n _t11  ; Δ{}
         ret case _t11 of
         ret case _t4 of
         ret fitPct  ; Δ{}
+        ret i  ; Δ{}
         ret i  ; Δ{}
         ret if _t12 then
         ret if _t13 then
@@ -579,6 +604,9 @@
       drop _t0 : String
       drop _t0 : String
       drop _t0 : String
+      drop _t0 : String
+      drop _t0 : String
+      drop _t0 : String
       drop _t14 : String
       drop _t15 : String
       drop _t2 : String
@@ -591,6 +619,20 @@
       drop m
       drop ohb : Buffer
       drop owb : Buffer
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs : List$String
+      drop xs : List$String
+      drop y : String
+      drop y : String
+      else
+      else
+      else
+      else
       else
       else
       else
@@ -608,20 +650,29 @@
       else
       else
       let _d1000001 = rtcall axion_strcat base ""  ; Δ{base} · makes String
+      let _t0 = == i 0  ; Δ{y ys}
       let _t0 = == i 0  ; Δ{}
+      let _t0 = call baseName y  ; Δ{y ys} · makes String
       let _t0 = call baseName y  ; Δ{} · makes String
+      let _t0 = call kmKey y  ; Δ{y ys} · makes String
+      let _t0 = call kmKey y  ; Δ{y ys} · makes String
       let _t0 = call kmKey y  ; Δ{} · makes String
       let _t0 = call kmKey y  ; Δ{} · makes String
       let _t0 = call length ys  ; Δ{}
       let _t0 = call shiftHeld md  ; Δ{}
+      let _t1 = call seqStarts _t0 acc  ; Δ{_t0 ys}
       let _t1 = call seqStarts _t0 acc  ; Δ{_t0}
       let _t1 = ffi SDL_DestroyWindow win [o]  ; Δ{}
+      let _t1 = rtcall axion_str_cmp _t0 b  ; Δ{_t0 ys}
       let _t1 = rtcall axion_str_cmp _t0 b  ; Δ{_t0}
+      let _t1 = rtcall axion_str_cmp _t0 k  ; Δ{_t0 y ys}
       let _t1 = rtcall axion_str_cmp _t0 k  ; Δ{_t0}
       let _t13 = == z 0  ; Δ{}
       let _t14 = call imagePath idx  ; Δ{} · makes String
       let _t15 = call titleFor _t14 idx n z  ; Δ{_t14} · makes String
       let _t16 = ffi SDL_SetWindowTitle win _t15  ; Δ{_t15}
+      let _t2 = == _t1 0  ; Δ{y ys}
+      let _t2 = == _t1 0  ; Δ{ys}
       let _t2 = == _t1 0  ; Δ{}
       let _t2 = == _t1 0  ; Δ{}
       let _t2 = == c 10  ; Δ{}
@@ -689,6 +740,8 @@
       ret ""  ; Δ{}
       ret ""  ; Δ{}
       ret ""  ; Δ{}
+      ret ""  ; Δ{}
+      ret ""  ; Δ{}
       ret "<"  ; Δ{}
       ret "<Left>"  ; Δ{}
       ret "C-"  ; Δ{}
@@ -715,6 +768,8 @@
       ret + 1 _t0  ; Δ{}
       ret + c 32  ; Δ{}
       ret 0  ; Δ{base}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -760,7 +815,11 @@
       ret i  ; Δ{}
       ret if _t0 then
       ret if _t0 then
+      ret if _t0 then
       ret if _t1 then
+      ret if _t1 then
+      ret if _t2 then
+      ret if _t2 then
       ret if _t2 then
       ret if _t2 then
       ret if _t2 then
@@ -797,7 +856,15 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
     Just x ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -817,7 +884,6 @@
     _ ->
     _ ->
     _ ->
-    drop _t2 : List$String
     drop _t2 : String
     drop _t3 : String
     drop _t4 : String
@@ -847,7 +913,7 @@
     else
     else
     else
-    let _d1000000 = call findByBase _t2 _t3 0  ; Δ{_t2 _t3}
+    let _d1000000 = call findByBase$own0 _t2 _t3 0  ; Δ{_t2 _t3} · moves{_t2}
     let _d1000000 = rtcall axion_strcat _t6 _t9  ; Δ{_t9} · makes String
     let _d1000001 = rtcall axion_strcat _t5 "%"  ; Δ{_t0 _t2 _t3 _t5} · makes String
     let _dd0 = loadraw _p+0  ; Δ{}
@@ -1048,6 +1114,14 @@
   ; Δ{ohb owb}
   ; Δ{ohb owb}
   ; Δ{v}
+  ; Δ{y ys}
+  ; Δ{y ys}
+  ; Δ{ys}
+  ; Δ{ys}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -1211,11 +1285,6 @@
   ; Δ{}
   drop _t0
   drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
@@ -1232,7 +1301,6 @@
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
-  drop _t1 : List$String
   drop _t1 : String
   drop _t1 : String
   drop _t1 : String
@@ -1284,6 +1352,7 @@
   drop _t9 : String
   drop b : Buffer
   drop v : String
+  drop xs : List$String
   else
   else
   else
@@ -1331,17 +1400,12 @@
   else
   else
   else
-  let _d1000000 = call ippGo _t0 acc  ; Δ{_t0}
   let _d1000000 = call isAnimLc _t0  ; Δ{_t0}
-  let _d1000000 = call laGo _t0 k  ; Δ{_t0} · makes String
   let _d1000000 = call length _t0  ; Δ{_t0}
   let _d1000000 = call lines _t1  ; Δ{_t1} · makes List$String
   let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
-  let _d1000000 = call nthLine _t0 idx  ; Δ{_t0} · makes String
   let _d1000000 = call runNamed win ren n idx tex tw th z px py rot curPct _t0  ; Δ{_t0}
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t1  ; Δ{_t1} · makes String
+  let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
   let _d1000000 = rtcall axion_strcat "'" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "f=" _t4  ; Δ{_t4} · makes String
   let _d1000000 = rtcall axion_strcat _t0 "/.cache/aximv/filelist"  ; Δ{_t0} · makes String
@@ -1603,11 +1667,6 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
@@ -1620,11 +1679,17 @@
   ret call imax 5 _t3  ; Δ{}
   ret call imax lo _t0  ; Δ{}
   ret call imin 2000 _t5  ; Δ{}
+  ret call ippGo$own0 _t0 acc  ; Δ{_t0} · moves{_t0}
+  ret call laGo$own0 _t0 k  ; Δ{_t0} · moves{_t0} · makes String
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret call linesFrom s 0 _t0  ; Δ{} · makes List$String
+  ret call nthLine$own0 _t0 idx  ; Δ{_t0} · moves{_t0} · makes String
   ret call openTry win ren n idx z px py rot n  ; Δ{}
   ret call spGo cmd rep 0  ; Δ{} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String
   ret call tabScan s 0  ; Δ{}
   ret case _t0 of
   ret case _t0 of
@@ -1640,6 +1705,10 @@
   ret case key of
   ret case m of
   ret case ty of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -1723,6 +1792,7 @@ dispatch win ren n idx tex tw th z px py rot fitPct ty key md  =
 dup s  =
 envOr name dflt  =
 findByBase xs b i  =
+findByBase$own0 xs b i  =
 findChar c s i n  =
 frame win ren n idx tex tw th z px py rot acc  =
 fromMaybe$Int d m  =
@@ -1736,6 +1806,7 @@ imgLines d  =
 imgListFile d  =
 imin a b  =
 ippGo xs acc  =
+ippGo$own0 xs acc  =
 isAnim p  =
 isAnimLc q  =
 isDigit c  =
@@ -1749,6 +1820,7 @@ keymapFile d  =
 kmKey line  =
 kmVal line  =
 laGo xs k  =
+laGo$own0 xs k  =
 lam$0 [env ]x  =
 lastIndex c s i best  =
 le$Int x y  =
@@ -1761,6 +1833,7 @@ main  =
 maybe$Int d f m  =
 mk__SDL_Rect x y w h  =
 nthLine xs i  =
+nthLine$own0 xs i  =
 onKey win ren n idx tex tw th z px py rot curPct key md  =
 openImage win ren n idx z px py rot  =
 openTry win ren n idx z px py rot tries  =
@@ -1785,6 +1858,7 @@ spGoParts cmd rep i  =
 startIndex seed  =
 staticTry win ren n idx z px py rot tries  =
 strConcat xs  =
+strConcat$own0 xs  =
 substPct cmd rep  =
 tabIdx s  =
 tabScan s i  =

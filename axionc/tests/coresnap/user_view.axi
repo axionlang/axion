@@ -9,19 +9,27 @@
 
 
 
+
         ret call myDropWhile$$lt5 ys  ; Δ{y ys} · moves{ys} · makes List$Int
         ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$Int
       drop xs
       drop xs
+      drop xs
+      drop xs : List$Int
       else
       let _t0 = call lt5 y  ; Δ{y ys}
       let _t0 = call sum ys  ; Δ{}
+      let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret con Nil  ; Δ{} · makes List$Int
       ret if _t0 then
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     Nil ->
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -52,7 +60,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t1 : List$Int
+  ; Δ{}
   drop _t3 : String
   else
   else
@@ -67,10 +75,11 @@
   let _t0 = > lo hi  ; Δ{}
   let _t0 = call range 1 6  ; Δ{} · makes List$Int
   let _t1 = call myDropWhile$$lt5 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
-  let _t2 = call sum _t1  ; Δ{_t1}
+  let _t2 = call sum$own0 _t1  ; Δ{_t1} · moves{_t1}
   let _t3 = call show$Int _t2  ; Δ{} · makes String
   ret < n 5  ; Δ{}
   ret _d1000000  ; Δ{}
+  ret case xs of
   ret case xs of
   ret case xs of
   ret if _dd1 then
@@ -91,3 +100,4 @@ rangeFused lo hi c n  =
 rangeFusedSum lo hi acc  =
 show$Int x  =
 sum xs  =
+sum$own0 xs  =

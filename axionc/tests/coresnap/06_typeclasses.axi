@@ -8,16 +8,34 @@
 
 
 
+
+
         let _t1 = call count$Color x ys  ; Δ{}
+        let _t1 = call count$Color$own1 x ys  ; Δ{y ys} · moves{ys}
         let _t1 = call count$Int x ys  ; Δ{}
+        let _t1 = call count$Int$own1 x ys  ; Δ{y ys} · moves{ys}
+        ret + 1 _t1  ; Δ{y}
+        ret + 1 _t1  ; Δ{y}
         ret + 1 _t1  ; Δ{}
         ret + 1 _t1  ; Δ{}
         ret call count$Color x ys  ; Δ{}
+        ret call count$Color$own1 x ys  ; Δ{y ys} · moves{ys}
         ret call count$Int x ys  ; Δ{}
+        ret call count$Int$own1 x ys  ; Δ{y ys} · moves{ys}
+      drop xs
+      drop xs
+      drop xs : List$Color
+      drop xs : List$Int
       else
       else
+      else
+      else
+      let _t0 = call eq$Color x y  ; Δ{y ys}
       let _t0 = call eq$Color x y  ; Δ{}
+      let _t0 = call eq$Int x y  ; Δ{y ys}
       let _t0 = call eq$Int x y  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -25,10 +43,16 @@
       ret 2  ; Δ{}
       ret if _t0 then
       ret if _t0 then
+      ret if _t0 then
+      ret if _t0 then
     Blue ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
     Green ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Red ->
@@ -44,6 +68,8 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Color _dd0  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
+  ; Δ{y ys}
+  ; Δ{y ys}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -52,8 +78,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t11 : List$Color
-  drop _t17 : List$Int
+  ; Δ{}
+  ; Δ{}
   else
   else
   else
@@ -66,13 +92,13 @@
   let _t1 = con Red  ; Δ{}
   let _t10 = con Cons _t2 _t9  ; Δ{_t9} · moves{_t9} · makes List$Color
   let _t11 = con Cons _t1 _t10  ; Δ{_t10} · moves{_t10} · makes List$Color
-  let _t12 = call count$Color _t0 _t11  ; Δ{_t11}
+  let _t12 = call count$Color$own1 _t0 _t11  ; Δ{_t11} · moves{_t11}
   let _t13 = con Nil  ; Δ{} · makes List$Int
   let _t14 = con Cons 7 _t13  ; Δ{_t13} · moves{_t13} · makes List$Int
   let _t15 = con Cons 7 _t14  ; Δ{_t14} · moves{_t14} · makes List$Int
   let _t16 = con Cons 1 _t15  ; Δ{_t15} · moves{_t15} · makes List$Int
   let _t17 = con Cons 7 _t16  ; Δ{_t16} · moves{_t16} · makes List$Int
-  let _t18 = call count$Int 7 _t17  ; Δ{_t17}
+  let _t18 = call count$Int$own1 7 _t17  ; Δ{_t17} · moves{_t17}
   let _t2 = con Green  ; Δ{}
   let _t3 = con Red  ; Δ{}
   let _t4 = con Blue  ; Δ{}
@@ -87,6 +113,8 @@
   ret case c of
   ret case xs of
   ret case xs of
+  ret case xs of
+  ret case xs of
   ret if _dd1 then
   ret if _dd1 then
   ret if _dd1 then
@@ -96,7 +124,9 @@ axion_drop_List _p  =
 axion_drop_List$Color _p  =
 axion_drop_List$Int _p  =
 count$Color x xs  =
+count$Color$own1 x xs  =
 count$Int x xs  =
+count$Int$own1 x xs  =
 eq$Color a b  =
 eq$Int x y  =
 main  =

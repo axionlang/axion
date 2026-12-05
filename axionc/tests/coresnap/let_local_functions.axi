@@ -26,6 +26,9 @@
 
 
 
+
+
+
                                               drop _t35 : String
                                               let _d1000000 = putStrLn _t35  ; Δ{_t35}
                                               let _t34 = call main$main$twice$let0 21  ; Δ{}
@@ -88,17 +91,35 @@
           let _t9 = putStrLn _t8  ; Δ{_t8}
           ret case _t9 of
         _ ->
+      drop _d1000000 : List$Int
+      drop _t0 : String
       drop _t0 : String
       drop _t1 : String
+      drop _t1 : String
+      drop _t2 : String
       drop _t2 : String
       drop _t4 : List$Int
       drop _t6 : String
+      drop s : Shape
+      drop s : Shape
+      drop xs
+      drop xs
+      drop xs
+      drop xs : List$Int
+      let _d1000000 = loadraw xs+8  ; Δ{h xs}
+      let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0 _t2 y} · makes String
       let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0 _t2} · makes String
+      let _t0 = * 3 r  ; Δ{s}
       let _t0 = * 3 r  ; Δ{}
+      let _t0 = showInt y  ; Δ{rest y} · makes String
       let _t0 = showInt y  ; Δ{} · makes String
+      let _t1 = * _t0 r  ; Δ{s}
       let _t1 = * _t0 r  ; Δ{}
       let _t1 = call showList rest  ; Δ{_t0} · makes String
+      let _t1 = call showList$own0 rest  ; Δ{_t0 rest y} · moves{rest} · makes String
+      let _t2 = * w h  ; Δ{s}
       let _t2 = * w h  ; Δ{}
+      let _t2 = rtcall axion_strcat " " _t1  ; Δ{_t0 _t1 y} · makes String
       let _t2 = rtcall axion_strcat " " _t1  ; Δ{_t0 _t1} · makes String
       let _t3 = con Nil  ; Δ{} · makes List$Int
       let _t4 = con Cons 10 _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
@@ -106,19 +127,31 @@
       let _t6 = showInt _t5  ; Δ{} · makes String
       let _t7 = putStrLn _t6  ; Δ{_t6}
       ret ""  ; Δ{}
+      ret ""  ; Δ{}
       ret "big"  ; Δ{}
       ret "small"  ; Δ{}
       ret * _t1 k  ; Δ{}
+      ret * _t1 k  ; Δ{}
+      ret * _t2 k  ; Δ{}
       ret * _t2 k  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret _d1000000  ; Δ{_d1000000 y} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret call g$g$go$let0 h 3  ; Δ{h} · moves{h}
       ret call g$g$go$let0 h 3  ; Δ{}
       ret case _t7 of
     Circle r ->
+    Circle r ->
     Cons h _ ->
+    Cons h _ ->
+    Cons y rest ->
     Cons y rest ->
     Nil ->
     Nil ->
+    Nil ->
+    Nil ->
+    Rect w h ->
     Rect w h ->
     _ ->
     else
@@ -146,6 +179,9 @@
    --> axionc/tests/fixtures/let_local_functions.axi:70:18
    |
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -226,6 +262,9 @@
   ret call viaWhere$viaWhere$twice$let0 n m  ; Δ{}
   ret case _t2 of
   ret case s of
+  ret case s of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret con Cons _t0 _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
@@ -239,6 +278,7 @@
 70 |   Cons y rest -> showInt y ++ " " ++ showList rest
 area s  =
 area$area$scale$let0 s k  =
+area$area$scale$let0$own0 s k  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
@@ -249,6 +289,7 @@ f$f$add$let1 n a b  =
 f$f$sq$let0 n x  =
 g xs  =
 g$g$go$let0 h k  =
+g$own0 xs  =
 main  =
 main$main$twice$let0 h  =
 nested n  =
@@ -262,6 +303,7 @@ passed$passed$addN$let0 n k  =
 shadowed n  =
 shadowed$shadowed$plus$let0 n k  =
 showList xs  =
+showList$own0 xs  =
 viaWhere n  =
 viaWhere$helper n m  =
 viaWhere$viaWhere$twice$let0 n k  =

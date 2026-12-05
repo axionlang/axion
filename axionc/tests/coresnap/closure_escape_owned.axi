@@ -28,6 +28,8 @@
 
 
 
+
+
                                   drop _t38 : String
                                   drop satclo1 : Closure
                                   let _d1000000 = putStrLn _t38  ; Δ{_t38}
@@ -95,7 +97,10 @@
         _ ->
       drop _t6 : String
       drop g
+      drop xs
+      drop xs : List$Int
       let _t0 = call sumL r  ; Δ{}
+      let _t0 = call sumL$own0 r  ; Δ{r y} · moves{r}
       let _t0 = rtcall axion_str_len a  ; Δ{}
       let _t1 = + _t0 b  ; Δ{}
       let _t5 = callclo g 10  ; Δ{g}
@@ -103,12 +108,16 @@
       let _t7 = putStrLn _t6  ; Δ{_t6}
       let g = closure lam$5  ; Δ{} · makes Closure
       ret + _t1 z  ; Δ{}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret case _t7 of
       ret s  ; Δ{}
     (a, b) ->
     Cons y r ->
+    Cons y r ->
+    Nil ->
     Nil ->
     P s _ ->
     _ ->
@@ -137,11 +146,11 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   drop _c0 : String
   drop _c0 : String
   drop _c0 : tuple2$String$Int
   drop _c1 : P
-  drop _t3 : List$Int
   drop _t3 : String
   drop f : Closure
   drop p : P
@@ -157,7 +166,6 @@
   let _c0 = loadraw _p+24  ; Δ{}
   let _c0 = loadraw _p+24  ; Δ{}
   let _c1 = loadraw _p+32  ; Δ{}
-  let _d1000000 = call mkL _t3 eta$1  ; Δ{_t3}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
@@ -170,6 +178,7 @@
   let _t0 = call nameOf p  ; Δ{}
   let _t0 = call show$Int n  ; Δ{} · makes String
   let _t0 = call sumL xs  ; Δ{}
+  let _t0 = call sumL$own0 xs  ; Δ{}
   let _t0 = callclo f 1  ; Δ{f}
   let _t0 = callclo f x  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$Int
@@ -192,17 +201,19 @@
   ret + _t0 z  ; Δ{}
   ret + _t0 z  ; Δ{}
   ret + _t0 z  ; Δ{}
+  ret + _t0 z  ; Δ{}
   ret + _t2 k  ; Δ{}
   ret + z n  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret _d1000000  ; Δ{}
   ret call adder 3 eta$3  ; Δ{}
+  ret call mkL$own0 _t3 eta$1  ; Δ{_t3} · moves{_t3}
   ret call mkS _t0  ; Δ{} · makes Closure
   ret callclo f _t0  ; Δ{}
   ret case _t4 of
   ret case p of
   ret case t of
+  ret case xs of
   ret case xs of
   ret closure lam$0 $clocopy0 owning  ; Δ{$clocopy0} · moves{$clocopy0} · makes Closure
   ret closure lam$1 k $clocopy1 owning  ; Δ{$clocopy1} · moves{$clocopy1} · makes Closure
@@ -240,6 +251,7 @@ lam$6 [env ]eta$3  =
 main  =
 mkI b z  =
 mkL xs z  =
+mkL$own0 xs z  =
 mkP nm k  =
 mkS n  =
 mkT n  =
@@ -247,4 +259,5 @@ nameOf p  =
 pick b s  =
 show$Int x  =
 sumL xs  =
+sumL$own0 xs  =
 wrap n  =

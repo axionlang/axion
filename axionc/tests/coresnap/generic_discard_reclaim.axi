@@ -10,8 +10,14 @@
 
 
 
+
+      drop p : Pair
+      let _d1000000 = + _t0 n  ; Δ{p s}
+      let _t0 = rtcall axion_str_len s  ; Δ{p s}
       let _t0 = rtcall axion_str_len s  ; Δ{}
       ret + _t0 n  ; Δ{}
+      ret _d1000000  ; Δ{}
+    Pair s n ->
     Pair s n ->
     drop x : Pair
     drop x : String
@@ -32,12 +38,12 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   drop _t12 : Integer
   drop _t13 : Integer
   drop _t14 : Integer
   drop _t15 : Integer
   drop _t16 : String
-  drop _t24 : Pair
   drop _t29 : String
   drop _t3 : String
   drop _t8 : String
@@ -69,7 +75,7 @@
   let _t22 = showInt 10  ; Δ{_t21} · makes String
   let _t23 = con Pair _t22 2  ; Δ{_t21 _t22} · moves{_t22} · makes Pair
   let _t24 = call pickG$Pair _t19 _t21 _t23  ; Δ{_t21 _t23} · moves{_t21 _t23} · makes Pair
-  let _t25 = call pairLen _t24  ; Δ{_t24}
+  let _t25 = call pairLen$own0 _t24  ; Δ{_t24} · moves{_t24}
   let _t26 = + _t18 _t25  ; Δ{}
   let _t27 = showInt 1000  ; Δ{} · makes String
   let _t28 = showInt 7  ; Δ{_t27} · makes String
@@ -90,6 +96,7 @@
   ret call pickG _t0 x y  ; Δ{}
   ret call pickG$String _t0 x y  ; Δ{} · makes String
   ret case p of
+  ret case p of
   ret if _dd1 then
   ret if b then
   ret if b then
@@ -106,6 +113,7 @@ konst x y  =
 konst$Integer x y  =
 main  =
 pairLen p  =
+pairLen$own0 p  =
 pickG b x y  =
 pickG$Pair b x y  =
 pickG$String b x y  =

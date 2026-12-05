@@ -53,6 +53,12 @@
 
 
 
+
+
+
+
+
+
                   drop _t28 : Array$String
                   drop _t30 : String
                   let _d1000000 = putStrLn _t30  ; Δ{_t30}
@@ -63,14 +69,13 @@
                   let big = call fill$arr$String 40 "w"  ; Δ{} · makes Array$String
                   ret _d1000000  ; Δ{}
                 _ ->
-              drop _t17 : P
               drop _t19 : P
               drop _t21 : P
               drop _t23 : P
               drop _t24 : List$String
               drop _t25 : String
               let _t17 = con P "b" 2  ; Δ{} · makes P
-              let _t18 = call fill$arr$P 3 _t17  ; Δ{_t17} · makes Array$P
+              let _t18 = call fill$arr$P$own1 3 _t17  ; Δ{_t17} · moves{_t17} · makes Array$P
               let _t19 = con P "a" 9  ; Δ{_t18} · makes P
               let _t20 = call axion_arrop_set$P _t18 1 _t19  ; Δ{_t18 _t19} · moves{_t18} · makes Array$P
               let _t21 = con P "b" 1  ; Δ{_t20} · makes P
@@ -82,28 +87,54 @@
               let ps = call axion_arrop_set$P _t22 0 _t23  ; Δ{_t22 _t23} · moves{_t22} · makes Array$P
               ret case _t26 of
             _ ->
+            drop s : String
+            drop s : String
+            drop s : String
+            drop s : String
+            drop t : String
+            drop t : String
+            drop t : String
+            drop t : String
+            let _d1000000 = call <=$String s t  ; Δ{s t}
+            let _d1000000 = call <=$String s t  ; Δ{s}
+            let _d1000000 = call <=$String s t  ; Δ{t}
+            ret _d1000000  ; Δ{}
+            ret _d1000000  ; Δ{}
+            ret _d1000000  ; Δ{}
+            ret call <=$Int n m  ; Δ{}
+            ret call <=$Int n m  ; Δ{}
+            ret call <=$Int n m  ; Δ{}
             ret call <=$Int n m  ; Δ{}
             ret call <=$String s t  ; Δ{}
-          drop _t10 : P
           drop _t12 : P
-          drop _t14 : P
           drop _t15 : String
           drop _t7
           drop _t7
           drop c : Array$P
+          drop y
+          drop y
           else
+          else
+          else
+          else
+          let _t0 = rtcall axion_str_cmp s t  ; Δ{s t}
+          let _t0 = rtcall axion_str_cmp s t  ; Δ{s}
+          let _t0 = rtcall axion_str_cmp s t  ; Δ{t}
           let _t0 = rtcall axion_str_cmp s t  ; Δ{}
+          let _t1 = == _t0 0  ; Δ{s t}
+          let _t1 = == _t0 0  ; Δ{s}
+          let _t1 = == _t0 0  ; Δ{t}
           let _t1 = == _t0 0  ; Δ{}
           let _t10 = + p 1  ; Δ{_t9}
           let _t10 = + p 1  ; Δ{_t9}
           let _t10 = con P "a" 1  ; Δ{} · makes P
           let _t11 = - d 1  ; Δ{_t9}
           let _t11 = - d 1  ; Δ{_t9}
-          let _t11 = call fill$arr$P 2 _t10  ; Δ{_t10} · makes Array$P
+          let _t11 = call fill$arr$P$own1 2 _t10  ; Δ{_t10} · moves{_t10} · makes Array$P
           let _t12 = con P "b" 2  ; Δ{_t11} · makes P
           let _t13 = call axion_arrop_set$P _t11 1 _t12  ; Δ{_t11 _t12} · moves{_t11} · makes Array$P
           let _t14 = call axion_arrop_get$P c 0  ; Δ{c} · makes P
-          let _t15 = call showP _t14  ; Δ{_t14} · makes String
+          let _t15 = call showP$own0 _t14  ; Δ{_t14} · moves{_t14} · makes String
           let _t16 = putStrLn _t15  ; Δ{_t15}
           let _t8 = - d 1  ; Δ{}
           let _t8 = - d 1  ; Δ{}
@@ -114,8 +145,14 @@
           ret call sortArrIntro$arr$String _t9 _t10 hi _t11  ; Δ{_t9} · moves{_t9} · makes Array$String
           ret case _t16 of
           ret if _t1 then
+          ret if _t1 then
+          ret if _t1 then
+          ret if _t1 then
         (a2, p) ->
         (a2, p) ->
+        P t m ->
+        P t m ->
+        P t m ->
         P t m ->
         _ ->
         ret + c 1  ; Δ{}
@@ -123,19 +160,30 @@
         ret c  ; Δ{}
         ret c  ; Δ{}
       drop _t0 : String
+      drop _t0 : String
       drop _t1 : String
-      drop _t6 : P
+      drop _t1 : String
       drop _t6 : String
-      drop _t8 : P
       drop _t8 : String
       drop _t8 : String
       drop b : Array$String
+      drop p
+      drop s : String
+      drop x
+      drop x
+      drop xs
+      drop xs
       else
       else
+      let _d1000000 = rtcall axion_strcat s _t1  ; Δ{_t1 s} · makes String
       let _d1000000 = rtcall axion_strcat s _t1  ; Δ{_t1} · makes String
       let _t0 = call showP y  ; Δ{} · makes String
+      let _t0 = call showP$own0 y  ; Δ{y ys} · moves{y} · makes String
+      let _t0 = showInt n  ; Δ{s} · makes String
       let _t0 = showInt n  ; Δ{} · makes String
       let _t1 = call map$$showP ys  ; Δ{_t0} · makes List$String
+      let _t1 = call map$$showP$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
+      let _t1 = rtcall axion_strcat ":" _t0  ; Δ{_t0 s} · makes String
       let _t1 = rtcall axion_strcat ":" _t0  ; Δ{_t0} · makes String
       let _t15 = + lo i  ; Δ{}
       let _t15 = + lo i  ; Δ{}
@@ -173,10 +221,11 @@
       let _t8 = call axion_arrop_get$P a _t7  ; Δ{_t6} · makes P
       let _t8 = call axion_arrop_get$String a _t7  ; Δ{_t6} · makes String
       let _t8 = call axion_arrop_get$String b 0  ; Δ{b} · makes String
-      let _t9 = call le$P _t6 _t8  ; Δ{_t6 _t8}
+      let _t9 = call le$P$own0_1 _t6 _t8  ; Δ{_t6 _t8} · moves{_t6 _t8}
       let _t9 = call le$String _t6 _t8  ; Δ{_t6 _t8}
       let _t9 = putStrLn _t8  ; Δ{_t8}
       let b = call swapEnds$arr$String _t7  ; Δ{_t7} · moves{_t7} · makes Array$String
+      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret a  ; Δ{}
       ret a  ; Δ{}
@@ -198,7 +247,12 @@
       ret case _t7 of
       ret case _t9 of
       ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret i  ; Δ{}
       ret i  ; Δ{}
@@ -207,25 +261,23 @@
       ret j  ; Δ{}
       ret j  ; Δ{}
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     P s n ->
     P s n ->
+    P s n ->
+    P s n ->
+    P s n ->
+    P s n ->
     _ ->
-    drop _t1 : P
-    drop _t1 : P
     drop _t1 : String
     drop _t1 : String
-    drop _t11 : P
     drop _t11 : String
-    drop _t13 : P
     drop _t13 : String
-    drop _t2 : P
-    drop _t2 : P
-    drop _t2 : P
     drop _t2 : String
     drop _t2 : String
     drop _t2 : String
-    drop _t3 : P
     drop _t3 : String
     else
     else
@@ -272,7 +324,7 @@
     let _t12 = + lo i  ; Δ{_t11}
     let _t13 = call axion_arrop_get$P a _t12  ; Δ{_t11} · makes P
     let _t13 = call axion_arrop_get$String a _t12  ; Δ{_t11} · makes String
-    let _t14 = call le$P _t11 _t13  ; Δ{_t11 _t13}
+    let _t14 = call le$P$own0_1 _t11 _t13  ; Δ{_t11 _t13} · moves{_t11 _t13}
     let _t14 = call le$String _t11 _t13  ; Δ{_t11 _t13}
     let _t2 = + c 1  ; Δ{}
     let _t2 = + c 1  ; Δ{}
@@ -306,8 +358,8 @@
     let _t3 = == d 0  ; Δ{}
     let _t3 = call axion_arrop_get$P a k  ; Δ{_t2} · makes P
     let _t3 = call axion_arrop_get$String a k  ; Δ{_t2} · makes String
-    let _t3 = call le$P _t1 _t2  ; Δ{_t1 _t2}
-    let _t3 = call le$P _t1 _t2  ; Δ{_t1 _t2}
+    let _t3 = call le$P$own0_1 _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2}
+    let _t3 = call le$P$own0_1 _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2}
     let _t3 = call le$String _t1 _t2  ; Δ{_t1 _t2}
     let _t3 = call le$String _t1 _t2  ; Δ{_t1 _t2}
     let _t3 = call sortArrSwap$arr$P a lo _t2  ; Δ{} · makes Array$P
@@ -316,7 +368,7 @@
     let _t4 = - j2 1  ; Δ{_t2}
     let _t4 = - n 1  ; Δ{_t3}
     let _t4 = - n 1  ; Δ{_t3}
-    let _t4 = call le$P _t2 _t3  ; Δ{_t2 _t3}
+    let _t4 = call le$P$own0_1 _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3}
     let _t4 = call le$String _t2 _t3  ; Δ{_t2 _t3}
     let _t4 = call pList a _t3  ; Δ{_t2} · makes List$P
     let _t4 = call toL a _t3  ; Δ{_t2} · makes List$String
@@ -384,6 +436,17 @@
     ret tuple _t1 j2  ; Δ{_t1} · moves{_t1} · makes heap
   ; Δ{_t7}
   ; Δ{_t7}
+  ; Δ{s t}
+  ; Δ{s}
+  ; Δ{s}
+  ; Δ{s}
+  ; Δ{t}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -436,16 +499,14 @@
   ; Δ{}
   ; Δ{}
   drop _t0 : Array$P
-  drop _t0 : P
   drop _t0 : String
-  drop _t1 : List$P
-  drop _t1 : P
   drop _t1 : String
   drop _t3 : Array$String
   drop _t4 : List$String
   drop _t5 : String
   drop x : P
   drop x : P
+  drop x : P
   drop x : String
   drop x : String
   drop y : P
@@ -480,11 +541,11 @@
   else
   else
   else
+  let _d1000000 = call axion_arrop_new$P n x  ; Δ{} · makes Array$P
   let _d1000000 = call axion_arrop_set$P _t1 _t2 x  ; Δ{_t1 x} · moves{_t1} · makes Array$P
   let _d1000000 = call axion_arrop_set$P a1 j x  ; Δ{a1 x} · moves{a1} · makes Array$P
   let _d1000000 = call axion_arrop_set$String _t1 _t2 x  ; Δ{_t1 x} · moves{_t1} · makes Array$String
   let _d1000000 = call axion_arrop_set$String a1 j x  ; Δ{a1 x} · moves{a1} · makes Array$String
-  let _d1000000 = call map$$showP _t1  ; Δ{_t1} · makes List$String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
@@ -554,7 +615,7 @@
   let _t2 = - n 1  ; Δ{_t1 x}
   let _t2 = - n 1  ; Δ{_t1 x}
   let _t2 = call axion_arrop_set$String _t1 1 "apple"  ; Δ{_t1} · moves{_t1} · makes Array$String
-  let _t2 = call le$P _t0 _t1  ; Δ{_t0 _t1}
+  let _t2 = call le$P$own0_1 _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1}
   let _t2 = call le$String _t0 _t1  ; Δ{_t0 _t1}
   let _t2 = div _t1 2  ; Δ{}
   let _t2 = div _t1 2  ; Δ{}
@@ -612,6 +673,7 @@
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret call le$String x y  ; Δ{}
+  ret call map$$showP$own0 _t1  ; Δ{_t1} · moves{_t1} · makes List$String
   ret call sortArrHeapOut$arr$P _t4 lo _t5  ; Δ{_t4} · moves{_t4} · makes Array$P
   ret call sortArrHeapOut$arr$String _t4 lo _t5  ; Δ{_t4} · moves{_t4} · makes Array$String
   ret call sortArrIntro$arr$P a 0 n _t0  ; Δ{} · makes Array$P
@@ -620,7 +682,12 @@
   ret call sortArrSwap$arr$String a3 lo m  ; Δ{a3} · moves{a3} · makes Array$String
   ret case _t6 of
   ret case p of
+  ret case p of
   ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case xs of
   ret case xs of
   ret if _dd1 then
   ret if _dd3 then
@@ -666,14 +733,20 @@ axion_drop_tuple2$Array$P$Int _p  =
 axion_drop_tuple2$Array$String$Int _p  =
 fill n x  =
 fill$arr$P n x  =
+fill$arr$P$own1 n x  =
 fill$arr$String n x  =
 le$Int x y  =
 le$P x y  =
+le$P$own0 x y  =
+le$P$own0_1 x y  =
+le$P$own1 x y  =
 le$String x y  =
 main  =
 map$$showP xs  =
+map$$showP$own0 xs  =
 pList a i  =
 showP p  =
+showP$own0 p  =
 sortArrDepth n d  =
 sortArrDown$arr$P a lo j i  =
 sortArrDown$arr$String a lo j i  =

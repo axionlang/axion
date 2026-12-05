@@ -23,6 +23,14 @@
 
 
 
+
+
+
+
+
+
+
+
                       drop _t47 : List$Act
                       drop _t49 : P
                       drop _t50 : String
@@ -85,15 +93,28 @@
               let _t37 = putStrLn _t36  ; Δ{_t36}
               ret case _t37 of
             _ ->
+            drop f : Closure
+            drop f : Closure
             drop p : P
+            drop p : P
+            drop rest : List$Act
+            let $clargcopy0 = call axion_copy_P p  ; Δ{f rest} · makes P
             let $clargcopy0 = call axion_copy_P p  ; Δ{} · makes P
+            let _d1000000 = callclo f $clargcopy0  ; Δ{$clargcopy0 f rest} · moves{$clargcopy0}
+            ret _d1000000  ; Δ{}
             ret call go rest name p  ; Δ{} · makes P
+            ret call go$own0 rest name p  ; Δ{rest} · moves{rest} · makes P
             ret callclo f $clargcopy0  ; Δ{$clargcopy0} · moves{$clargcopy0}
           drop _t25 : String
           drop _t26 : String
           drop _t27 : String
+          drop a
+          drop n : String
           else
+          else
+          let _t0 = rtcall axion_str_cmp n name  ; Δ{f n rest}
           let _t0 = rtcall axion_str_cmp n name  ; Δ{}
+          let _t1 = == _t0 0  ; Δ{f rest}
           let _t1 = == _t0 0  ; Δ{}
           let _t25 = call optionOr "abcdef" "x" "d"  ; Δ{} · makes String
           let _t26 = call optionOr "" "x" "d"  ; Δ{_t25} · makes String
@@ -101,6 +122,8 @@
           let _t28 = putStrLn _t27  ; Δ{_t27}
           ret case _t28 of
           ret if _t1 then
+          ret if _t1 then
+        Act n f ->
         Act n f ->
         _ ->
       drop _t15 : P
@@ -114,6 +137,8 @@
       drop _t23 : String
       drop p : P
       drop q : P
+      drop xs
+      drop xs
       let _t15 = call run "dbl" p  ; Δ{p q} · makes P
       let _t16 = call showP _t15  ; Δ{_t15 p q} · makes String
       let _t17 = call showP q  ; Δ{_t16 p q} · makes String
@@ -128,20 +153,34 @@
       let q = call run "inc" p  ; Δ{p} · makes P
       ret case _t24 of
       ret case a of
+      ret case a of
+      ret p  ; Δ{}
       ret p  ; Δ{}
     Cons a rest ->
+    Cons a rest ->
+    Nil ->
     Nil ->
     _ ->
     drop _t1 : P
+    drop _t1 : P
     drop p : P
+    drop p0 : P skip{1}
+    drop p0 : P skip{1}
+    drop p1 : P skip{0 1}
+    drop p1 : P skip{0 1}
     drop p1 : P skip{0 1}
     drop p1 : P skip{0 1}
     drop v : String
     let $updfield1 = field s p  ; Δ{}
     let $updfield1 = field s p0  ; Δ{}
+    let $updfield1 = field s p0  ; Δ{}
+    let $updfield1c0 = rtcall axion_strcat $updfield1 ""  ; Δ{} · makes String
     let $updfield1c0 = rtcall axion_strcat $updfield1 ""  ; Δ{} · makes String
     let $updfield1c0 = rtcall axion_strcat $updfield1 ""  ; Δ{} · makes String
     let _d1000000 = field v _t1  ; Δ{_t1 p1}
+    let _d1000000 = field v _t1  ; Δ{_t1 p1}
+    let _d1000000 = update p0 { v = 9 s = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
+    let _d1000001 = call axion_copy_P p0  ; Δ{} · makes P
     let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd1 = loadraw _p+8  ; Δ{}
@@ -150,18 +189,26 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _rcl2000000 = update p { v = 7 s = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
     let _t1 = call run "inc" p1  ; Δ{p1} · makes P
+    let _t1 = call run "inc" p1  ; Δ{p1} · makes P
     let _t2 = field v p  ; Δ{}
     let _t2 = field w p1  ; Δ{p1}
+    let _t2 = field w p1  ; Δ{p1}
+    let _t3 = field s p1  ; Δ{p1}
     let _t3 = field s p1  ; Δ{p1}
     let _t3 = rtcall axion_str_len dflt  ; Δ{v}
     let _t4 = rtcall axion_str_len _t3  ; Δ{p1}
+    let _t4 = rtcall axion_str_len _t3  ; Δ{p1}
     ret ""  ; Δ{}
+    ret + _t2 _t4  ; Δ{p1}
     ret + _t2 _t4  ; Δ{p1}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret < _t2 5  ; Δ{}
+    ret _d1000000  ; Δ{_d1000000 p0} · moves{_d1000000}
     ret _d1000000  ; Δ{p1}
+    ret _d1000000  ; Δ{p1}
+    ret _d1000001  ; Δ{_d1000001 p0} · moves{_d1000001}
     ret _rcl2000000  ; Δ{_rcl2000000} · moves{_rcl2000000}
     ret call axion_copy_P p0  ; Δ{} · makes P
     ret call axion_drop_List _dd0  ; Δ{}
@@ -171,6 +218,9 @@
     ret rtcall axion_substr 0 _t3 dflt  ; Δ{} · makes String
     ret update p0 { v = 9 s = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
     ret v  ; Δ{v} · moves{v}
+  ; Δ{a rest}
+  ; Δ{f rest}
+  ; Δ{p1}
   ; Δ{p1}
   ; Δ{v}
   ; Δ{}
@@ -187,10 +237,11 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t0 : List$Act
-  drop _t0 : P
+  ; Δ{}
+  ; Δ{}
   drop _t0 : String
   drop _t0 : String
+  drop _t1 : String
   drop _t1 : String
   drop _t1 : String
   drop _t10 : String
@@ -200,22 +251,34 @@
   drop _t2 : String
   drop _t3 : String
   drop _t3 : String
+  drop _t3 : String
+  drop _t4 : String
   drop _t4 : String
   drop _t4 : String
   drop _t5 : String
   drop _t5 : String
+  drop _t5 : String
   drop _t6 : String
   drop _t6 : String
+  drop _t6 : String
+  drop _t7 : String
   drop _t7 : String
   drop _t7 : String
   drop _t7 : String
   drop _t8 : String
   drop _t8 : String
   drop _t9 : String
+  drop p : P
+  drop p : P
+  drop p : P
+  drop p : P skip{0}
   drop p : P skip{2}
   drop p : P skip{2}
   drop p : P skip{2}
   drop p : P skip{2}
+  drop p : P skip{2}
+  else
+  else
   else
   else
   else
@@ -225,19 +288,26 @@
   else
   else
   let $aliascopy0 = call axion_copy_P p  ; Δ{_t0} · makes P
+  let $aliascopy0 = call axion_copy_P p  ; Δ{_t0} · makes P
+  let $updfield1 = field s p  ; Δ{}
   let $updfield1 = field s p  ; Δ{}
   let $updfield1c0 = rtcall axion_strcat $updfield1 ""  ; Δ{} · makes String
-  let _d1000000 = call go _t0 name $aliascopy0  ; Δ{$aliascopy0 _t0} · moves{$aliascopy0} · makes P
-  let _d1000000 = call tag _t0  ; Δ{_t0 p} · makes P
+  let $updfield1c0 = rtcall axion_strcat $updfield1 ""  ; Δ{} · makes String
+  let _d1000000 = rtcall axion_strcat _t1 _t7  ; Δ{_t1 _t7} · makes String
   let _d1000000 = rtcall axion_strcat _t1 _t7  ; Δ{_t1 _t7} · makes String
   let _d1000000 = rtcall axion_strcat _t1 _t8  ; Δ{_t1 _t8} · makes String
   let _d1000000 = update p { v = _t1}  ; Δ{} · makes heap
+  let _d1000000 = update p { w = 1 s = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
   let _d1000000 = update p { w = _t1}  ; Δ{} · makes heap
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+16  ; Δ{}
   let _dd0 = loadraw _p+16  ; Δ{}
+  let _dd0 = loadraw _p+16  ; Δ{}
+  let _dd0 = loadraw _p+16  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = loadraw _p+8  ; Δ{}
+  let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd2 = rtcall axion_closure_drop _dd1  ; Δ{}
@@ -246,13 +316,19 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _t0 = == k 0  ; Δ{}
   let _t0 = == k 0  ; Δ{}
   let _t0 = > k 0  ; Δ{p1}
+  let _t0 = > k 0  ; Δ{p1}
+  let _t0 = call acts  ; Δ{} · makes List$Act
   let _t0 = call acts  ; Δ{} · makes List$Act
   let _t0 = call divmod 7 3  ; Δ{} · makes String
   let _t0 = closure lam$0 owning  ; Δ{} · makes Closure
   let _t0 = closure lam$2 owning  ; Δ{} · makes Closure
   let _t0 = div a b  ; Δ{}
+  let _t0 = field v p  ; Δ{}
   let _t0 = field v p  ; Δ{}
   let _t0 = field v p  ; Δ{}
   let _t0 = field w p  ; Δ{}
@@ -266,9 +342,11 @@
   let _t1 = > _t0 0  ; Δ{}
   let _t1 = con Act "inc" _t0  ; Δ{_t0} · moves{_t0} · makes Act
   let _t1 = con Act "zero" _t0  ; Δ{_t0} · moves{_t0} · makes Act
+  let _t1 = field v p  ; Δ{p0}
   let _t1 = field v p  ; Δ{}
   let _t1 = rtcall axion_str_len k  ; Δ{}
   let _t1 = rtcall axion_str_len v  ; Δ{v}
+  let _t1 = showInt _t0  ; Δ{} · makes String
   let _t1 = showInt _t0  ; Δ{} · makes String
   let _t1 = showInt _t0  ; Δ{} · makes String
   let _t10 = rtcall axion_strcat " " _t9  ; Δ{_t0 _t2 _t9} · makes String
@@ -282,52 +360,72 @@
   let _t2 = closure lam$1 owning  ; Δ{_t1} · makes Closure
   let _t2 = con Nil  ; Δ{_t1} · makes List$Act
   let _t2 = field w p  ; Δ{_t1}
+  let _t2 = field w p  ; Δ{_t1}
+  let _t2 = field w p  ; Δ{p0}
   let _t2 = field w p  ; Δ{}
   let _t2 = mod a b  ; Δ{_t1}
+  let _t3 = + _t1 _t2  ; Δ{p0}
   let _t3 = + _t1 _t2  ; Δ{}
   let _t3 = - 0 3  ; Δ{_t0 _t2}
   let _t3 = con Act "dbl" _t2  ; Δ{_t1 _t2} · moves{_t2} · makes Act
   let _t3 = if _t1 then
   let _t3 = showInt _t2  ; Δ{_t1} · makes String
   let _t3 = showInt _t2  ; Δ{_t1} · makes String
+  let _t3 = showInt _t2  ; Δ{_t1} · makes String
   let _t4 = call divmod 7 _t3  ; Δ{_t0 _t2} · makes String
   let _t4 = con Nil  ; Δ{_t1 _t3} · makes List$Act
   let _t4 = field s p  ; Δ{_t1 _t3}
+  let _t4 = field s p  ; Δ{_t1 _t3}
+  let _t4 = field s p  ; Δ{p0}
   let _t4 = field s p  ; Δ{}
   let _t4 = mod a b  ; Δ{_t1 _t3}
   let _t5 = - 0 7  ; Δ{_t0 _t2 _t4}
   let _t5 = con Cons _t3 _t4  ; Δ{_t1 _t3 _t4} · moves{_t3 _t4} · makes List$Act
+  let _t5 = rtcall axion_str_len _t4  ; Δ{p0}
   let _t5 = rtcall axion_str_len _t4  ; Δ{}
+  let _t5 = rtcall axion_strcat "/" _t4  ; Δ{_t1 _t3} · makes String
   let _t5 = rtcall axion_strcat "/" _t4  ; Δ{_t1 _t3} · makes String
   let _t5 = showInt _t4  ; Δ{_t1 _t3} · makes String
   let _t6 = - 0 3  ; Δ{_t0 _t2 _t4}
   let _t6 = rtcall axion_strcat "," _t5  ; Δ{_t1 _t3 _t5} · makes String
   let _t6 = rtcall axion_strcat _t3 _t5  ; Δ{_t1 _t3 _t5} · makes String
+  let _t6 = rtcall axion_strcat _t3 _t5  ; Δ{_t1 _t3 _t5} · makes String
   let _t7 = call divmod _t5 _t6  ; Δ{_t0 _t2 _t4} · makes String
+  let _t7 = rtcall axion_strcat "/" _t6  ; Δ{_t1 _t6} · makes String
   let _t7 = rtcall axion_strcat "/" _t6  ; Δ{_t1 _t6} · makes String
   let _t7 = rtcall axion_strcat _t3 _t6  ; Δ{_t1 _t3 _t6} · makes String
   let _t8 = rtcall axion_strcat " " _t7  ; Δ{_t0 _t2 _t4 _t7} · makes String
   let _t8 = rtcall axion_strcat "," _t7  ; Δ{_t1 _t7} · makes String
   let _t9 = rtcall axion_strcat _t4 _t8  ; Δ{_t0 _t2 _t4 _t8} · makes String
   let p = if _t0 then
+  let p = if _t0 then
+  let p1 = update p { s = "new"}  ; Δ{} · makes heap
   let p1 = update p { s = "new"}  ; Δ{} · makes heap
   let v = call look km _t0  ; Δ{_t0} · makes String
+  ret + _t3 _t5  ; Δ{p0}
   ret + _t3 _t5  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000 p} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000 p} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000 p} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret call go$own0 _t0 name $aliascopy0  ; Δ{$aliascopy0 _t0} · moves{$aliascopy0 _t0} · makes P
+  ret call go$own0 _t0 name $aliascopy0  ; Δ{$aliascopy0 _t0} · moves{$aliascopy0 _t0} · makes P
+  ret call tag$own0 _t0  ; Δ{_t0 p} · moves{_t0} · makes P
   ret case _t14 of
+  ret case xs of
   ret case xs of
   ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$Act
   ret con Cons _t1 _t5  ; Δ{_t1 _t5} · moves{_t1 _t5} · makes List$Act
   ret if _dd1 then
   ret if _dd3 then
+  ret if _t0 then
   ret if _t0 then
   ret if _t2 then
   ret if _t2 then
@@ -344,14 +442,18 @@ axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Act _p  =
 axion_drop_P _p  =
+axion_drop_P_skip_0 _p  =
 axion_drop_P_skip_0_1 _p  =
+axion_drop_P_skip_1 _p  =
 axion_drop_clo$lam$0 _p  =
 axion_drop_clo$lam$1 _p  =
 axion_drop_clo$lam$2 _p  =
 bump p0 k  =
+bump$own0 p0 k  =
 check p  =
 divmod a b  =
 go xs name p  =
+go$own0 xs name p  =
 lam$0 [env ]p  =
 lam$1 [env ]p  =
 lam$2 [env ]p  =
@@ -359,6 +461,10 @@ look km k  =
 main  =
 optionOr km name dflt  =
 pick p k  =
+pick$own0 p k  =
 run name p  =
+run$own1 name p  =
 showP p  =
+showP$own0 p  =
 tag p  =
+tag$own0 p  =

@@ -15,6 +15,9 @@
 
 
 
+
+
+
                                       drop _t36 : String
                                       drop _t38 : tuple2$Maybe$String$Int
                                       drop _t39 : String
@@ -62,20 +65,32 @@
                   ret case _t24 of
                 _ ->
               drop _t20 : String
+              drop s : String
+              drop s : String
+              drop s : String
+              let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{x} · makes String
               let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
               let _t18 = con Nil  ; Δ{} · makes List$String
               let _t19 = con Cons "beta" _t18  ; Δ{_t18} · moves{_t18} · makes List$String
               let _t20 = call label ss  ; Δ{ss} · makes String
               let _t21 = putStrLn _t20  ; Δ{_t20 ss}
               let ss = con Cons "alpha" _t19  ; Δ{_t19} · moves{_t19} · makes List$String
+              ret "e"  ; Δ{x}
               ret "e"  ; Δ{}
+              ret "zero"  ; Δ{x}
               ret "zero"  ; Δ{}
+              ret $fieldcopy0  ; Δ{$fieldcopy0 x} · moves{$fieldcopy0}
               ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
               ret case _t21 of
             0 ->
+            0 ->
+            2 ->
             2 ->
             _ ->
             _ ->
+            _ ->
+          drop $nf1
+          drop $nf1 : Maybe$String
           drop _t16 : String
           drop d : Box
           drop xs : List$Box
@@ -83,23 +98,33 @@
           let _t15 = call total xs  ; Δ{xs}
           let _t16 = call show$Int _t15  ; Δ{} · makes String
           let _t17 = putStrLn _t16  ; Δ{_t16}
+          ret "e"  ; Δ{x}
           ret "e"  ; Δ{}
           ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+          ret case $nf2 of
           ret case $nf2 of
           ret case _t17 of
           ret d  ; Δ{}
         Cons b _ ->
         Just s ->
+        Just s ->
+        _ ->
         _ ->
         _ ->
         _ ->
       drop _t11 : Box
       drop _t13 : String
+      drop b
+      drop x : tuple2$Maybe$String$Int skip{0}
+      drop xs
+      drop xs : List$Box
       let $fieldcopy0 = call axion_copy_Box b  ; Δ{} · makes Box
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
       let _t0 = call length ys  ; Δ{}
       let _t0 = call val b  ; Δ{}
+      let _t0 = call val$own0 b  ; Δ{b rest} · moves{b}
       let _t1 = call total rest  ; Δ{}
+      let _t1 = call total$own0 rest  ; Δ{rest} · moves{rest}
       let _t10 = con Box 1  ; Δ{xs} · makes Box
       let _t11 = call secondOr _t10 xs  ; Δ{_t10 xs} · moves{_t10} · makes Box
       let _t12 = call val _t11  ; Δ{_t11 xs}
@@ -110,23 +135,31 @@
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret + 1 _t0  ; Δ{}
       ret + _t0 _t1  ; Δ{}
+      ret + _t0 _t1  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret a  ; Δ{}
+      ret case $nf1 of
       ret case $nf1 of
       ret case $nf1 of
       ret case _t14 of
       ret con Box 0  ; Δ{} · makes Box
       ret d  ; Δ{}
       ret n  ; Δ{}
+      ret n  ; Δ{}
+    ($nf1, $nf2) ->
     ($nf1, $nf2) ->
     (a, _) ->
+    Box n ->
     Box n ->
     Cons _ $nf1 ->
     Cons b _ ->
     Cons b rest ->
+    Cons b rest ->
     Cons s _ ->
     Cons y ys ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -160,6 +193,11 @@
   ; Δ{ss}
   ; Δ{xs}
   ; Δ{xs}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -209,9 +247,12 @@
   ret 0  ; Δ{}
   ret case _t9 of
   ret case b of
+  ret case b of
   ret case ss of
   ret case t of
   ret case x of
+  ret case x of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -235,7 +276,10 @@ label ss  =
 length xs  =
 main  =
 pick x  =
+pick$own0 x  =
 secondOr d xs  =
 show$Int x  =
 total xs  =
+total$own0 xs  =
 val b  =
+val$own0 b  =

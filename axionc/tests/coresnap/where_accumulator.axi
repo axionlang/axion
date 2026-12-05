@@ -10,6 +10,7 @@
 
 
 
+
               drop _t1 : String
               drop _t2 : String
               drop _t5
@@ -24,10 +25,14 @@
           Item _ _ ->
           drop _p1
           drop _p1
+          drop _p1
           drop _t22 : List$String
           drop _t23 : String
+          drop y : String
+          let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{y ys} · makes String
           let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{} · makes String
           let _d1000000 = putStrLn _t23  ; Δ{_t23}
+          let _t1 = con Cons $borrowcopy0 _p0  ; Δ{$borrowcopy0 ys} · moves{$borrowcopy0} · makes List$String
           let _t1 = con Cons $borrowcopy0 _p0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes List$String
           let _t1 = con Cons y acc$1  ; Δ{y ys} · moves{y} · makes List$String
           let _t16 = con Item "p" 1  ; Δ{} · makes Item
@@ -41,27 +46,35 @@
           ret _d1000000  ; Δ{}
           ret call rev$go _t1 ys  ; Δ{_t1 ys} · moves{_t1 ys} · makes List$String
           ret call revSigned$go _t1 ys  ; Δ{_t1} · moves{_t1} · makes List$String
+          ret call revSigned$go$own1 _t1 ys  ; Δ{_t1 ys} · moves{_t1 ys} · makes List$String
           ret case _t5 of
         Cons _t5 rest ->
+        Cons y ys ->
         Cons y ys ->
         Cons y ys ->
         _ ->
         ret 0  ; Δ{_p1}
         ret 0  ; Δ{_p1}
+        ret 0  ; Δ{_p1}
         ret 0  ; Δ{}
+        ret 1  ; Δ{_p1}
         ret 1  ; Δ{_p1}
         ret 1  ; Δ{}
         ret case _t6 of
+      Cons _ _ ->
       Cons _ _ ->
       Cons _ _ ->
       Cons _t6 _ ->
       _ ->
       _ ->
       _ ->
+      _ ->
+      drop _p0 : List$String
       drop _p0 : List$String
       drop _p0 : List$String
       drop _p0 : List$String
       drop _p1 : List$Item
+      drop _p1 : List$String
       drop _p1 : List$String
       drop _t13 : List$String
       drop _t14 : String
@@ -77,30 +90,40 @@
       let acc$1 = _p0  ; Δ{_p1}
       ret 0  ; Δ{_p1}
       ret 0  ; Δ{_p1}
+      ret 0  ; Δ{_p1}
       ret 0  ; Δ{}
+      ret 1  ; Δ{_p1}
       ret 1  ; Δ{_p1}
       ret 1  ; Δ{_p1}
       ret 1  ; Δ{}
       ret case _p1 of
       ret case _p1 of
       ret case _p1 of
+      ret case _p1 of
       ret case _t15 of
+      ret rtcall axion_contract_fail "axion: no clause of 'go' matched the arguments"  ; Δ{}
       ret rtcall axion_contract_fail "axion: no clause of 'go' matched the arguments"  ; Δ{}
       ret rtcall axion_contract_fail "axion: no clause of 'go' matched the arguments"  ; Δ{}
       ret rtcall axion_contract_fail "axion: no clause of 'walk' matched the arguments"  ; Δ{}
     Nil ->
     Nil ->
     Nil ->
+    Nil ->
+    _ ->
     _ ->
     _ ->
     _ ->
     _ ->
     drop _p0 : List$String
+    drop _p0 : List$String
     drop _p1 : List$Item
+    drop _p1 : List$String
     drop _p1 : List$String
     else
     else
     else
+    else
+    let $fieldcopy0 = call axion_copy_List$String _p0  ; Δ{} · makes List$String
     let $fieldcopy0 = call axion_copy_List$String _p0  ; Δ{} · makes List$String
     let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+0  ; Δ{}
@@ -114,9 +137,11 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t2 = case _p1 of
     let _t2 = case _p1 of
+    let _t2 = case _p1 of
     let _t7 = case _p1 of
     let acc = _p0  ; Δ{}
     let acc = _p0  ; Δ{}
+    ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -128,10 +153,15 @@
     ret call rev acc  ; Δ{} · makes List$String
     ret if _t2 then
     ret if _t2 then
+    ret if _t2 then
     ret if _t7 then
   ; Δ{_p1 _t6}
   ; Δ{_p1 _t6}
   ; Δ{_p1 _t6}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
   ; Δ{_p1}
   ; Δ{_p1}
   ; Δ{_p1}
@@ -151,22 +181,23 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   drop _t5 : List$String
   drop _t6 : String
-  drop xs : List$String
   else
   else
   else
   else
   else
   else
-  let _d1000000 = call revSigned$go _t0 xs  ; Δ{_t0} · moves{_t0} · makes List$String
+  else
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
+  let _t0 = case _p1 of
   let _t0 = case _p1 of
   let _t0 = case _p1 of
   let _t0 = case _p1 of
@@ -182,13 +213,14 @@
   let _t6 = rtcall axion_str_join "," _t5  ; Δ{_t5} · makes String
   let _t7 = putStrLn _t6  ; Δ{_t6}
   ret 0  ; Δ{}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call names$walk _t0 items  ; Δ{_t0} · moves{_t0} · makes List$String
   ret call rev$go _t0 xs  ; Δ{_t0} · moves{_t0} · makes List$String
+  ret call revSigned$go$own1 _t0 xs  ; Δ{_t0} · moves{_t0} · makes List$String
   ret case _t7 of
   ret if _dd1 then
   ret if _dd3 then
   ret if _dd3 then
+  ret if _t0 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then
@@ -205,3 +237,4 @@ rev xs  =
 rev$go _p0 _p1  =
 revSigned xs  =
 revSigned$go _p0 _p1  =
+revSigned$go$own1 _p0 _p1  =

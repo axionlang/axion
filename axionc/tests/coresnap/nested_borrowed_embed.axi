@@ -12,6 +12,8 @@
 
 
 
+
+
                           drop _t33 : String
                           drop p : tuple2$String$Int skip{0}
                           drop s$2 : String
@@ -22,30 +24,27 @@
                       drop _t19 : String
                       drop _t21 : String
                       drop _t34 : String
-                      let _rcl2000000 = putStrLn _t34  ; Δ{p}
+                      let _rcl2000001 = putStrLn _t34  ; Δ{p}
                       let _t32 = call mk 8  ; Δ{} · makes String
                       let _t34 = case p of
                       let p = tuple _t32 8  ; Δ{_t32} · moves{_t32} · makes heap
-                      ret _rcl2000000  ; Δ{p}
+                      ret _rcl2000001  ; Δ{p}
                     _ ->
                   drop _t28 : List$String
                   drop _t30 : String
                   drop m
                   drop m
-                  drop s$1 : Sh
-                  drop t : Maybe$List$String
-                  let _d1000001 = call rSh s$1  ; Δ{s$1} · makes String
                   let _t23 = call mk 6  ; Δ{} · makes String
                   let _t24 = call mk 7  ; Δ{_t23} · makes String
                   let _t25 = con Nil  ; Δ{_t23 _t24} · makes List$String
                   let _t26 = con Cons _t24 _t25  ; Δ{_t23 _t24 _t25} · moves{_t24 _t25} · makes List$String
                   let _t27 = con Cons _t23 _t26  ; Δ{_t23 _t26} · moves{_t23 _t26} · makes List$String
-                  let _t28 = call tailOf t  ; Δ{t} · makes List$String
+                  let _t28 = call tailOf$own0 t  ; Δ{t} · moves{t} · makes List$String
                   let _t29 = call length _t28  ; Δ{_t28}
                   let _t30 = showInt _t29  ; Δ{} · makes String
                   let _t31 = putStrLn _t30  ; Δ{_t30}
                   let t = con Just _t27  ; Δ{_t27} · moves{_t27} · makes Maybe$List$String
-                  ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+                  ret call rSh$own0 s$1  ; Δ{s$1} · moves{s$1} · makes String
                   ret case _t31 of
                   ret rtcall axion_strcat "-" ""  ; Δ{} · makes String
                 Just s$1 ->
@@ -53,19 +52,23 @@
                 _ ->
               drop _t18
               drop _t18
-              drop s : Sh
-              let _d1000002 = call rSh s  ; Δ{m s} · makes String
               let _t21 = case m of
               let _t22 = putStrLn _t21  ; Δ{}
-              ret _d1000002  ; Δ{_d1000002 m} · moves{_d1000002}
+              ret call rSh$own0 s  ; Δ{m s} · moves{s} · makes String
               ret case _t22 of
               ret rtcall axion_strcat "-" ""  ; Δ{m} · makes String
             Just s ->
             Nothing ->
             _ ->
+          drop $nf1
+          drop $nf1 : List$String
+          drop _d1000000 : String
+          drop rest : List$String
+          let $borrowcopy0 = call axion_copy_List$String rest  ; Δ{rest} · makes List$String
           let $borrowcopy0 = call axion_copy_List$String rest  ; Δ{} · makes List$String
           let $borrowcopy0 = call axion_copy_Sh inner  ; Δ{} · makes Sh
           let $borrowcopy0 = rtcall axion_strcat s ""  ; Δ{_t0} · makes String
+          let _d1000000 = loadraw $nf1+0  ; Δ{$nf1 rest}
           let _t0 = con Nil  ; Δ{} · makes List$String
           let _t13 = call mk 4  ; Δ{} · makes String
           let _t14 = call mk 5  ; Δ{_t13} · makes String
@@ -78,11 +81,14 @@
           let m = con Just _t17  ; Δ{_t17} · moves{_t17} · makes Maybe$Sh
           ret case _t20 of
           ret con Cons "k" $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes List$String
+          ret con Cons "k" $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes List$String
           ret con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0} · makes List$String
           ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$Sh
           ret con Nil  ; Δ{} · makes List$String
           ret con Nil  ; Δ{} · makes List$String
+          ret con Nil  ; Δ{} · makes List$String
           ret con Nothing  ; Δ{} · makes Maybe$Sh
+        Cons _ rest ->
         Cons _ rest ->
         Cons s _ ->
         Tag _ inner ->
@@ -90,37 +96,58 @@
         _ ->
         _ ->
         _ ->
+        _ ->
       drop _t0 : String
+      drop _t0 : String
+      drop _t1 : String
       drop _t1 : String
       drop _t11 : String
       drop _t2 : String
+      drop _t2 : String
       drop l : List$String
+      drop m
+      drop m : Maybe$List$String
+      drop s
+      drop s
+      drop t : String
+      let _d1000000 = rtcall axion_strcat t _t2  ; Δ{_t2 t} · makes String
       let _d1000000 = rtcall axion_strcat t _t2  ; Δ{_t2} · makes String
       let _t0 = call length ys  ; Δ{}
       let _t0 = call rSh inner  ; Δ{} · makes String
+      let _t0 = call rSh$own0 inner  ; Δ{inner t} · moves{inner} · makes String
+      let _t1 = rtcall axion_strcat _t0 ">"  ; Δ{_t0 t} · makes String
       let _t1 = rtcall axion_strcat _t0 ">"  ; Δ{_t0} · makes String
       let _t10 = call length l  ; Δ{l}
       let _t11 = showInt _t10  ; Δ{} · makes String
       let _t12 = putStrLn _t11  ; Δ{_t11}
+      let _t2 = rtcall axion_strcat "<" _t1  ; Δ{_t1 t} · makes String
       let _t2 = rtcall axion_strcat "<" _t1  ; Δ{_t1} · makes String
+      ret "dot"  ; Δ{}
       ret "dot"  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret case $nf1 of
       ret case $nf1 of
       ret case $nf1 of
       ret case $nf1 of
       ret case _t12 of
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nothing  ; Δ{} · makes Maybe$Sh
     Cons _ $nf1 ->
     Cons y ys ->
     Dot ->
+    Dot ->
+    Just $nf1 ->
     Just $nf1 ->
     Just $nf1 ->
     Nil ->
     Tag t inner ->
+    Tag t inner ->
+    _ ->
     _ ->
     _ ->
     _ ->
@@ -152,11 +179,14 @@
    --> axionc/tests/fixtures/nested_borrowed_embed.axi:11:18
    |
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
+  ; Δ{$nf1}
   ; Δ{_t18 m}
   ; Δ{l}
   ; Δ{m}
   ; Δ{m}
   ; Δ{p}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -208,6 +238,8 @@
   ret case _t9 of
   ret case m of
   ret case m of
+  ret case m of
+  ret case s of
   ret case s of
   ret case xs of
   ret case xs of
@@ -229,7 +261,9 @@ length xs  =
 main  =
 mk n  =
 rSh s  =
+rSh$own0 s  =
 second xs  =
 tailOf m  =
+tailOf$own0 m  =
 warning[AX0921]: `rSh` builds a String one step at a time: it returns `++` around a call to itself, so its time grows with the square of the result's length
 wrapSh m  =

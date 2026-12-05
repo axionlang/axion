@@ -17,6 +17,9 @@
 
 
 
+
+
+
         drop y : tuple2$Integer$Integer
         drop ys : List$tuple2$Integer$Integer
         let _t1 = - n 1  ; Δ{y ys}
@@ -26,28 +29,49 @@
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
       drop xs : List$tuple2$Integer$Integer
+      drop y : Integer
+      drop y : tuple2$Integer$Integer
+      drop z : Integer
       drop z : Integer
       else
+      let $borrowcopy0 = rtcall axion_bignum_copy _t0  ; Δ{_t1 y} · makes Integer
       let $borrowcopy0 = rtcall axion_bignum_copy _t0  ; Δ{_t1} · makes Integer
       let _t0 = < n 1  ; Δ{y ys}
+      let _t0 = call addI z y  ; Δ{y ys} · makes Integer
       let _t0 = call addI z y  ; Δ{} · makes Integer
+      let _t0 = call fromInt$fn y  ; Δ{y ys} · makes Integer
       let _t0 = call fromInt$fn y  ; Δ{} · makes Integer
+      let _t0 = call fstT y  ; Δ{y ys}
       let _t0 = call fstT y  ; Δ{}
       let _t0 = call pairUp y  ; Δ{y ys} · moves{y} · makes tuple2$Integer$Integer
       let _t1 = call map$$fromInt$fn ys  ; Δ{_t0} · makes List$Integer
+      let _t1 = call map$$fromInt$fn$own0 ys  ; Δ{_t0 y ys} · moves{ys} · makes List$Integer
       let _t1 = call map$$fstT ys  ; Δ{} · makes List$Integer
+      let _t1 = call map$$fstT$own0 ys  ; Δ{y ys} · moves{ys} · makes List$Integer
       let _t1 = call map$$pairUp ys  ; Δ{_t0 ys} · moves{ys} · makes List$tuple2$Integer$Integer
       ret a  ; Δ{}
       ret call foldl$$addI _t0 ys  ; Δ{_t0} · moves{_t0} · makes Integer
+      ret call foldl$$addI$own1 _t0 ys  ; Δ{_t0 ys} · moves{_t0 ys} · makes Integer
       ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$Integer
+      ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$Integer
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1 y} · moves{_t0 _t1} · makes List$Integer
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Integer
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$tuple2$Integer$Integer
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{} · makes List$Integer
       ret con Nil  ; Δ{} · makes List$Integer
+      ret con Nil  ; Δ{} · makes List$Integer
+      ret con Nil  ; Δ{} · makes List$Integer
       ret con Nil  ; Δ{} · makes List$tuple2$Integer$Integer
       ret if _t0 then
+      ret z  ; Δ{}
       ret z  ; Δ{}
     (a, b) ->
     Cons y ys ->
@@ -55,6 +79,12 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Nil ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -106,9 +136,9 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t1 : List$Int
-  drop _t4 : List$tuple2$Integer$Integer
-  drop _t5 : List$Integer
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   drop _t6 : Integer
   drop _t7 : String
   else
@@ -134,15 +164,18 @@
   let _t0 = rtcall axion_bignum_from_i64 0  ; Δ{} · makes Integer
   let _t0 = rtcall axion_bignum_from_i64 0  ; Δ{} · makes Integer
   let _t1 = call range 1 4  ; Δ{_t0} · makes List$Int
-  let _t2 = call map$$fromInt$fn _t1  ; Δ{_t0 _t1} · makes List$Integer
+  let _t2 = call map$$fromInt$fn$own0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Integer
   let _t3 = call map$$pairUp _t2  ; Δ{_t0 _t2} · moves{_t2} · makes List$tuple2$Integer$Integer
   let _t4 = call take$(Integer,Integer) 2 _t3  ; Δ{_t0 _t3} · moves{_t3} · makes List$tuple2$Integer$Integer
-  let _t5 = call map$$fstT _t4  ; Δ{_t0 _t4} · makes List$Integer
-  let _t6 = call foldl$$addI _t0 _t5  ; Δ{_t0 _t5} · moves{_t0} · makes Integer
+  let _t5 = call map$$fstT$own0 _t4  ; Δ{_t0 _t4} · moves{_t4} · makes List$Integer
+  let _t6 = call foldl$$addI$own1 _t0 _t5  ; Δ{_t0 _t5} · moves{_t0 _t5} · makes Integer
   let _t7 = rtcall axion_bignum_to_string _t6  ; Δ{_t6} · makes String
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
   ret case t of
+  ret case xs of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -167,11 +200,14 @@ axion_drop_List$Integer _p  =
 axion_drop_List$tuple2$Integer$Integer _p  =
 axion_drop_tuple2$Integer$Integer _p  =
 foldl$$addI z xs  =
+foldl$$addI$own1 z xs  =
 fromInt$fn x0  =
 fstT t  =
 main  =
 map$$fromInt$fn xs  =
+map$$fromInt$fn$own0 xs  =
 map$$fstT xs  =
+map$$fstT$own0 xs  =
 map$$pairUp xs  =
 pairUp n  =
 range lo hi  =

@@ -4,20 +4,28 @@
 
 
 
+
         let _t1 = call delete$Int x ys  ; Δ{y ys} · moves{ys} · makes List$Int
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y}
         ret ys  ; Δ{y ys} · moves{ys}
       drop xs
+      drop xs
+      drop xs : List$Int
       drop xs : List$Int
       else
       let _t0 = == x y  ; Δ{y ys}
       let _t0 = call sum ys  ; Δ{}
+      let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret con Nil  ; Δ{}
       ret if _t0 then
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     Nil ->
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -33,10 +41,9 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t4 : List$Int
+  ; Δ{}
   else
   else
-  let _d1000000 = call sum _t4  ; Δ{_t4}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$Int
@@ -44,7 +51,8 @@
   let _t2 = con Cons 3 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
   let _t3 = con Cons 1 _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
   let _t4 = call delete$Int 3 _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
-  ret _d1000000  ; Δ{}
+  ret call sum$own0 _t4  ; Δ{_t4} · moves{_t4}
+  ret case xs of
   ret case xs of
   ret case xs of
   ret if _dd1 then
@@ -56,3 +64,4 @@ axion_drop_List$Int _p  =
 delete$Int x xs  =
 main  =
 sum xs  =
+sum$own0 xs  =

@@ -91,6 +91,28 @@ data parameter the body passes on whole (stores it, returns it, gives it to a ca
 The caller then gives the value up, copying it first if it uses it again. A parameter the body
 only reads reads *borrowed*: the caller keeps it and frees it.
 
+Natively, a borrowed argument whose last use is the call is not freed by the caller afterwards:
+the call goes to a copy of the function that owns that parameter (`total$own0`, as if it were
+written `%1`), which frees the value as it reads it. A recursion over a list then frees each cell
+as it takes it apart, instead of a second walk freeing the whole list once the recursion is done,
+and the list is not alive beside whatever the function builds from it:
+
+```haskell
+incr :: List Int -> List Int -> List Int
+incr xs acc = case xs of
+  Nil -> acc
+  Cons y ys -> incr ys (Cons (y + 1) acc)
+
+main :: Int
+main = total (incr (build 1000000 Nil) Nil) 0   -- each list is freed as it is read
+```
+
+On a 1 000 000-element list read 30 times this way, peak memory halves (65 → 34 MB) and the time
+drops from 1.96 s to 1.18 s, as C freeing as it goes (1.23 s). The copies are checked like any
+other function; one the drop verifier would refuse is not used, and the call borrows as before.
+`--emit ownership` reports such an argument as moved into the function, and lists the copy as
+`incr xs acc (specialized for own0)`. `AXION_NO_OWNING_CLONES=1` turns this off.
+
 In an editor, `axion-lsp` shows the same story when you hover a variable, and marks each
 compiler-inserted copy inline.
 

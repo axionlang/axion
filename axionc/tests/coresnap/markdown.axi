@@ -194,6 +194,25 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
                                           ret 1  ; Δ{}
                                           ret == c 35  ; Δ{}
                                         else
@@ -244,7 +263,6 @@
                     ret call list _t23  ; Δ{_t23} · moves{_t23} · makes List$Block
                     ret call paragraph _t24  ; Δ{_t24} · moves{_t24} · makes List$Block
                     ret if _t9 then
-                  drop _t21 : Marker
                   drop t : String
                   drop t : String
                   drop t : String
@@ -255,7 +273,7 @@
                   let _t15 = + i 1  ; Δ{}
                   let _t20 = con Cons l rest  ; Δ{l rest} · moves{l rest} · makes List$String
                   let _t21 = call listMarker t  ; Δ{l rest t} · makes Marker
-                  let _t22 = call isMarker _t21  ; Δ{_t21 l rest}
+                  let _t22 = call isMarker$own0 _t21  ; Δ{_t21 l rest} · moves{_t21}
                   let _t8 = == c 40  ; Δ{}
                   ret 0  ; Δ{blocks l}
                   ret 1  ; Δ{after blocks l}
@@ -341,7 +359,6 @@
               drop _t14
               drop _t20 : String
               drop _t21
-              drop _t21 : Marker
               drop _t7
               drop l : String
               drop l : String
@@ -372,7 +389,7 @@
               let _t2 = > n 0  ; Δ{rest}
               let _t20 = call from _t19 l  ; Δ{l rest} · makes String
               let _t21 = call listMarker _t20  ; Δ{_t20 l rest} · makes Marker
-              let _t22 = call isMarker _t21  ; Δ{_t21 l rest}
+              let _t22 = call isMarker$own0 _t21  ; Δ{_t21 l rest} · moves{_t21}
               let _t22 = con Cons l body$1  ; Δ{after$2 body$1 l} · moves{body$1 l} · makes List$String
               let _t6 = == c 42  ; Δ{}
               let _t6 = == c 62  ; Δ{}
@@ -407,17 +424,17 @@
             Split body$1 after$2 ->
             drop _t0 : Marker
             drop _t11
+            drop _t11
             drop _t16
             drop _t3
             drop _t5
-            drop acc : List$List$Block
             drop kept : List$String
             drop l : String
             drop l : String
             drop l : String
+            drop l : String
             drop m
             drop m
-            drop rest : List$String
             drop t : String
             drop t : String
             drop t : String
@@ -433,12 +450,11 @@
             else
             else
             else
-            let _d1000000 = call fenced ind t rest  ; Δ{l rest t} · makes List$Block
+            let _d1000000 = call fenced$own2 ind t rest  ; Δ{l rest t} · moves{rest} · makes List$Block
             let _d1000000 = call startsList t  ; Δ{t}
             let _dd3 = == _tag 4  ; Δ{}
             let _dd4 = loadraw _p+8  ; Δ{}
             let _dfree = rtcall axion_free _p  ; Δ{}
-            let _rcl2000003 = call finishList kind start tight acc _t5  ; Δ{_t5} · moves{_t5} · makes List$Block
             let _t0 = 1  ; Δ{}
             let _t0 = call inline refs s  ; Δ{} · makes String
             let _t1 = 0  ; Δ{_t0}
@@ -448,9 +464,11 @@
             let _t11 = == c 91  ; Δ{}
             let _t12 = + i 1  ; Δ{}
             let _t12 = == depth 0  ; Δ{}
+            let _t12 = call dedent ind l  ; Δ{after body l} · makes String
             let _t12 = call dedent ind l  ; Δ{after body} · makes String
             let _t13 = - depth 1  ; Δ{}
             let _t13 = call indentOf inner  ; Δ{l rest}
+            let _t13 = con Cons _t12 body  ; Δ{_t12 after body} · moves{_t12 body} · makes List$String
             let _t13 = con Cons _t12 body  ; Δ{_t12 after body} · moves{_t12 body} · makes List$String
             let _t14 = call >=$Int _t13 4  ; Δ{l rest}
             let _t15 = + i 1  ; Δ{}
@@ -515,13 +533,13 @@
             ret == c 58  ; Δ{}
             ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
             ret _d1000000  ; Δ{}
-            ret _rcl2000003  ; Δ{_rcl2000003} · moves{_rcl2000003}
             ret call attrs s v  ; Δ{}
             ret call axion_drop_List$Block _dd4  ; Δ{}
             ret call bareEnd s _t12 _t13  ; Δ{}
             ret call bracketEnd s _t15 depth  ; Δ{}
             ret call findOpener c corig cOpen _t7 rest  ; Δ{_t7 rest} · moves{_t7 rest} · makes Found
             ret call findRef label rest  ; Δ{} · makes Maybe$Ref
+            ret call finishList$own3 kind start tight acc _t5  ; Δ{_t5} · moves{_t5} · makes List$Block
             ret call isBlank l  ; Δ{blanks kept l}
             ret call link refs s st i _t10  ; Δ{} · makes List$Tok
             ret call looseGo _t0 _t1 rest  ; Δ{}
@@ -535,6 +553,7 @@
             ret con Cons _t3 _t7  ; Δ{_t7} · moves{_t7} · makes List$String
             ret con Found _t5  ; Δ{_t5} · moves{_t5} · makes Found
             ret con Just _t5  ; Δ{_t5} · moves{_t5} · makes Maybe$Ref
+            ret con Split _t13 after  ; Δ{_t13 after} · moves{_t13 after} · makes Split
             ret con Split _t13 after  ; Δ{_t13 after} · moves{_t13 after} · makes Split
             ret con Split _t17 after  ; Δ{_t17 after} · moves{_t17 after} · makes Split
             ret con Split _t29 _t30  ; Δ{_t29 _t30} · moves{_t29 _t30} · makes Split
@@ -557,6 +576,7 @@
           Split body after ->
           Split body after ->
           Split body after ->
+          Split body after ->
           Split defs body ->
           drop _d1000000 : String
           drop _t0 : Marker
@@ -567,16 +587,16 @@
           drop _t27 : String
           drop _t28 : String
           drop _t4 : String
-          drop _t5 : Marker
           drop _t8 : String
-          drop acc : List$String
+          drop _t8 : String
           drop d : String
-          drop kept : List$String
           drop l : String
           drop label : String
           drop r
           drop t
           drop t
+          drop t : String
+          drop t : String
           drop t : String
           drop t : String
           drop t : String
@@ -610,6 +630,7 @@
           else
           else
           let _d1000000 = call from 2 t  ; Δ{l rest t} · makes String
+          let _d1000000 = call isBlank _t8  ; Δ{_t8 l rest}
           let _d1000000 = call isBlank _t8  ; Δ{_t8}
           let _d1000000 = loadraw r+0  ; Δ{d r t}
           let _d1000000 = rtcall axion_strcat "<ol start=\"" _t28  ; Δ{_t28} · makes String
@@ -620,7 +641,6 @@
           let _dd8 = rtcall axion_str_drop _dd7  ; Δ{}
           let _dd9 = rtcall axion_str_drop _dd6  ; Δ{}
           let _dfree = rtcall axion_free _p  ; Δ{}
-          let _rcl2000001 = call finishPara acc _t12  ; Δ{_t12} · moves{_t12} · makes List$Block
           let _t0 = if cl then
           let _t0 = rtcall axion_str_cmp l label  ; Δ{}
           let _t1 = == _t0 0  ; Δ{}
@@ -657,7 +677,7 @@
           let _t14 = con Cons _t12 _t13  ; Δ{_t12 _t13} · moves{_t12 _t13} · makes List$Tok
           let _t15 = con Cons _t14 acc  ; Δ{_t14 l rest} · moves{_t14} · makes List$String
           let _t18 = call interrupts l  ; Δ{l rest}
-          let _t2 = call codeText kept  ; Δ{blanks kept rest} · makes String
+          let _t2 = call codeText$own0 kept  ; Δ{blanks kept rest} · moves{kept} · makes String
           let _t2 = con Cons l rest  ; Δ{l rest} · moves{l rest} · makes List$String
           let _t20 = 1  ; Δ{l rest}
           let _t21 = call quoteLines _t20 rest  ; Δ{l rest} · moves{rest} · makes Split
@@ -687,15 +707,17 @@
           let _t6 = 0  ; Δ{l rest}
           let _t6 = == c 33  ; Δ{}
           let _t6 = call fenceLen t  ; Δ{l rest t}
-          let _t6 = call markerKind _t5  ; Δ{_t5}
+          let _t6 = call markerKind$own0 _t5  ; Δ{_t5} · moves{_t5}
           let _t7 = + e n  ; Δ{}
           let _t7 = == c 46  ; Δ{}
           let _t7 = == c 95  ; Δ{}
           let _t7 = > _t6 0  ; Δ{l rest t}
           let _t7 = call itemGo col _t6 rest  ; Δ{l rest} · moves{rest} · makes Split
+          let _t7 = call runLen t 0 c  ; Δ{l rest t}
           let _t7 = call runLen t 0 c  ; Δ{t}
           let _t8 = + i 1  ; Δ{}
           let _t8 = + w 1  ; Δ{}
+          let _t8 = call from _t7 t  ; Δ{l rest t} · makes String
           let _t8 = call from _t7 t  ; Δ{t} · makes String
           let _t8 = con Cons t inner  ; Δ{rest t} · moves{t} · makes List$Tok
           let _t8 = if nl then
@@ -712,6 +734,7 @@
           let v = call attrValueEnd s _t12  ; Δ{}
           ret "&quot;"  ; Δ{}
           ret 0  ; Δ{l m rest t}
+          ret 0  ; Δ{l rest}
           ret 0  ; Δ{l rest}
           ret 0  ; Δ{l rest}
           ret 0  ; Δ{}
@@ -739,9 +762,9 @@
           ret == c 95  ; Δ{}
           ret _d1000000  ; Δ{_d1000000 l rest} · moves{_d1000000}
           ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+          ret _d1000000  ; Δ{l rest}
           ret _d1000000  ; Δ{}
           ret _d1000001  ; Δ{_d1000001 l rest} · moves{_d1000001}
-          ret _rcl2000001  ; Δ{_rcl2000001} · moves{_rcl2000001}
           ret call <=$Int c 126  ; Δ{}
           ret call attrs s n  ; Δ{}
           ret call bareEnd s _t14 depth  ; Δ{}
@@ -751,6 +774,7 @@
           ret call codeBlock _t5  ; Δ{_t5} · moves{_t5} · makes List$Block
           ret call delim refs s st i c  ; Δ{} · makes List$Tok
           ret call findOpener c corig cOpen _t8 rest  ; Δ{_t8 rest} · moves{_t8 rest} · makes Found
+          ret call finishPara$own0 acc _t12  ; Δ{_t12} · moves{_t12} · makes List$Block
           ret call itemBody refs tight nl rest  ; Δ{} · makes List$String
           ret call itemBody refs tight nl rest  ; Δ{} · makes List$String
           ret call listGo kind num _t3 _t4 _t5  ; Δ{_t4 _t5} · moves{_t4 _t5} · makes List$Block
@@ -812,7 +836,6 @@
         _ ->
         _ ->
         _ ->
-        drop $borrowcopy1 : List$String
         drop _t0 : Marker
         drop _t10 : String
         drop _t14 : String
@@ -820,14 +843,17 @@
         drop _t3 : String
         drop _t4 : String
         drop _t5 : String
-        drop _t7 : List$String
+        drop _t5 : String
         drop _t7 : String
-        drop acc : List$List$Block
         drop body : List$String
         drop body : List$String
+        drop l : String
         drop l : String
         drop l : String
         drop m : Marker
+        drop rest : List$String
+        drop rest : List$String
+        drop t : String
         drop t : String
         drop t : String
         drop t : String
@@ -871,13 +897,15 @@
         else
         else
         else
+        else
+        let $borrowcopy0 = call axion_copy_List$String rest  ; Δ{_t10 rest} · makes List$String
         let $borrowcopy0 = call axion_copy_List$String rest  ; Δ{_t10} · makes List$String
+        let $borrowcopy1 = call axion_copy_List$String rest  ; Δ{l rest} · makes List$String
         let $borrowcopy1 = call axion_copy_List$String rest  ; Δ{} · makes List$String
         let _dd10 = == _tag 2  ; Δ{}
         let _dd11 = loadraw _p+16  ; Δ{}
         let _dd12 = rtcall axion_str_drop _dd11  ; Δ{}
         let _dfree = rtcall axion_free _p  ; Δ{}
-        let _rcl2000004 = call finishList kind start tight acc _t14  ; Δ{_t14} · moves{_t14} · makes List$Block
         let _t1 = call indentOf l  ; Δ{}
         let _t1 = call indentOf m  ; Δ{}
         let _t1 = con BBlank  ; Δ{l rest} · makes Block
@@ -886,8 +914,10 @@
         let _t10 = call hexDigit _t9  ; Δ{} · makes String
         let _t10 = call not _t9  ; Δ{l rest}
         let _t10 = call parseBlocks rest  ; Δ{_t9 l rest} · moves{rest} · makes List$Block
+        let _t10 = con Nil  ; Δ{rest} · makes List$String
         let _t10 = con Nil  ; Δ{} · makes List$String
-        let _t11 = call fenceBody c n ind $borrowcopy1  ; Δ{$borrowcopy1} · makes Split
+        let _t11 = call fenceBody$own3 c n ind $borrowcopy1  ; Δ{$borrowcopy1 l} · moves{$borrowcopy1} · makes Split
+        let _t11 = call fenceBody$own3 c n ind $borrowcopy1  ; Δ{$borrowcopy1} · moves{$borrowcopy1} · makes Split
         let _t11 = call indentOf l  ; Δ{l rest}
         let _t11 = call interrupts l  ; Δ{l rest}
         let _t11 = div c 16  ; Δ{_t10}
@@ -922,7 +952,8 @@
         let _t3 = call indentOf l  ; Δ{l rest}
         let _t3 = call indentOf l  ; Δ{l rest}
         let _t3 = call refDefs rest  ; Δ{l rest} · moves{rest} · makes Split
-        let _t3 = con BRefs refs  ; Δ{refs tail} · moves{refs} · makes Block
+        let _t3 = con BRefs refs  ; Δ{body refs tail} · moves{refs} · makes Block
+        let _t3 = con BRefs refs  ; Δ{body refs tail} · moves{refs} · makes Block
         let _t37 = con TRaw "<!-- raw HTML omitted -->"  ; Δ{} · makes Tok
         let _t38 = call tokens refs s h h  ; Δ{_t37} · makes List$Tok
         let _t39 = con Cons _t37 _t38  ; Δ{_t37 _t38} · moves{_t37 _t38} · makes List$Tok
@@ -937,6 +968,7 @@
         let _t4 = call isBlank _t3  ; Δ{_t3 l rest}
         let _t4 = call setextLevel t  ; Δ{l rest t}
         let _t4 = con BRefs refs  ; Δ{body refs tail} · moves{refs} · makes Block
+        let _t4 = con BRefs refs  ; Δ{body refs tail} · moves{refs} · makes Block
         let _t40 = + i 1  ; Δ{}
         let _t5 = + i 1  ; Δ{}
         let _t5 = + i 1  ; Δ{}
@@ -945,7 +977,9 @@
         let _t5 = < e 0  ; Δ{}
         let _t5 = call codeLines rest  ; Δ{l rest} · moves{rest} · makes Split
         let _t5 = call hasChar 96 _t4  ; Δ{_t4}
-        let _t5 = call joinLines body  ; Δ{_t4 body tail} · makes String
+        let _t5 = call joinLines$own0 body  ; Δ{_t4 body tail} · moves{body} · makes String
+        let _t5 = call joinLines$own0 body  ; Δ{_t4 body tail} · moves{body} · makes String
+        let _t5 = call runLen t 0 c  ; Δ{l rest t}
         let _t5 = call runLen t 0 c  ; Δ{t}
         let _t5 = con Nil  ; Δ{l rest} · makes List$String
         let _t5 = if _t4 then
@@ -956,10 +990,12 @@
         let _t6 = + w 1  ; Δ{}
         let _t6 = - n 1  ; Δ{}
         let _t6 = == c 43  ; Δ{}
+        let _t6 = call >=$Int _t5 n  ; Δ{l rest t}
         let _t6 = call >=$Int _t5 n  ; Δ{t}
         let _t6 = call >=$Int c 123  ; Δ{}
         let _t6 = call isAlnum c  ; Δ{}
         let _t6 = call mod3 cOrig  ; Δ{}
+        let _t6 = call rtrim _t5  ; Δ{_t4 _t5 tail} · makes String
         let _t6 = call rtrim _t5  ; Δ{_t4 _t5 tail} · makes String
         let _t6 = call setextLevel t  ; Δ{l rest t}
         let _t6 = con Cons l rest  ; Δ{_t5 l rest} · moves{l rest} · makes List$String
@@ -968,6 +1004,7 @@
         let _t7 = call >=$Int n 5  ; Δ{}
         let _t7 = call from _t6 l  ; Δ{} · makes String
         let _t7 = call reverse$String acc  ; Δ{l rest} · makes List$String
+        let _t7 = con BPara _t6  ; Δ{_t4 _t6 tail} · moves{_t6} · makes Block
         let _t7 = con BPara _t6  ; Δ{_t4 _t6 tail} · moves{_t6} · makes Block
         let _t7 = con Cons _t6 acc  ; Δ{_t6} · moves{_t6} · makes List$String
         let _t7 = rtcall axion_str_at 1 t  ; Δ{l rest t}
@@ -980,7 +1017,8 @@
         let _t8 = == c 91  ; Δ{}
         let _t8 = call isBlank _t7  ; Δ{_t7}
         let _t8 = call isRule t  ; Δ{t}
-        let _t8 = call joinLines _t7  ; Δ{_t7 l rest} · makes String
+        let _t8 = call joinLines$own0 _t7  ; Δ{_t7 l rest} · moves{_t7} · makes String
+        let _t8 = con Cons _t7 tail  ; Δ{_t4 _t7 tail} · moves{_t7 tail} · makes List$Block
         let _t8 = con Cons _t7 tail  ; Δ{_t4 _t7 tail} · moves{_t7 tail} · makes List$Block
         let _t8 = con Nil  ; Δ{l rest} · makes List$String
         let _t9 = + depth 1  ; Δ{}
@@ -1010,6 +1048,7 @@
         ret 0  ; Δ{l m rest t}
         ret 0  ; Δ{l rest t}
         ret 0  ; Δ{l rest t}
+        ret 0  ; Δ{l rest}
         ret 0  ; Δ{s}
         ret 0  ; Δ{}
         ret 0  ; Δ{}
@@ -1049,7 +1088,6 @@
         ret == _t7 39  ; Δ{}
         ret == c 13  ; Δ{}
         ret > _t4 0  ; Δ{l rest t}
-        ret _rcl2000004  ; Δ{_rcl2000004} · moves{_rcl2000004}
         ret b  ; Δ{}
         ret call <=$Int c 122  ; Δ{}
         ret call <=$Int c 96  ; Δ{}
@@ -1064,6 +1102,7 @@
         ret call dropWhile$$isBlank ys  ; Δ{ys} · moves{ys} · makes List$String
         ret call escUrlFrom s _t5 _t7  ; Δ{_t7} · moves{_t7} · makes List$String
         ret call escUrlFrom s _t8 _t17  ; Δ{_t17} · moves{_t17} · makes List$String
+        ret call finishList$own3 kind start tight acc _t14  ; Δ{_t14} · moves{_t14} · makes List$Block
         ret call isPunct after  ; Δ{}
         ret call isPunct after  ; Δ{}
         ret call isPunct before  ; Δ{}
@@ -1083,6 +1122,7 @@
         ret call textTok s st i _t39  ; Δ{_t39} · moves{_t39} · makes List$Tok
         ret call tokens refs s st _t40  ; Δ{} · makes List$Tok
         ret case _t11 of
+        ret case _t11 of
         ret case _t16 of
         ret case _t3 of
         ret case _t5 of
@@ -1091,10 +1131,13 @@
         ret con Cons _t14 rest  ; Δ{_t14 outer wrapped} · moves{_t14} · makes List$Tok
         ret con Cons _t18 mid  ; Δ{_t18 mid outer} · moves{_t18 mid} · makes List$Tok
         ret con Cons _t3 tail  ; Δ{_t3 tail} · moves{_t3 tail} · makes List$Block
+        ret con Cons _t3 tail  ; Δ{_t3 tail} · moves{_t3 tail} · makes List$Block
+        ret con Cons _t4 _t8  ; Δ{_t4 _t8} · moves{_t4 _t8} · makes List$Block
         ret con Cons _t4 _t8  ; Δ{_t4 _t8} · moves{_t4 _t8} · makes List$Block
         ret con Cons _t9 _t10  ; Δ{_t10 _t9} · moves{_t10 _t9} · makes List$Block
         ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$String
         ret con Marker kind num w _t6  ; Δ{} · makes Marker
+        ret con Split _t10 $borrowcopy0  ; Δ{$borrowcopy0 _t10} · moves{$borrowcopy0 _t10} · makes Split
         ret con Split _t10 $borrowcopy0  ; Δ{$borrowcopy0 _t10} · moves{$borrowcopy0 _t10} · makes Split
         ret con Split _t5 _t6  ; Δ{_t5 _t6} · moves{_t5 _t6} · makes Split
         ret con Split _t8 _t9  ; Δ{_t8 _t9} · moves{_t8 _t9} · makes Split
@@ -1123,6 +1166,7 @@
         ret if _t6 then
         ret if _t6 then
         ret if _t6 then
+        ret if _t6 then
         ret if _t7 then
         ret if _t8 then
         ret if _t8 then
@@ -1137,12 +1181,14 @@
       drop _t0 : Marker
       drop _t1
       drop _t1
+      drop _t1
       drop _t1 : String
       drop _t10
       drop _t10
       drop _t12 : String
       drop _t14 : String
       drop _t15 : String
+      drop _t2
       drop _t2
       drop _t25 : String
       drop _t26 : String
@@ -1160,14 +1206,9 @@
       drop _t8 : String
       drop _t8 : String
       drop _t9 : String
-      drop acc : List$List$Block
-      drop acc : List$String
       drop before
       drop before
-      drop body : List$String
       drop d : String
-      drop defs : List$String
-      drop inner : List$Tok
       drop l : String
       drop label : String
       drop ls
@@ -1190,13 +1231,27 @@
       drop ls
       drop ls
       drop ls
+      drop ls
+      drop ls
       drop m
       drop m
       drop m
+      drop m
+      drop m : Marker
+      drop m : Marker
+      drop m : Marker
+      drop refs : List$Ref
+      drop s : String
+      drop s$1 : String
+      drop t
+      drop t
+      drop t
       drop t : String
       drop t : String
       drop text : String
       drop text : String
+      drop ts
+      drop ts
       drop ts
       drop ts
       drop u : String
@@ -1217,7 +1272,16 @@
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
       drop xs : List$List$Ref
+      drop y : String
+      drop y : String
+      else
+      else
+      else
       else
       else
       else
@@ -1287,8 +1351,10 @@
       else
       else
       let $fieldcopy0 = rtcall axion_strcat l ""  ; Δ{} · makes String
+      let _d1000000 = call escape s  ; Δ{s} · makes String
       let _d1000000 = call inlineLink refs s st i img text close  ; Δ{text} · makes List$Tok
       let _d1000001 = call refLink refs s st i img text close  ; Δ{text} · makes List$Tok
+      let _d1000001 = rtcall axion_strcat s$1 ""  ; Δ{s$1} · makes String
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
@@ -1300,8 +1366,6 @@
       let _dfree = rtcall axion_free _p  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
-      let _rcl2000000 = call finishPara acc _t0  ; Δ{_t0} · moves{_t0} · makes List$Block
-      let _rcl2000002 = call finishList kind start tight acc _t0  ; Δ{_t0} · moves{_t0} · makes List$Block
       let _t0 = 0  ; Δ{}
       let _t0 = call >=$Int on 2  ; Δ{inner outer}
       let _t0 = call append zs ys  ; Δ{z zs} · moves{zs} · makes List
@@ -1309,10 +1373,12 @@
       let _t0 = call append$String zs ys  ; Δ{z zs} · moves{zs} · makes List$String
       let _t0 = call append$Tok zs ys  ; Δ{z zs} · moves{zs} · makes List$Tok
       let _t0 = call blockHtml refs b  ; Δ{} · makes List$String
+      let _t0 = call blockHtml refs b  ; Δ{} · makes List$String
       let _t0 = call blockRefs b  ; Δ{} · makes List$Ref
       let _t0 = call collectRefs y  ; Δ{} · makes List$Ref
       let _t0 = call concat$Ref ys  ; Δ{y ys} · moves{ys} · makes List$Ref
       let _t0 = call copyRef y  ; Δ{} · makes Ref
+      let _t0 = call expandTabs y  ; Δ{y ys} · makes String
       let _t0 = call expandTabs y  ; Δ{} · makes String
       let _t0 = call indentOf l  ; Δ{l rest}
       let _t0 = call indentOf l  ; Δ{l rest}
@@ -1323,11 +1389,14 @@
       let _t0 = call isBlank m  ; Δ{}
       let _t0 = call isBlank y  ; Δ{y ys}
       let _t0 = call reverse$Tok inner  ; Δ{} · makes List$Tok
+      let _t0 = call toRef y  ; Δ{y ys} · makes Ref
       let _t0 = call toRef y  ; Δ{} · makes Ref
       let _t0 = call tokHtml t  ; Δ{} · makes String
+      let _t0 = call tokHtml$own0 t  ; Δ{rest t} · moves{t} · makes String
       let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Nil  ; Δ{} · makes List$String
       let _t0 = con Nil  ; Δ{} · makes List$String
       let _t0 = con Nil  ; Δ{} · makes List$String
       let _t0 = con Nil  ; Δ{} · makes List$String
@@ -1347,10 +1416,15 @@
       let _t1 = call map$$collectRefs ys  ; Δ{_t0} · makes List$List$Ref
       let _t1 = call map$$copyRef ys  ; Δ{_t0} · makes List$Ref
       let _t1 = call map$$expandTabs ys  ; Δ{_t0} · makes List$String
+      let _t1 = call map$$expandTabs$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
       let _t1 = call map$$toRef ys  ; Δ{_t0} · makes List$Ref
+      let _t1 = call map$$toRef$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$Ref
       let _t1 = call render refs rest  ; Δ{_t0} · makes List$String
+      let _t1 = call render$own0 refs rest  ; Δ{_t0} · makes List$String
       let _t1 = call splitTrail body  ; Δ{body rest} · moves{body} · makes Split
       let _t1 = call tokPieces rest  ; Δ{_t0} · makes List$String
+      let _t1 = call tokPieces$own0 rest  ; Δ{_t0 rest} · moves{rest} · makes List$String
+      let _t1 = con Nil  ; Δ{_t0} · makes List$String
       let _t1 = con Nil  ; Δ{_t0} · makes List$String
       let _t1 = con Nil  ; Δ{_t0} · makes List$String
       let _t1 = con Nil  ; Δ{_t0} · makes List$String
@@ -1416,6 +1490,7 @@
       let _t2 = == use 2  ; Δ{inner outer}
       let _t2 = call indentOf l  ; Δ{l rest t}
       let _t2 = call indentOf l  ; Δ{l rest}
+      let _t2 = call indentOf l  ; Δ{l rest}
       let _t2 = call indentOf l  ; Δ{}
       let _t2 = call isBlank _t1  ; Δ{_t0 _t1}
       let _t2 = call isBlank l  ; Δ{l rest}
@@ -1423,6 +1498,7 @@
       let _t2 = call isDigit c  ; Δ{}
       let _t2 = call isRefDef l  ; Δ{l rest}
       let _t2 = call itemsHtml refs tight rest  ; Δ{_t1} · makes List$String
+      let _t2 = call null body  ; Δ{body refs tail}
       let _t2 = call null body  ; Δ{body refs tail}
       let _t2 = call parseBlocks body  ; Δ{body rest} · moves{body} · makes List$Block
       let _t2 = call splitTrail rest  ; Δ{l rest} · moves{rest} · makes Split
@@ -1457,12 +1533,14 @@
       let _t3 = == c 96  ; Δ{}
       let _t3 = == c 96  ; Δ{}
       let _t3 = == c q  ; Δ{}
-      let _t3 = call codeText body  ; Δ{after body info} · makes String
+      let _t3 = call codeText$own0 body  ; Δ{after body info} · moves{body} · makes String
+      let _t3 = call codeText$own0 body  ; Δ{after body info} · moves{body} · makes String
       let _t3 = call indentFrom s w  ; Δ{}
+      let _t3 = call indentOf l  ; Δ{l rest t}
       let _t3 = call indentOf l  ; Δ{l rest t}
       let _t3 = call indentOf l  ; Δ{t}
       let _t3 = call not _t2  ; Δ{_t0}
-      let _t3 = call renderToks inner  ; Δ{inner outer} · makes String
+      let _t3 = call renderToks$own0 inner  ; Δ{inner outer} · moves{inner} · makes String
       let _t3 = con BQuote _t2  ; Δ{_t2 rest} · moves{_t2} · makes Block
       let _t3 = con Cons "&amp;" acc  ; Δ{} · makes List$String
       let _t3 = con Cons "</li>\n" _t2  ; Δ{_t1 _t2} · moves{_t2} · makes List$String
@@ -1488,6 +1566,7 @@
       let _t4 = + i 1  ; Δ{}
       let _t4 = - col _t3  ; Δ{}
       let _t4 = < _t3 4  ; Δ{l rest t}
+      let _t4 = < _t3 4  ; Δ{l rest t}
       let _t4 = < _t3 4  ; Δ{t}
       let _t4 = == c 62  ; Δ{}
       let _t4 = call >=$Int c 91  ; Δ{}
@@ -1500,6 +1579,7 @@
       let _t4 = call parseBlocks rest  ; Δ{_t3 rest} · moves{rest} · makes List$Block
       let _t4 = call show$Int n  ; Δ{} · makes String
       let _t4 = call urlSafe c  ; Δ{}
+      let _t4 = con BCode info _t3  ; Δ{_t3 after info} · moves{_t3 info} · makes Block
       let _t4 = con BCode info _t3  ; Δ{_t3 after info} · moves{_t3 info} · makes Block
       let _t4 = if _t1 then
       let _t4 = if _t2 then
@@ -1515,6 +1595,7 @@
       let _t5 = > j i  ; Δ{}
       let _t5 = call isAlnum c  ; Δ{}
       let _t5 = call isBlank _t4  ; Δ{_t4}
+      let _t5 = call parseBlocks after  ; Δ{_t4 after} · moves{after} · makes List$Block
       let _t5 = call parseBlocks after  ; Δ{_t4 after} · moves{after} · makes List$Block
       let _t5 = if _t3 then
       let _t5 = if _t4 then
@@ -1556,6 +1637,7 @@
       let _t9 = con Cons _t8 acc  ; Δ{_t8} · moves{_t8} · makes List$String
       let _t9 = con TRaw "<br />\n"  ; Δ{} · makes Tok
       let _t9 = if _t4 then
+      let _t9 = if _t4 then
       let _t9 = rtcall axion_str_at _t8 u  ; Δ{}
       let _t9 = rtcall axion_strcat "<" _t8  ; Δ{_t8 outer} · makes String
       let _t9 = rtcall axion_strcat _t8 ">\n"  ; Δ{_t6 _t7 _t8} · makes String
@@ -1568,13 +1650,16 @@
       let mid = con Cons wrapped after  ; Δ{outer wrapped} · moves{wrapped} · makes List$Tok
       let n = - _t3 w  ; Δ{}
       let open = if _t25 then
-      let refs = call map$$toRef defs  ; Δ{body defs} · makes List$Ref
+      let refs = call map$$toRef$own0 defs  ; Δ{body defs} · moves{defs} · makes List$Ref
+      let refs = call map$$toRef$own0 defs  ; Δ{body defs} · moves{defs} · makes List$Ref
       let t = call from _t0 l  ; Δ{l rest} · makes String
       let t = call from _t1 l  ; Δ{l rest} · makes String
+      let t = call from _t2 l  ; Δ{l rest} · makes String
       let t = call from _t2 l  ; Δ{l rest} · makes String
       let t = call from _t2 l  ; Δ{} · makes String
       let t = call from ind l  ; Δ{l rest} · makes String
       let tag = if _t2 then
+      let tail = call parseBlocks rest  ; Δ{body refs} · makes List$Block
       let tail = call parseBlocks rest  ; Δ{body refs} · makes List$Block
       let use = if _t1 then
       let w = - 4 _t4  ; Δ{}
@@ -1623,6 +1708,9 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
@@ -1650,15 +1738,16 @@
       ret == c 42  ; Δ{}
       ret == c 95  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
-      ret _rcl2000000  ; Δ{_rcl2000000} · moves{_rcl2000000}
-      ret _rcl2000002  ; Δ{_rcl2000002} · moves{_rcl2000002}
+      ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
       ret acc  ; Δ{}
       ret acc  ; Δ{}
       ret acc  ; Δ{}
       ret c  ; Δ{}
       ret call <=$Int c 64  ; Δ{}
       ret call <=$Int c 90  ; Δ{}
+      ret call append _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List
       ret call append _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List
       ret call append$Ref _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Ref
       ret call append$Ref y _t0  ; Δ{_t0 y} · moves{_t0 y} · makes List$Ref
@@ -1679,6 +1768,8 @@
       ret call expandGo s _t9 _t10 _t12  ; Δ{_t12} · moves{_t12} · makes List$String
       ret call fallback refs s st i img  ; Δ{} · makes List$Tok
       ret call findChar c s _t3 n  ; Δ{}
+      ret call finishList$own3 kind start tight acc _t0  ; Δ{_t0} · moves{_t0} · makes List$Block
+      ret call finishPara$own0 acc _t0  ; Δ{_t0} · moves{_t0} · makes List$Block
       ret call isPunct _t3  ; Δ{}
       ret call isPunct _t4  ; Δ{}
       ret call isWs _t2  ; Δ{}
@@ -1690,6 +1781,7 @@
       ret call paraGo _t3 rest  ; Δ{_t3 rest} · moves{_t3 rest} · makes List$Block
       ret call quoteEnd s _t2 q start  ; Δ{}
       ret call readIntGo s _t4 _t8  ; Δ{} · makes Maybe$Int
+      ret call rep c n  ; Δ{} · makes String
       ret call rep c n  ; Δ{} · makes String
       ret call reverse$Tok before  ; Δ{} · makes List$Tok
       ret call reverseOnto$List$Block ys _t0  ; Δ{ys} · moves{ys} · makes List$List$Block
@@ -1720,10 +1812,14 @@
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$List$Ref
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Ref
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Ref
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Ref
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t16 _t20  ; Δ{_t16 _t20} · moves{_t16 _t20} · makes List$String
       ret con Cons _t3 _t4  ; Δ{_t3 _t4} · moves{_t3 _t4} · makes List$Block
+      ret con Cons _t4 _t5  ; Δ{_t4 _t5} · moves{_t4 _t5} · makes List$Block
       ret con Cons _t4 _t5  ; Δ{_t4 _t5} · moves{_t4 _t5} · makes List$Block
       ret con Cons _t6 _t13  ; Δ{_t13 _t6} · moves{_t13 _t6} · makes List$String
       ret con Cons open _t32  ; Δ{_t32} · moves{_t32} · makes List$String
@@ -1740,6 +1836,10 @@
       ret con Nil  ; Δ{} · makes List$Ref
       ret con Nil  ; Δ{} · makes List$Ref
       ret con Nil  ; Δ{} · makes List$Ref
+      ret con Nil  ; Δ{} · makes List$Ref
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
@@ -1754,6 +1854,7 @@
       ret con Nothing  ; Δ{} · makes Maybe$Int
       ret con Nothing  ; Δ{} · makes Maybe$Ref
       ret con Ref _t0 _t1 _t2  ; Δ{_t0 _t1 _t2} · moves{_t0 _t1 _t2} · makes Ref
+      ret con Split _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes Split
       ret con Split _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes Split
       ret con Split _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes Split
       ret con Split _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes Split
@@ -1778,6 +1879,7 @@
       ret if _t13 then
       ret if _t13 then
       ret if _t15 then
+      ret if _t2 then
       ret if _t2 then
       ret if _t2 then
       ret if _t2 then
@@ -1818,6 +1920,8 @@
       ret if _t8 then
       ret if _t8 then
       ret if _t9 then
+      ret if _t9 then
+      ret k  ; Δ{}
       ret k  ; Δ{}
       ret n  ; Δ{}
       ret rtcall axion_chr c  ; Δ{} · makes String
@@ -1842,8 +1946,10 @@
     Cons b rest ->
     Cons b rest ->
     Cons b rest ->
+    Cons b rest ->
     Cons it rest ->
     Cons l _ ->
+    Cons l rest ->
     Cons l rest ->
     Cons l rest ->
     Cons l rest ->
@@ -1862,6 +1968,9 @@
     Cons t rest ->
     Cons t rest ->
     Cons t rest ->
+    Cons t rest ->
+    Cons y ys ->
+    Cons y ys ->
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
@@ -1879,6 +1988,8 @@
     Just r ->
     Just x ->
     Marker _ _ _ _ ->
+    Marker _ _ _ _ ->
+    Marker k _ _ _ ->
     Marker k _ _ _ ->
     Marker k num w off ->
     Match inner c on oOpen oClose oorig odone outer ->
@@ -1920,6 +2031,13 @@
     Nil ->
     Nil ->
     Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    NoMarker ->
+    NoMarker ->
     NoMarker ->
     NoMarker ->
     NoMarker ->
@@ -1927,13 +2045,19 @@
     Nothing ->
     Ref l d t ->
     Split body after ->
+    Split body after ->
     Split body rest ->
     Split body rest ->
     Split defs body ->
+    Split defs body ->
+    TDelim c n _ _ _ _ ->
     TDelim c n _ _ _ _ ->
     TRaw s$1 ->
+    TRaw s$1 ->
+    TText s ->
     TText s ->
     _ ->
+    drop _t1 : String
     drop _t1 : String
     drop _t1 : String
     drop _t10 : String
@@ -1978,6 +2102,8 @@
     drop title : String
     drop title : String
     drop u : String
+    drop xs : List$String
+    drop xs : List$String
     else
     else
     else
@@ -2054,6 +2180,7 @@
     let _d1000000 = rtcall axion_strcat " class=\"language-" _t3  ; Δ{_t3} · makes String
     let _d1000000 = rtcall axion_strcat "<img src=\"" _t11  ; Δ{_t11} · makes String
     let _d1000000 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1} · makes String
+    let _d1000000 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1} · makes String
     let _d1000001 = rtcall axion_read_file path  ; Δ{path} · makes String
     let _d1000001 = rtcall axion_strcat "<a href=\"" _t18  ; Δ{_t18} · makes String
     let _d1000002 = rtcall axion_strcat " title=\"" _t3  ; Δ{_t3} · makes String
@@ -2094,7 +2221,7 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _rcl2000005 = rtcall axion_substr 1 _t11 s  ; Δ{s} · makes String
+    let _rcl2000006 = rtcall axion_substr 1 _t11 s  ; Δ{s} · makes String
     let _t1 = + 48 d  ; Δ{}
     let _t1 = + i 1  ; Δ{}
     let _t1 = + i 1  ; Δ{}
@@ -2136,6 +2263,7 @@
     let _t1 = rtcall axion_str_at i s  ; Δ{}
     let _t1 = rtcall axion_str_at i s  ; Δ{}
     let _t1 = rtcall axion_str_at i s  ; Δ{}
+    let _t1 = rtcall axion_str_join "\n" xs  ; Δ{} · makes String
     let _t1 = rtcall axion_str_join "\n" xs  ; Δ{} · makes String
     let _t10 = == n$1 _t9  ; Δ{}
     let _t10 = call not _t9  ; Δ{}
@@ -2323,6 +2451,7 @@
     ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
+    ret ""  ; Δ{}
     ret "&amp;"  ; Δ{}
     ret "<br />\n"  ; Δ{}
     ret "\n"  ; Δ{}
@@ -2405,6 +2534,7 @@
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
+    ret 1  ; Δ{}
     ret 41  ; Δ{}
     ret == _t2 35  ; Δ{}
     ret == c 10  ; Δ{}
@@ -2415,7 +2545,9 @@
     ret == c 9  ; Δ{}
     ret == c 91  ; Δ{}
     ret == kind 41  ; Δ{}
+    ret == kind 41  ; Δ{}
     ret == x y  ; Δ{}
+    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -2425,7 +2557,7 @@
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000002  ; Δ{_d1000002} · moves{_d1000002}
-    ret _rcl2000005  ; Δ{_rcl2000005} · moves{_rcl2000005}
+    ret _rcl2000006  ; Δ{_rcl2000006} · moves{_rcl2000006}
     ret a  ; Δ{}
     ret acc  ; Δ{}
     ret acc  ; Δ{}
@@ -2605,11 +2737,14 @@
   ; Δ{_t1 l rest}
   ; Δ{_t1 rest}
   ; Δ{_t10}
+  ; Δ{_t11 l}
   ; Δ{_t11}
   ; Δ{_t14 l}
   ; Δ{_t16 l}
   ; Δ{_t1}
   ; Δ{_t1}
+  ; Δ{_t1}
+  ; Δ{_t2 info}
   ; Δ{_t2 info}
   ; Δ{_t2 l}
   ; Δ{_t2 rest}
@@ -2625,6 +2760,7 @@
   ; Δ{blanks kept l}
   ; Δ{blanks kept l}
   ; Δ{blocks l}
+  ; Δ{body refs tail}
   ; Δ{body refs tail}
   ; Δ{inner outer}
   ; Δ{inner outer}
@@ -2642,6 +2778,9 @@
   ; Δ{l rest t}
   ; Δ{l rest t}
   ; Δ{l rest t}
+  ; Δ{l rest t}
+  ; Δ{l rest t}
+  ; Δ{l rest}
   ; Δ{l rest}
   ; Δ{l rest}
   ; Δ{l rest}
@@ -3041,38 +3180,46 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   drop _t0
   drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
   drop _t0 : String
   drop _t0 : String
-  drop _t1 : List$String
+  drop _t0 : String
   drop _t1 : String
   drop _t1 : String
   drop _t1 : String
   drop _t1 : String
+  drop _t1 : String
   drop _t2 : List$String
-  drop _t2 : List$String
-  drop _t2 : List$String
-  drop _t2 : List$String
-  drop _t2 : List$String
-  drop _t2 : List$String
-  drop _t2 : List$Tok
   drop _t2 : String
   drop _t2 : String
-  drop _t3 : List$String
   drop _t3 : String
   drop _t7 : String
   drop _t8 : String
   drop _t9 : String
   drop blocks : List$Block
   drop dest : String
+  drop ls : List$String
   drop r : String
   drop refs : List$Ref
   drop src : String
   drop t : String
+  drop x : List$List$Block
+  drop x : List$String
+  drop xs : List$String
+  drop xs : List$String
+  else
+  else
   else
   else
   else
@@ -3212,22 +3359,18 @@
   else
   else
   let $aliascopy0 = call axion_copy_List$List$Block x  ; Δ{} · makes List$List$Block
+  let $aliascopy0 = call axion_copy_List$List$Block x  ; Δ{} · makes List$List$Block
+  let $aliascopy1 = call axion_copy_List$String x  ; Δ{} · makes List$String
   let $aliascopy1 = call axion_copy_List$String x  ; Δ{} · makes List$String
   let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
-  let _d1000000 = call renderToks _t2  ; Δ{_t2} · makes String
   let _d1000000 = call rtrim _t1  ; Δ{_t1} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t1  ; Δ{_t1} · makes String
   let _d1000000 = call strConcat _t2  ; Δ{_t2} · makes String
-  let _d1000000 = call strConcat _t2  ; Δ{_t2} · makes String
-  let _d1000000 = call strConcat _t2  ; Δ{_t2} · makes String
-  let _d1000000 = call strConcat _t2  ; Δ{_t2} · makes String
-  let _d1000000 = call strConcat _t2  ; Δ{_t2} · makes String
-  let _d1000000 = call strConcat _t3  ; Δ{_t3} · makes String
   let _d1000000 = call strip _t2  ; Δ{_t2} · makes String
   let _d1000000 = call toLower _t1  ; Δ{_t1} · makes String
   let _d1000000 = putStr _t2  ; Δ{_t2}
+  let _d1000000 = rtcall axion_str_join " " xs  ; Δ{} · makes String
+  let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
+  let _d1000000 = rtcall axion_str_join "\n" ls  ; Δ{} · makes String
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -3310,6 +3453,7 @@
   let _t0 = == d -1  ; Δ{}
   let _t0 = == i 0  ; Δ{}
   let _t0 = == kind 46  ; Δ{}
+  let _t0 = == kind 46  ; Δ{}
   let _t0 = > e 0  ; Δ{}
   let _t0 = > e 0  ; Δ{}
   let _t0 = > i st  ; Δ{}
@@ -3323,8 +3467,10 @@
   let _t0 = call >=$Int n 2  ; Δ{}
   let _t0 = call codeLines ls  ; Δ{} · makes Split
   let _t0 = call copy~$List$String acc  ; Δ{} · makes List$String
+  let _t0 = call copy~$List$String$own0 acc  ; Δ{} · makes List$String
   let _t0 = call eq$Int x y  ; Δ{}
   let _t0 = call from n s  ; Δ{} · makes String
+  let _t0 = call from n t  ; Δ{} · makes String
   let _t0 = call from n t  ; Δ{} · makes String
   let _t0 = call indentFrom s 0  ; Δ{}
   let _t0 = call indentOf s  ; Δ{}
@@ -3338,8 +3484,10 @@
   let _t0 = call listMarker t  ; Δ{} · makes Marker
   let _t0 = call map$$collectRefs xs  ; Δ{} · makes List$List$Ref
   let _t0 = call null xs  ; Δ{}
+  let _t0 = call null xs  ; Δ{}
   let _t0 = call repList c n  ; Δ{} · makes List$String
   let _t0 = call tokPieces ts  ; Δ{} · makes List$String
+  let _t0 = call tokPieces$own0 ts  ; Δ{} · makes List$String
   let _t0 = call wordEndAt s 0  ; Δ{}
   let _t0 = call words s  ; Δ{} · makes List$String
   let _t0 = callclo f x  ; Δ{}
@@ -3392,6 +3540,7 @@
   let _t1 = > _t0 0  ; Δ{}
   let _t1 = call >=$Int i _t0  ; Δ{}
   let _t1 = call copy~$List$List$Block acc  ; Δ{} · makes List$List$Block
+  let _t1 = call copy~$List$List$Block$own0 acc  ; Δ{} · makes List$List$Block
   let _t1 = call escFrom s 0 _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let _t1 = call escUrlFrom s 0 _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let _t1 = call expandGo s 0 0 _t0  ; Δ{_t0} · moves{_t0} · makes List$String
@@ -3407,12 +3556,14 @@
   let _t1 = call nlToSpace raw 0 _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let _t1 = call quoteLines _t0 ls  ; Δ{} · makes Split
   let _t1 = call refDefs ls  ; Δ{ls} · moves{ls} · makes Split
+  let _t1 = call refDefs ls  ; Δ{ls} · moves{ls} · makes Split
   let _t1 = call rtrimEnd s _t0  ; Δ{}
+  let _t1 = call strip _t0  ; Δ{_t0} · makes String
   let _t1 = call strip _t0  ; Δ{_t0} · makes String
   let _t1 = call toLowerGo s 0 _t0  ; Δ{} · makes List$String
   let _t1 = call tokens refs s 0 0  ; Δ{_t0} · makes List$Tok
   let _t1 = call unescFrom s 0 _t0  ; Δ{_t0} · moves{_t0} · makes List$String
-  let _t1 = call unwords _t0  ; Δ{_t0} · makes String
+  let _t1 = call unwords$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
   let _t1 = callclo f y  ; Δ{}
   let _t1 = con Nil  ; Δ{} · makes List$String
   let _t1 = if _t0 then
@@ -3450,9 +3601,11 @@
   let _t2 = == _t1 60  ; Δ{}
   let _t2 = call >=$Int _t1 2  ; Δ{}
   let _t2 = call fenceBody c n ind rest  ; Δ{info} · makes Split
+  let _t2 = call fenceBody$own3 c n ind rest  ; Δ{info} · makes Split
   let _t2 = call isWs after  ; Δ{}
   let _t2 = call render refs blocks  ; Δ{blocks refs} · makes List$String
   let _t2 = call resolve _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Tok
+  let _t2 = call reverse$List$Block _t1  ; Δ{_t1} · moves{_t1} · makes List$List$Block
   let _t2 = call reverse$List$Block _t1  ; Δ{_t1} · moves{_t1} · makes List$List$Block
   let _t2 = call reverse$String _t1  ; Δ{_t1} · moves{_t1} · makes List$String
   let _t2 = call reverse$String _t1  ; Δ{_t1} · moves{_t1} · makes List$String
@@ -3479,6 +3632,7 @@
   let _t3 = call not _t2  ; Δ{}
   let _t3 = call reverse$String _t2  ; Δ{_t2} · moves{_t2} · makes List$String
   let _t3 = con BList ordered start tight _t2  ; Δ{_t2} · moves{_t2} · makes Block
+  let _t3 = con BList ordered start tight _t2  ; Δ{_t2} · moves{_t2} · makes Block
   let _t3 = if _t0 then
   let _t3 = if _t0 then
   let _t3 = if _t0 then
@@ -3486,6 +3640,7 @@
   let _t3 = if _t1 then
   let _t3 = if _t1 then
   let _t4 = > lEnd _t3  ; Δ{}
+  let _t4 = call parseBlocks rest  ; Δ{_t3} · makes List$Block
   let _t4 = call parseBlocks rest  ; Δ{_t3} · makes List$Block
   let _t4 = con TRaw brk  ; Δ{} · makes Tok
   let _t4 = if _t0 then
@@ -3517,6 +3672,7 @@
   let c = rtcall axion_str_at 0 s  ; Δ{}
   let c = rtcall axion_str_at 0 s  ; Δ{}
   let c = rtcall axion_str_at 0 s  ; Δ{}
+  let c = rtcall axion_str_at 0 t  ; Δ{}
   let c = rtcall axion_str_at 0 t  ; Δ{}
   let c = rtcall axion_str_at i s  ; Δ{}
   let c = rtcall axion_str_at i s  ; Δ{}
@@ -3563,6 +3719,7 @@
   let h = call tagEnd s i  ; Δ{}
   let hasLabel = == _t1 91  ; Δ{}
   let info = call unescape _t1  ; Δ{_t1} · makes String
+  let info = call unescape _t1  ; Δ{_t1} · makes String
   let isMail = if _t10 then
   let isUri = if _t5 then
   let j = call indentFrom s _t3  ; Δ{}
@@ -3572,9 +3729,11 @@
   let label = if _t4 then
   let left = if _t3 then
   let ls = call reverse$String _t0  ; Δ{_t0} · moves{_t0} · makes List$String
+  let ls = call reverse$String _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let n = call runLen s 0 35  ; Δ{}
   let n = call runLen s i 96  ; Δ{}
   let n = call runLen s i c  ; Δ{}
+  let n = call runLen t 0 c  ; Δ{}
   let n = call runLen t 0 c  ; Δ{}
   let n = rtcall axion_str_len s  ; Δ{s}
   let n = rtcall axion_str_len s  ; Δ{}
@@ -3582,11 +3741,12 @@
   let o = if img then
   let open = if _t12 then
   let ordered = if _t0 then
+  let ordered = if _t0 then
   let path = rtcall axion_getarg 0  ; Δ{} · makes String
   let r = call strip _t3  ; Δ{_t3 label} · makes String
   let refs = call collectRefs blocks  ; Δ{blocks} · makes List$Ref
   let right = if _t8 then
-  let s = call strConcat _t2  ; Δ{_t2} · makes String
+  let s = call strConcat$own0 _t2  ; Δ{_t2} · moves{_t2} · makes String
   let src = if _t1 then
   let t = call strip _t0  ; Δ{_t0} · makes String
   let t = if _t1 then
@@ -3596,17 +3756,13 @@
   let title = if _t7 then
   let u = if _t1 then
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
   ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
   ret - x _t1  ; Δ{}
   ret 0  ; Δ{}
   ret < _t1 _t2  ; Δ{}
   ret == x y  ; Δ{}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -3627,25 +3783,39 @@
   ret call le$Int y x  ; Δ{}
   ret call linesFrom s 0 _t0  ; Δ{} · makes List$String
   ret call looseGo _t0 _t1 bs  ; Δ{}
+  ret call renderToks$own0 _t2  ; Δ{_t2} · moves{_t2} · makes String
   ret call rep 32 n  ; Δ{} · makes String
   ret call reverseOnto$List$Block xs _t0  ; Δ{} · makes List$List$Block
   ret call reverseOnto$String xs _t0  ; Δ{} · makes List$String
   ret call reverseOnto$Tok xs _t0  ; Δ{} · makes List$Tok
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String
+  ret call strConcat$own0 _t2  ; Δ{_t2} · moves{_t2} · makes String
+  ret call strConcat$own0 _t2  ; Δ{_t2} · moves{_t2} · makes String
+  ret call strConcat$own0 _t2  ; Δ{_t2} · moves{_t2} · makes String
+  ret call strConcat$own0 _t2  ; Δ{_t2} · moves{_t2} · makes String
+  ret call strConcat$own0 _t3  ; Δ{_t3} · moves{_t3} · makes String
   ret call textTok s st e2 _t6  ; Δ{_t6} · moves{_t6} · makes List$Tok
   ret call textTok s st i _t21  ; Δ{_t21} · moves{_t21} · makes List$Tok
   ret call tokens refs s st _t0  ; Δ{} · makes List$Tok
   ret call unlines ls  ; Δ{} · makes String
+  ret call unlines$own0 ls  ; Δ{} · makes String
   ret call wordsFrom s 0 _t0  ; Δ{} · makes List$String
   ret callclo g _t0 _t1  ; Δ{}
   ret case _t0 of
   ret case _t0 of
   ret case _t1 of
   ret case _t1 of
+  ret case _t1 of
   ret case _t10 of
+  ret case _t2 of
   ret case _t2 of
   ret case b of
   ret case b of
   ret case before of
+  ret case bs of
   ret case bs of
   ret case bs of
   ret case bs of
@@ -3666,6 +3836,9 @@
   ret case ls of
   ret case ls of
   ret case ls of
+  ret case ls of
+  ret case m of
+  ret case m of
   ret case m of
   ret case m of
   ret case m of
@@ -3673,8 +3846,12 @@
   ret case r of
   ret case rs of
   ret case t of
+  ret case t of
   ret case ts of
   ret case ts of
+  ret case ts of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -3692,6 +3869,7 @@
   ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$String
   ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
   ret con Cons _t3 _t4  ; Δ{_t3 _t4} · moves{_t3 _t4} · makes List$Block
+  ret con Cons _t3 _t4  ; Δ{_t3 _t4} · moves{_t3 _t4} · makes List$Block
   ret con Ref label _t9 title  ; Δ{_t9 label title} · moves{_t9 label title} · makes Ref
   ret if _dd0 then
   ret if _dd1 then
@@ -3705,6 +3883,7 @@
   ret if _dd3 then
   ret if _dd3 then
   ret if _dd5 then
+  ret if _t0 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then
@@ -3836,6 +4015,7 @@ codeLines ls  =
 codeNorm raw  =
 codeSpan refs s st i  =
 codeText ls  =
+codeText$own0 ls  =
 collectRefs bs  =
 concat$Ref xs  =
 concatMap$$collectRefs xs  =
@@ -3843,7 +4023,9 @@ consLine s i n j  =
 consWord s i n j  =
 copyRef r  =
 copy~$List$List$Block x  =
+copy~$List$List$Block$own0 x  =
 copy~$List$String x  =
+copy~$List$String$own0 x  =
 dedent n s  =
 delim refs s st i c  =
 destEnd s i  =
@@ -3859,13 +4041,17 @@ expandGo s i col acc  =
 expandTabs s  =
 fallback refs s st i img  =
 fenceBody c n ind ls  =
+fenceBody$own3 c n ind ls  =
 fenceLen s  =
 fenced ind t rest  =
+fenced$own2 ind t rest  =
 findChar c s i n  =
 findOpener c corig cOpen inner before  =
 findRef label rs  =
 finishList kind start tight acc rest  =
+finishList$own3 kind start tight acc rest  =
 finishPara acc rest  =
+finishPara$own0 acc rest  =
 firstOr d ls  =
 firstWord s  =
 from i s  =
@@ -3882,6 +4068,7 @@ isAlnum c  =
 isBlank s  =
 isDigit c  =
 isMarker m  =
+isMarker$own0 m  =
 isPunct c  =
 isRefDef l  =
 isRule s  =
@@ -3895,6 +4082,7 @@ itemLoose bs  =
 itemNext kind ls  =
 itemsHtml refs tight items  =
 joinLines ls  =
+joinLines$own0 ls  =
 labelEnd s i  =
 lam$0 [env ]x  =
 langAttr info  =
@@ -3913,9 +4101,12 @@ main  =
 map$$collectRefs xs  =
 map$$copyRef xs  =
 map$$expandTabs xs  =
+map$$expandTabs$own0 xs  =
 map$$toRef xs  =
+map$$toRef$own0 xs  =
 markerAt s kind num w  =
 markerKind m  =
+markerKind$own0 m  =
 matchAt m cn cOpen cClose corig rest  =
 maybe$Int d f m  =
 min a b  =
@@ -3936,7 +4127,9 @@ readIntGo s i acc  =
 refDefs ls  =
 refLink refs s st i img text close  =
 render refs bs  =
+render$own0 refs bs  =
 renderToks ts  =
+renderToks$own0 ts  =
 rep c n  =
 repList c n  =
 resolve before ts  =
@@ -3960,6 +4153,7 @@ splitTrail ls  =
 startsAt col ls  =
 startsList t  =
 strConcat xs  =
+strConcat$own0 xs  =
 strip s  =
 stripGo s i inTag acc  =
 stripTags s  =
@@ -3974,13 +4168,17 @@ toLower s  =
 toLowerGo s i n  =
 toRef l  =
 tokHtml t  =
+tokHtml$own0 t  =
 tokPieces ts  =
+tokPieces$own0 ts  =
 tokens refs s st i  =
 unescFrom s i acc  =
 unescape s  =
 unlines xs  =
+unlines$own0 xs  =
 unquotedEnd s i  =
 unwords xs  =
+unwords$own0 xs  =
 urlSafe c  =
 wordEnd s i n  =
 wordEndAt s i  =

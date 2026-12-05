@@ -12,21 +12,41 @@
 
 
 
-          drop _t0 : Maybe$String
+
+
+          drop p : tuple2$tuple2$String$Int$List$tuple2$String$Int
+          let $borrowcopy0 = call axion_copy_tuple2$String$Int h  ; Δ{p} · makes tuple2$String$Int
           let $borrowcopy0 = call axion_copy_tuple2$String$Int h  ; Δ{} · makes tuple2$String$Int
-          let _d1000000 = call mlen _t0  ; Δ{_t0}
+          let _d1000000 = call mlen$own0 _t0  ; Δ{_t0 p} · moves{_t0}
+          let _t0 = call fstof $borrowcopy0  ; Δ{$borrowcopy0 p} · moves{$borrowcopy0} · makes Maybe$String
           let _t0 = call fstof $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
           ret _d1000000  ; Δ{}
+          ret call mlen$own0 _t0  ; Δ{_t0} · moves{_t0}
         (h, rest) ->
+        (h, rest) ->
+      drop m
+      drop m
+      drop m : Maybe$String
+      drop m : Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
+      drop s : String
       drop t : tuple2$String$Int skip{0}
+      let _d1000000 = rtcall axion_str_len s  ; Δ{s}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret _d1000000  ; Δ{}
+      ret case p of
       ret case p of
       ret con Just a  ; Δ{t} · makes Maybe$String
       ret rtcall axion_str_len s  ; Δ{}
     (a, b) ->
     Just p ->
+    Just p ->
     Just s ->
+    Just s ->
+    Nothing ->
+    Nothing ->
     Nothing ->
     Nothing ->
     let _dd0 = loadraw _p+0  ; Δ{}
@@ -48,6 +68,7 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$tuple2$String$Int _dd1  ; Δ{}
     ret call axion_drop_tuple2$tuple2$String$Int$List$tuple2$String$Int _dd0  ; Δ{}
+  ; Δ{p}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -56,7 +77,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t0 : Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
+  ; Δ{}
+  ; Δ{}
   drop _t2 : String
   else
   else
@@ -78,7 +100,7 @@
   let _t0 = call build 5  ; Δ{} · makes Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
   let _t0 = call mk n  ; Δ{} · makes tuple2$String$Int
   let _t1 = + n 1  ; Δ{_t0}
-  let _t1 = call pick _t0  ; Δ{_t0}
+  let _t1 = call pick$own0 _t0  ; Δ{_t0} · moves{_t0}
   let _t2 = call mk _t1  ; Δ{_t0} · makes tuple2$String$Int
   let _t2 = call show$Int _t1  ; Δ{} · makes String
   let _t3 = con Nil  ; Δ{_t0 _t2} · makes List$tuple2$String$Int
@@ -87,6 +109,8 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
+  ret case m of
+  ret case m of
   ret case m of
   ret case m of
   ret case t of
@@ -110,5 +134,7 @@ fstof t  =
 main  =
 mk n  =
 mlen m  =
+mlen$own0 m  =
 pick m  =
+pick$own0 m  =
 show$Int x  =

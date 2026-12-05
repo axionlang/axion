@@ -4,14 +4,26 @@
 
 
 
+
         let _t1 = call count$Int x ys  ; Δ{}
+        let _t1 = call count$Int$own1 x ys  ; Δ{y ys} · moves{ys}
+        ret + 1 _t1  ; Δ{y}
         ret + 1 _t1  ; Δ{}
         ret call count$Int x ys  ; Δ{}
+        ret call count$Int$own1 x ys  ; Δ{y ys} · moves{ys}
+      drop xs
+      drop xs : List$Int
       else
+      else
+      let _t0 = call eq$Int x y  ; Δ{y ys}
       let _t0 = call eq$Int x y  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret if _t0 then
       ret if _t0 then
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -21,14 +33,14 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
+  ; Δ{y ys}
   ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t5 : List$Int
+  ; Δ{}
   else
   else
-  let _d1000000 = call count$Int 2 _t5  ; Δ{_t5}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$Int
@@ -38,7 +50,8 @@
   let _t4 = con Cons 2 _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
   let _t5 = con Cons 1 _t4  ; Δ{_t4} · moves{_t4} · makes List$Int
   ret == x y  ; Δ{}
-  ret _d1000000  ; Δ{}
+  ret call count$Int$own1 2 _t5  ; Δ{_t5} · moves{_t5}
+  ret case xs of
   ret case xs of
   ret if _dd1 then
   ret if _dd1 then
@@ -47,5 +60,6 @@ axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 count$Int x xs  =
+count$Int$own1 x xs  =
 eq$Int x y  =
 main  =

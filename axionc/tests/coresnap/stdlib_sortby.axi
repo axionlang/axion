@@ -14,6 +14,7 @@
 
 
 
+
             drop _t5 : tuple2$List$Int$List$Int skip{0 1}
             let _t6 = call sortByMerge$$ge a b  ; Δ{_t2 _t5} · makes List$Int
             ret tuple _t6 r2  ; Δ{_t2 _t5 _t6} · moves{_t6} · makes heap
@@ -47,6 +48,8 @@
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs : List$Int
       drop ys
       drop ys
       else
@@ -55,7 +58,10 @@
       let _t0 = call ge x y  ; Δ{x xt}
       let _t0 = call ge x y  ; Δ{y yt}
       let _t0 = call sum ys  ; Δ{}
+      let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret call sortByMergeL$$ge x xt ys  ; Δ{x xt} · moves{x xt} · makes List$Int
       ret call sortLength ys _t0  ; Δ{}
@@ -71,7 +77,9 @@
     Cons x xt ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
     Cons y yt ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -110,7 +118,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t5 : List$Int
+  ; Δ{}
   drop _t7 : String
   else
   else
@@ -139,12 +147,13 @@
   let _t3 = con Cons 9 _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
   let _t4 = con Cons 2 _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
   let _t5 = call sortBy$$ge _t4  ; Δ{_t4} · moves{_t4} · makes List$Int
-  let _t6 = call sum _t5  ; Δ{_t5}
+  let _t6 = call sum$own0 _t5  ; Δ{_t5} · moves{_t5}
   let _t7 = call show$Int _t6  ; Δ{} · makes String
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
   ret case _t1 of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -173,3 +182,4 @@ sortByTake$$ge n xs  =
 sortLeaf$Int n xs  =
 sortLength xs n  =
 sum xs  =
+sum$own0 xs  =

@@ -16,18 +16,24 @@
 
 
 
+
       drop _t0 : W
       drop _t0 : W
       drop _t3
       drop _t3 : Maybe$String
       drop s : String
+      drop xs
+      drop xs : List$Int
       let _d1000000 = + x _t2  ; Δ{_t0}
       let _d1000000 = rtcall axion_str_len s  ; Δ{s}
       let _t0 = call length ys  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
+      let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
       let _t2 = call length rest  ; Δ{_t0}
       ret + 1 _t0  ; Δ{}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -39,7 +45,9 @@
     Cons x rest ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
     Just s ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -65,12 +73,12 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   drop _t0 : String
   drop _t1 : BoxS
   drop _t1 : BoxS
   drop _t2 : BoxS
   drop _t5 : W
-  drop i : List$Int
   drop w : W skip{0}
   else
   else
@@ -98,7 +106,7 @@
   let _t0 = showInt n  ; Δ{} · makes String
   let _t1 = call caseOn 5  ; Δ{}
   let _t1 = call getInner _t0  ; Δ{_t0}
-  let _t1 = call sum i  ; Δ{w}
+  let _t1 = call sum$own0 i  ; Δ{w}
   let _t1 = con BoxS _t0 1  ; Δ{_t0} · moves{_t0} · makes BoxS
   let _t1 = con BoxS _t0 6  ; Δ{_t0} · moves{_t0} · makes BoxS
   let _t1 = con Cons 2 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
@@ -135,6 +143,7 @@
   ret case b of
   ret case xs of
   ret case xs of
+  ret case xs of
   ret field inner w  ; Δ{}
   ret if _dd1 then
   ret if _dd1 then
@@ -158,4 +167,5 @@ mk n  =
 moved n  =
 projected n  =
 sum xs  =
+sum$own0 xs  =
 unboxS b  =

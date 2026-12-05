@@ -9,20 +9,35 @@
 
 
 
+
+      drop _t0 : String
       drop _t0 : String
       drop _t1 : String
+      drop _t1 : String
       drop _t2 : String
+      drop _t2 : String
+      drop xs
+      drop xs
+      drop y : String
       let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0 _t2} · makes String
+      let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0 _t2} · makes String
+      let _t0 = call baseName y  ; Δ{y ys} · makes String
       let _t0 = call baseName y  ; Δ{} · makes String
       let _t1 = call bnGo ys  ; Δ{_t0} · makes String
+      let _t1 = call bnGo$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes String
+      let _t2 = rtcall axion_strcat "\n" _t1  ; Δ{_t0 _t1} · makes String
       let _t2 = rtcall axion_strcat "\n" _t1  ; Δ{_t0 _t1} · makes String
       let _t4 = + i 1  ; Δ{}
       let _t5 = + i 1  ; Δ{}
       ret ""  ; Δ{}
+      ret ""  ; Δ{}
+      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret call lastIndex c s _t4 i  ; Δ{}
       ret call lastIndex c s _t5 best  ; Δ{}
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     else
     let _dd0 = loadraw _p+0  ; Δ{}
@@ -57,8 +72,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   = help: collect the pieces in a `List String` and join them once with `strConcat` (or `strJoin sep`): a list `++` copies only its left list's cells
-  drop _t0 : List$String
   drop _t1 : String
   else
   else
@@ -75,7 +90,7 @@
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t0 = rtcall axion_strcat "foo" ""  ; Δ{} · makes String
   let _t1 = call >=$Int i _t0  ; Δ{}
-  let _t1 = call bnGo _t0  ; Δ{_t0} · makes String
+  let _t1 = call bnGo$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
   let _t1 = call lastIndex 47 s 0 _t0  ; Δ{}
   let _t1 = rtcall axion_strcat "bar" ""  ; Δ{_t0} · makes String
   let _t2 = rtcall axion_strcat "baz" ""  ; Δ{_t0 _t1} · makes String
@@ -85,6 +100,7 @@
   ret _d1000000  ; Δ{}
   ret call baseAfter s _t1  ; Δ{} · makes String
   ret call le$Int y x  ; Δ{}
+  ret case xs of
   ret case xs of
   ret con Cons _t0 _t5  ; Δ{_t0 _t5} · moves{_t0 _t5} · makes List$String
   ret if _dd1 then
@@ -101,6 +117,7 @@ axion_drop_List$String _p  =
 baseAfter s k  =
 baseName s  =
 bnGo xs  =
+bnGo$own0 xs  =
 lastIndex c s i best  =
 le$Int x y  =
 main  =

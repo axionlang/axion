@@ -7,10 +7,9 @@
 
 
 
+
                   drop _t19 : List$Int
                   drop _t21 : List$Int
-                  drop _t22 : List$Int
-                  drop _t24 : List$Int
                   drop _t27 : String
                   drop b : Array$List$Int
                   let _d1000000 = putStrLn _t27  ; Δ{_t27}
@@ -20,9 +19,9 @@
                   let _t20 = con Nil  ; Δ{a} · makes List$Int
                   let _t21 = con Cons 7 _t20  ; Δ{_t20 a} · moves{_t20} · makes List$Int
                   let _t22 = call axion_arrop_get$List$Int b 0  ; Δ{b} · makes List$Int
-                  let _t23 = call sum _t22  ; Δ{_t22 b}
+                  let _t23 = call sum$own0 _t22  ; Δ{_t22 b} · moves{_t22}
                   let _t24 = call axion_arrop_get$List$Int b 1  ; Δ{b} · makes List$Int
-                  let _t25 = call sum _t24  ; Δ{_t24}
+                  let _t25 = call sum$own0 _t24  ; Δ{_t24} · moves{_t24}
                   let _t26 = + _t23 _t25  ; Δ{}
                   let _t27 = showInt _t26  ; Δ{} · makes String
                   let a = call axion_arrop_new$List$Int 2 _t19  ; Δ{_t19} · makes Array$List$Int
@@ -52,19 +51,26 @@
       drop _t4 : Integer
       drop _t5 : Integer
       drop _t6 : String
+      drop xs
+      drop xs : List$Int
       let _t0 = call length ys  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
+      let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
       let _t4 = rtcall axion_bignum_from_i64 7  ; Δ{} · makes Integer
       let _t5 = call big _t4  ; Δ{_t4} · makes Integer
       let _t6 = rtcall axion_bignum_to_string _t5  ; Δ{_t5} · makes String
       let _t7 = putStrLn _t6  ; Δ{_t6}
       ret + 1 _t0  ; Δ{}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret case _t7 of
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     Nil ->
     _ ->
@@ -76,6 +82,7 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -107,6 +114,7 @@
   ret case _t3 of
   ret case xs of
   ret case xs of
+  ret case xs of
   ret if _dd1 then
   ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
@@ -120,3 +128,4 @@ big$scale  =
 length xs  =
 main  =
 sum xs  =
+sum$own0 xs  =

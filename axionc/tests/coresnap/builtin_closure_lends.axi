@@ -10,6 +10,7 @@
 
 
 
+
                           drop _t27 : String
                           drop ss : List$String
                           let _d1000000 = putStrLn _t27  ; Δ{_t27}
@@ -17,10 +18,9 @@
                           let _t27 = showInt _t26  ; Δ{} · makes String
                           ret _d1000000  ; Δ{}
                         _ ->
-                      drop _t22 : List$Int
                       drop _t24 : String
                       let _t22 = call map$$strLen$fn ss  ; Δ{ss} · makes List$Int
-                      let _t23 = call sum _t22  ; Δ{_t22 ss}
+                      let _t23 = call sum$own0 _t22  ; Δ{_t22 ss} · moves{_t22}
                       let _t24 = showInt _t23  ; Δ{ss} · makes String
                       let _t25 = putStrLn _t24  ; Δ{_t24 ss}
                       ret case _t25 of
@@ -46,11 +46,14 @@
           ret case _t12 of
         _ ->
       drop _t8 : String
+      drop xs
+      drop xs : List$Int
       let _t0 = call length ys  ; Δ{}
       let _t0 = call strCmp$fn _cap0 x  ; Δ{}
       let _t0 = call strLen$fn x  ; Δ{}
       let _t0 = call strLen$fn y  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
+      let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
       let _t1 = call map$$strLen$fn ys  ; Δ{} · makes List$Int
       let _t1 = call sumWith$$strCmp$fn _cap0 rest  ; Δ{}
       let _t1 = call sumWith$$strLen$fn rest  ; Δ{}
@@ -60,7 +63,9 @@
       ret + 1 _t0  ; Δ{}
       ret + _t0 _t1  ; Δ{}
       ret + _t0 _t1  ; Δ{}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -73,6 +78,8 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -107,6 +114,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   drop _t5 : String
   else
   else
@@ -128,6 +136,7 @@
   ret case xs of
   ret case xs of
   ret case xs of
+  ret case xs of
   ret if _dd1 then
   ret if _dd1 then
   ret if _dd3 then
@@ -144,5 +153,6 @@ map$$strLen$fn xs  =
 strCmp$fn x0 x1  =
 strLen$fn x0  =
 sum xs  =
+sum$own0 xs  =
 sumWith$$strCmp$fn _cap0 xs  =
 sumWith$$strLen$fn xs  =

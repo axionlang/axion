@@ -13,7 +13,11 @@
 
 
 
+
+      drop xs
+      drop xs
       let _t0 = call foldr$$hoflam11 z ys  ; Δ{}
+      let _t0 = call foldr$$hoflam11$own1 z ys  ; Δ{y ys} · moves{ys}
       let _t0 = call length ys  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
       ret + 1 _t0  ; Δ{}
@@ -22,12 +26,16 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 1  ; Δ{}
+      ret call hoflam11 y _t0  ; Δ{y}
       ret call hoflam11 y _t0  ; Δ{}
+      ret z  ; Δ{}
       ret z  ; Δ{}
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -67,7 +75,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t2 : List$Int
+  ; Δ{}
   drop fuse$0_clo
   drop fuse$1_clo
   drop fuse$2_clo
@@ -94,7 +102,7 @@
   let fuse$0_clo = closure fuse$0  ; Δ{} · makes Closure
   let fuse$1_clo = closure fuse$1  ; Δ{} · makes Closure
   let fuse$2_clo = closure fuse$2  ; Δ{} · makes Closure
-  let g = call foldr$$hoflam11 1 _t2  ; Δ{_t2}
+  let g = call foldr$$hoflam11$own1 1 _t2  ; Δ{_t2} · moves{_t2}
   let h = if _t4 then
   let i = if _t6 then
   ret * x acc  ; Δ{}
@@ -102,6 +110,7 @@
   ret + _t9 i  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -116,6 +125,7 @@ axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 foldr$$hoflam11 z xs  =
+foldr$$hoflam11$own1 z xs  =
 fuse$0 [env ]x acc  =
 fuse$1 [env ]x acc  =
 fuse$2 [env ]x acc  =

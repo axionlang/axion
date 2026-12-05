@@ -117,6 +117,8 @@ fn element_alias_double_free_is_caught_by_verifier() {
     // the uncopied shape)
     let verify = axionc()
         .env("AXION_NO_ALIAS_COPY", "1")
+        // the owning clones would take the lists over and remove the double free shown here
+        .env("AXION_NO_OWNING_CLONES", "1")
         .args(["--emit", "verify", &path])
         .output()
         .unwrap();
@@ -145,6 +147,8 @@ fn getter_result_stored_is_caught_by_verifier() {
     );
     let verify = axionc()
         .env("AXION_NO_ALIAS_COPY", "1")
+        // the owning clones would take the lists over and remove the double free shown here
+        .env("AXION_NO_OWNING_CLONES", "1")
         .args(["--emit", "verify", &path])
         .output()
         .unwrap();
@@ -777,6 +781,8 @@ fn verifier_refuses_shared_closures_without_the_copies() {
         let bad = axionc()
             .args(["--emit", "verify", &path])
             .env("AXION_NO_CLOSURE_COPIES", "1")
+            // an owning clone takes the shared closure over, which removes the double free
+            .env("AXION_NO_OWNING_CLONES", "1")
             .output()
             .unwrap();
         let out = String::from_utf8_lossy(&bad.stdout);
@@ -973,6 +979,7 @@ main = do
         std::fs::write(&path, src).unwrap();
         let out = axionc()
             .env("AXION_NO_ALIAS_COPY", "1")
+            .env("AXION_NO_OWNING_CLONES", "1")
             .args(["--emit", "verify", path.to_str().unwrap()])
             .output()
             .unwrap();

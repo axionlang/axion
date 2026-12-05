@@ -6,6 +6,7 @@
 
 
 
+
       let _t0 = call length ys  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
@@ -22,16 +23,17 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t5 : W
+  drop w : W
   else
   else
-  let _d1000000 = call useW _t5  ; Δ{_t5}
+  let _d1000000 = call length _t0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = loadraw _p+8  ; Δ{}
   let _dd2 = call axion_drop_List$Int _dd0  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
+  let _t0 = call grab w  ; Δ{}
   let _t0 = call grab w  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t1 = con Cons 2 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
@@ -42,6 +44,7 @@
   ret _d1000000  ; Δ{}
   ret call axion_drop_List$Int _dd1  ; Δ{}
   ret call length _t0  ; Δ{}
+  ret call useW$own0 _t5  ; Δ{_t5} · moves{_t5}
   ret case xs of
   ret field inner w  ; Δ{}
   ret if _dd1 then
@@ -55,3 +58,4 @@ grab w  =
 length xs  =
 main  =
 useW w  =
+useW$own0 w  =

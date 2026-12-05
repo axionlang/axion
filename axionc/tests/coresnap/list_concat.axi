@@ -4,16 +4,24 @@
 
 
 
+
       drop xs
       drop xs
+      drop xs
+      drop xs : List$Int
       let _t0 = call append zs ys  ; Δ{z zs} · moves{zs} · makes List
       let _t0 = call sum ys  ; Δ{}
+      let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
       ret ys  ; Δ{}
     Cons y ys ->
+    Cons y ys ->
     Cons z zs ->
+    Nil ->
     Nil ->
     Nil ->
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -28,10 +36,9 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t6 : List
+  ; Δ{}
   else
   else
-  let _d1000000 = call sum _t6  ; Δ{_t6}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$Int
@@ -41,7 +48,8 @@
   let _t4 = con Cons 4 _t3  ; Δ{_t2 _t3} · moves{_t3} · makes List$Int
   let _t5 = con Cons 3 _t4  ; Δ{_t2 _t4} · moves{_t4} · makes List$Int
   let _t6 = call append _t2 _t5  ; Δ{_t2 _t5} · moves{_t2 _t5} · makes List
-  ret _d1000000  ; Δ{}
+  ret call sum$own0 _t6  ; Δ{_t6} · moves{_t6}
+  ret case xs of
   ret case xs of
   ret case xs of
   ret if _dd1 then
@@ -53,3 +61,4 @@ axion_drop_List _p  =
 axion_drop_List$Int _p  =
 main  =
 sum xs  =
+sum$own0 xs  =

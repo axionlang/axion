@@ -56,6 +56,10 @@
 
 
 
+
+
+
+
                                           drop _t5
                                           drop _t5
                                           drop _t5
@@ -241,6 +245,7 @@
             Right $bind8582$1 ->
             St store sub c ->
             _ ->
+            drop rest : List$tuple2$String$Int
             else
             let _dd15 = == _tag 6  ; Δ{}
             let _dd16 = loadraw _p+8  ; Δ{}
@@ -250,9 +255,11 @@
             ret call axion_drop_Expr _dd17  ; Δ{}
             ret call copyNode nd  ; Δ{} · makes Node
             ret call envLook x rest  ; Δ{} · makes Either$String$Int
+            ret call envLook$own1 x rest  ; Δ{kv rest} · moves{rest} · makes Either$String$Int
             ret call getNode rest i  ; Δ{} · makes Node
             ret call lookupI n rest  ; Δ{} · makes Maybe$Int
             ret con Just v  ; Δ{} · makes Maybe$Int
+            ret con Right v  ; Δ{kv} · makes Either$String$Int
             ret con Right v  ; Δ{} · makes Either$String$Int
             ret if _dd15 then
           drop $bind7252 : tuple2$St$Int skip{0}
@@ -268,8 +275,13 @@
           drop _t5
           drop _t6 : Expr
           drop _t7 : String
+          drop k : String
+          drop k : String
+          drop kv : tuple2$String$Int skip{0}
+          drop kv : tuple2$String$Int skip{0}
           drop res : tuple2$St$Int skip{0}
           drop store : List$tuple2$Int$Node
+          else
           else
           else
           else
@@ -282,16 +294,21 @@
           let _dfree = rtcall axion_free _p  ; Δ{}
           let _t0 = == k i  ; Δ{}
           let _t0 = == k n  ; Δ{}
+          let _t0 = call copyStr k  ; Δ{kv rest} · makes String
           let _t0 = call copyStr k  ; Δ{} · makes String
           let _t1 = call copyStr x  ; Δ{$bind8380} · makes String
           let _t1 = call infer st1 env a  ; Δ{$bind7898} · makes Either$String$tuple2$St$Int
           let _t1 = call intNode st1  ; Δ{$bind7252} · makes Either$String$tuple2$St$Int
           let _t1 = call intNode st1  ; Δ{$bind8582} · makes Either$String$tuple2$St$Int
           let _t1 = con St store sub2 c  ; Δ{store sub2} · moves{store sub2} · makes St
+          let _t1 = rtcall axion_str_cmp k x  ; Δ{kv rest}
           let _t1 = rtcall axion_str_cmp k x  ; Δ{}
+          let _t1 = tuple _t0 v  ; Δ{_t0 kv rest} · moves{_t0} · makes heap
           let _t1 = tuple _t0 v  ; Δ{_t0} · moves{_t0} · makes heap
+          let _t2 = == _t1 0  ; Δ{kv rest}
           let _t2 = == _t1 0  ; Δ{}
           let _t2 = call copyEnv rest  ; Δ{_t1} · makes List$tuple2$String$Int
+          let _t2 = call copyEnv$own0 rest  ; Δ{_t1 kv rest} · moves{rest} · makes List$tuple2$String$Int
           let _t2 = tuple _t1 t1  ; Δ{$bind8380 _t1} · moves{_t1} · makes heap
           let _t3 = call copyEnv env  ; Δ{$bind8380 _t2} · makes List$tuple2$String$Int
           let _t4 = con Cons _t2 _t3  ; Δ{$bind8380 _t2 _t3} · moves{_t2 _t3} · makes List$tuple2$String$Int
@@ -307,6 +324,7 @@
           ret case _t1 of
           ret case _t8 of
           ret case st of
+          ret con Cons _t1 _t2  ; Δ{_t1 _t2 kv} · moves{_t1 _t2} · makes List$tuple2$String$Int
           ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$tuple2$String$Int
           ret con Left $bindErr  ; Δ{$bindErr _t0} · moves{$bindErr} · makes Either$String$tuple2$St$Int
           ret con Left $bindErr  ; Δ{$bindErr} · moves{$bindErr} · makes Either$String$List$tuple2$Int$Int
@@ -316,7 +334,10 @@
           ret if _t0 then
           ret if _t0 then
           ret if _t2 then
+          ret if _t2 then
         (k, nd) ->
+        (k, v) ->
+        (k, v) ->
         (k, v) ->
         (k, v) ->
         (k, v) ->
@@ -370,6 +391,8 @@
       drop _t0
       drop _t0
       drop _t0
+      drop _t0
+      drop _t0
       drop _t0 : Node
       drop _t0 : Node
       drop _t0 : Node
@@ -380,10 +403,15 @@
       drop _t4
       drop _t4 : List$tuple2$String$Int
       drop _t4 : String
+      drop env
+      drop env
+      drop env
+      drop env
       drop m : String
       drop st
       drop st
       drop st
+      drop st : St
       drop st : St
       drop sub : List$tuple2$Int$Int
       drop sub : List$tuple2$Int$Int
@@ -411,6 +439,7 @@
       let _t0 = con NInt  ; Δ{} · makes Node
       let _t0 = con NVar c  ; Δ{store sub} · makes Node
       let _t0 = rtcall axion_strcat "unbound variable: " x  ; Δ{} · makes String
+      let _t0 = rtcall axion_strcat "unbound variable: " x  ; Δ{} · makes String
       let _t0 = tuple c nd  ; Δ{store sub} · makes heap
       let _t1 = call addNode st _t0  ; Δ{_t0} · moves{_t0} · makes tuple2$St$Int
       let _t1 = call copyStr x  ; Δ{_t0} · makes String
@@ -419,6 +448,7 @@
       let _t1 = con Cons _t0 store  ; Δ{_t0 store sub} · moves{_t0 store} · makes List$tuple2$Int$Node
       let _t1 = con Nil  ; Δ{} · makes List$String
       let _t1 = tuple c _t0  ; Δ{_t0 store sub} · moves{_t0} · makes heap
+      let _t1 = tuple st i  ; Δ{i} · moves{i} · makes heap
       let _t1 = tuple st i  ; Δ{i} · moves{i} · makes heap
       let _t1 = tuple v a  ; Δ{} · makes heap
       let _t10 = con Cons " -> " _t9  ; Δ{_t5 _t9} · moves{_t9} · makes List$String
@@ -480,6 +510,8 @@
       ret case kv of
       ret case kv of
       ret case kv of
+      ret case kv of
+      ret case kv of
       ret case res of
       ret con Cons "(" _t11  ; Δ{_t11} · moves{_t11} · makes List$String
       ret con Cons "Int" _t1  ; Δ{_t1} · moves{_t1} · makes List$String
@@ -492,13 +524,17 @@
       ret con Left $bindErr$8  ; Δ{$bindErr$8} · moves{$bindErr$8} · makes Either$String$tuple2$St$Int
       ret con Left $bindErr$8  ; Δ{$bindErr$8} · moves{$bindErr$8} · makes Either$String$tuple2$St$Int
       ret con Left _t0  ; Δ{_t0} · moves{_t0} · makes Either$String$Int
+      ret con Left _t0  ; Δ{_t0} · moves{_t0} · makes Either$String$Int
+      ret con Left m  ; Δ{m} · moves{m} · makes Either$String$tuple2$St$Int
       ret con Left m  ; Δ{m} · moves{m} · makes Either$String$tuple2$St$Int
       ret con NFun a b  ; Δ{} · makes Node
       ret con NInt  ; Δ{} · makes Node
       ret con NInt  ; Δ{} · makes Node
       ret con NVar v  ; Δ{} · makes Node
       ret con Nil  ; Δ{} · makes List$tuple2$String$Int
+      ret con Nil  ; Δ{} · makes List$tuple2$String$Int
       ret con Nothing  ; Δ{} · makes Maybe$Int
+      ret con Right _t1  ; Δ{_t1} · moves{_t1} · makes Either$String$tuple2$St$Int
       ret con Right _t1  ; Δ{_t1} · moves{_t1} · makes Either$String$tuple2$St$Int
       ret con Right _t1  ; Δ{_t1} · moves{_t1} · makes Either$String$tuple2$St$Int
       ret con Right _t2  ; Δ{_t2} · moves{_t2} · makes Either$String$List$tuple2$Int$Int
@@ -519,6 +555,8 @@
     Cons kv rest ->
     Cons kv rest ->
     Cons kv rest ->
+    Cons kv rest ->
+    Cons kv rest ->
     Cons z zs ->
     Eq a$3 b$4 ->
     If c t el ->
@@ -528,6 +566,7 @@
     Left $bindErr$7 ->
     Left $bindErr$8 ->
     Left $bindErr$8 ->
+    Left m ->
     Left m ->
     Left m ->
     Let x$7 rhs body$8 ->
@@ -558,12 +597,15 @@
     Nil ->
     Nil ->
     Nil ->
+    Nil ->
+    Nil ->
     Nothing ->
     Num n ->
     Right $bind7252 ->
     Right $bind7898 ->
     Right $bind8380 ->
     Right $bind8582 ->
+    Right i ->
     Right i ->
     Right res ->
     St store sub c ->
@@ -692,10 +734,16 @@
   ; Δ{_t0}
   ; Δ{_t0}
   ; Δ{_t0}
+  ; Δ{_t0}
   ; Δ{_t1}
   ; Δ{_t4}
+  ; Δ{kv rest}
+  ; Δ{kv rest}
+  ; Δ{kv rest}
   ; Δ{res}
   ; Δ{res}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -743,9 +791,9 @@
   ; Δ{}
   ; Δ{}
   drop _t0 : Expr
-  drop _t0 : List$String
   drop _t1 : String
   drop _t3 : List$tuple2$String$Int
+  drop xs : List$String
   else
   else
   else
@@ -759,7 +807,7 @@
   else
   else
   else
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
+  let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -787,6 +835,7 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = call envLook x env  ; Δ{} · makes Either$String$Int
+  let _t0 = call envLook$own1 x env  ; Δ{} · makes Either$String$Int
   let _t0 = call freshVar st  ; Δ{} · makes tuple2$St$Int
   let _t0 = call freshVar st  ; Δ{} · makes tuple2$St$Int
   let _t0 = call getNode store a  ; Δ{} · makes Node
@@ -860,7 +909,9 @@
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call axion_drop_List$tuple2$Int$Int _dd1  ; Δ{}
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
   ret call unifyR store sub _t0 _t1  ; Δ{} · makes Either$String$List$tuple2$Int$Int
+  ret case _t0 of
   ret case _t0 of
   ret case _t0 of
   ret case _t0 of
@@ -877,6 +928,8 @@
   ret case _t2 of
   ret case _t4 of
   ret case e of
+  ret case env of
+  ret case env of
   ret case env of
   ret case env of
   ret case n of
@@ -934,9 +987,11 @@ axion_drop_tuple2$St$Int _p  =
 axion_drop_tuple2$String$Int _p  =
 bindV store sub v t  =
 copyEnv env  =
+copyEnv$own0 env  =
 copyNode n  =
 copyStr s  =
 envLook x env  =
+envLook$own1 x env  =
 freshVar st  =
 freshVarE st  =
 funNode st a b  =
@@ -948,6 +1003,7 @@ inferIf st env c t el  =
 inferLam st env x body  =
 inferLet st env x rhs body  =
 inferVar st env x  =
+inferVar$own1 st env x  =
 intNode st  =
 lookupI n sub  =
 main  =
@@ -964,6 +1020,7 @@ showType store sub i  =
 stStore st  =
 stUnify st a b  =
 strConcat xs  =
+strConcat$own0 xs  =
 typeOf e  =
 typePieces store sub i  =
 unify store sub a b  =

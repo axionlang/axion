@@ -62,6 +62,12 @@
 
 
 
+
+
+
+
+
+
                                                               drop _t85 : Closure
                                                               drop _t88 : Closure
                                                               drop _t91 : String
@@ -214,9 +220,12 @@
               ret case _t23 of
             _ ->
           drop _t0 : tuple2$Closure$Closure
+          drop _t0 : tuple2$Closure$Closure
           drop _t16 : List$Closure
           drop _t18 : String
           let _d1000000 = + _t1 _t2  ; Δ{_t0}
+          let _d1000000 = + _t1 _t2  ; Δ{_t0}
+          let _t1 = callclo g 1  ; Δ{_t0}
           let _t1 = callclo g 1  ; Δ{_t0}
           let _t10 = closure lam$6 owning  ; Δ{} · makes Closure
           let _t11 = closure lam$7 owning  ; Δ{_t10} · makes Closure
@@ -229,31 +238,60 @@
           let _t18 = call show$Int _t17  ; Δ{} · makes String
           let _t19 = putStrLn _t18  ; Δ{_t18}
           let _t2 = callclo h 2  ; Δ{_t0}
+          let _t2 = callclo h 2  ; Δ{_t0}
+          ret _d1000000  ; Δ{}
           ret _d1000000  ; Δ{}
           ret case _t19 of
         (g, h) ->
+        (g, h) ->
         _ ->
-      drop _t0 : List$Closure
-      drop _t0 : Maybe$Closure
+      drop _d1000001 : List$Closure
       drop _t8 : String
       drop b : Maybe$Closure
+      drop f : Closure
+      drop f : Closure
+      drop f : Closure
+      drop f : Closure
+      drop fs
+      drop fs
+      drop fs
+      drop fs
+      drop fs : List$Closure
+      drop fs : List$Closure
+      drop m
       drop m : Maybe$Closure
+      drop m : Maybe$Closure
+      drop ns
+      drop ns
+      drop s : String
+      drop ss
+      drop ss
+      drop t : String
       drop t : String
       let $aliascopy0 = call axion_copy_Maybe$Closure a  ; Δ{} · makes Maybe$Closure
+      let $clocopy1 = rtcall axion_strcat t ""  ; Δ{r t} · makes String
       let $clocopy1 = rtcall axion_strcat t ""  ; Δ{t} · makes String
       let $fieldcopy0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
-      let _d1000000 = call call1 _t0 2  ; Δ{_t0}
-      let _d1000000 = call callAll _t0 1  ; Δ{_t0}
+      let _d1000000 = callclo f x  ; Δ{f}
+      let _d1000001 = loadraw fs+8  ; Δ{f fs}
+      let _t0 = call both f  ; Δ{f} · makes tuple2$Closure$Closure
       let _t0 = call both f  ; Δ{} · makes tuple2$Closure$Closure
       let _t0 = call store f  ; Δ{} · makes Maybe$Closure
       let _t0 = call twice f  ; Δ{} · makes List$Closure
+      let _t0 = callclo f x  ; Δ{f r}
+      let _t0 = callclo f x  ; Δ{f r}
       let _t0 = callclo f x  ; Δ{}
       let _t0 = callclo f x  ; Δ{}
+      let _t0 = closure lam$2 n  ; Δ{n r} · makes Closure
       let _t0 = closure lam$2 n  ; Δ{} · makes Closure
+      let _t0 = closure lam$3 $clocopy1 owning  ; Δ{$clocopy1 r} · moves{$clocopy1} · makes Closure
       let _t0 = closure lam$3 $clocopy1 owning  ; Δ{$clocopy1} · moves{$clocopy1} · makes Closure
       let _t1 = call adders r  ; Δ{_t0} · makes List$Closure
+      let _t1 = call adders$own0 r  ; Δ{_t0 n r} · moves{r} · makes List$Closure
       let _t1 = call callAll r x  ; Δ{}
+      let _t1 = call callAll$own0 r x  ; Δ{r} · moves{r}
       let _t1 = call labels r  ; Δ{_t0} · makes List$Closure
+      let _t1 = call labels$own0 r  ; Δ{_t0 r} · moves{r} · makes List$Closure
       let _t5 = call call1 m 1  ; Δ{m}
       let _t6 = call call1 m 2  ; Δ{m}
       let _t7 = + _t5 _t6  ; Δ{}
@@ -261,38 +299,57 @@
       let _t9 = putStrLn _t8  ; Δ{_t8}
       let m = call store$$hoflamcap0 n  ; Δ{} · makes Maybe$Closure
       let n = 5  ; Δ{}
+      let t = rtcall axion_strcat s "!"  ; Δ{r s} · makes String
       let t = rtcall axion_strcat s "!"  ; Δ{} · makes String
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+      ret + _t0 _t1  ; Δ{}
       ret + _t0 _t1  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret _d1000000  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
       ret b  ; Δ{}
       ret call applyAll r _t0  ; Δ{}
+      ret call applyAll$own0 r _t0  ; Δ{r} · moves{r}
+      ret call call1$own0 _t0 2  ; Δ{_t0} · moves{_t0}
+      ret call callAll$own0 _t0 1  ; Δ{_t0} · moves{_t0}
       ret callclo f x  ; Δ{}
+      ret case _t0 of
       ret case _t0 of
       ret case _t9 of
       ret closure lam$4  ; Δ{} · makes Closure
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1 n} · moves{_t0 _t1} · makes List$Closure
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Closure
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Closure
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Closure
       ret con Nil  ; Δ{} · makes List$Closure
       ret con Nil  ; Δ{} · makes List$Closure
+      ret con Nil  ; Δ{} · makes List$Closure
+      ret con Nil  ; Δ{} · makes List$Closure
+      ret x  ; Δ{}
       ret x  ; Δ{}
     Cons f _ ->
     Cons f _ ->
     Cons f _ ->
+    Cons f _ ->
+    Cons f r ->
+    Cons f r ->
     Cons f r ->
     Cons f r ->
     Cons n r ->
+    Cons n r ->
+    Cons s r ->
     Cons s r ->
     Just f ->
     Just f ->
     Just f ->
+    Just f ->
     Nil ->
     Nil ->
     Nil ->
@@ -300,6 +357,12 @@
     Nil ->
     Nil ->
     Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nothing ->
     Nothing ->
     Nothing ->
     Nothing ->
@@ -334,11 +397,18 @@
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
   ; Δ{_t0}
+  ; Δ{_t0}
   ; Δ{_t24}
   ; Δ{_t69}
   ; Δ{gs}
   ; Δ{gs}
   ; Δ{s}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -457,9 +527,15 @@
   ret case fs of
   ret case fs of
   ret case fs of
+  ret case fs of
+  ret case fs of
+  ret case fs of
+  ret case m of
   ret case m of
   ret case m of
   ret case ns of
+  ret case ns of
+  ret case ss of
   ret case ss of
   ret con Cons $clocp0 _t1  ; Δ{$clocp0 _t1} · moves{$clocp0 _t1} · makes List$Closure
   ret con Cons $clocp0 _t1  ; Δ{$clocp0} · moves{$clocp0}
@@ -493,7 +569,9 @@
   ret x  ; Δ{}
   ret z  ; Δ{}
 adders ns  =
+adders$own0 ns  =
 applyAll fs x  =
+applyAll$own0 fs x  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Closure _p  =
@@ -516,10 +594,13 @@ axion_drop_tuple2$Closure$Closure _p  =
 axion_drop_tuple2$Closure$Int _p  =
 both f  =
 call1 m x  =
+call1$own0 m x  =
 callAll fs x  =
+callAll$own0 fs x  =
 dupL x  =
 dupL$Closure x  =
 firstOf fs  =
+firstOf$own0 fs  =
 firstStored fs  =
 firstTwice fs  =
 getF m  =
@@ -528,6 +609,7 @@ idG x  =
 idG$Closure x  =
 keepOr a b  =
 labels ss  =
+labels$own0 ss  =
 lam$0 [env s]z  =
 lam$1 [env n]z  =
 lam$10 [env s]z  =

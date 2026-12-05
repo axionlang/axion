@@ -463,6 +463,41 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
                                                                                                 ret call doTabGo cwd sel marked prog hidden rows key  ; Δ{}
                                                                                                 ret call favOrIgnore cwd sel marked prog hidden rows key  ; Δ{}
                                                                                               else
@@ -952,13 +987,11 @@
                 ret call step cwd sel marked prog hidden rows cols raw key  ; Δ{}
                 ret if _t15 then
                 ret if _t31 then
-              drop _t10 : List$String
               drop _t10 : String
               drop _t11 : String
               drop _t11 : String
               drop _t12 : String
               drop _t12 : String
-              drop _t13 : List$String
               drop _t13 : String
               drop _t13 : String
               drop _t14 : String
@@ -970,7 +1003,6 @@
               drop _t16 : String
               drop _t17 : String
               drop _t17 : String
-              drop _t18 : List$String
               drop _t18 : String
               drop _t19 : String
               drop _t20 : String
@@ -991,7 +1023,6 @@
               else
               else
               let _d1000000 = call reloopInto _t22 _t23 marked prog hidden rows  ; Δ{_t22 _t23}
-              let _d1000001 = call drawLines _t18 1 px pw ph  ; Δ{_t18} · makes String
               let _t10 = call filter$$nonEmpty _t9  ; Δ{_t9} · moves{_t9} · makes List$String
               let _t10 = call shQuote _t9  ; Δ{_t6 _t8 _t9} · makes String
               let _t11 = call tabiFile 0  ; Δ{_t10 _t6 _t8} · makes String
@@ -1004,7 +1035,7 @@
               let _t13 = call filter$$nonEmpty _t12  ; Δ{_t10 _t12} · moves{_t12} · makes List$String
               let _t13 = call pendingFile 0  ; Δ{_t10 _t12 _t6 _t8} · makes String
               let _t13 = call scrollPipe poff ph  ; Δ{_t12} · makes String
-              let _t14 = call bulkApply _t10 _t13 cwd  ; Δ{_t10 _t13}
+              let _t14 = call bulkApply$own0_1 _t10 _t13 cwd  ; Δ{_t10 _t13} · moves{_t10 _t13}
               let _t14 = call shQuote _t13  ; Δ{_t10 _t12 _t13 _t6 _t8} · makes String
               let _t14 = rtcall axion_strcat " 2>/dev/null" _t13  ; Δ{_t12 _t13} · makes String
               let _t15 = call setupSeq  ; Δ{} · makes String
@@ -1053,7 +1084,7 @@
               ret 1  ; Δ{}
               ret 1  ; Δ{}
               ret _d1000000  ; Δ{}
-              ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+              ret call drawLines$own0 _t18 1 px pw ph  ; Δ{_t18} · moves{_t18} · makes String
               ret call hasPrefix "inode/x-empty" mime  ; Δ{}
               ret call loopAt cwd sel marked prog hidden rows cols raw _t25  ; Δ{}
               ret call reloop cwd sel marked prog hidden rows  ; Δ{}
@@ -1078,19 +1109,25 @@
             _ ->
             _ ->
             _ ->
-            drop _t10 : List$String
-            drop _t10 : List$String
-            drop _t10 : List$String
-            drop _t15 : List$String
             drop _t22 : String
+            drop _t3 : String
+            drop _t3 : String
+            drop _t3 : String
             drop _t3 : String
             drop _t5 : String
             drop _t6 : String
             drop _t7 : String
             drop _t8 : String
-            drop _t9 : List$String
             drop acc : String
             drop acc : String
+            drop n : String
+            drop n : String
+            drop n : String
+            drop n : String
+            drop o : String
+            drop o : String
+            drop o : String
+            drop o : String
             else
             else
             else
@@ -1101,7 +1138,9 @@
             else
             else
             else
-            let _d1000000 = call drawLines _t9 1 px pw ph  ; Δ{_t9} · makes String
+            let _d1000000 = rtcall axion_rename o _t3  ; Δ{_t3 ns o os}
+            let _d1000000 = rtcall axion_rename o _t3  ; Δ{_t3 ns}
+            let _d1000000 = rtcall axion_rename o _t3  ; Δ{_t3 o os}
             let _d1000000 = rtcall axion_rename o _t3  ; Δ{_t3}
             let _d1000002 = call gotoDir cwd _t22 sel marked prog hidden rows  ; Δ{_t22}
             let _t10 = call codeExts  ; Δ{} · makes List$String
@@ -1110,12 +1149,12 @@
             let _t10 = call hasPrefix "text/" mime  ; Δ{}
             let _t10 = rtcall axion_str_cmp a "parent"  ; Δ{}
             let _t11 = == _t10 0  ; Δ{}
-            let _t11 = call elemBy$String e _t10  ; Δ{_t10}
-            let _t11 = call elemBy$String e _t10  ; Δ{_t10}
-            let _t11 = call elemBy$String e _t10  ; Δ{_t10}
+            let _t11 = call elemBy$String$own1 e _t10  ; Δ{_t10} · moves{_t10}
+            let _t11 = call elemBy$String$own1 e _t10  ; Δ{_t10} · moves{_t10}
+            let _t11 = call elemBy$String$own1 e _t10  ; Δ{_t10} · moves{_t10}
             let _t11 = if _t10 then
             let _t15 = call entriesRaw cwd 1  ; Δ{} · makes List$String
-            let _t16 = call firstPrefix _t15 acc  ; Δ{_t15} · makes String
+            let _t16 = call firstPrefix$own0 _t15 acc  ; Δ{_t15} · moves{_t15} · makes String
             let _t17 = call dupOrAcc _t16 acc  ; Δ{_t16} · moves{_t16} · makes String
             let _t18 = rtcall axion_strcat acc k  ; Δ{} · makes String
             let _t20 = rtcall axion_str_cmp key "h"  ; Δ{}
@@ -1125,6 +1164,9 @@
             let _t22 = rtcall axion_substr 3 _t21 key  ; Δ{} · makes String
             let _t23 = rtcall axion_str_cmp key "J"  ; Δ{}
             let _t24 = == _t23 0  ; Δ{}
+            let _t3 = call </> cwd n  ; Δ{n ns o os} · makes String
+            let _t3 = call </> cwd n  ; Δ{n ns} · makes String
+            let _t3 = call </> cwd n  ; Δ{o os} · makes String
             let _t3 = call </> cwd n  ; Δ{} · makes String
             let _t5 = call archiveList path  ; Δ{} · makes String
             let _t5 = call hasInfix "bzip" m  ; Δ{}
@@ -1137,16 +1179,28 @@
             ret "\u{f0f6}"  ; Δ{}
             ret "doc"  ; Δ{}
             ret "l"  ; Δ{}
+            ret 0  ; Δ{ns os}
+            ret 0  ; Δ{ns os}
+            ret 0  ; Δ{ns}
+            ret 0  ; Δ{ns}
+            ret 0  ; Δ{os}
+            ret 0  ; Δ{os}
             ret 0  ; Δ{}
             ret 0  ; Δ{}
+            ret 1  ; Δ{ns os}
+            ret 1  ; Δ{ns}
+            ret 1  ; Δ{os}
             ret 1  ; Δ{}
             ret 1  ; Δ{}
             ret 1  ; Δ{}
-            ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+            ret _d1000000  ; Δ{ns os}
+            ret _d1000000  ; Δ{ns}
+            ret _d1000000  ; Δ{os}
             ret _d1000000  ; Δ{}
             ret _d1000002  ; Δ{}
             ret call cmdGo prompt rows cwd _t17  ; Δ{_t17} · moves{_t17} · makes String
             ret call cmdGo prompt rows cwd _t18  ; Δ{_t18} · moves{_t18} · makes String
+            ret call drawLines$own0 _t9 1 px pw ph  ; Δ{_t9} · moves{_t9} · makes String
             ret call open cwd sel marked prog hidden rows raw  ; Δ{}
             ret if _t11 then
             ret if _t11 then
@@ -1159,31 +1213,37 @@
             ret if _t8 then
           drop _t0 : String
           drop _t0 : String
-          drop _t1 : List$String
+          drop _t0 : String
+          drop _t0 : String
+          drop _t0 : String
+          drop _t0 : String
+          drop _t0 : String
+          drop _t0 : String
           drop _t11 : String
           drop _t11 : String
           drop _t16 : String
           drop _t17 : String
           drop _t18 : String
-          drop _t2 : List$String
           drop _t2 : String
+          drop _t3 : String
           drop _t3 : String
           drop _t4 : String
           drop _t4 : String
           drop _t4 : String
           drop _t4 : String
+          drop _t4 : String
+          drop _t5 : String
           drop _t5 : String
           drop _t5 : String
           drop _t5 : String
           drop _t6 : String
           drop _t6 : String
           drop _t6 : String
+          drop _t6 : String
           drop _t7 : String
           drop _t7 : String
           drop _t7 : String
-          drop _t8 : List$String
-          drop _t8 : List$String
-          drop _t8 : List$String
+          drop _t7 : String
           drop _t8 : String
           drop _t8 : String
           drop _t8 : String
@@ -1191,9 +1251,36 @@
           drop a : String
           drop a : String
           drop acc : String
+          drop ln : String
+          drop ln : String
+          drop lns : List$String
+          drop news
+          drop news
+          drop news : List$String
+          drop news : List$String
+          drop o : String
+          drop o : String
+          drop os : List$String
+          drop os : List$String
           drop p : String
           drop rest
           drop rest
+          drop ty : String
+          drop ty : String
+          drop tys
+          drop tys
+          drop tys
+          drop tys
+          drop y : String
+          drop y : String
+          drop y : String
+          drop y : String
+          else
+          else
+          else
+          else
+          else
+          else
           else
           else
           else
@@ -1210,29 +1297,45 @@
           let _d1000000 = call fileIcon icfg _t8  ; Δ{_t8} · makes String
           let _d1000000 = call searchKey cwd sel marked prog hidden rows cols raw osel acc _t7  ; Δ{_t7}
           let _d1000000 = call searchLoop cwd sel marked prog hidden rows cols raw osel _t16  ; Δ{_t16}
-          let _d1000000 = call tabBarGo _t1 ai 0  ; Δ{_t1} · makes String
           let _d1000000 = putStr _t4  ; Δ{_t4}
           let _d1000001 = call doUserCmd cwd sel marked prog hidden rows cols raw _t18  ; Δ{_t18}
           let _d1000001 = call searchLoop cwd sel marked prog hidden rows cols raw osel _t17  ; Δ{_t17}
           let _d1000002 = call dup a  ; Δ{a} · makes String
+          let _t0 = call </> cwd n  ; Δ{n ns o os} · makes String
+          let _t0 = call </> cwd n  ; Δ{n ns} · makes String
+          let _t0 = call </> cwd n  ; Δ{o os} · makes String
           let _t0 = call </> cwd n  ; Δ{} · makes String
+          let _t0 = call fallbackTy y  ; Δ{y ys} · makes String
+          let _t0 = call fallbackTy y  ; Δ{y ys} · makes String
+          let _t0 = call fallbackTy y  ; Δ{} · makes String
           let _t0 = call fallbackTy y  ; Δ{} · makes String
           let _t0 = con Cons q qs  ; Δ{p q qs} · moves{q qs} · makes List$String
+          let _t1 = call rowFor lsc icfg y _t0 row sel marked cwd listW prev  ; Δ{_t0 y ys} · makes String
+          let _t1 = call rowFor lsc icfg y _t0 row sel marked cwd listW prev  ; Δ{_t0 y ys} · makes String
+          let _t1 = call rowFor lsc icfg y _t0 row sel marked cwd listW prev  ; Δ{_t0} · makes String
           let _t1 = call rowFor lsc icfg y _t0 row sel marked cwd listW prev  ; Δ{_t0} · makes String
           let _t1 = con Cons p _t0  ; Δ{_t0 p} · moves{_t0 p} · makes List$String
+          let _t1 = rtcall axion_str_cmp o _t0  ; Δ{_t0 n ns o os}
+          let _t1 = rtcall axion_str_cmp o _t0  ; Δ{_t0 n ns}
+          let _t1 = rtcall axion_str_cmp o _t0  ; Δ{_t0 o os}
           let _t1 = rtcall axion_str_cmp o _t0  ; Δ{_t0}
           let _t10 = call clampSel sel _t9  ; Δ{}
+          let _t10 = call csi "m"  ; Δ{_t8 _t9 lns} · makes String
           let _t10 = call csi "m"  ; Δ{_t8 _t9} · makes String
           let _t10 = rtcall axion_str_at 0 k  ; Δ{}
+          let _t11 = + r 1  ; Δ{_t10 _t8 _t9 lns}
           let _t11 = + r 1  ; Δ{_t10 _t8 _t9}
           let _t11 = call stPermExec  ; Δ{} · makes String
           let _t12 = call dirPrevGoParts lsc icfg lns _t11 px pw 0 maxRow  ; Δ{_t10 _t8 _t9} · makes List$String
+          let _t12 = call dirPrevGoParts$own2 lsc icfg lns _t11 px pw 0 maxRow  ; Δ{_t10 _t8 _t9 lns} · moves{lns} · makes List$String
           let _t12 = call dropLast acc  ; Δ{} · makes String
           let _t12 = call stPermSep  ; Δ{} · makes String
+          let _t13 = con Cons _t10 _t12  ; Δ{_t10 _t12 _t8 _t9} · moves{_t10 _t12} · makes List$String
           let _t13 = con Cons _t10 _t12  ; Δ{_t10 _t12 _t8 _t9} · moves{_t10 _t12} · makes List$String
           let _t13 = rtcall axion_str_at 0 k  ; Δ{}
           let _t14 = == _t13 9  ; Δ{}
           let _t14 = call countLines raw  ; Δ{}
+          let _t14 = con Cons _t9 _t13  ; Δ{_t13 _t8 _t9} · moves{_t13 _t9} · makes List$String
           let _t14 = con Cons _t9 _t13  ; Δ{_t13 _t8 _t9} · moves{_t13 _t9} · makes List$String
           let _t14 = rtcall axion_str_at 0 k  ; Δ{}
           let _t14 = rtcall axion_str_at 0 key  ; Δ{}
@@ -1247,41 +1350,80 @@
           let _t18 = rtcall axion_substr 1 _t17 key  ; Δ{} · makes String
           let _t19 = == _t18 0  ; Δ{}
           let _t19 = call hasPrefix "cd " key  ; Δ{}
+          let _t2 = == _t1 0  ; Δ{n ns o os}
+          let _t2 = == _t1 0  ; Δ{n ns}
+          let _t2 = == _t1 0  ; Δ{o os}
           let _t2 = == _t1 0  ; Δ{}
+          let _t2 = con Nil  ; Δ{_t1 ys} · makes List$String
+          let _t2 = con Nil  ; Δ{_t1 ys} · makes List$String
           let _t2 = con Nil  ; Δ{_t1} · makes List$String
+          let _t2 = con Nil  ; Δ{_t1} · makes List$String
+          let _t3 = + row 1  ; Δ{_t1 _t2 ys}
+          let _t3 = + row 1  ; Δ{_t1 _t2 ys}
           let _t3 = + row 1  ; Δ{_t1 _t2}
+          let _t3 = + row 1  ; Δ{_t1 _t2}
+          let _t3 = showInt r  ; Δ{ln lns} · makes String
           let _t3 = showInt r  ; Δ{} · makes String
           let _t4 = call buildConfig 0  ; Δ{}
-          let _t4 = call drawRowsParts lsc icfg ys _t2 _t3 sel marked cwd listW prev  ; Δ{_t1 _t2} · makes List$String
+          let _t4 = call drawRowsParts$own2_3 lsc icfg ys _t2 _t3 sel marked cwd listW prev  ; Δ{_t1 _t2 ys} · moves{_t2 ys} · makes List$String
+          let _t4 = call drawRowsParts$own2_3 lsc icfg ys _t2 _t3 sel marked cwd listW prev  ; Δ{_t1 _t2 ys} · moves{_t2 ys} · makes List$String
+          let _t4 = call drawRowsParts$own3 lsc icfg ys _t2 _t3 sel marked cwd listW prev  ; Δ{_t1 _t2} · moves{_t2} · makes List$String
+          let _t4 = call drawRowsParts$own3 lsc icfg ys _t2 _t3 sel marked cwd listW prev  ; Δ{_t1 _t2} · moves{_t2} · makes List$String
           let _t4 = call editorCmd 0  ; Δ{} · makes String
           let _t4 = call hasInfix "gzip" m  ; Δ{}
           let _t4 = call isArchiveMime mime  ; Δ{}
           let _t4 = call resetSeq  ; Δ{} · makes String
           let _t4 = call setupSeq  ; Δ{} · makes String
           let _t4 = if _t2 then
+          let _t4 = if _t2 then
+          let _t4 = if _t2 then
+          let _t4 = if _t2 then
+          let _t4 = showInt px  ; Δ{_t3 ln lns} · makes String
           let _t4 = showInt px  ; Δ{_t3} · makes String
+          let _t5 = == _t4 0  ; Δ{ns os}
+          let _t5 = == _t4 0  ; Δ{ns}
+          let _t5 = == _t4 0  ; Δ{os}
           let _t5 = == _t4 0  ; Δ{}
           let _t5 = call infoMime _t2  ; Δ{_t2} · makes String
           let _t5 = call prefetch cwd sel rows raw cols  ; Δ{}
+          let _t5 = call rowFor lsc icfg y ty row sel marked cwd listW prev  ; Δ{ty tyss y ys} · makes String
+          let _t5 = call rowFor lsc icfg y ty row sel marked cwd listW prev  ; Δ{ty tyss} · makes String
+          let _t5 = call rowFor lsc icfg y ty row sel marked cwd listW prev  ; Δ{y ys} · makes String
           let _t5 = call rowFor lsc icfg y ty row sel marked cwd listW prev  ; Δ{} · makes String
           let _t5 = call shQuote tmp  ; Δ{_t4} · makes String
           let _t5 = putStr _t4  ; Δ{_t4}
+          let _t5 = rtcall axion_strcat _t4 "H"  ; Δ{_t3 _t4 ln lns} · makes String
           let _t5 = rtcall axion_strcat _t4 "H"  ; Δ{_t3 _t4} · makes String
+          let _t6 = + row 1  ; Δ{_t5 tyss ys}
+          let _t6 = + row 1  ; Δ{_t5 tyss}
+          let _t6 = + row 1  ; Δ{_t5 ys}
           let _t6 = + row 1  ; Δ{_t5}
           let _t6 = call previewImage cwd sel rows raw cols _t5  ; Δ{_t5}
           let _t6 = if _t5 then
+          let _t6 = if _t5 then
+          let _t6 = if _t5 then
+          let _t6 = if _t5 then
           let _t6 = rtcall axion_strcat " " _t5  ; Δ{_t4 _t5} · makes String
+          let _t6 = rtcall axion_strcat ";" _t5  ; Δ{_t3 _t5 ln lns} · makes String
           let _t6 = rtcall axion_strcat ";" _t5  ; Δ{_t3 _t5} · makes String
           let _t7 = == c 115  ; Δ{}
           let _t7 = call actionKey a  ; Δ{a} · makes String
           let _t7 = call bulkApply os ns cwd  ; Δ{}
+          let _t7 = call bulkApply$own0 os ns cwd  ; Δ{os} · moves{os}
+          let _t7 = call bulkApply$own0_1 os ns cwd  ; Δ{ns os} · moves{ns os}
+          let _t7 = call bulkApply$own1 os ns cwd  ; Δ{ns} · moves{ns}
           let _t7 = call drawRowsParts lsc icfg ys tyss _t6 sel marked cwd listW prev  ; Δ{_t5} · makes List$String
+          let _t7 = call drawRowsParts$own2 lsc icfg ys tyss _t6 sel marked cwd listW prev  ; Δ{_t5 ys} · moves{ys} · makes List$String
+          let _t7 = call drawRowsParts$own2_3 lsc icfg ys tyss _t6 sel marked cwd listW prev  ; Δ{_t5 tyss ys} · moves{tyss ys} · makes List$String
+          let _t7 = call drawRowsParts$own3 lsc icfg ys tyss _t6 sel marked cwd listW prev  ; Δ{_t5 tyss} · moves{tyss} · makes List$String
           let _t7 = call nEntries cwd hidden  ; Δ{}
           let _t7 = putStr "\n[any key]"  ; Δ{}
           let _t7 = rtcall axion_read_key 0  ; Δ{} · makes String
           let _t7 = rtcall axion_str_at 1 key  ; Δ{}
+          let _t7 = rtcall axion_strcat _t3 _t6  ; Δ{_t3 _t6 ln lns} · makes String
           let _t7 = rtcall axion_strcat _t3 _t6  ; Δ{_t3 _t6} · makes String
           let _t7 = rtcall axion_strcat _t4 _t6  ; Δ{_t4 _t6} · makes String
+          let _t8 = call csi _t7  ; Δ{_t7 ln lns} · makes String
           let _t8 = call csi _t7  ; Δ{_t7} · makes String
           let _t8 = call docExts  ; Δ{} · makes List$String
           let _t8 = call docExts  ; Δ{} · makes List$String
@@ -1295,10 +1437,11 @@
           let _t8 = rtcall axion_system _t7  ; Δ{_t7}
           let _t9 = + _t7 _t8  ; Δ{}
           let _t9 = == _t8 0  ; Δ{}
+          let _t9 = call dirPrevRow lsc icfg pw ln  ; Δ{_t8 ln lns} · makes String
           let _t9 = call dirPrevRow lsc icfg pw ln  ; Δ{_t8} · makes String
-          let _t9 = call elemBy$String e _t8  ; Δ{_t8}
-          let _t9 = call elemBy$String e _t8  ; Δ{_t8}
-          let _t9 = call elemBy$String e _t8  ; Δ{_t8}
+          let _t9 = call elemBy$String$own1 e _t8  ; Δ{_t8} · moves{_t8}
+          let _t9 = call elemBy$String$own1 e _t8  ; Δ{_t8} · moves{_t8}
+          let _t9 = call elemBy$String$own1 e _t8  ; Δ{_t8} · moves{_t8}
           let _t9 = putStr _t8  ; Δ{_t8}
           let _t9 = putStr _t8  ; Δ{_t8}
           ret ""  ; Δ{}
@@ -1311,6 +1454,12 @@
           ret "h"  ; Δ{}
           ret "working"  ; Δ{}
           ret + _t6 _t7  ; Δ{}
+          ret + _t6 _t7  ; Δ{}
+          ret + _t6 _t7  ; Δ{}
+          ret + _t6 _t7  ; Δ{}
+          ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
@@ -1324,7 +1473,6 @@
           ret == _t14 33  ; Δ{}
           ret == _t14 8  ; Δ{}
           ret == _t7 33  ; Δ{}
-          ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
           ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
           ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
           ret _d1000000  ; Δ{}
@@ -1343,6 +1491,7 @@
           ret call pixHeader "[pdf] " path mime px pw ph  ; Δ{} · makes String
           ret call reloop cwd _t10 "" "" hidden rows  ; Δ{}
           ret call reloop cwd sel marked prog hidden rows  ; Δ{}
+          ret call tabBarGo$own0 _t1 ai 0  ; Δ{_t1} · moves{_t1} · makes String
           ret case _t4 of
           ret case _t5 of
           ret case _t5 of
@@ -1352,8 +1501,16 @@
           ret case _t9 of
           ret case _t9 of
           ret con Cons _t1 _t4  ; Δ{_t1 _t4} · moves{_t1 _t4} · makes List$String
+          ret con Cons _t1 _t4  ; Δ{_t1 _t4} · moves{_t1 _t4} · makes List$String
+          ret con Cons _t1 _t4  ; Δ{_t1 _t4} · moves{_t1 _t4} · makes List$String
+          ret con Cons _t1 _t4  ; Δ{_t1 _t4} · moves{_t1 _t4} · makes List$String
+          ret con Cons _t5 _t7  ; Δ{_t5 _t7} · moves{_t5 _t7} · makes List$String
+          ret con Cons _t5 _t7  ; Δ{_t5 _t7} · moves{_t5 _t7} · makes List$String
+          ret con Cons _t5 _t7  ; Δ{_t5 _t7} · moves{_t5 _t7} · makes List$String
           ret con Cons _t5 _t7  ; Δ{_t5 _t7} · moves{_t5 _t7} · makes List$String
           ret con Cons _t8 _t14  ; Δ{_t14 _t8} · moves{_t14 _t8} · makes List$String
+          ret con Cons _t8 _t14  ; Δ{_t14 _t8} · moves{_t14 _t8} · makes List$String
+          ret con Nil  ; Δ{} · makes List$String
           ret con Nil  ; Δ{} · makes List$String
           ret if _t14 then
           ret if _t19 then
@@ -1366,8 +1523,20 @@
           ret if _t9 then
           ret if _t9 then
         Cons n ns ->
+        Cons n ns ->
+        Cons n ns ->
+        Cons n ns ->
         Cons q qs ->
         Cons ty tyss ->
+        Cons ty tyss ->
+        Cons ty tyss ->
+        Cons ty tyss ->
+        Nil ->
+        Nil ->
+        Nil ->
+        Nil ->
+        Nil ->
+        Nil ->
         Nil ->
         Nil ->
         Nil ->
@@ -1386,6 +1555,8 @@
         _ ->
         _ ->
         drop _t1 : String
+        drop _t1 : String
+        drop _t10 : String
         drop _t10 : String
         drop _t11 : String
         drop _t11 : String
@@ -1393,32 +1564,69 @@
         drop _t2 : String
         drop _t2 : String
         drop _t2 : String
+        drop _t2 : String
+        drop _t2 : String
+        drop _t2 : String
         drop _t3 : String
         drop _t3 : String
+        drop _t3 : String
+        drop _t3 : String
+        drop _t4 : String
+        drop _t4 : String
         drop _t4 : String
         drop _t4 : String
         drop _t5 : String
         drop _t5 : String
         drop _t5 : String
-        drop _t6 : List$String
-        drop _t6 : List$String
-        drop _t6 : List$String
+        drop _t5 : String
+        drop _t5 : String
+        drop _t6 : String
+        drop _t6 : String
         drop _t6 : String
         drop _t6 : String
         drop _t7 : String
         drop _t7 : String
+        drop _t7 : String
+        drop _t7 : String
         drop _t8 : String
         drop _t8 : String
+        drop _t8 : String
+        drop _t8 : String
+        drop _t9 : String
         drop _t9 : String
         drop a : String
         drop acc : String
         drop b2 : String
         drop k : String
         drop k : String
+        drop ln : String
         drop y : String
         drop y : String
         drop y : String
         drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop y : String
+        drop ys : List$String
+        drop ys : List$String
+        drop ys : List$String
+        drop ys : List$String
+        drop ys : List$String
+        drop ys : List$String
+        drop ys : List$String
+        drop ys : List$String
+        else
         else
         else
         else
@@ -1443,34 +1651,50 @@
         else
         let _d1000000 = call arrowKey b2  ; Δ{b2 k} · makes String
         let _d1000000 = call doUserCmdTty cwd sel marked prog hidden rows raw _t11  ; Δ{_t11}
+        let _d1000000 = call dup y  ; Δ{y ys} · makes String
+        let _d1000000 = call hasInfix q _t1  ; Δ{_t1 ys}
         let _d1000000 = call hasInfix q _t1  ; Δ{_t1}
+        let _d1000000 = call hasInfix q _t2  ; Δ{_t2 ys}
         let _d1000000 = call hasInfix q _t2  ; Δ{_t2}
+        let _d1000000 = call kmVal y  ; Δ{y ys} · makes String
+        let _d1000000 = call stripSlash y  ; Δ{y ys} · makes String
         let _d1000001 = call dup a  ; Δ{a} · makes String
         let _d1000002 = call gotoDir cwd _t11 sel marked prog hidden rows  ; Δ{_t11}
         let _d1000002 = rtcall axion_system _t5  ; Δ{_t5}
         let _d1000003 = call runBuiltin cwd sel marked prog hidden rows cols raw _t12  ; Δ{_t12}
+        let _t1 = + i 1  ; Δ{ys}
         let _t1 = + i 1  ; Δ{}
+        let _t1 = + r 1  ; Δ{ys}
+        let _t1 = + r 1  ; Δ{ys}
         let _t1 = + r 1  ; Δ{}
         let _t1 = + r 1  ; Δ{}
+        let _t1 = - i 1  ; Δ{ys}
         let _t1 = - i 1  ; Δ{}
+        let _t1 = - skip 1  ; Δ{lns}
         let _t1 = - skip 1  ; Δ{}
         let _t1 = call count p ys  ; Δ{}
         let _t1 = call filter$$neStr _cap0 ys  ; Δ{y ys} · moves{ys} · makes List$String
         let _t1 = call filter$$nonEmpty ys  ; Δ{y ys} · moves{ys} · makes List$String
         let _t1 = call rdtKeep hidden fq ys  ; Δ{y ys} · moves{ys} · makes List$String
+        let _t1 = call stripSlash y  ; Δ{y ys} · makes String
         let _t1 = call stripSlash y  ; Δ{} · makes String
         let _t10 = + i 1  ; Δ{_t9}
+        let _t10 = + r 1  ; Δ{_t9 ys}
         let _t10 = + r 1  ; Δ{_t9}
         let _t10 = - _t9 2  ; Δ{}
         let _t10 = - _t9 3  ; Δ{}
         let _t10 = if _t6 then
+        let _t10 = rtcall axion_strcat _t8 _t9  ; Δ{_t7 _t8 _t9 ys} · makes String
         let _t10 = rtcall axion_strcat _t8 _t9  ; Δ{_t7 _t8 _t9} · makes String
         let _t11 = + vis 1  ; Δ{_t9}
         let _t11 = call drawLinesParts ys _t10 px pw maxRow  ; Δ{_t9} · makes List$String
+        let _t11 = call drawLinesParts$own0 ys _t10 px pw maxRow  ; Δ{_t9 ys} · moves{ys} · makes List$String
         let _t11 = if _t9 then
+        let _t11 = rtcall axion_strcat _t7 _t10  ; Δ{_t10 _t7 ys} · makes String
         let _t11 = rtcall axion_strcat _t7 _t10  ; Δ{_t10 _t7} · makes String
         let _t11 = rtcall axion_substr 2 _t10 key  ; Δ{} · makes String
         let _t11 = rtcall axion_substr 3 _t10 item  ; Δ{} · makes String
+        let _t12 = + r 1  ; Δ{_t11 ys}
         let _t12 = + r 1  ; Δ{_t11}
         let _t12 = call actionKey item  ; Δ{} · makes String
         let _t12 = call clipGoParts s _t10 n _t11 w  ; Δ{_t9} · makes List$String
@@ -1481,25 +1705,38 @@
         let _t13 = == _t12 127  ; Δ{}
         let _t13 = > _t12 1  ; Δ{}
         let _t13 = call drawLinesAnsiParts ys _t12 px pw maxRow  ; Δ{_t11} · makes List$String
+        let _t13 = call drawLinesAnsiParts$own0 ys _t12 px pw maxRow  ; Δ{_t11 ys} · moves{ys} · makes List$String
         let _t15 = if _t13 then
         let _t15 = if _t13 then
+        let _t2 = > r maxRow  ; Δ{ln lns}
         let _t2 = > r maxRow  ; Δ{}
         let _t2 = call keepNonEmpty ys  ; Δ{y ys} · moves{ys} · makes List$String
+        let _t2 = call stripSlash y  ; Δ{y ys} · makes String
         let _t2 = call stripSlash y  ; Δ{} · makes String
+        let _t2 = showInt r  ; Δ{y ys} · makes String
+        let _t2 = showInt r  ; Δ{y ys} · makes String
         let _t2 = showInt r  ; Δ{} · makes String
         let _t2 = showInt r  ; Δ{} · makes String
+        let _t3 = + i 1  ; Δ{ys}
+        let _t3 = + i 1  ; Δ{ys}
         let _t3 = + i 1  ; Δ{}
         let _t3 = + i 1  ; Δ{}
         let _t3 = call hasInfix "rar" m  ; Δ{}
         let _t3 = call hasPrefix "application/pdf" mime  ; Δ{}
+        let _t3 = showInt px  ; Δ{_t2 y ys} · makes String
+        let _t3 = showInt px  ; Δ{_t2 y ys} · makes String
         let _t3 = showInt px  ; Δ{_t2} · makes String
         let _t3 = showInt px  ; Δ{_t2} · makes String
+        let _t4 = rtcall axion_strcat _t3 "H"  ; Δ{_t2 _t3 y ys} · makes String
+        let _t4 = rtcall axion_strcat _t3 "H"  ; Δ{_t2 _t3 y ys} · makes String
         let _t4 = rtcall axion_strcat _t3 "H"  ; Δ{_t2 _t3} · makes String
         let _t4 = rtcall axion_strcat _t3 "H"  ; Δ{_t2 _t3} · makes String
         let _t5 = call pdfCmd path cols rows  ; Δ{} · makes String
         let _t5 = call stPermWrite  ; Δ{} · makes String
         let _t5 = con Cons y ds  ; Δ{y ys} · moves{y} · makes List$String
         let _t5 = rtcall axion_str_at 0 key  ; Δ{}
+        let _t5 = rtcall axion_strcat ";" _t4  ; Δ{_t2 _t4 y ys} · makes String
+        let _t5 = rtcall axion_strcat ";" _t4  ; Δ{_t2 _t4 y ys} · makes String
         let _t5 = rtcall axion_strcat ";" _t4  ; Δ{_t2 _t4} · makes String
         let _t5 = rtcall axion_strcat ";" _t4  ; Δ{_t2 _t4} · makes String
         let _t6 = == _t5 33  ; Δ{}
@@ -1514,6 +1751,8 @@
         let _t6 = rtcall axion_str_cmp prog "cp -R"  ; Δ{}
         let _t6 = rtcall axion_str_cmp ty "x"  ; Δ{}
         let _t6 = rtcall axion_str_cmp ty "x"  ; Δ{}
+        let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5 y ys} · makes String
+        let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5 y ys} · makes String
         let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5} · makes String
         let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5} · makes String
         let _t7 = == _t6 0  ; Δ{}
@@ -1521,20 +1760,26 @@
         let _t7 = == _t6 0  ; Δ{}
         let _t7 = == _t6 0  ; Δ{}
         let _t7 = == _t6 0  ; Δ{}
+        let _t7 = call csi _t6  ; Δ{_t6 y ys} · makes String
+        let _t7 = call csi _t6  ; Δ{_t6 y ys} · makes String
         let _t7 = call csi _t6  ; Δ{_t6} · makes String
         let _t7 = call csi _t6  ; Δ{_t6} · makes String
-        let _t7 = call elemBy$String e _t6  ; Δ{_t6}
-        let _t7 = call elemBy$String e _t6  ; Δ{_t6}
-        let _t7 = call elemBy$String e _t6  ; Δ{_t6}
+        let _t7 = call elemBy$String$own1 e _t6  ; Δ{_t6} · moves{_t6}
+        let _t7 = call elemBy$String$own1 e _t6  ; Δ{_t6} · moves{_t6}
+        let _t7 = call elemBy$String$own1 e _t6  ; Δ{_t6} · moves{_t6}
         let _t7 = rtcall axion_str_len fav  ; Δ{fav}
         let _t8 = + i 1  ; Δ{}
+        let _t8 = call clip y pw  ; Δ{_t7 y ys} · makes String
         let _t8 = call clip y pw  ; Δ{_t7} · makes String
+        let _t8 = call clipAnsi y pw  ; Δ{_t7 y ys} · makes String
         let _t8 = call clipAnsi y pw  ; Δ{_t7} · makes String
         let _t8 = rtcall axion_str_at 0 k  ; Δ{}
         let _t9 = == _t8 127  ; Δ{}
+        let _t9 = call csi "0m"  ; Δ{_t7 _t8 ys} · makes String
         let _t9 = call csi "0m"  ; Δ{_t7 _t8} · makes String
         let _t9 = rtcall axion_str_len item  ; Δ{}
         let _t9 = rtcall axion_str_len key  ; Δ{}
+        let _t9 = rtcall axion_strcat _t7 _t8  ; Δ{_t7 _t8 ys} · makes String
         let _t9 = rtcall axion_strcat _t7 _t8  ; Δ{_t7 _t8} · makes String
         let _t9 = rtcall axion_substr i 1 s  ; Δ{} · makes String
         let b2 = rtcall axion_read_key_timeout 25  ; Δ{k} · makes String
@@ -1549,6 +1794,8 @@
         ret + 1 _t1  ; Δ{}
         ret - n 1  ; Δ{}
         ret 0  ; Δ{fav}
+        ret 0  ; Δ{ys}
+        ret 0  ; Δ{ys}
         ret 0  ; Δ{}
         ret 0  ; Δ{}
         ret 0  ; Δ{}
@@ -1557,6 +1804,8 @@
         ret 0  ; Δ{}
         ret 0  ; Δ{}
         ret 0  ; Δ{}
+        ret 1  ; Δ{}
+        ret 1  ; Δ{}
         ret 1  ; Δ{}
         ret 1  ; Δ{}
         ret 1  ; Δ{}
@@ -1564,6 +1813,11 @@
         ret == c 13  ; Δ{}
         ret > _t7 0  ; Δ{fav}
         ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+        ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+        ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+        ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+        ret _d1000000  ; Δ{ys}
+        ret _d1000000  ; Δ{ys}
         ret _d1000000  ; Δ{}
         ret _d1000000  ; Δ{}
         ret _d1000000  ; Δ{}
@@ -1572,31 +1826,43 @@
         ret _d1000002  ; Δ{}
         ret _d1000003  ; Δ{}
         ret _t5  ; Δ{_t5} · moves{_t5}
+        ret best  ; Δ{ys}
         ret best  ; Δ{}
         ret call clipGoParts s _t8 n vis w  ; Δ{} · makes List$String
         ret call count p ys  ; Δ{}
         ret call dirPrevGoParts lsc icfg lns r px pw _t1 maxRow  ; Δ{} · makes List$String
+        ret call dirPrevGoParts$own2 lsc icfg lns r px pw _t1 maxRow  ; Δ{lns} · moves{lns} · makes List$String
         ret call drawLinesAnsiParts ys _t1 px pw maxRow  ; Δ{} · makes List$String
+        ret call drawLinesAnsiParts$own0 ys _t1 px pw maxRow  ; Δ{ys} · moves{ys} · makes List$String
         ret call drawLinesParts ys _t1 px pw maxRow  ; Δ{} · makes List$String
+        ret call drawLinesParts$own0 ys _t1 px pw maxRow  ; Δ{ys} · moves{ys} · makes List$String
         ret call dup y  ; Δ{} · makes String
         ret call elemBy$String x ys  ; Δ{}
+        ret call elemBy$String$own1 x ys  ; Δ{ys} · moves{ys}
         ret call filter$$neStr _cap0 ys  ; Δ{ys} · moves{ys} · makes List$String
         ret call filter$$nonEmpty ys  ; Δ{ys} · moves{ys} · makes List$String
         ret call firstPrefix ys q  ; Δ{} · makes String
+        ret call firstPrefix$own0 ys q  ; Δ{ys} · moves{ys} · makes String
         ret call hasImgTool 0  ; Δ{}
         ret call hasImgTool 0  ; Δ{}
         ret call indexOfName ys target _t3 dflt  ; Δ{}
+        ret call indexOfName$own0 ys target _t3 dflt  ; Δ{ys} · moves{ys}
         ret call ippGo ys acc  ; Δ{}
+        ret call ippGo$own0 ys acc  ; Δ{ys} · moves{ys}
         ret call keepNonEmpty ys  ; Δ{ys} · moves{ys} · makes List$String
         ret call kmVal y  ; Δ{} · makes String
         ret call laGo ys k  ; Δ{} · makes String
+        ret call laGo$own0 ys k  ; Δ{ys} · moves{ys} · makes String
         ret call loop cwd 0 marked prog hidden rows cols raw  ; Δ{}
         ret call loop cwd osel marked prog hidden rows cols raw  ; Δ{}
         ret call matchFrom ys q _t3 lo  ; Δ{}
+        ret call matchFrom$own0 ys q _t3 lo  ; Δ{ys} · moves{ys}
         ret call matchIndex ys q _t1 dflt  ; Δ{}
+        ret call matchIndex$own0 ys q _t1 dflt  ; Δ{ys} · moves{ys}
         ret call orColor lsc  ; Δ{} · makes String
         ret call orIcon icfg  ; Δ{} · makes String
         ret call pick _t1 ys  ; Δ{} · makes String
+        ret call pick$own1 _t1 ys  ; Δ{ys} · moves{ys} · makes String
         ret call pixHeader "[video] " path mime px pw ph  ; Δ{} · makes String
         ret call rdtKeep hidden fq ys  ; Δ{ys} · moves{ys} · makes List$String
         ret call rdtPartGo ys _t5 fs  ; Δ{_t5 ys} · moves{_t5 ys} · makes List$String
@@ -1604,12 +1870,18 @@
         ret call runPaste cwd marked prog  ; Δ{}
         ret call stripSlash y  ; Δ{} · makes String
         ret con Cons _t11 _t13  ; Δ{_t11 _t13} · moves{_t11 _t13} · makes List$String
+        ret con Cons _t11 _t13  ; Δ{_t11 _t13} · moves{_t11 _t13} · makes List$String
+        ret con Cons _t9 _t11  ; Δ{_t11 _t9} · moves{_t11 _t9} · makes List$String
         ret con Cons _t9 _t11  ; Δ{_t11 _t9} · moves{_t11 _t9} · makes List$String
         ret con Cons _t9 _t12  ; Δ{_t12 _t9} · moves{_t12 _t9} · makes List$String
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y} · makes List$String
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y} · makes List$String
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y} · makes List$String
         ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y} · makes List$String
+        ret i  ; Δ{ys}
+        ret i  ; Δ{}
+        ret i  ; Δ{}
+        ret i  ; Δ{}
         ret i  ; Δ{}
         ret i  ; Δ{}
         ret i  ; Δ{}
@@ -1621,6 +1893,7 @@
         ret if _t13 then
         ret if _t15 then
         ret if _t15 then
+        ret if _t2 then
         ret if _t2 then
         ret if _t3 then
         ret if _t3 then
@@ -1639,6 +1912,12 @@
       drop _t0 : String
       drop _t0 : String
       drop _t0 : String
+      drop _t0 : String
+      drop _t0 : String
+      drop _t0 : String
+      drop _t0 : String
+      drop _t0 : String
+      drop _t1 : String
       drop _t1 : String
       drop _t1 : String
       drop _t1 : String
@@ -1658,6 +1937,7 @@
       drop _t2 : String
       drop _t2 : String
       drop _t2 : String
+      drop _t2 : String
       drop _t3 : String
       drop _t3 : String
       drop _t3 : String
@@ -1670,9 +1950,6 @@
       drop _t3 : String
       drop _t3 : String
       drop _t3 : String
-      drop _t4 : List$String
-      drop _t4 : List$String
-      drop _t4 : List$String
       drop _t4 : String
       drop _t4 : String
       drop _t4 : String
@@ -1690,7 +1967,6 @@
       drop _t6 : String
       drop _t6 : String
       drop _t7 : String
-      drop _t8 : List$String
       drop _t9 : String
       drop a : String
       drop b1 : String
@@ -1700,12 +1976,25 @@
       drop k : String
       drop m
       drop m
+      drop news : List$String
+      drop news : List$String
       drop nm : String
       drop nm : String
+      drop olds
+      drop olds
+      drop olds : List$String
+      drop olds : List$String
+      drop p : String
       drop ps
       drop ps
+      drop tys : List$String
+      drop tys : List$String
       drop v : String
       drop v : String
+      drop win
+      drop win
+      drop win
+      drop win
       drop xs
       drop xs
       drop xs
@@ -1720,6 +2009,59 @@
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs : List$String
+      drop xs : List$String
+      drop xs : List$String
+      drop y : String
+      drop y : String
+      drop y : String
+      drop y : String
+      drop y : String
+      drop y : String
+      drop y : String
+      else
+      else
+      else
+      else
+      else
+      else
+      else
+      else
+      else
+      else
+      else
+      else
+      else
+      else
       else
       else
       else
@@ -1782,16 +2124,28 @@
       let _d1000000 = rtcall axion_rename _t5 _t6  ; Δ{_t5 _t6}
       let _d1000001 = call doUserCmd cwd sel marked prog hidden rows cols raw _t7  ; Δ{_t7}
       let _d1000001 = rtcall axion_system _t3  ; Δ{_t3}
+      let _t0 = + i 1  ; Δ{y ys}
       let _t0 = + i 1  ; Δ{}
+      let _t0 = == i 0  ; Δ{y ys}
       let _t0 = == i 0  ; Δ{}
+      let _t0 = == k ai  ; Δ{p ps}
       let _t0 = == k ai  ; Δ{}
+      let _t0 = > r maxRow  ; Δ{y ys}
+      let _t0 = > r maxRow  ; Δ{y ys}
       let _t0 = > r maxRow  ; Δ{}
       let _t0 = > r maxRow  ; Δ{}
+      let _t0 = > skip 0  ; Δ{ln lns}
       let _t0 = > skip 0  ; Δ{}
+      let _t0 = call >=$Int i lo  ; Δ{y ys}
       let _t0 = call >=$Int i lo  ; Δ{}
+      let _t0 = call baseName y  ; Δ{y ys} · makes String
       let _t0 = call baseName y  ; Δ{} · makes String
+      let _t0 = call eq$String x y  ; Δ{y ys}
       let _t0 = call eq$String x y  ; Δ{}
+      let _t0 = call hasInfix q y  ; Δ{y ys}
       let _t0 = call hasInfix q y  ; Δ{}
+      let _t0 = call kmKey y  ; Δ{y ys} · makes String
+      let _t0 = call kmKey y  ; Δ{y ys} · makes String
       let _t0 = call kmKey y  ; Δ{} · makes String
       let _t0 = call kmKey y  ; Δ{} · makes String
       let _t0 = call length ys  ; Δ{}
@@ -1799,7 +2153,11 @@
       let _t0 = call nonEmpty y  ; Δ{y ys}
       let _t0 = call rdtApp zs ys  ; Δ{z zs} · moves{zs} · makes List$String
       let _t0 = call rdtVisible hidden fq y  ; Δ{y ys}
+      let _t0 = call shQuote y  ; Δ{y ys} · makes String
       let _t0 = call shQuote y  ; Δ{} · makes String
+      let _t0 = call stripSlash y  ; Δ{y ys} · makes String
+      let _t0 = call stripSlash y  ; Δ{y ys} · makes String
+      let _t0 = call stripSlash y  ; Δ{y ys} · makes String
       let _t0 = call stripSlash y  ; Δ{} · makes String
       let _t0 = call stripSlash y  ; Δ{} · makes String
       let _t0 = call stripSlash y  ; Δ{} · makes String
@@ -1807,22 +2165,31 @@
       let _t0 = con Cons z acc  ; Δ{z zs} · moves{z} · makes List$String
       let _t0 = con Nil  ; Δ{} · makes List$String
       let _t0 = rtcall axion_str_len y  ; Δ{y ys}
+      let _t1 = + k 1  ; Δ{p ps}
       let _t1 = + k 1  ; Δ{}
+      let _t1 = < i hi  ; Δ{y ys}
       let _t1 = < i hi  ; Δ{}
       let _t1 = == _t0 0  ; Δ{y ys}
+      let _t1 = call </> cwd _t0  ; Δ{_t0 ys} · makes String
       let _t1 = call </> cwd _t0  ; Δ{_t0} · makes String
       let _t1 = call bnGoParts ys  ; Δ{_t0} · makes List$String
+      let _t1 = call bnGoParts$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
+      let _t1 = call hasPrefix q _t0  ; Δ{_t0 y ys}
       let _t1 = call hasPrefix q _t0  ; Δ{_t0}
       let _t1 = call lsCmd cwd hidden  ; Δ{} · makes String
       let _t1 = call qlGoParts ys  ; Δ{_t0} · makes List$String
+      let _t1 = call qlGoParts$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
       let _t1 = call rdtRev ds _t0  ; Δ{_t0} · moves{_t0} · makes List$String
       let _t1 = call selPathOf cwd raw sel  ; Δ{} · makes String
       let _t1 = call selPathOf cwd raw sel  ; Δ{} · makes String
+      let _t1 = call seqStarts _t0 acc  ; Δ{_t0 ys}
       let _t1 = call seqStarts _t0 acc  ; Δ{_t0}
       let _t1 = call sortFile 0  ; Δ{} · makes String
       let _t1 = call sortFile 0  ; Δ{} · makes String
       let _t1 = call termCols 0  ; Δ{}
+      let _t1 = rtcall axion_str_cmp _t0 k  ; Δ{_t0 y ys}
       let _t1 = rtcall axion_str_cmp _t0 k  ; Δ{_t0}
+      let _t1 = rtcall axion_str_cmp _t0 target  ; Δ{_t0 ys}
       let _t1 = rtcall axion_str_cmp _t0 target  ; Δ{_t0}
       let _t10 = + i 1  ; Δ{}
       let _t10 = call listRaw _t3  ; Δ{_t3} · makes String
@@ -1834,6 +2201,8 @@
       let _t11 = rtcall axion_read_key 0  ; Δ{} · makes String
       let _t11 = rtcall axion_read_key 0  ; Δ{} · makes String
       let _t2 = - sel mx  ; Δ{}
+      let _t2 = == _t1 0  ; Δ{y ys}
+      let _t2 = == _t1 0  ; Δ{ys}
       let _t2 = == _t1 0  ; Δ{}
       let _t2 = == _t1 0  ; Δ{}
       let _t2 = == c 10  ; Δ{}
@@ -1846,6 +2215,7 @@
       let _t2 = call hasPrefix "video/" mime  ; Δ{}
       let _t2 = call imageDelayMs  ; Δ{}
       let _t2 = call lsCmd cwd hidden  ; Δ{} · makes String
+      let _t2 = call pathBase p  ; Δ{p ps} · makes String
       let _t2 = call pathBase p  ; Δ{} · makes String
       let _t2 = call resetSeq  ; Δ{} · makes String
       let _t2 = call selInfo _t1  ; Δ{_t1} · makes String
@@ -1854,12 +2224,16 @@
       let _t2 = call shQuote cwd  ; Δ{} · makes String
       let _t2 = call userCmdTty cwd raw sel cmd  ; Δ{} · makes String
       let _t2 = con Cons " " _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$String
+      let _t2 = con Cons " " _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$String
+      let _t2 = con Cons "\n" _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$String
       let _t2 = con Cons "\n" _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$String
       let _t2 = con Nil  ; Δ{_t1} · makes List$String
+      let _t2 = if _t0 then
       let _t2 = if _t0 then
       let _t2 = rtcall axion_read_file _t1  ; Δ{_t1} · makes String
       let _t2 = rtcall axion_read_file _t1  ; Δ{_t1} · makes String
       let _t2 = rtcall axion_run _t1  ; Δ{_t1} · makes String
+      let _t2 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1 ys} · makes String
       let _t2 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1} · makes String
       let _t3 = + i 1  ; Δ{}
       let _t3 = + i 1  ; Δ{}
@@ -1876,6 +2250,7 @@
       let _t3 = call dup rep  ; Δ{} · makes String
       let _t3 = call envOr "SHELL" "sh"  ; Δ{_t2} · makes String
       let _t3 = call joinPathsParts cwd ys  ; Δ{_t2} · makes List$String
+      let _t3 = call joinPathsParts$own1 cwd ys  ; Δ{_t2 ys} · moves{ys} · makes List$String
       let _t3 = call markCount marked  ; Δ{}
       let _t3 = call rdtRev fs _t2  ; Δ{_t1 _t2} · moves{_t2} · makes List$String
       let _t3 = call readMainKeyTO _t2  ; Δ{} · makes String
@@ -1884,11 +2259,13 @@
       let _t3 = call selPathOf cwd raw sel  ; Δ{_t2} · makes String
       let _t3 = call shQuote _t2  ; Δ{_t2} · makes String
       let _t3 = call stPermRead  ; Δ{} · makes String
+      let _t3 = call tabSegOne _t0 _t1 _t2  ; Δ{_t2 ps} · makes String
       let _t3 = call tabSegOne _t0 _t1 _t2  ; Δ{_t2} · makes String
       let _t3 = call trim _t2  ; Δ{_t2} · makes String
       let _t3 = call trim _t2  ; Δ{_t2} · makes String
       let _t3 = call videoCmd path cols rows  ; Δ{} · makes String
       let _t3 = call writeCaps 0  ; Δ{}
+      let _t3 = if _t1 then
       let _t3 = if _t1 then
       let _t3 = putStr _t2  ; Δ{_t2}
       let _t3 = rtcall axion_run _t2  ; Δ{_t2} · makes String
@@ -1904,6 +2281,7 @@
       let _t4 = + i 1  ; Δ{}
       let _t4 = + i 1  ; Δ{}
       let _t4 = + i 2  ; Δ{_t3}
+      let _t4 = + k 1  ; Δ{_t3 ps}
       let _t4 = + k 1  ; Δ{_t3}
       let _t4 = - j 1  ; Δ{}
       let _t4 = - j i  ; Δ{}
@@ -1918,6 +2296,7 @@
       let _t4 = call rdtIsDir y  ; Δ{y ys}
       let _t4 = call shEscParts s _t3 n  ; Δ{} · makes List$String
       let _t4 = call shQuote _t3  ; Δ{_t2 _t3} · makes String
+      let _t4 = if _t3 then
       let _t4 = if _t3 then
       let _t4 = putStr _t3  ; Δ{_t2 _t3}
       let _t4 = putStr _t3  ; Δ{_t3}
@@ -1945,9 +2324,9 @@
       let _t5 = == _t4 0  ; Δ{}
       let _t5 = == _t4 0  ; Δ{}
       let _t5 = call clampSel sel _t4  ; Δ{}
-      let _t5 = call elemBy$String e _t4  ; Δ{_t4}
-      let _t5 = call elemBy$String e _t4  ; Δ{_t4}
-      let _t5 = call elemBy$String e _t4  ; Δ{_t4}
+      let _t5 = call elemBy$String$own1 e _t4  ; Δ{_t4} · moves{_t4}
+      let _t5 = call elemBy$String$own1 e _t4  ; Δ{_t4} · moves{_t4}
+      let _t5 = call elemBy$String$own1 e _t4  ; Δ{_t4} · moves{_t4}
       let _t5 = call hasPrefix "!" a  ; Δ{a}
       let _t5 = call nEntries cwd hidden  ; Δ{}
       let _t5 = call searchPrompt rows acc  ; Δ{} · makes String
@@ -1955,6 +2334,7 @@
       let _t5 = call spGoParts cmd rep _t4  ; Δ{_t3} · makes List$String
       let _t5 = call t2nParts s _t4  ; Δ{} · makes List$String
       let _t5 = call tabBarGoParts ps ai _t4  ; Δ{_t3} · makes List$String
+      let _t5 = call tabBarGoParts$own0 ps ai _t4  ; Δ{_t3 ps} · moves{ps} · makes List$String
       let _t5 = call toLower fq  ; Δ{nm} · makes String
       let _t5 = if _t4 then
       let _t5 = rtcall axion_run _t4  ; Δ{_t4} · makes String
@@ -2014,12 +2394,15 @@
       let _t8 = if _t4 then
       let _t9 = + i plen  ; Δ{}
       let _t9 = call listRaw _t3  ; Δ{_t3} · makes String
-      let _t9 = call searchSel _t8 acc osel  ; Δ{_t8}
+      let _t9 = call searchSel$own0 _t8 acc osel  ; Δ{_t8} · moves{_t8}
       let _t9 = call termCols 0  ; Δ{_t3}
       let _t9 = call wrapSel _t7 _t8  ; Δ{}
       let b1 = rtcall axion_read_key_timeout 25  ; Δ{k} · makes String
       let b2 = rtcall axion_read_key_timeout 25  ; Δ{k} · makes String
       let j = call escEnd s _t3 n  ; Δ{}
+      ret ""  ; Δ{}
+      ret ""  ; Δ{}
+      ret ""  ; Δ{}
       ret ""  ; Δ{}
       ret ""  ; Δ{}
       ret ""  ; Δ{}
@@ -2041,9 +2424,15 @@
       ret + i 1  ; Δ{}
       ret + i 1  ; Δ{}
       ret - 0 1  ; Δ{}
+      ret - 0 1  ; Δ{}
       ret - n 1  ; Δ{}
       ret 0  ; Δ{fav}
       ret 0  ; Δ{nm}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -2096,6 +2485,7 @@
       ret acc  ; Δ{}
       ret acc  ; Δ{}
       ret best  ; Δ{}
+      ret best  ; Δ{}
       ret c  ; Δ{}
       ret call </> cwd nm  ; Δ{} · makes String
       ret call <=$Int _t3 126  ; Δ{}
@@ -2125,6 +2515,7 @@
       ret call lscScan s pat _t10 n plen  ; Δ{} · makes String
       ret call lscTake s _t9 n  ; Δ{} · makes String
       ret call matchBefore ys q _t0 hi _t4  ; Δ{}
+      ret call matchBefore$own0 ys q _t0 hi _t4  ; Δ{ys} · moves{ys}
       ret call nlScan s _t4  ; Δ{}
       ret call pixHeader "[image] " path mime px pw ph  ; Δ{} · makes String
       ret call pollKey cwd sel marked prog hidden rows cols raw poff  ; Δ{}
@@ -2165,13 +2556,23 @@
       ret case _t7 of
       ret case _t7 of
       ret case news of
+      ret case news of
+      ret case news of
+      ret case news of
       ret case rest of
+      ret case tys of
+      ret case tys of
+      ret case tys of
       ret case tys of
       ret con Cons "'\\''" _t4  ; Δ{_t4} · moves{_t4} · makes List$String
       ret con Cons "\n" _t5  ; Δ{_t5} · moves{_t5} · makes List$String
       ret con Cons _t0 _t2  ; Δ{_t0 _t2} · moves{_t0 _t2} · makes List$String
       ret con Cons _t0 _t2  ; Δ{_t0 _t2} · moves{_t0 _t2} · makes List$String
+      ret con Cons _t0 _t2  ; Δ{_t0 _t2} · moves{_t0 _t2} · makes List$String
+      ret con Cons _t0 _t2  ; Δ{_t0 _t2} · moves{_t0 _t2} · makes List$String
       ret con Cons _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes List$String
+      ret con Cons _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes List$String
+      ret con Cons _t3 _t5  ; Δ{_t3 _t5} · moves{_t3 _t5} · makes List$String
       ret con Cons _t3 _t5  ; Δ{_t3 _t5} · moves{_t3 _t5} · makes List$String
       ret con Cons _t3 _t5  ; Δ{_t3 _t5} · moves{_t3 _t5} · makes List$String
       ret con Cons _t5 _t6  ; Δ{_t5 _t6} · moves{_t5 _t6} · makes List$String
@@ -2191,8 +2592,20 @@
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nothing  ; Δ{} · makes Maybe$Int
       ret d  ; Δ{}
+      ret dflt  ; Δ{}
+      ret dflt  ; Δ{}
       ret dflt  ; Δ{}
       ret dflt  ; Δ{}
       ret e  ; Δ{e} · moves{e}
@@ -2213,11 +2626,22 @@
       ret if _t0 then
       ret if _t0 then
       ret if _t0 then
+      ret if _t0 then
+      ret if _t0 then
+      ret if _t0 then
+      ret if _t0 then
+      ret if _t0 then
+      ret if _t0 then
+      ret if _t1 then
+      ret if _t1 then
       ret if _t1 then
       ret if _t1 then
       ret if _t1 then
       ret if _t11 then
       ret if _t11 then
+      ret if _t2 then
+      ret if _t2 then
+      ret if _t2 then
       ret if _t2 then
       ret if _t2 then
       ret if _t2 then
@@ -2252,9 +2676,31 @@
       ret rtcall axion_read_key 0  ; Δ{} · makes String
       ret ys  ; Δ{}
     Cons ln lns ->
+    Cons ln lns ->
+    Cons o os ->
+    Cons o os ->
+    Cons o os ->
     Cons o os ->
     Cons p ps ->
+    Cons p ps ->
     Cons p rest ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
@@ -2281,6 +2727,28 @@
     Cons z zs ->
     Cons z zs ->
     Just x ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -2367,6 +2835,7 @@
     drop _t1 : String
     drop _t1 : String
     drop _t1 : String
+    drop _t1 : String
     drop _t10 : String
     drop _t10 : String
     drop _t10 : String
@@ -2386,15 +2855,7 @@
     drop _t16 : String
     drop _t17 : String
     drop _t17 : String
-    drop _t18 : List$String
     drop _t18 : String
-    drop _t2 : List$String
-    drop _t2 : List$String
-    drop _t2 : List$String
-    drop _t2 : List$String
-    drop _t2 : List$String
-    drop _t2 : List$String
-    drop _t2 : List$String
     drop _t2 : String
     drop _t2 : String
     drop _t2 : String
@@ -2417,7 +2878,6 @@
     drop _t2 : String
     drop _t2 : String
     drop _t2 : String
-    drop _t3 : List$String
     drop _t3 : String
     drop _t3 : String
     drop _t3 : String
@@ -2457,7 +2917,6 @@
     drop _t4 : String
     drop _t4 : String
     drop _t5 : List$String
-    drop _t5 : List$String
     drop _t5 : String
     drop _t5 : String
     drop _t5 : String
@@ -2476,7 +2935,6 @@
     drop _t6 : String
     drop _t6 : String
     drop _t6 : String
-    drop _t7 : List$String
     drop _t7 : String
     drop _t7 : String
     drop _t7 : String
@@ -2486,7 +2944,6 @@
     drop _t7 : String
     drop _t7 : String
     drop _t7 : String
-    drop _t8 : List$String
     drop _t8 : String
     drop _t8 : String
     drop _t8 : String
@@ -2560,6 +3017,9 @@
     drop ty : String
     drop ty : String
     drop v : String
+    drop xs : List$String
+    drop xs : List$String
+    drop xs : List$String
     else
     else
     else
@@ -2629,8 +3089,6 @@
     let _d1000000 = call bulkRun cwd marked _t2  ; Δ{_t2}
     let _d1000000 = call confirm _t3 rows  ; Δ{_t3}
     let _d1000000 = call doUserCmdTty cwd sel marked prog hidden rows raw _t3  ; Δ{_t3}
-    let _d1000000 = call drawLines _t8 1 px pw ph  ; Δ{_t8} · makes String
-    let _d1000000 = call drawLinesAnsi _t7 1 px pw ph  ; Δ{_t7} · makes String
     let _d1000000 = call drawPreview _t0 _t1 _t2 mx mime poff hidden  ; Δ{_t0} · makes String
     let _d1000000 = call dup c  ; Δ{c} · makes String
     let _d1000000 = call dup c  ; Δ{c} · makes String
@@ -2644,6 +3102,7 @@
     let _d1000000 = call dup c  ; Δ{c} · makes String
     let _d1000000 = call dup cc  ; Δ{cc} · makes String
     let _d1000000 = call dup cc  ; Δ{cc} · makes String
+    let _d1000000 = call elemBy$String$own1 e _t3  ; Δ{_t3 e} · moves{_t3}
     let _d1000000 = call flashFail _t3 rows  ; Δ{_t3}
     let _d1000000 = call frameInfoWin _t4 _t10 _t11  ; Δ{_t11 _t4} · makes String
     let _d1000000 = call gotoTo cwd sel marked prog hidden rows _t2  ; Δ{_t2}
@@ -2664,14 +3123,15 @@
     let _d1000000 = call stepCanon cwd sel marked prog hidden rows cols raw poff _t2  ; Δ{_t2}
     let _d1000000 = call toLower _t6  ; Δ{_t6} · makes String
     let _d1000000 = call trim _t9  ; Δ{_t9} · makes String
-    let _d1000000 = call unlines _t2  ; Δ{_t2} · makes String
     let _d1000000 = call warmLoop _t3 _t4  ; Δ{_t3 _t4} · makes String
     let _d1000000 = call windowLines _t4 start mx  ; Δ{_t4} · makes List$String
     let _d1000000 = rtcall axion_mkdir_p _t3  ; Δ{_t3}
     let _d1000000 = rtcall axion_strcat " " _t2  ; Δ{_t2} · makes String
     let _d1000000 = rtcall axion_strcat " [" _t10  ; Δ{_t10} · makes String
     let _d1000000 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1} · makes String
+    let _d1000000 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1} · makes String
     let _d1000000 = rtcall axion_strcat a _t0  ; Δ{_t0} · makes String
+    let _d1000000 = rtcall axion_strcat m _t3  ; Δ{_t3} · makes String
     let _d1000000 = rtcall axion_strcat new _t2  ; Δ{_t2} · makes String
     let _d1000000 = rtcall axion_substr 0 n _t1  ; Δ{_t1} · makes String
     let _d1000000 = rtcall axion_system _t1  ; Δ{_t1}
@@ -2682,15 +3142,12 @@
     let _d1000000 = rtcall axion_system _t5  ; Δ{_t5}
     let _d1000000 = rtcall axion_write_file _t3 ""  ; Δ{_t3}
     let _d1000001 = call buildInfo "" "" "" "" _t12  ; Δ{_t12} · makes String
-    let _d1000001 = call drawLines _t18 1 px pw ph  ; Δ{_t18} · makes String
     let _d1000001 = call warmLoop _t5 _t8  ; Δ{_t5 _t8} · makes String
     let _d1000001 = rtcall axion_strcat " " label  ; Δ{label} · makes String
     let _d1000001 = rtcall axion_strcat _t4 _t9  ; Δ{_t4 _t9} · makes String
-    let _d1000001 = rtcall axion_strcat m _t3  ; Δ{_t3} · makes String
     let _d1000001 = rtcall axion_strcat mark _t8  ; Δ{_t8} · makes String
     let _d1000001 = rtcall axion_system _t18  ; Δ{_t18}
     let _d1000001 = rtcall axion_system _t4  ; Δ{_t4}
-    let _d1000002 = call elemBy$String e _t3  ; Δ{_t3 e}
     let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd1 = loadraw _p+8  ; Δ{}
@@ -2741,6 +3198,7 @@
     let _t1 = rtcall axion_str_at i s  ; Δ{}
     let _t1 = rtcall axion_str_at i s  ; Δ{}
     let _t1 = rtcall axion_str_at j s  ; Δ{}
+    let _t1 = rtcall axion_str_join "\n" xs  ; Δ{} · makes String
     let _t1 = rtcall axion_str_join "\n" xs  ; Δ{} · makes String
     let _t1 = rtcall axion_str_len item  ; Δ{}
     let _t1 = rtcall axion_str_len q  ; Δ{}
@@ -2889,9 +3347,9 @@
     let _t3 = call codeExts  ; Δ{e} · makes List$String
     let _t3 = call countLines raw  ; Δ{}
     let _t3 = call dup p  ; Δ{} · makes String
-    let _t3 = call elemBy$String e _t2  ; Δ{_t2}
-    let _t3 = call elemBy$String e _t2  ; Δ{_t2}
-    let _t3 = call elemBy$String e _t2  ; Δ{_t2}
+    let _t3 = call elemBy$String$own1 e _t2  ; Δ{_t2} · moves{_t2}
+    let _t3 = call elemBy$String$own1 e _t2  ; Δ{_t2} · moves{_t2}
+    let _t3 = call elemBy$String$own1 e _t2  ; Δ{_t2} · moves{_t2}
     let _t3 = call findChar 10 s i _t2  ; Δ{}
     let _t3 = call findChar 10 s i n  ; Δ{}
     let _t3 = call hasPrefix "/" nm  ; Δ{}
@@ -2902,7 +3360,7 @@
     let _t3 = call paneW cols  ; Δ{}
     let _t3 = call permSgr i _t2  ; Δ{} · makes String
     let _t3 = call resolveSeq km key  ; Δ{km} · makes String
-    let _t3 = call searchSel _t2 acc osel  ; Δ{_t2}
+    let _t3 = call searchSel$own0 _t2 acc osel  ; Δ{_t2} · moves{_t2}
     let _t3 = call selPathOf cwd raw sel  ; Δ{_t2} · makes String
     let _t3 = call shQuote _t2  ; Δ{_t2} · makes String
     let _t3 = call stMetaSgr  ; Δ{} · makes String
@@ -2953,8 +3411,8 @@
     let _t4 = call hasInfix "\t" a  ; Δ{a}
     let _t4 = call hasPrefix "!" item  ; Δ{}
     let _t4 = call lines mc  ; Δ{mc} · makes List$String
-    let _t4 = call matchBefore _t2 q 0 from _t3  ; Δ{_t2}
-    let _t4 = call matchFrom _t2 q 0 _t3  ; Δ{_t2}
+    let _t4 = call matchBefore$own0 _t2 q 0 from _t3  ; Δ{_t2} · moves{_t2}
+    let _t4 = call matchFrom$own0 _t2 q 0 _t3  ; Δ{_t2} · moves{_t2}
     let _t4 = call maxItems rows  ; Δ{}
     let _t4 = call metaShow info  ; Δ{_t3} · makes String
     let _t4 = call okToClobber _t2 _t3 rows  ; Δ{_t2 _t3}
@@ -3009,7 +3467,7 @@
     let _t6 = call csi _t5  ; Δ{_t5} · makes String
     let _t6 = call paneW cols  ; Δ{_t5}
     let _t6 = call pick 1 _t5  ; Δ{_t4 _t5} · makes String
-    let _t6 = call pick 1 _t5  ; Δ{_t5} · makes String
+    let _t6 = call pick$own1 1 _t5  ; Δ{_t5} · moves{_t5} · makes String
     let _t6 = call sizedCell name _t5 prev  ; Δ{_t4} · makes String
     let _t6 = call wlGo s _t4 n _t5  ; Δ{_t3} · makes List$String
     let _t6 = con Nil  ; Δ{_t5} · makes List$String
@@ -3065,6 +3523,7 @@
     let j = call findChar 10 s i n  ; Δ{}
     let j = call findChar 10 s i n  ; Δ{}
     ret " "  ; Δ{}
+    ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
@@ -3205,7 +3664,6 @@
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
@@ -3226,8 +3684,7 @@
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
-    ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
-    ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+    ret _d1000000  ; Δ{}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
@@ -3235,7 +3692,6 @@
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000001  ; Δ{}
     ret _d1000001  ; Δ{}
-    ret _d1000002  ; Δ{}
     ret _rcl2000000  ; Δ{_rcl2000000} · moves{_rcl2000000}
     ret _rcl2000001  ; Δ{}
     ret _t1  ; Δ{_t1} · moves{_t1}
@@ -3265,6 +3721,9 @@
     ret call dirPreview path px pw ph poff hidden  ; Δ{} · makes String
     ret call doPasteRun cwd sel marked prog hidden rows  ; Δ{}
     ret call doPasteRun cwd sel marked prog hidden rows  ; Δ{}
+    ret call drawLines$own0 _t18 1 px pw ph  ; Δ{_t18} · moves{_t18} · makes String
+    ret call drawLines$own0 _t8 1 px pw ph  ; Δ{_t8} · moves{_t8} · makes String
+    ret call drawLinesAnsi$own0 _t7 1 px pw ph  ; Δ{_t7} · moves{_t7} · makes String
     ret call drawSep _t0 mx  ; Δ{} · makes String
     ret call dup a  ; Δ{} · makes String
     ret call dup acc  ; Δ{} · makes String
@@ -3293,6 +3752,7 @@
     ret call loop cwd sel marked prog hidden rows cols raw  ; Δ{}
     ret call loop cwd sel marked prog hidden rows cols raw  ; Δ{}
     ret call matchIndex xs acc 0 dflt  ; Δ{}
+    ret call matchIndex$own0 xs acc 0 dflt  ; Δ{}
     ret call nextOrTop raw q from _t4  ; Δ{}
     ret call onEmpty _t3 "/"  ; Δ{_t3} · moves{_t3} · makes String
     ret call onEmpty _t8 "/"  ; Δ{_t8} · moves{_t8} · makes String
@@ -3324,6 +3784,7 @@
     ret call stepAt cwd sel marked prog hidden rows cols raw poff key  ; Δ{}
     ret call tildeExpand nm  ; Δ{} · makes String
     ret call topMatch raw q from  ; Δ{}
+    ret call unlines$own0 _t2  ; Δ{_t2} · moves{_t2} · makes String
     ret call wordsFrom s _t2 n  ; Δ{} · makes List$String
     ret call wordsStep s i n  ; Δ{} · makes List$String
     ret call workShow prog n rows  ; Δ{} · makes String
@@ -3348,6 +3809,7 @@
     ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret con Nothing  ; Δ{} · makes Maybe$Int
+    ret dflt  ; Δ{}
     ret dflt  ; Δ{}
     ret div cols 2  ; Δ{}
     ret div h 2  ; Δ{}
@@ -3484,14 +3946,24 @@
   ; Δ{k}
   ; Δ{k}
   ; Δ{label}
+  ; Δ{ln lns}
+  ; Δ{ln lns}
   ; Δ{l}
   ; Δ{mc}
   ; Δ{mc}
+  ; Δ{n ns o os}
+  ; Δ{n ns}
   ; Δ{nm ty}
   ; Δ{nm}
   ; Δ{nm}
   ; Δ{nm}
   ; Δ{nm}
+  ; Δ{ns os}
+  ; Δ{ns}
+  ; Δ{o os}
+  ; Δ{o os}
+  ; Δ{o os}
+  ; Δ{os}
   ; Δ{p rest}
   ; Δ{p}
   ; Δ{tb}
@@ -3504,6 +3976,47 @@
   ; Δ{y ys}
   ; Δ{y ys}
   ; Δ{y ys}
+  ; Δ{y ys}
+  ; Δ{y ys}
+  ; Δ{y ys}
+  ; Δ{y ys}
+  ; Δ{y ys}
+  ; Δ{y ys}
+  ; Δ{y ys}
+  ; Δ{y ys}
+  ; Δ{y ys}
+  ; Δ{ys}
+  ; Δ{ys}
+  ; Δ{ys}
+  ; Δ{ys}
+  ; Δ{ys}
+  ; Δ{ys}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -3978,42 +4491,6 @@
   ; Δ{}
   drop _t0
   drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
-  drop _t0 : List$String
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
@@ -4159,10 +4636,6 @@
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
-  drop _t1 : List$String
-  drop _t1 : List$String
-  drop _t1 : List$String
-  drop _t1 : List$String
   drop _t1 : List$String
   drop _t1 : String
   drop _t1 : String
@@ -4329,8 +4802,6 @@
   drop _t18 : String
   drop _t18 : String
   drop _t19 : String
-  drop _t2 : List$String
-  drop _t2 : List$String
   drop _t2 : String
   drop _t2 : String
   drop _t2 : String
@@ -4408,7 +4879,6 @@
   drop _t2 : String
   drop _t2 : String
   drop _t20 : String
-  drop _t3 : List$String
   drop _t3 : String
   drop _t3 : String
   drop _t3 : String
@@ -4529,8 +4999,6 @@
   drop _t4 : String
   drop _t4 : String
   drop _t4 : String
-  drop _t5 : List$String
-  drop _t5 : List$String
   drop _t5 : String
   drop _t5 : String
   drop _t5 : String
@@ -4684,8 +5152,9 @@
   drop q : String
   drop rng : String
   drop sed : String
-  drop tys : List$String
-  drop tys : List$String
+  drop xs : List$String
+  else
+  else
   else
   else
   else
@@ -4878,21 +5347,15 @@
   let _d1000000 = call </> cwd _t0  ; Δ{_t0} · makes String
   let _d1000000 = call </> cwd _t1  ; Δ{_t1} · makes String
   let _d1000000 = call absPath _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call bnGo _t1  ; Δ{_t1} · makes String
   let _d1000000 = call buildInfo _t2 _t5 _t8 _t10 tabs  ; Δ{_t10 _t2 _t5 _t8} · makes String
   let _d1000000 = call captureMeta cwd start _t2  ; Δ{_t2}
   let _d1000000 = call colsOf _t0  ; Δ{_t0}
   let _d1000000 = call confirmYes _t0  ; Δ{_t0}
-  let _d1000000 = call dirPrevGo _t0 _t1 _t3 1 px pw poff ph  ; Δ{_t0 _t1 _t3} · makes String
-  let _d1000000 = call elemBy$String p _t0  ; Δ{_t0}
+  let _d1000000 = call dirPrevGo$own2 _t0 _t1 _t3 1 px pw poff ph  ; Δ{_t0 _t1 _t3} · moves{_t3} · makes String
   let _d1000000 = call gotoDir cwd _t0 sel marked prog hidden rows  ; Δ{_t0}
   let _d1000000 = call gotoTo cwd sel marked prog hidden rows _t2  ; Δ{_t2}
   let _d1000000 = call gotoTo cwd sel marked prog hidden rows _t3  ; Δ{_t3}
   let _d1000000 = call gotoTo cwd sel marked prog hidden rows _t3  ; Δ{_t3}
-  let _d1000000 = call ippGo _t0 acc  ; Δ{_t0}
-  let _d1000000 = call joinPaths cwd _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call joinPaths cwd _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call laGo _t0 k  ; Δ{_t0} · makes String
   let _d1000000 = call length _t0  ; Δ{_t0}
   let _d1000000 = call length _t1  ; Δ{_t1}
   let _d1000000 = call lines _t1  ; Δ{_t1} · makes List$String
@@ -4901,29 +5364,11 @@
   let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call paint _t0 _t1  ; Δ{_t0 _t1} · makes String
   let _d1000000 = call paint _t0 _t3  ; Δ{_t0 _t3} · makes String
-  let _d1000000 = call pick 0 _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call qlGo _t1  ; Δ{_t1} · makes String
   let _d1000000 = call readFileTrim _t0  ; Δ{_t0} · makes String
   let _d1000000 = call reloop _t0 0 marked prog hidden rows  ; Δ{_t0}
   let _d1000000 = call reloop _t0 0 marked prog hidden rows  ; Δ{_t0}
   let _d1000000 = call rootIfEmpty _t0  ; Δ{_t0} · makes String
   let _d1000000 = call selMimeOf _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t0  ; Δ{_t0} · makes String
-  let _d1000000 = call strConcat _t1  ; Δ{_t1} · makes String
   let _d1000000 = call stripSlash _t1  ; Δ{_t1} · makes String
   let _d1000000 = call tabGoResult cwd sel marked prog hidden rows _t5  ; Δ{_t5}
   let _d1000000 = call trim _t1  ; Δ{_t1} · makes String
@@ -4939,6 +5384,7 @@
   let _d1000000 = call trim _t3  ; Δ{_t3} · makes String
   let _d1000000 = call trim _t5  ; Δ{_t5} · makes String
   let _d1000000 = rtcall axion_read_file _t0  ; Δ{_t0} · makes String
+  let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
   let _d1000000 = rtcall axion_strcat "  " _t3  ; Δ{_t3} · makes String
   let _d1000000 = rtcall axion_strcat "  axfm — key bindings\n\n" _t13  ; Δ{_t13} · makes String
   let _d1000000 = rtcall axion_strcat " [" _t4  ; Δ{_t4} · makes String
@@ -5078,6 +5524,7 @@
   let _t0 = call baseName path  ; Δ{} · makes String
   let _t0 = call baseNames marked  ; Δ{} · makes String
   let _t0 = call bnGoParts xs  ; Δ{} · makes List$String
+  let _t0 = call bnGoParts$own0 xs  ; Δ{} · makes List$String
   let _t0 = call buildConfigGuard  ; Δ{} · makes String
   let _t0 = call capLine 0  ; Δ{} · makes String
   let _t0 = call capsFile 0  ; Δ{} · makes String
@@ -5105,9 +5552,15 @@
   let _t0 = call csi "?25h"  ; Δ{} · makes String
   let _t0 = call dirName s  ; Δ{} · makes String
   let _t0 = call dirPrevGoParts lsc icfg xs r px pw skip maxRow  ; Δ{} · makes List$String
+  let _t0 = call dirPrevGoParts$own2 lsc icfg xs r px pw skip maxRow  ; Δ{} · makes List$String
   let _t0 = call drawLinesAnsiParts xs r px pw maxRow  ; Δ{} · makes List$String
+  let _t0 = call drawLinesAnsiParts$own0 xs r px pw maxRow  ; Δ{} · makes List$String
   let _t0 = call drawLinesParts xs r px pw maxRow  ; Δ{} · makes List$String
+  let _t0 = call drawLinesParts$own0 xs r px pw maxRow  ; Δ{} · makes List$String
   let _t0 = call drawRowsParts lsc icfg win tys row sel marked cwd listW prev  ; Δ{} · makes List$String
+  let _t0 = call drawRowsParts$own2 lsc icfg win tys row sel marked cwd listW prev  ; Δ{} · makes List$String
+  let _t0 = call drawRowsParts$own2_3 lsc icfg win tys row sel marked cwd listW prev  ; Δ{} · makes List$String
+  let _t0 = call drawRowsParts$own3 lsc icfg win tys row sel marked cwd listW prev  ; Δ{} · makes List$String
   let _t0 = call entriesRaw cwd hidden  ; Δ{} · makes List$String
   let _t0 = call entriesRaw cwd hidden  ; Δ{} · makes List$String
   let _t0 = call entriesRaw cwd hidden  ; Δ{} · makes List$String
@@ -5155,6 +5608,7 @@
   let _t0 = call isDirPath dest  ; Δ{}
   let _t0 = call isProperPrefix km acc  ; Δ{}
   let _t0 = call joinPathsParts cwd xs  ; Δ{} · makes List$String
+  let _t0 = call joinPathsParts$own1 cwd xs  ; Δ{} · makes List$String
   let _t0 = call keymapFile 0  ; Δ{} · makes String
   let _t0 = call keymapFile 0  ; Δ{} · makes String
   let _t0 = call lastqFile 0  ; Δ{} · makes String
@@ -5197,6 +5651,7 @@
   let _t0 = call metaFile 0  ; Δ{} · makes String
   let _t0 = call metaStampOk cwd start  ; Δ{}
   let _t0 = call null xs  ; Δ{}
+  let _t0 = call null xs  ; Δ{}
   let _t0 = call onTty 0  ; Δ{}
   let _t0 = call onTty 0  ; Δ{}
   let _t0 = call onTty 0  ; Δ{}
@@ -5213,6 +5668,7 @@
   let _t0 = call previewOn cols  ; Δ{tys}
   let _t0 = call previewOn cols  ; Δ{tys}
   let _t0 = call qlGoParts xs  ; Δ{} · makes List$String
+  let _t0 = call qlGoParts$own0 xs  ; Δ{} · makes List$String
   let _t0 = call readInt key  ; Δ{} · makes Maybe$Int
   let _t0 = call readMainKeyTO 500  ; Δ{} · makes String
   let _t0 = call resetSeq  ; Δ{} · makes String
@@ -5267,6 +5723,7 @@
   let _t0 = call syncTabCmd cwd  ; Δ{} · makes String
   let _t0 = call t2nParts s i  ; Δ{} · makes List$String
   let _t0 = call tabBarGoParts xs ai k  ; Δ{} · makes List$String
+  let _t0 = call tabBarGoParts$own0 xs ai k  ; Δ{} · makes List$String
   let _t0 = call tabCloseCmd 0  ; Δ{} · makes String
   let _t0 = call tabGoCmd delta  ; Δ{} · makes String
   let _t0 = call tabNewCmd cwd  ; Δ{} · makes String
@@ -5317,6 +5774,7 @@
   let _t0 = rtcall axion_str_cmp x y  ; Δ{}
   let _t0 = rtcall axion_str_len a  ; Δ{a}
   let _t0 = rtcall axion_str_len a  ; Δ{}
+  let _t0 = rtcall axion_str_len acc  ; Δ{}
   let _t0 = rtcall axion_str_len acc  ; Δ{}
   let _t0 = rtcall axion_str_len b  ; Δ{}
   let _t0 = rtcall axion_str_len c  ; Δ{c}
@@ -5459,6 +5917,7 @@
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
+  let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 1  ; Δ{}
   let _t1 = > _t0 0  ; Δ{cc}
   let _t1 = > _t0 0  ; Δ{c}
@@ -5502,9 +5961,9 @@
   let _t1 = call csi "H"  ; Δ{_t0} · makes String
   let _t1 = call csi _t0  ; Δ{_t0} · makes String
   let _t1 = call duOf _t0  ; Δ{_t0} · makes String
-  let _t1 = call elemBy$String e _t0  ; Δ{_t0}
-  let _t1 = call elemBy$String e _t0  ; Δ{_t0}
-  let _t1 = call elemBy$String e _t0  ; Δ{_t0}
+  let _t1 = call elemBy$String$own1 e _t0  ; Δ{_t0} · moves{_t0}
+  let _t1 = call elemBy$String$own1 e _t0  ; Δ{_t0} · moves{_t0}
+  let _t1 = call elemBy$String$own1 e _t0  ; Δ{_t0} · moves{_t0}
   let _t1 = call esc  ; Δ{_t0} · makes String
   let _t1 = call filter$$nonEmpty _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let _t1 = call filter$$nonEmpty _t0  ; Δ{_t0} · moves{_t0} · makes List$String
@@ -5520,7 +5979,7 @@
   let _t1 = call iconsOf 0  ; Δ{_t0} · makes String
   let _t1 = call imgClearSeq  ; Δ{tys} · makes String
   let _t1 = call imgClearSeq  ; Δ{tys} · makes String
-  let _t1 = call indexOfName _t0 child 0 0  ; Δ{_t0}
+  let _t1 = call indexOfName$own0 _t0 child 0 0  ; Δ{_t0} · moves{_t0}
   let _t1 = call infoMtime info  ; Δ{_t0} · makes String
   let _t1 = call isDirPath _t0  ; Δ{_t0}
   let _t1 = call isExecPath _t0  ; Δ{_t0}
@@ -5530,20 +5989,20 @@
   let _t1 = call lastIndex 47 s 0 _t0  ; Δ{}
   let _t1 = call markPath _t0  ; Δ{_t0} · makes String
   let _t1 = call markSet _t0 cwd  ; Δ{_t0}
-  let _t1 = call matchFrom _t0 q 0 0  ; Δ{_t0}
+  let _t1 = call matchFrom$own0 _t0 q 0 0  ; Δ{_t0} · moves{_t0}
   let _t1 = call metaFile 0  ; Δ{_t0} · makes String
   let _t1 = call pdfThumbVar  ; Δ{_t0} · makes String
   let _t1 = call pdfThumbVar  ; Δ{_t0} · makes String
   let _t1 = call pendingFile 0  ; Δ{q} · makes String
-  let _t1 = call pick 0 _t0  ; Δ{_t0} · makes String
-  let _t1 = call pick 1 _t0  ; Δ{_t0} · makes String
-  let _t1 = call pick 1 _t0  ; Δ{_t0} · makes String
-  let _t1 = call pick 2 _t0  ; Δ{_t0} · makes String
-  let _t1 = call pick 3 _t0  ; Δ{_t0} · makes String
-  let _t1 = call pick 4 _t0  ; Δ{_t0} · makes String
-  let _t1 = call pick 5 _t0  ; Δ{_t0} · makes String
   let _t1 = call pick _t0 ls  ; Δ{} · makes String
-  let _t1 = call pick sel _t0  ; Δ{_t0} · makes String
+  let _t1 = call pick$own1 0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  let _t1 = call pick$own1 1 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  let _t1 = call pick$own1 1 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  let _t1 = call pick$own1 2 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  let _t1 = call pick$own1 3 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  let _t1 = call pick$own1 4 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  let _t1 = call pick$own1 5 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  let _t1 = call pick$own1 sel _t0  ; Δ{_t0} · moves{_t0} · makes String
   let _t1 = call posStr sel total  ; Δ{_t0} · makes String
   let _t1 = call quoteLines marked  ; Δ{_t0} · makes String
   let _t1 = call rdtKeep hidden fq _t0  ; Δ{_t0} · moves{_t0} · makes List$String
@@ -5811,7 +6270,7 @@
   let _t2 = call trim _t1  ; Δ{_t1} · makes String
   let _t2 = call trim _t1  ; Δ{_t1} · makes String
   let _t2 = call trimEnd s _t1  ; Δ{}
-  let _t2 = call unlines _t1  ; Δ{_t1} · makes String
+  let _t2 = call unlines$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String
   let _t2 = call wordsFrom s j n  ; Δ{_t1} · makes List$String
   let _t2 = con Cons "ico" _t1  ; Δ{_t1} · moves{_t1} · makes List$String
   let _t2 = con Cons "m4a" _t1  ; Δ{_t1} · moves{_t1} · makes List$String
@@ -5897,10 +6356,10 @@
   let _t3 = call linesFrom s _t2 n  ; Δ{_t1} · makes List$String
   let _t3 = call lsColors 0  ; Δ{_t1 _t2 tys} · makes String
   let _t3 = call lsColors 0  ; Δ{_t1 _t2 tys} · makes String
-  let _t3 = call matchBefore _t0 q 0 _t1 _t2  ; Δ{_t0}
+  let _t3 = call matchBefore$own0 _t0 q 0 _t1 _t2  ; Δ{_t0} · moves{_t0}
   let _t3 = call nextSort _t2  ; Δ{_t0 _t2} · makes String
-  let _t3 = call pick 0 _t2  ; Δ{_t2} · makes String
-  let _t3 = call pick n _t2  ; Δ{_t2} · makes String
+  let _t3 = call pick$own1 0 _t2  ; Δ{_t2} · moves{_t2} · makes String
+  let _t3 = call pick$own1 n _t2  ; Δ{_t2} · moves{_t2} · makes String
   let _t3 = call rdtEntries _t2 hidden ""  ; Δ{_t0 _t1 _t2} · makes List$String
   let _t3 = call readInt _t2  ; Δ{_t2} · makes Maybe$Int
   let _t3 = call render cwd msel marked prog rows raw cols _t2 0 hidden  ; Δ{_t2} · makes String
@@ -6120,8 +6579,8 @@
   let _t6 = + b 3  ; Δ{_t2 _t5}
   let _t6 = call colorCell _t4 i sel _t5  ; Δ{_t4 _t5} · makes String
   let _t6 = call configFile 0  ; Δ{_t1 _t3 _t5} · makes String
-  let _t6 = call drawRows _t3 _t4 _t5 tys start sel marked cwd lw prev  ; Δ{_t1 _t2 _t3 _t4 _t5 tys} · makes String
-  let _t6 = call drawRows _t3 _t4 _t5 tys start sel marked cwd lw prev  ; Δ{_t1 _t2 _t3 _t4 _t5 tys} · makes String
+  let _t6 = call drawRows$own2_3 _t3 _t4 _t5 tys start sel marked cwd lw prev  ; Δ{_t1 _t2 _t3 _t4 _t5 tys} · moves{_t5 tys} · makes String
+  let _t6 = call drawRows$own2_3 _t3 _t4 _t5 tys start sel marked cwd lw prev  ; Δ{_t1 _t2 _t3 _t4 _t5 tys} · moves{_t5 tys} · makes String
   let _t6 = call okOr _t5 "rename failed" rows  ; Δ{}
   let _t6 = call shQuote winNames  ; Δ{_t0 _t2 _t3 _t5} · makes String
   let _t6 = call stMetaC info  ; Δ{_t3 _t4 _t5} · makes String
@@ -6290,7 +6749,7 @@
   let lw = call listWidth cols  ; Δ{tys}
   let mc = rtcall axion_read_file _t0  ; Δ{_t0} · makes String
   let mc = rtcall axion_read_file _t0  ; Δ{_t0} · makes String
-  let msel = call searchSel _t0 acc osel  ; Δ{_t0}
+  let msel = call searchSel$own0 _t0 acc osel  ; Δ{_t0} · moves{_t0}
   let mx = call maxItems rows  ; Δ{}
   let mx = call maxItems rows  ; Δ{}
   let mx = call maxItems rows  ; Δ{}
@@ -6445,29 +6904,6 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{}
-  ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
@@ -6486,6 +6922,7 @@
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret call baseAfter s _t1  ; Δ{} · makes String
+  ret call bnGo$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String
   ret call capLine 1  ; Δ{} · makes String
   ret call clGo s 0 _t0  ; Δ{}
   ret call clampNeg _t1 from  ; Δ{}
@@ -6495,11 +6932,16 @@
   ret call dblNl s 0 _t0  ; Δ{}
   ret call dirBefore s _t1  ; Δ{} · makes String
   ret call dispatchWait cwd sel marked prog hidden rows cols raw poff _t0  ; Δ{_t0} · moves{_t0}
+  ret call elemBy$String$own1 p _t0  ; Δ{_t0} · moves{_t0}
   ret call forceWrite _t3 _t4  ; Δ{_t4} · moves{_t4} · makes String
   ret call fromMaybe$Int 0 _t3  ; Δ{_t3} · moves{_t3}
   ret call fromMaybe$Int 24 _t2  ; Δ{_t2} · moves{_t2}
   ret call fromMaybe$Int 80 _t2  ; Δ{_t2} · moves{_t2}
   ret call infixGo q s 0 _t2  ; Δ{}
+  ret call ippGo$own0 _t0 acc  ; Δ{_t0} · moves{_t0}
+  ret call joinPaths$own1 cwd _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call joinPaths$own1 cwd _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call laGo$own0 _t0 k  ; Δ{_t0} · moves{_t0} · makes String
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret call linesFrom s 0 _t0  ; Δ{} · makes List$String
@@ -6508,11 +6950,39 @@
   ret call loopAt cwd sel marked prog hidden rows cols raw 0  ; Δ{}
   ret call nlScan s 0  ; Δ{}
   ret call not _t1  ; Δ{}
+  ret call pick$own1 0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call qlGo$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String
   ret call rdtPartGo _t1 _t2 _t3  ; Δ{_t1 _t2 _t3} · moves{_t1 _t2 _t3} · makes List$String
   ret call searchLoop cwd sel marked prog hidden rows cols raw sel ""  ; Δ{}
   ret call selMimeOf path  ; Δ{} · makes String
   ret call sepGo col 1 mx  ; Δ{} · makes String
   ret call spGo cmd rep 0  ; Δ{} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
+  ret call strConcat$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String
   ret call t2n s 0  ; Δ{} · makes String
   ret call tabBarPick _t3 _t4  ; Δ{_t3} · moves{_t3} · makes String
   ret call tabScan s 0  ; Δ{}
@@ -6562,8 +7032,30 @@
   ret case _t9 of
   ret case m of
   ret case olds of
+  ret case olds of
+  ret case olds of
+  ret case olds of
   ret case ps of
   ret case win of
+  ret case win of
+  ret case win of
+  ret case win of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -6656,6 +7148,8 @@
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then
+  ret if _t0 then
+  ret if _t1 then
   ret if _t1 then
   ret if _t1 then
   ret if _t1 then
@@ -6802,7 +7296,9 @@ baseAfter s k  =
 baseName s  =
 baseNames m  =
 bnGo xs  =
+bnGo$own0 xs  =
 bnGoParts xs  =
+bnGoParts$own0 xs  =
 bookmarkFile d  =
 bottomMatch raw q from  =
 buildColorsCmd  =
@@ -6812,6 +7308,9 @@ buildIconsCmd  =
 buildInfo size mtime link perms tabs  =
 buildKeymapCmd  =
 bulkApply olds news cwd  =
+bulkApply$own0 olds news cwd  =
+bulkApply$own0_1 olds news cwd  =
+bulkApply$own1 olds news cwd  =
 bulkRun cwd marked tmp  =
 bulkTmp d  =
 capLine n  =
@@ -6858,7 +7357,9 @@ dirColor lsc  =
 dirIcon icfg  =
 dirName s  =
 dirPrevGo lsc icfg xs r px pw skip maxRow  =
+dirPrevGo$own2 lsc icfg xs r px pw skip maxRow  =
 dirPrevGoParts lsc icfg xs r px pw skip maxRow  =
+dirPrevGoParts$own2 lsc icfg xs r px pw skip maxRow  =
 dirPrevRow lsc icfg pw ln  =
 dirPreview path px pw ph poff hidden  =
 dispatchWait cwd sel marked prog hidden rows cols raw poff key  =
@@ -6891,12 +7392,22 @@ doUserCmd cwd sel marked prog hidden rows cols raw cmd  =
 doUserCmdTty cwd sel marked prog hidden rows raw cmd  =
 docExts  =
 drawLines xs r px pw maxRow  =
+drawLines$own0 xs r px pw maxRow  =
 drawLinesAnsi xs r px pw maxRow  =
+drawLinesAnsi$own0 xs r px pw maxRow  =
 drawLinesAnsiParts xs r px pw maxRow  =
+drawLinesAnsiParts$own0 xs r px pw maxRow  =
 drawLinesParts xs r px pw maxRow  =
+drawLinesParts$own0 xs r px pw maxRow  =
 drawPreview path px pw ph mime poff hidden  =
 drawRows lsc icfg win tys row sel marked cwd listW prev  =
+drawRows$own2 lsc icfg win tys row sel marked cwd listW prev  =
+drawRows$own2_3 lsc icfg win tys row sel marked cwd listW prev  =
+drawRows$own3 lsc icfg win tys row sel marked cwd listW prev  =
 drawRowsParts lsc icfg win tys row sel marked cwd listW prev  =
+drawRowsParts$own2 lsc icfg win tys row sel marked cwd listW prev  =
+drawRowsParts$own2_3 lsc icfg win tys row sel marked cwd listW prev  =
+drawRowsParts$own3 lsc icfg win tys row sel marked cwd listW prev  =
 drawSep col mx  =
 dropFirstLine s  =
 dropLast s  =
@@ -6905,6 +7416,7 @@ dup s  =
 dupOrAcc comp acc  =
 editorCmd d  =
 elemBy$String x xs  =
+elemBy$String$own1 x xs  =
 endSearch cwd marked prog hidden rows cols raw acc msel  =
 enqueueItems new old  =
 entriesRaw cwd hidden  =
@@ -6932,6 +7444,7 @@ filterFile d  =
 findChar c s i n  =
 firstLine s  =
 firstPrefix xs q  =
+firstPrefix$own0 xs q  =
 firstWord s  =
 fit s w  =
 flashFail msg rows  =
@@ -6963,6 +7476,7 @@ imageDelayMs  =
 imageExts  =
 imgClearSeq  =
 indexOfName xs target i dflt  =
+indexOfName$own0 xs target i dflt  =
 infixGo q s i lim  =
 infoLink info  =
 infoMime info  =
@@ -6971,6 +7485,7 @@ infoPerms info  =
 infoSize info  =
 infoTabs info  =
 ippGo xs acc  =
+ippGo$own0 xs acc  =
 isArchiveMime m  =
 isDigit c  =
 isDirPath p  =
@@ -6980,13 +7495,16 @@ isProperPrefix km acc  =
 isSpace c  =
 isTextPath p  =
 joinPaths cwd xs  =
+joinPaths$own1 cwd xs  =
 joinPathsParts cwd xs  =
+joinPathsParts$own1 cwd xs  =
 keepNonEmpty xs  =
 keymapFile d  =
 kittenRenderSrc pw ph px py  =
 kmKey line  =
 kmVal line  =
 laGo xs k  =
+laGo$own0 xs k  =
 lam$0 [env ]x  =
 lastIndex c s i best  =
 lastSlash p i  =
@@ -7026,8 +7544,11 @@ markSetCmd letter cwd  =
 markToggle m p  =
 markedHas m p  =
 matchBefore xs q i hi best  =
+matchBefore$own0 xs q i hi best  =
 matchFrom xs q i lo  =
+matchFrom$own0 xs q i lo  =
 matchIndex xs q i dflt  =
+matchIndex$own0 xs q i dflt  =
 maxItems rows  =
 maybe$Int d f m  =
 metaFile d  =
@@ -7068,6 +7589,7 @@ permGo p i  =
 permGoParts p i  =
 permSgr i c  =
 pick i xs  =
+pick$own1 i xs  =
 pickRenderer d  =
 pixHeader label path mime px pw ph  =
 pollKey cwd sel marked prog hidden rows cols raw poff  =
@@ -7084,7 +7606,9 @@ previewPix path cols rows mime  =
 previewSeg cwd sel raw cols mx prev mime poff hidden  =
 progVerb prog  =
 qlGo xs  =
+qlGo$own0 xs  =
 qlGoParts xs  =
+qlGoParts$own0 xs  =
 queryCell d  =
 quit cwd  =
 quoteLines m  =
@@ -7134,6 +7658,7 @@ searchNext raw q from  =
 searchPrev raw q from  =
 searchPrompt rows acc  =
 searchSel xs acc dflt  =
+searchSel$own0 xs acc dflt  =
 selInfo path  =
 selMime cwd hidden sel  =
 selMimeOf path  =
@@ -7188,6 +7713,7 @@ step cwd sel marked prog hidden rows cols raw key  =
 stepAt cwd sel marked prog hidden rows cols raw poff key  =
 stepCanon cwd sel marked prog hidden rows cols raw poff key  =
 strConcat xs  =
+strConcat$own0 xs  =
 stripSlash s  =
 substPct cmd rep  =
 syncTab cwd  =
@@ -7196,7 +7722,9 @@ t2n s i  =
 t2nParts s i  =
 tabActive d  =
 tabBarGo xs ai k  =
+tabBarGo$own0 xs ai k  =
 tabBarGoParts xs ai k  =
+tabBarGoParts$own0 xs ai k  =
 tabBarNow d  =
 tabBarPick ps ai  =
 tabCloseCmd d  =
@@ -7225,6 +7753,7 @@ trimEnd s j  =
 trimStart s i  =
 typesFile d  =
 unlines xs  =
+unlines$own0 xs  =
 userCmd cwd raw sel cmd  =
 userCmdTty cwd raw sel cmd  =
 videoCmd path cols rows  =

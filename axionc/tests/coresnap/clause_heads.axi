@@ -18,6 +18,15 @@
 
 
 
+
+
+
+
+
+
+
+
+
                                   drop _t105 : String
                                   drop l3 : Lst
                                   let _d1000000 = putStrLn _t105  ; Δ{_t105}
@@ -119,8 +128,12 @@
                   let _t46 = putStrLn _t45  ; Δ{_t45 l3}
                   ret case _t46 of
                 _ ->
+                drop _p1
                 let _t2 = call zipLen xs ys  ; Δ{}
+                let _t2 = call zipLen$own1 xs ys  ; Δ{ys} · moves{ys}
                 ret + 1 _t2  ; Δ{}
+                ret + 1 _t2  ; Δ{}
+              LCons _t3 ys ->
               LCons _t3 ys ->
               drop _t32 : Maybe$Int
               drop _t34 : Maybe$Int
@@ -136,24 +149,41 @@
               let _t39 = + _t36 _t38  ; Δ{l3}
               let _t40 = showInt _t39  ; Δ{l3} · makes String
               let _t41 = putStrLn _t40  ; Δ{_t40 l3}
+              ret 0  ; Δ{_p1}
               ret 0  ; Δ{}
+              ret 1  ; Δ{_p1}
               ret 1  ; Δ{}
               ret case _t41 of
             LCons _ _ ->
+            LCons _ _ ->
             _ ->
             _ ->
+            _ ->
+            drop _p1
+            ret "rect"  ; Δ{}
             ret "rect"  ; Δ{}
             ret "square"  ; Δ{}
+            ret "square"  ; Δ{}
+            ret + _p0 k  ; Δ{k}
             ret + _p0 k  ; Δ{}
             ret 0  ; Δ{}
             ret 1  ; Δ{}
             ret case _p1 of
+            ret case _p1 of
             ret y  ; Δ{}
           Just k ->
+          Just k ->
+          LCons _t4 xs ->
           LCons _t4 xs ->
           LCons y _t2 ->
           LNil ->
           _ ->
+          drop _p0
+          drop _p0 : Shape
+          drop _p0 : Shape
+          drop _p0 : tuple2$Int$tuple2$Int$Int
+          drop _p1
+          drop _p1
           drop _t19 : Shape
           drop _t20 : Shape
           drop _t22 : Shape
@@ -162,11 +192,16 @@
           drop _t27 : Shape
           drop _t30 : String
           else
+          else
+          let _t0 = * a 100  ; Δ{_p0}
           let _t0 = * a 100  ; Δ{}
+          let _t1 = * b 10  ; Δ{_p0}
           let _t1 = * b 10  ; Δ{}
           let _t1 = + _p1 x  ; Δ{}
           let _t19 = con Rect 2 3  ; Δ{l3} · makes Shape
+          let _t2 = + _t0 _t1  ; Δ{_p0}
           let _t2 = + _t0 _t1  ; Δ{}
+          let _t2 = == w h  ; Δ{}
           let _t2 = == w h  ; Δ{}
           let _t20 = con Dot  ; Δ{_t19 l3} · makes Shape
           let _t21 = call sizeOf _t19 _t20  ; Δ{_t19 _t20 l3}
@@ -181,37 +216,61 @@
           let _t30 = showInt _t29  ; Δ{l3} · makes String
           let _t31 = putStrLn _t30  ; Δ{_t30 l3}
           ret "big circle"  ; Δ{}
+          ret "big circle"  ; Δ{}
+          ret "circle"  ; Δ{}
           ret "circle"  ; Δ{}
           ret + _t2 c  ; Δ{}
+          ret + _t2 c  ; Δ{}
+          ret - 0 n$1002  ; Δ{}
           ret - 0 n$1002  ; Δ{}
           ret - 0 x  ; Δ{}
+          ret 0  ; Δ{_p1}
+          ret 0  ; Δ{_p1}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 1  ; Δ{_p1}
+          ret 1  ; Δ{}
           ret 1  ; Δ{}
           ret 1  ; Δ{}
           ret 1  ; Δ{}
           ret 1  ; Δ{}
           ret call total$go rest _t1  ; Δ{}
           ret case _p1 of
+          ret case _p1 of
           ret case _t31 of
           ret if _t2 then
+          ret if _t2 then
           ret n$1002  ; Δ{}
+          ret n$1002  ; Δ{}
+          ret r  ; Δ{}
+          ret r  ; Δ{}
+          ret r  ; Δ{}
           ret r  ; Δ{}
           ret rtcall axion_contract_fail "axion: no clause of 'both' matched the arguments"  ; Δ{}
         (b, c) ->
+        (b, c) ->
+        1 ->
         1 ->
         Circle r ->
+        Circle r ->
+        Circle r ->
+        Circle r ->
+        Dot ->
         Dot ->
         Just _ ->
+        Just _ ->
+        LCons _ _ ->
         LCons _ _ ->
         LCons _ _ ->
         LCons x _t5 ->
         LCons x rest ->
         LNil ->
+        Rect w h ->
         Rect w h ->
         _ ->
         _ ->
@@ -220,14 +279,36 @@
         _ ->
         _ ->
         _ ->
+        _ ->
+        _ ->
+        _ ->
+        _ ->
+        drop _p0
+        drop _p0
+        drop _p0 : Shape
+        drop _p0 : Shape
+        drop _p1 : Lst
+        drop _p1 : Maybe$Int
+        drop _t0 : Lst
         else
         else
+        else
+        let _t0 = > r 10  ; Δ{}
         let _t0 = > r 10  ; Δ{}
         let _t10 = == _p1 0  ; Δ{}
         let _t11 = band _t9 _t10  ; Δ{}
         let _t9 = == _p0 0  ; Δ{}
         ret "dot"  ; Δ{}
+        ret "dot"  ; Δ{}
         ret * w h  ; Δ{}
+        ret * w h  ; Δ{}
+        ret * w h  ; Δ{}
+        ret * w h  ; Δ{}
+        ret 0  ; Δ{_p0}
+        ret 0  ; Δ{_p1}
+        ret 0  ; Δ{_p1}
+        ret 0  ; Δ{_p1}
+        ret 0  ; Δ{_p1}
         ret 0  ; Δ{}
         ret 0  ; Δ{}
         ret 0  ; Δ{}
@@ -235,6 +316,13 @@
         ret 0  ; Δ{}
         ret 0  ; Δ{}
         ret 0  ; Δ{}
+        ret 0  ; Δ{}
+        ret 1  ; Δ{_p0}
+        ret 1  ; Δ{_p1}
+        ret 1  ; Δ{_p1}
+        ret 1  ; Δ{_p1}
+        ret 1  ; Δ{_p1}
+        ret 1  ; Δ{}
         ret 1  ; Δ{}
         ret 1  ; Δ{}
         ret 1  ; Δ{}
@@ -242,25 +330,43 @@
         ret 1  ; Δ{}
         ret 1  ; Δ{}
         ret case _p0 of
+        ret case _p0 of
+        ret case _p1 of
         ret case _p1 of
         ret case _t1 of
         ret case _t6 of
         ret if _t0 then
+        ret if _t0 then
         ret if _t11 then
         ret rtcall axion_contract_fail "axion: no clause of 'classify' matched the arguments"  ; Δ{}
+        ret rtcall axion_contract_fail "axion: no clause of 'classify' matched the arguments"  ; Δ{}
+        ret rtcall axion_contract_fail "axion: no clause of 'pick' matched the arguments"  ; Δ{}
         ret rtcall axion_contract_fail "axion: no clause of 'pick' matched the arguments"  ; Δ{}
         ret rtcall axion_contract_fail "axion: no clause of 'second' matched the arguments"  ; Δ{}
         ret rtcall axion_contract_fail "axion: no clause of 'zipLen' matched the arguments"  ; Δ{}
+        ret rtcall axion_contract_fail "axion: no clause of 'zipLen' matched the arguments"  ; Δ{}
+        ret x  ; Δ{}
         ret x  ; Δ{}
       Circle _ ->
+      Circle _ ->
+      Circle _ ->
+      Circle _ ->
+      Circle r ->
       Circle r ->
       LCons _ _ ->
       LCons _ _t6 ->
       LCons _t0 _t1 ->
       LCons x _t0 ->
+      LCons x _t0 ->
+      LNil ->
       LNil ->
       Nothing ->
+      Nothing ->
       Rect _ _ ->
+      Rect _ _ ->
+      Rect w h ->
+      Rect w h ->
+      Rect w h ->
       Rect w h ->
       _ ->
       _ ->
@@ -268,9 +374,23 @@
       _ ->
       _ ->
       _ ->
+      _ ->
+      _ ->
+      _ ->
+      _ ->
+      _ ->
+      _ ->
+      drop _p1 : Lst
+      drop _p1 : Maybe$Int
+      drop _p1 : Shape
+      drop _p1 : Shape
       drop _t11 : Lst
       drop _t14 : Lst
       drop _t17 : String
+      drop p : tuple2$Bool$Int
+      else
+      else
+      else
       else
       else
       else
@@ -286,13 +406,20 @@
       let _t17 = showInt _t16  ; Δ{l3} · makes String
       let _t18 = putStrLn _t17  ; Δ{_t17 l3}
       let _t2 = case _p1 of
+      let _t2 = case _p1 of
       let _t4 = case _p0 of
+      let _t4 = case _p0 of
+      let _t5 = case _p0 of
       let _t5 = case _p0 of
       let _t6 = == _p0 0  ; Δ{}
       let _t7 = == _p1 1  ; Δ{}
       let _t8 = band _t6 _t7  ; Δ{}
       let _t8 = case _p0 of
       let _t9 = call second l3  ; Δ{l3}
+      ret 0  ; Δ{_p0}
+      ret 0  ; Δ{_p0}
+      ret 0  ; Δ{_p0}
+      ret 0  ; Δ{_p0}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -301,6 +428,18 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 1  ; Δ{_p0}
+      ret 1  ; Δ{_p0}
+      ret 1  ; Δ{_p0}
+      ret 1  ; Δ{_p0}
+      ret 1  ; Δ{}
+      ret 1  ; Δ{}
+      ret 1  ; Δ{}
+      ret 1  ; Δ{}
+      ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
@@ -310,28 +449,46 @@
       ret 1  ; Δ{}
       ret 2  ; Δ{}
       ret 200  ; Δ{}
+      ret 200  ; Δ{}
       ret case $nf1 of
       ret case $nf1 of
+      ret case $nf1 of
+      ret case $nf1 of
+      ret case _p0 of
       ret case _p0 of
       ret case _p0 of
       ret case _p0 of
       ret case _p1 of
+      ret case _p1 of
+      ret case _p1 of
+      ret case _p1 of
       ret case _t18 of
       ret case _t3 of
       ret if _t2 then
+      ret if _t2 then
       ret if _t4 then
+      ret if _t4 then
+      ret if _t5 then
       ret if _t5 then
       ret if _t8 then
       ret if _t8 then
       ret rtcall axion_contract_fail "axion: no clause of 'go' matched the arguments"  ; Δ{}
     ($nf1, n$1002) ->
+    ($nf1, n$1002) ->
+    (a, $nf1) ->
     (a, $nf1) ->
     0 ->
     Circle _ ->
+    Circle _ ->
+    LCons _ _ ->
     LCons _ _ ->
     LCons _ _t3 ->
     LNil ->
     LNil ->
+    LNil ->
+    Rect _ _ ->
+    Rect _ _ ->
+    Rect _ _ ->
     Rect _ _ ->
     _ ->
     _ ->
@@ -341,6 +498,25 @@
     _ ->
     _ ->
     _ ->
+    _ ->
+    _ ->
+    _ ->
+    _ ->
+    _ ->
+    _ ->
+    drop _p0 : Lst
+    drop _p0 : Shape
+    drop _p0 : Shape
+    drop _p1 : Lst
+    drop _p1 : Maybe$Int
+    drop _p1 : Shape
+    drop _p1 : Shape
+    else
+    else
+    else
+    else
+    else
+    else
     else
     else
     else
@@ -353,11 +529,17 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
+    let _t1 = case _p1 of
+    let _t1 = case _p1 of
+    let _t1 = case _p1 of
+    let _t1 = case _p1 of
+    let _t1 = case _p1 of
     let _t1 = case _p1 of
     let _t1 = case _p1 of
     let _t1 = case _p1 of
     let _t2 = case _p0 of
     let _t3 = == _p0 1  ; Δ{}
+    let _t3 = case _p0 of
     let _t3 = case _p0 of
     let _t4 = == _p1 0  ; Δ{}
     let _t5 = band _t3 _t4  ; Δ{}
@@ -367,6 +549,8 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 100  ; Δ{}
     ret 100  ; Δ{}
     ret 3  ; Δ{}
     ret _p1  ; Δ{}
@@ -376,14 +560,53 @@
     ret case _p0 of
     ret case _p0 of
     ret case _p0 of
+    ret case _p0 of
+    ret case _p0 of
+    ret case _p0 of
+    ret case _p0 of
+    ret case _p0 of
+    ret if _t1 then
+    ret if _t1 then
+    ret if _t1 then
+    ret if _t1 then
+    ret if _t1 then
     ret if _t1 then
     ret if _t1 then
     ret if _t1 then
     ret if _t2 then
     ret if _t3 then
+    ret if _t3 then
     ret if _t5 then
     ret if _t7 then
     ret rtcall axion_contract_fail "axion: no clause of 'headOr' matched the arguments"  ; Δ{}
+    ret rtcall axion_contract_fail "axion: no clause of 'headOr' matched the arguments"  ; Δ{}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p0}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
+  ; Δ{_p1}
   ; Δ{l3}
   ; Δ{l3}
   ; Δ{l3}
@@ -392,6 +615,29 @@
   ; Δ{l3}
   ; Δ{l3}
   ; Δ{l3}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -467,6 +713,13 @@
   else
   else
   else
+  else
+  else
+  else
+  else
+  else
+  else
+  else
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
@@ -476,12 +729,19 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = == _p0 0  ; Δ{}
+  let _t0 = == _p0 0  ; Δ{}
   let _t0 = == _p0 1  ; Δ{}
+  let _t0 = case _p0 of
+  let _t0 = case _p0 of
+  let _t0 = case _p0 of
+  let _t0 = case _p0 of
   let _t0 = case _p0 of
   let _t0 = case _p0 of
   let _t0 = case _p0 of
   let _t0 = con LNil  ; Δ{} · makes Lst
   let _t1 = == _p1 1  ; Δ{}
+  let _t1 = case _p0 of
+  let _t1 = case _p0 of
   let _t1 = case _p0 of
   let _t1 = case _p0 of
   let _t1 = con LCons 3 _t0  ; Δ{_t0} · moves{_t0} · makes Lst
@@ -500,8 +760,10 @@
   ret 0  ; Δ{}
   ret call total$go l 0  ; Δ{}
   ret case _p0 of
+  ret case _p0 of
   ret case _t8 of
   ret case b of
+  ret case p of
   ret case p of
   ret if _dd0 then
   ret if _dd1 then
@@ -510,6 +772,13 @@
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t1 then
+  ret if _t1 then
   ret if _t1 then
   ret if _t1 then
   ret if _t2 then
@@ -524,14 +793,23 @@ axion_drop_tuple2$Int$Int _p  =
 axion_drop_tuple2$Int$tuple2$Int$Int _p  =
 both _p0 _p1  =
 classify _p0  =
+classify$own0 _p0  =
 flags p  =
+flags$own0 p  =
 headOr _p0  =
+headOr$own0 _p0  =
 main  =
 pick _p0 _p1  =
+pick$own1 _p0 _p1  =
 second _p0  =
 sizeOf _p0 _p1  =
+sizeOf$own0 _p0 _p1  =
+sizeOf$own0_1 _p0 _p1  =
+sizeOf$own1 _p0 _p1  =
 swapSum _p0  =
+swapSum$own0 _p0  =
 total l  =
 total$go _p0 _p1  =
 yes b  =
 zipLen _p0 _p1  =
+zipLen$own1 _p0 _p1  =

@@ -12,27 +12,40 @@
 
 
 
+
             ret call lookup$String k ps  ; Δ{} · makes Maybe
             ret con Just b  ; Δ{}
           else
           let _t0 = call eq$String a k  ; Δ{}
           ret if _t0 then
         (a, b) ->
+        drop ys : List$String
+        ret 1  ; Δ{}
         ret 1  ; Δ{}
         ret call elemBy$String x ys  ; Δ{}
+        ret call elemBy$String$own1 x ys  ; Δ{ys} · moves{ys}
       drop m
       drop m
+      drop xs
+      drop xs : List$String
+      drop y : String
       else
+      else
+      let _t0 = call eq$String x y  ; Δ{y ys}
       let _t0 = call eq$String x y  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret callclo f x  ; Δ{x} · moves{x}
       ret case p of
       ret con Nothing  ; Δ{}
       ret d  ; Δ{}
       ret if _t0 then
+      ret if _t0 then
     Cons p ps ->
     Cons y ys ->
+    Cons y ys ->
     Just x ->
+    Nil ->
     Nil ->
     Nil ->
     Nothing ->
@@ -65,6 +78,8 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
     ret call axion_drop_List$tuple2$String$Int _dd1  ; Δ{}
+  ; Δ{ys}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -81,7 +96,6 @@
   ; Δ{}
   ; Δ{}
   drop _t0
-  drop _t17 : List$String
   drop _t21 : List$tuple2$String$Int
   else
   else
@@ -114,7 +128,7 @@
   let _t15 = con Nil  ; Δ{} · makes List$String
   let _t16 = con Cons "banana" _t15  ; Δ{_t15} · moves{_t15} · makes List$String
   let _t17 = con Cons "apple" _t16  ; Δ{_t16} · moves{_t16} · makes List$String
-  let _t18 = call elemBy$String "banana" _t17  ; Δ{_t17}
+  let _t18 = call elemBy$String$own1 "banana" _t17  ; Δ{_t17} · moves{_t17}
   let _t19 = if _t18 then
   let _t2 = con Nil  ; Δ{_t0 _t1} · makes List$tuple2$String$Int
   let _t2 = if _t1 then
@@ -138,6 +152,7 @@
   ret case m of
   ret case xs of
   ret case xs of
+  ret case xs of
   ret con Cons _t0 _t3  ; Δ{_t0 _t3} · moves{_t0 _t3} · makes List$tuple2$String$Int
   ret if _dd0 then
   ret if _dd1 then
@@ -152,6 +167,7 @@ axion_drop_List$tuple2$String$Int _p  =
 axion_drop_Maybe$Int _p  =
 axion_drop_tuple2$String$Int _p  =
 elemBy$String x xs  =
+elemBy$String$own1 x xs  =
 eq$String x y  =
 fromMaybe$Int d m  =
 lam$0 [env ]x  =

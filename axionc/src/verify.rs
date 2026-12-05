@@ -279,6 +279,11 @@ fn b_of(op: &Op) -> &str {
 
 /// Verify every function of a lowered module; returns all findings (corruption + leak).
 pub fn verify(lowered: &Lowered) -> Vec<Finding> {
+    verify_some(lowered, &|_| true)
+}
+
+/// [`verify`] over the functions `check` selects (the summaries still read the whole program).
+pub fn verify_some(lowered: &Lowered, check: &dyn Fn(&str) -> bool) -> Vec<Finding> {
     // With the signature keys, a borrowed tuple's fields resolve to their types, so a function
     // that returns a SCALAR field (`sndof t = case t of (a, b) -> b`) is not summarized as
     // returning a pointer into its tuple. (The lowering's own summary runs before the keys
@@ -295,7 +300,7 @@ pub fn verify(lowered: &Lowered) -> Vec<Finding> {
     let frees_heap = frees_heap_params(&lowered.fns);
     let mut out = Vec::new();
     for f in &lowered.fns {
-        if is_generated(&f.name) {
+        if is_generated(&f.name) || !check(&f.name) {
             continue;
         }
         run_fn(

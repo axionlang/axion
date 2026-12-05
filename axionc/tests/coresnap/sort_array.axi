@@ -77,6 +77,11 @@
 
 
 
+
+
+
+
+
                                               drop _t60 : String
                                               drop _t62 : String
                                               drop _t64 : String
@@ -134,12 +139,11 @@
                                           ret case _t55 of
                                         _ ->
                                       drop _t35 : Array
-                                      drop _t36 : List$Int
                                       drop _t37 : String
                                       let _t34 = newArray 1 4  ; Δ{} · makes Array
                                       let _t35 = call sortArray$Int _t34  ; Δ{_t34} · moves{_t34} · makes Array
                                       let _t36 = call toList _t35 0 1  ; Δ{_t35} · makes List$Int
-                                      let _t37 = call show$List$Int _t36  ; Δ{_t36} · makes String
+                                      let _t37 = call show$List$Int$own0 _t36  ; Δ{_t36} · moves{_t36} · makes String
                                       let _t38 = putStrLn _t37  ; Δ{_t37}
                                       ret case _t38 of
                                     _ ->
@@ -153,31 +157,28 @@
                                   ret case _t33 of
                                 _ ->
                               drop _t25 : Array
-                              drop _t26 : List$Int
                               drop _t27 : String
                               let _t23 = newArray 2 0  ; Δ{} · makes Array
                               let _t24 = call fillWith _t23 0 2 3 10  ; Δ{_t23} · moves{_t23} · makes Array
                               let _t25 = call sortArray$Int _t24  ; Δ{_t24} · moves{_t24} · makes Array
                               let _t26 = call toList _t25 0 2  ; Δ{_t25} · makes List$Int
-                              let _t27 = call show$List$Int _t26  ; Δ{_t26} · makes String
+                              let _t27 = call show$List$Int$own0 _t26  ; Δ{_t26} · moves{_t26} · makes String
                               let _t28 = putStrLn _t27  ; Δ{_t27}
                               ret case _t28 of
                             _ ->
-                          drop _t20 : List$Int
                           drop _t21 : String
                           drop s2 : Array
                           let _t20 = call toList s2 195 200  ; Δ{s2} · makes List$Int
-                          let _t21 = call show$List$Int _t20  ; Δ{_t20} · makes String
+                          let _t21 = call show$List$Int$own0 _t20  ; Δ{_t20} · moves{_t20} · makes String
                           let _t22 = putStrLn _t21  ; Δ{_t21}
                           let s2 = call sortArray$Int d  ; Δ{d} · moves{d} · makes Array
                           ret case _t22 of
                         _ ->
-                      drop _t17 : List$Int
                       drop _t18 : String
                       let _t15 = newArray 200 0  ; Δ{} · makes Array
                       let _t16 = call fillDesc _t15 0 200  ; Δ{_t15} · moves{_t15} · makes Array
                       let _t17 = call toList d 0 5  ; Δ{d} · makes List$Int
-                      let _t18 = call show$List$Int _t17  ; Δ{_t17 d} · makes String
+                      let _t18 = call show$List$Int$own0 _t17  ; Δ{_t17 d} · moves{_t17} · makes String
                       let _t19 = putStrLn _t18  ; Δ{_t18 d}
                       let d = call sortArray$Int _t16  ; Δ{_t16} · moves{_t16} · makes Array
                       ret case _t19 of
@@ -195,16 +196,46 @@
               ret case _t11 of
             _ ->
             drop _t5 : tuple2$List$Int$List$Int skip{0 1}
+            drop a1 : List$Int
+            drop a1 : List$Int
+            drop b1 : List$Int
+            drop b1 : List$Int
             let _t6 = call sortMerge$Int a b  ; Δ{_t2 _t5} · makes List$Int
+            ret 0  ; Δ{a0 b0}
+            ret 0  ; Δ{a0}
+            ret 0  ; Δ{b0}
             ret 0  ; Δ{}
             ret call eq$List$Int a1 b1  ; Δ{}
+            ret call eq$List$Int$own0 a1 b1  ; Δ{a0 a1} · moves{a1}
+            ret call eq$List$Int$own0_1 a1 b1  ; Δ{a0 a1 b0 b1} · moves{a1 b1}
+            ret call eq$List$Int$own1 a1 b1  ; Δ{b0 b1} · moves{b1}
             ret tuple _t6 r2  ; Δ{_t2 _t5 _t6} · moves{_t6} · makes heap
           (b, r2) ->
           drop _t7
           drop _t7
           drop _t7
           drop _t7 : String
+          drop a1 : List$Int
+          drop a1 : List$Int
+          drop x : List$Int
+          drop x : List$Int
+          drop x : List$Int
+          drop x : List$Int
+          drop y
+          drop y
+          drop y : List$Int
+          drop y : List$Int
+          drop y : List$Int
+          drop y : List$Int
+          drop y : List$Int
+          drop y : List$Int
           else
+          else
+          else
+          else
+          let _t0 = call eq$Int a0 b0  ; Δ{a0 a1 b0 b1}
+          let _t0 = call eq$Int a0 b0  ; Δ{a0 a1}
+          let _t0 = call eq$Int a0 b0  ; Δ{b0 b1}
           let _t0 = call eq$Int a0 b0  ; Δ{}
           let _t10 = + p 1  ; Δ{_t9}
           let _t10 = + p 1  ; Δ{_t9}
@@ -221,19 +252,43 @@
           let _t9 = call sortArrIntro$Bool a2 lo p _t8  ; Δ{} · makes Array
           let _t9 = call sortArrIntro$Float a2 lo p _t8  ; Δ{} · makes Array
           let _t9 = call sortArrIntro$Int a2 lo p _t8  ; Δ{} · makes Array
+          ret 0  ; Δ{a0}
+          ret 0  ; Δ{a0}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 1  ; Δ{}
+          ret 1  ; Δ{}
+          ret 1  ; Δ{}
           ret 1  ; Δ{}
           ret call sortArrIntro$Bool _t9 _t10 hi _t11  ; Δ{_t9} · moves{_t9} · makes Array
           ret call sortArrIntro$Float _t9 _t10 hi _t11  ; Δ{_t9} · moves{_t9} · makes Array
           ret call sortArrIntro$Int _t9 _t10 hi _t11  ; Δ{_t9} · moves{_t9} · makes Array
           ret case _t8 of
           ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
         (a2, p) ->
         (a2, p) ->
         (a2, p) ->
         Cons b0 b1 ->
+        Cons b0 b1 ->
+        Cons b0 b1 ->
+        Cons b0 b1 ->
         Nil ->
+        Nil ->
+        Nil ->
+        Nil ->
+        _ ->
+        _ ->
+        _ ->
+        _ ->
+        _ ->
+        _ ->
         _ ->
         _ ->
         _ ->
@@ -269,6 +324,10 @@
       Nil ->
       drop _t1 : tuple2$List$Int$List$Int skip{0}
       drop _t4 : String
+      drop x
+      drop x
+      drop xs
+      drop xs
       drop xs
       drop xs
       drop xs
@@ -283,9 +342,11 @@
       let _t0 = + n 1  ; Δ{}
       let _t0 = call le$Int x y  ; Δ{x xt}
       let _t0 = call le$Int x y  ; Δ{y yt}
+      let _t0 = call show$Int y  ; Δ{y ys} · moves{y} · makes String
       let _t0 = call show$Int y  ; Δ{} · makes String
       let _t1 = - n i  ; Δ{}
       let _t1 = call showListItems$Int ys  ; Δ{_t0} · makes List$String
+      let _t1 = call showListItems$Int$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
       let _t1 = mod s m  ; Δ{}
       let _t15 = + lo i  ; Δ{}
       let _t15 = + lo i  ; Δ{}
@@ -385,9 +446,17 @@
       ret case _t7 of
       ret case y of
       ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons x xt  ; Δ{}
       ret con Cons y yt  ; Δ{}
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret i  ; Δ{}
       ret i  ; Δ{}
@@ -405,11 +474,19 @@
       ret ys  ; Δ{}
     (s, _) ->
     Cons a0 a1 ->
+    Cons a0 a1 ->
+    Cons a0 a1 ->
+    Cons a0 a1 ->
     Cons x xt ->
     Cons x xt ->
+    Cons y ys ->
     Cons y ys ->
     Cons y ys ->
     Cons y yt ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -666,8 +743,15 @@
   ; Δ{_t7}
   ; Δ{_t7}
   ; Δ{_t7}
+  ; Δ{a0 a1 b0 b1}
+  ; Δ{a0 a1}
+  ; Δ{a0 a1}
+  ; Δ{a0 a1}
+  ; Δ{b0 b1}
   ; Δ{d}
   ; Δ{x xt}
+  ; Δ{x}
+  ; Δ{x}
   ; Δ{y yt}
   ; Δ{}
   ; Δ{}
@@ -758,14 +842,19 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  drop _t0 : List$String
   drop _t0 : List$String
   drop _t1 : String
   drop _t1 : String
-  drop _t2 : List$Int
-  drop _t2 : List$Int
+  drop _t1 : String
   drop _t2 : String
-  drop _t4 : List$Int
-  drop _t4 : List$Int
+  drop _t2 : String
   drop a : Array
   drop a : Array
   else
@@ -848,8 +937,7 @@
   let $bce8 = > 1 0  ; Δ{}
   let $bce9 = band $bce7 $bce8  ; Δ{}
   let $bce9 = band $bce7 $bce8  ; Δ{}
-  let _d1000000 = call eq$List$Int _t2 _t4  ; Δ{_t2 _t4}
-  let _d1000000 = call eq$List$Int _t2 _t4  ; Δ{_t2 _t4}
+  let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
@@ -903,6 +991,7 @@
   let _t0 = call >=$Int k hi  ; Δ{}
   let _t0 = call sameAsList 400 7 1000000  ; Δ{}
   let _t0 = call showListItems$Int xs  ; Δ{} · makes List$String
+  let _t0 = call showListItems$Int$own0 xs  ; Δ{} · makes List$String
   let _t0 = call sortArrDepth n 0  ; Δ{}
   let _t0 = call sortArrDepth n 0  ; Δ{}
   let _t0 = call sortArrDepth n 0  ; Δ{}
@@ -936,6 +1025,7 @@
   let _t1 = rtcall axion_array_get a j  ; Δ{}
   let _t1 = rtcall axion_array_set a 0 _t0  ; Δ{} · makes Array
   let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
+  let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
   let _t2 = - hi 1  ; Δ{a1}
   let _t2 = - hi 1  ; Δ{a1}
   let _t2 = - hi 1  ; Δ{a1}
@@ -950,6 +1040,7 @@
   let _t2 = div _t1 2  ; Δ{}
   let _t2 = putStrLn _t1  ; Δ{_t1}
   let _t2 = rtcall axion_array_set _t0 1 _t1  ; Δ{_t0} · moves{_t0} · makes Array
+  let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t3 = - _t2 1  ; Δ{}
   let _t3 = - _t2 1  ; Δ{}
@@ -1003,8 +1094,9 @@
   ret 0  ; Δ{}
   ret == x y  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{}
-  ret _d1000000  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret call eq$List$Int$own0_1 _t2 _t4  ; Δ{_t2 _t4} · moves{_t2 _t4}
+  ret call eq$List$Int$own0_1 _t2 _t4  ; Δ{_t2 _t4} · moves{_t2 _t4}
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret call sortArrHeapOut$Bool _t4 lo _t5  ; Δ{_t4} · moves{_t4} · makes Array
@@ -1019,6 +1111,10 @@
   ret case _t1 of
   ret case _t2 of
   ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -1089,6 +1185,9 @@ axion_drop_tuple2$List$Int$List$Int_skip_0 _p  =
 bl a  =
 eq$Int x y  =
 eq$List$Int x y  =
+eq$List$Int$own0 x y  =
+eq$List$Int$own0_1 x y  =
+eq$List$Int$own1 x y  =
 fillDesc a i n  =
 fillDesc$bce a i n  =
 fillWith a i n s m  =
@@ -1106,7 +1205,9 @@ show$Bool x  =
 show$Float x  =
 show$Int x  =
 show$List$Int xs  =
+show$List$Int$own0 xs  =
 showListItems$Int xs  =
+showListItems$Int$own0 xs  =
 sort$Int xs  =
 sortArrDepth n d  =
 sortArrDown$Bool a lo j i  =

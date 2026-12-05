@@ -14,6 +14,8 @@
 
 
 
+
+
                       drop r : R
                       let _d1000000 = putStrLn _t40  ; Δ{r}
                       let _t40 = call getName r  ; Δ{r}
@@ -94,13 +96,21 @@
     R a _ ->
     _ ->
     _ ->
+    drop h : Holder
+    drop h : Holder
+    drop h : Holder
+    drop h : Holder
     let $fieldcopy0 = call axion_copy_Box $fieldget0  ; Δ{} · makes Box
+    let $fieldcopy0 = call axion_copy_Box $fieldget0  ; Δ{} · makes Box
+    let $fieldcopy0 = rtcall axion_bignum_copy $fieldget0  ; Δ{} · makes Integer
     let $fieldcopy0 = rtcall axion_bignum_copy $fieldget0  ; Δ{} · makes Integer
     let $fieldcopy0 = rtcall axion_strcat $fieldget0 ""  ; Δ{} · makes String
     let $fieldcopy0 = rtcall axion_strcat $fieldget0 ""  ; Δ{} · makes String
     let $fieldget0 = call boxOf h  ; Δ{}
+    let $fieldget0 = call boxOf h  ; Δ{}
     let $fieldget0 = call getName r  ; Δ{}
     let $fieldget0 = call nm r  ; Δ{}
+    let $fieldget0 = call numOf h  ; Δ{}
     let $fieldget0 = call numOf h  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -110,9 +120,13 @@
     ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+    ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+    ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret con Box "fresh"  ; Δ{} · makes Box
+    ret con Box "fresh"  ; Δ{} · makes Box
+    ret rtcall axion_bignum_from_i64 7  ; Δ{} · makes Integer
     ret rtcall axion_bignum_from_i64 7  ; Δ{} · makes Integer
   ; Δ{h h2 r}
   ; Δ{h h2 r}
@@ -129,9 +143,13 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
   drop _t5 : String
   drop _t7 : String
   drop _t8 : String
+  else
+  else
   else
   else
   else
@@ -176,6 +194,8 @@
   ret if b then
   ret if b then
   ret if b then
+  ret if b then
+  ret if b then
   ret rtcall axion_array_free _p  ; Δ{}
 axion_drop_Array _p  =
 axion_drop_Box _p  =
@@ -184,12 +204,14 @@ axion_drop_List _p  =
 axion_drop_R _p  =
 boxOf h  =
 boxOr b h  =
+boxOr$own1 b h  =
 caseName k r  =
 getName r  =
 main  =
 nm r  =
 numOf h  =
 numOr b h  =
+numOr$own1 b h  =
 pick b r  =
 pickVia b r  =
 unbox b  =

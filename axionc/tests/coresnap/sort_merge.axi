@@ -60,6 +60,12 @@
 
 
 
+
+
+
+
+
+
                               drop _t52 : String
                               drop _t53 : String
                               drop _t54 : String
@@ -69,17 +75,14 @@
                               let _t54 = rtcall axion_strcat _t52 _t53  ; Δ{_t52 _t53} · makes String
                               ret _d1000000  ; Δ{}
                             _ ->
-                          drop _t48 : List$Int
                           drop _t50 : String
                           let _t47 = call range 1 100  ; Δ{} · makes List$Int
                           let _t48 = call sortBy$$hoflam12 _t47  ; Δ{_t47} · moves{_t47} · makes List$Int
-                          let _t49 = call sum _t48  ; Δ{_t48}
+                          let _t49 = call sum$own0 _t48  ; Δ{_t48} · moves{_t48}
                           let _t50 = showInt _t49  ; Δ{} · makes String
                           let _t51 = putStrLn _t50  ; Δ{_t50}
                           ret case _t51 of
                         _ ->
-                      drop _t43 : List$Item
-                      drop _t44 : List$String
                       drop _t45 : String
                       let _t32 = con Item 2 "b1"  ; Δ{} · makes Item
                       let _t33 = con Item 1 "a1"  ; Δ{_t32} · makes Item
@@ -93,12 +96,11 @@
                       let _t41 = con Cons _t33 _t40  ; Δ{_t32 _t33 _t40} · moves{_t33 _t40} · makes List$Item
                       let _t42 = con Cons _t32 _t41  ; Δ{_t32 _t41} · moves{_t32 _t41} · makes List$Item
                       let _t43 = call sortBy$$hoflam10 _t42  ; Δ{_t42} · moves{_t42} · makes List$Item
-                      let _t44 = call labels _t43  ; Δ{_t43} · makes List$String
-                      let _t45 = call unwords _t44  ; Δ{_t44} · makes String
+                      let _t44 = call labels$own0 _t43  ; Δ{_t43} · moves{_t43} · makes List$String
+                      let _t45 = call unwords$own0 _t44  ; Δ{_t44} · moves{_t44} · makes String
                       let _t46 = putStrLn _t45  ; Δ{_t45}
                       ret case _t46 of
                     _ ->
-                  drop _t29 : List$String
                   drop _t30 : String
                   let _t24 = con Nil  ; Δ{} · makes List$String
                   let _t25 = con Cons "apple" _t24  ; Δ{_t24} · moves{_t24} · makes List$String
@@ -106,16 +108,15 @@
                   let _t27 = con Cons "apple" _t26  ; Δ{_t26} · moves{_t26} · makes List$String
                   let _t28 = con Cons "pear" _t27  ; Δ{_t27} · moves{_t27} · makes List$String
                   let _t29 = call sort$String _t28  ; Δ{_t28} · moves{_t28} · makes List$String
-                  let _t30 = call unwords _t29  ; Δ{_t29} · makes String
+                  let _t30 = call unwords$own0 _t29  ; Δ{_t29} · moves{_t29} · makes String
                   let _t31 = putStrLn _t30  ; Δ{_t30}
                   ret case _t31 of
                 _ ->
-              drop _t21 : List$Int
               drop _t22 : String
               let _t19 = con Nil  ; Δ{} · makes List$Int
               let _t20 = con Cons 7 _t19  ; Δ{_t19} · moves{_t19} · makes List$Int
               let _t21 = call sort$Int _t20  ; Δ{_t20} · moves{_t20} · makes List$Int
-              let _t22 = call show$List$Int _t21  ; Δ{_t21} · makes String
+              let _t22 = call show$List$Int$own0 _t21  ; Δ{_t21} · moves{_t21} · makes String
               let _t23 = putStrLn _t22  ; Δ{_t22}
               ret case _t23 of
             _ ->
@@ -135,11 +136,10 @@
           (b, r2) ->
           (b, r2) ->
           (b, r2) ->
-          drop _t16 : List$Int
           drop _t17 : String
           let _t15 = call range 1 0  ; Δ{} · makes List$Int
           let _t16 = call sort$Int _t15  ; Δ{_t15} · moves{_t15} · makes List$Int
-          let _t17 = call show$List$Int _t16  ; Δ{_t16} · makes String
+          let _t17 = call show$List$Int$own0 _t16  ; Δ{_t16} · moves{_t16} · makes String
           let _t18 = putStrLn _t17  ; Δ{_t17}
           ret case _t18 of
         _ ->
@@ -233,7 +233,6 @@
       drop _t1 : tuple2$List$Int$List$Int skip{0}
       drop _t1 : tuple2$List$Item$List$Item skip{0}
       drop _t1 : tuple2$List$String$List$String skip{0}
-      drop _t12 : List$Int
       drop _t13 : String
       drop xs
       drop xs
@@ -251,8 +250,15 @@
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs : List$Int
       drop xs : List$Int
       drop xs : List$String
+      drop y : Item
       drop ys
       drop ys
       drop ys
@@ -269,30 +275,38 @@
       else
       else
       else
+      let $borrowcopy0 = rtcall axion_strcat _t0 ""  ; Δ{_t1 y} · makes String
       let $borrowcopy0 = rtcall axion_strcat _t0 ""  ; Δ{_t1} · makes String
       let _t0 = + n 1  ; Δ{}
       let _t0 = call hoflam10 x y  ; Δ{x xt}
       let _t0 = call hoflam10 x y  ; Δ{y yt}
       let _t0 = call hoflam12 x y  ; Δ{x xt}
       let _t0 = call hoflam12 x y  ; Δ{y yt}
+      let _t0 = call label y  ; Δ{y ys}
       let _t0 = call label y  ; Δ{}
       let _t0 = call le$Int x y  ; Δ{x xt}
       let _t0 = call le$Int x y  ; Δ{y yt}
       let _t0 = call le$String x y  ; Δ{x xt}
       let _t0 = call le$String x y  ; Δ{y yt}
+      let _t0 = call show$Int y  ; Δ{y ys} · moves{y} · makes String
       let _t0 = call show$Int y  ; Δ{} · makes String
       let _t0 = call sum ys  ; Δ{}
+      let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
       let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t1 = call labels ys  ; Δ{} · makes List$String
+      let _t1 = call labels$own0 ys  ; Δ{y ys} · moves{ys} · makes List$String
       let _t1 = call showListItems$Int ys  ; Δ{_t0} · makes List$String
+      let _t1 = call showListItems$Int$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
       let _t10 = call range 1 9  ; Δ{} · makes List$Int
       let _t11 = call reverse$Int _t10  ; Δ{_t10} · moves{_t10} · makes List$Int
       let _t12 = call sort$Int _t11  ; Δ{_t11} · moves{_t11} · makes List$Int
-      let _t13 = call show$List$Int _t12  ; Δ{_t12} · makes String
+      let _t13 = call show$List$Int$own0 _t12  ; Δ{_t12} · moves{_t12} · makes String
       let _t14 = putStrLn _t13  ; Δ{_t13}
       ret + c 32  ; Δ{}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
       ret - c 32  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret acc  ; Δ{}
       ret c  ; Δ{}
@@ -305,6 +319,8 @@
       ret call sortMergeL$String x xt ys  ; Δ{x xt} · moves{x xt} · makes List$String
       ret case _t14 of
       ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$String
+      ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$String
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons x xt  ; Δ{}
       ret con Cons x xt  ; Δ{}
@@ -314,6 +330,8 @@
       ret con Cons y yt  ; Δ{}
       ret con Cons y yt  ; Δ{} · makes List$Int
       ret con Cons y yt  ; Δ{} · makes List$Item
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret if _t0 then
@@ -352,12 +370,18 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
     Cons y yt ->
     Cons y yt ->
     Cons y yt ->
     Cons y yt ->
     Item _ s ->
     Item k _ ->
+    Nil ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -531,13 +555,18 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   drop _t0 : List$String
-  drop _t1 : List$String
-  drop _t1 : List$String
+  drop _t0 : List$String
+  drop _t1 : String
   drop _t1 : String
   drop _t2 : String
-  drop _t7 : List$Int
+  drop _t2 : String
   drop _t8 : String
+  drop xs : List$String
+  drop xs : List$String
   else
   else
   else
@@ -558,8 +587,9 @@
   else
   else
   else
-  let _d1000000 = call strConcat _t1  ; Δ{_t1} · makes String
-  let _d1000000 = call strConcat _t1  ; Δ{_t1} · makes String
+  let _d1000000 = rtcall axion_str_join " " xs  ; Δ{} · makes String
+  let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
+  let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
@@ -604,6 +634,7 @@
   let _t0 = call >=$Int i n  ; Δ{}
   let _t0 = call key a  ; Δ{}
   let _t0 = call showListItems$Int xs  ; Δ{} · makes List$String
+  let _t0 = call showListItems$Int$own0 xs  ; Δ{} · makes List$String
   let _t0 = call sortLength xs 0  ; Δ{}
   let _t0 = call sortLength xs 0  ; Δ{}
   let _t0 = call sortLength xs 0  ; Δ{}
@@ -623,14 +654,16 @@
   let _t1 = call toUpperGo s 0 _t0  ; Δ{} · makes List$String
   let _t1 = con Cons 4 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
+  let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
   let _t2 = con Cons 5 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
+  let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t3 = con Cons 1 _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
   let _t4 = con Cons 2 _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
   let _t5 = con Cons 1 _t4  ; Δ{_t4} · moves{_t4} · makes List$Int
   let _t6 = con Cons 3 _t5  ; Δ{_t5} · moves{_t5} · makes List$Int
   let _t7 = call sort$Int _t6  ; Δ{_t6} · moves{_t6} · makes List$Int
-  let _t8 = call show$List$Int _t7  ; Δ{_t7} · makes String
+  let _t8 = call show$List$Int$own0 _t7  ; Δ{_t7} · moves{_t7} · makes String
   let _t9 = putStrLn _t8  ; Δ{_t8}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
@@ -641,11 +674,14 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call <=$Int _t0 _t1  ; Δ{}
   ret call <=$Int b a  ; Δ{}
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret call reverseOnto$Int xs _t0  ; Δ{} · makes List$Int
+  ret call strConcat$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String
+  ret call strConcat$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String
   ret case _t1 of
   ret case _t1 of
   ret case _t1 of
@@ -653,6 +689,9 @@
   ret case _t9 of
   ret case it of
   ret case it of
+  ret case xs of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -712,6 +751,7 @@ hoflam12 a b  =
 key it  =
 label it  =
 labels xs  =
+labels$own0 xs  =
 le$Int x y  =
 le$String x y  =
 lowerChar c  =
@@ -723,7 +763,9 @@ reverse$Int xs  =
 reverseOnto$Int xs acc  =
 show$Int x  =
 show$List$Int xs  =
+show$List$Int$own0 xs  =
 showListItems$Int xs  =
+showListItems$Int$own0 xs  =
 sort$Int xs  =
 sort$String xs  =
 sortBy$$hoflam10 xs  =
@@ -749,10 +791,13 @@ sortMergeR$String y yt xs  =
 sortTake$Int n xs  =
 sortTake$String n xs  =
 strConcat xs  =
+strConcat$own0 xs  =
 sum xs  =
+sum$own0 xs  =
 toLower s  =
 toLowerGo s i n  =
 toUpper s  =
 toUpperGo s i n  =
 unwords xs  =
+unwords$own0 xs  =
 upperChar c  =

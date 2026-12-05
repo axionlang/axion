@@ -6,10 +6,16 @@
 
 
 
+
+      drop b
+      drop xs : List$Int
+      let _d1000000 = call length xs  ; Δ{xs}
       let _t0 = call length ys  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
+      ret _d1000000  ; Δ{}
       ret call length xs  ; Δ{}
+    Box xs ->
     Box xs ->
     Cons y ys ->
     Nil ->
@@ -33,11 +39,10 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t2 : Box
+  ; Δ{}
   else
   else
   else
-  let _d1000000 = call lenB _t2  ; Δ{_t2}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
@@ -46,8 +51,9 @@
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t1 = record Box { items = _t0}  ; Δ{_t0} · moves{_t0} · makes Box
   let _t2 = call build 5 _t1  ; Δ{_t1} · moves{_t1} · makes Box
-  ret _d1000000  ; Δ{}
   ret call axion_drop_List$Int _dd0  ; Δ{}
+  ret call lenB$own0 _t2  ; Δ{_t2} · moves{_t2}
+  ret case b of
   ret case b of
   ret case xs of
   ret if _dd1 then
@@ -60,5 +66,6 @@ axion_drop_List _p  =
 axion_drop_List$Int _p  =
 build k acc  =
 lenB b  =
+lenB$own0 b  =
 length xs  =
 main  =

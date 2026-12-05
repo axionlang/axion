@@ -8073,8 +8073,14 @@ pub fn lower_with(
                 // A part only WRAPPED in a new value (`Just y`, `(x, y)` from two inputs) does not
                 // keep it, as for a top-level function: the copy pass copies the part out of the
                 // borrowed parameter, given the local's types (without them, any store keeps it).
-                let typed = where_local_param_types(f, module, where_captures_ref, where_param_tys)
-                    .is_some_and(|ts| ts.iter().all(|t| !ty_has_var(t)));
+                let typed = where_local_param_types(
+                    &f.name,
+                    f.params.len(),
+                    module,
+                    where_captures_ref,
+                    where_param_tys,
+                )
+                .is_some_and(|ts| ts.iter().all(|t| !ty_has_var(t)));
                 let rebuilt = rebuilds.get(&f.name);
                 for &i in set {
                     let Some(p) = f.params.get(i) else { continue };
@@ -8127,7 +8133,13 @@ pub fn lower_with(
             }
             // a borrowed parameter returned whole: the first copy pass skipped `where`-locals
             // (no declared types) and saw these still owned
-            let ptys = where_local_param_types(f, module, where_captures_ref, where_param_tys);
+            let ptys = where_local_param_types(
+                &f.name,
+                f.params.len(),
+                module,
+                where_captures_ref,
+                where_param_tys,
+            );
             // a String param is never owned by a local, so returning it on one exit and a
             // fresh value on another leaks it unless it is copied (an Integer one is owned
             // later and dropped on the other exits instead)
@@ -8443,7 +8455,15 @@ pub fn lower_with(
         // a `where`-local has no signature: its inferred types (captures first)
         let wtys = where_names
             .contains(&f.name)
-            .then(|| where_local_param_types(f, module, &where_captures, where_param_tys))
+            .then(|| {
+                where_local_param_types(
+                    &f.name,
+                    f.params.len(),
+                    module,
+                    &where_captures,
+                    where_param_tys,
+                )
+            })
             .flatten();
         if let Some(ptys) = fn_param_types
             .get(&f.name)
@@ -8556,10 +8576,32 @@ pub fn lower_with(
     // with the exclusion off, `work` frees a borrowed list element and the verifier must AX0910 it.
     let force_unsafe_string_reclaim = std::env::var_os("AXION_STRING_RECLAIM").is_some();
     copy_live_closure_moves(&mut out, &borrow_args, &param_types);
-    for f in out {
-        let dty = all_dty.get(&f.name).unwrap_or(&empty);
-        let (mut f, seeds, tuple_seeds_skip) =
-            insert_drops(f, &borrow_args, dty, &recinfo, &borrow_ret);
+    // Drop insertion and owned-parameter reclamation of one function. `key` names the function
+    // whose tables (types, drop keys) it reads: itself, or the function an owning clone copies
+    // (`specialize_owning_calls`).
+    let process = |f: CoreFn,
+                   key: &str,
+                   ba: &BorrowArgs,
+                   br: &HashMap<String, HashSet<usize>>|
+     -> (CoreFn, Vec<SkipSeed>, Vec<TupleSkipSeed>) {
+        let mut dty = all_dty.get(key).unwrap_or(&empty);
+        // an owning clone's parameter was borrowed in the function it copies, whose table has no
+        // key for it: its owned key stands in
+        let with_owned;
+        if f.owned_drop_ty
+            .iter()
+            .any(|(p, k)| k.is_some() && !dty.contains_key(p))
+        {
+            let mut m = dty.clone();
+            for (p, k) in &f.owned_drop_ty {
+                if k.is_some() {
+                    m.entry(p.clone()).or_insert_with(|| k.clone());
+                }
+            }
+            with_owned = m;
+            dty = &with_owned;
+        }
+        let (mut f, seeds, tuple_seeds_skip) = insert_drops(f, ba, dty, &recinfo, br);
         // AXION_NO_UPDATE_SKIP_FIX (test hook): leave both update-skip fixes out, to check that
         // the verifier refuses the Core they correct
         if std::env::var_os("AXION_NO_UPDATE_SKIP_FIX").is_none() {
@@ -8574,17 +8616,25 @@ pub fn lower_with(
         // path and returned on the base one, is freed on the path where no clause matches). A
         // local's captured parameters come first, typed by its parent's signature.
         let local_tys: Option<Vec<Type>> = where_names
-            .contains(&f.name)
-            .then(|| where_local_param_types(&f, module, &where_captures, where_param_tys))
+            .contains(key)
+            .then(|| {
+                where_local_param_types(
+                    key,
+                    f.params.len(),
+                    module,
+                    &where_captures,
+                    where_param_tys,
+                )
+            })
             .flatten()
             .filter(|ts| ts.iter().all(|t| !ty_has_var(t)));
         let owned: Vec<(String, Option<String>)> = if let Some(ptys) = param_types
-            .get(&f.name)
+            .get(key)
             .or(local_tys.as_ref())
             .filter(|p| p.len() == f.params.len())
         {
-            let ba_set = borrow_args.get(&f.name);
-            let drp = droppable_vars(&f, &borrow_args);
+            let ba_set = ba.get(&f.name);
+            let drp = droppable_vars(&f, ba);
             f.params
                 .iter()
                 .zip(ptys)
@@ -8613,7 +8663,7 @@ pub fn lower_with(
                         && !ba_set.is_some_and(|s| s.contains(i))
                         && !drp.contains(name.as_str())
                         && (force_unsafe_string_reclaim
-                            || !bep.get(&f.name).is_some_and(|s| s.contains(i)))
+                            || !bep.get(key).is_some_and(|s| s.contains(i)))
                 })
                 .map(|(_, (name, ty))| {
                     let key = match ty.head_con() {
@@ -8624,14 +8674,14 @@ pub fn lower_with(
                     (name.clone(), key)
                 })
                 .collect()
-        } else if where_names.contains(&f.name) {
+        } else if where_names.contains(key) {
             // A signature-less `where`-local: reclaim its owned Integer accumulators (the
             // Euclid `loop` of `modInverse`). The "Integer" key is uniform, so the slot
             // misalignment that guards the type-keyed branch above does not apply. Integer
             // params are inferred from usage (`where_integer_params`); an owned one is a param
             // the caller MOVES in (not in `borrow_args`) that `insert_drops` did not reclaim.
-            let ba_set = borrow_args.get(&f.name);
-            let drp = droppable_vars(&f, &borrow_args);
+            let ba_set = ba.get(&f.name);
+            let drp = droppable_vars(&f, ba);
             let ints = where_integer_params(&f);
             f.params
                 .iter()
@@ -8654,14 +8704,67 @@ pub fn lower_with(
                 &mut f.body,
                 Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
             );
-            f.body = reclaim_cond_escape(body, owned, &borrow_args, &borrow_ret, &recinfo, dty);
+            f.body = reclaim_cond_escape(body, owned, ba, br, &recinfo, dty);
         }
         // the skip drops it emitted (a field move-out) need their skip destructors too
-        collect_drop_skips(&f.body, &mut skip_seeds);
+        let mut seeds = seeds;
+        collect_drop_skips(&f.body, &mut seeds);
+        (f, seeds, tuple_seeds_skip)
+    };
+    // the Core before drop insertion, which an owning clone and a caller retargeted to one
+    // start again from
+    let pre_drop: HashMap<String, CoreFn> =
+        out.iter().map(|f| (f.name.clone(), f.clone())).collect();
+    for f in out {
+        let name = f.name.clone();
+        let (f, seeds, tuple_seeds_skip) = process(f, &name, &borrow_args, &borrow_ret);
         result.push(f);
         skip_seeds.extend(seeds);
         tuple_skip_seeds.extend(tuple_seeds_skip);
     }
+    // Owning clones: a call whose argument dies at it goes to a copy of the callee that owns
+    // the parameter and frees it as it reads it (`specialize_owning_calls`). The key of an owned
+    // parameter: a boxed `data` type or tuple with a concrete destructor (not an enum, whose
+    // values are immediates; not a `String`/`Integer`/array leaf).
+    let owned_key = |name: &str, i: usize, n: usize| -> Option<String> {
+        let tys = param_types
+            .get(name)
+            .filter(|p| p.len() == n)
+            .cloned()
+            .or_else(|| {
+                where_names
+                    .contains(name)
+                    .then(|| {
+                        where_local_param_types(name, n, module, &where_captures, where_param_tys)
+                    })
+                    .flatten()
+            })?;
+        let ty = tys.get(i)?;
+        let head = ty.head_con();
+        let leaf = matches!(
+            head,
+            Some("String" | "Integer" | "Array" | "Buffer" | "TritVec" | "I8Array" | "I32Array")
+        );
+        let is_enum = head.is_some_and(|h| recinfo.is_enum_type(h));
+        (heap_ty(ty, &data_types) && !leaf && !is_enum && !ty_has_var(ty))
+            .then(|| mono_key(ty))
+            .flatten()
+    };
+    let mut borrow_ret = borrow_ret;
+    let owning = if std::env::var_os("AXION_NO_OWNING_CLONES").is_none() {
+        specialize_owning_calls(
+            &mut result,
+            pre_drop,
+            &mut borrow_args,
+            &mut borrow_ret,
+            &owned_key,
+            &process,
+            &mut skip_seeds,
+            &mut tuple_skip_seeds,
+        )
+    } else {
+        OwningClones::default()
+    };
     // the helpers of the arrays with heap elements (`axion_arrop_*$K`), and the `Array T`
     // types whose element-freeing destructor they need. Seeded here, before the destructors
     // and copiers below are generated, so each element type gets both.
@@ -8897,6 +9000,35 @@ pub fn lower_with(
             (name.clone(), leaf)
         })
         .collect();
+    // the owning clones read their tables as the functions they copy, and the verifier checks
+    // them: what it refuses is undone before anything else copies them
+    let recinfo = if owning.clones.is_empty() {
+        recinfo
+    } else {
+        for (clone, base) in &owning.clones {
+            if let Some(k) = param_keys.get(base).cloned() {
+                param_keys.insert(clone.clone(), k);
+            }
+            if let Some(k) = param_leaf.get(base).cloned() {
+                param_leaf.insert(clone.clone(), k);
+            }
+        }
+        let mut lowered = Lowered {
+            fns: std::mem::take(&mut result),
+            borrow_args: std::mem::take(&mut borrow_args),
+            recinfo,
+            param_keys: std::mem::take(&mut param_keys),
+            param_leaf: std::mem::take(&mut param_leaf),
+            not_native: HashMap::new(),
+        };
+        undo_refused_owning_calls(&mut lowered, owning);
+
+        result = lowered.fns;
+        borrow_args = lowered.borrow_args;
+        param_keys = lowered.param_keys;
+        param_leaf = lowered.param_leaf;
+        lowered.recinfo
+    };
     if std::env::var_os("AXION_NO_BCE").is_none() {
         crate::simd::mark_range_lanes(&mut result);
         crate::refine::apply_proven(&mut result, &module.bounds_proven);
@@ -18948,18 +19080,16 @@ fn copy_mixed_returns(
 /// A `where`-local's parameter types as Core has them: its captures first (typed when each is a
 /// parameter of the parent with a signature), then its own (inferred). `None` when one is unknown.
 fn where_local_param_types(
-    f: &CoreFn,
+    name: &str,
+    nparams: usize,
     module: &ast::Module,
     where_captures: &HashMap<String, Vec<String>>,
     where_param_tys: &HashMap<String, Vec<Option<Type>>>,
 ) -> Option<Vec<Type>> {
-    let caps = where_captures
-        .get(&f.name)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
+    let caps = where_captures.get(name).map(Vec::as_slice).unwrap_or(&[]);
     let mut out = Vec::new();
     if !caps.is_empty() {
-        let parent_name = f.name.split_once('$')?.0;
+        let parent_name = name.split_once('$')?.0;
         let parent = module.funcs.iter().find(|g| g.name == parent_name)?;
         let ptys = parent.sig.as_ref()?.param_types();
         for cap in caps {
@@ -18971,10 +19101,10 @@ fn where_local_param_types(
             out.push((*ptys.get(i)?).clone());
         }
     }
-    for t in where_param_tys.get(&f.name)? {
+    for t in where_param_tys.get(name)? {
         out.push(t.clone()?);
     }
-    (out.len() == f.params.len()).then_some(out)
+    (out.len() == nparams).then_some(out)
 }
 
 /// `body_moves`, except that returning `v` itself (in tail position) is not counted: `true` when
@@ -19094,4 +19224,346 @@ fn interior_binders(t: &Term, p: &str, out: &mut HashSet<String>) {
         Term::Drop(_, _, _, _, b) => interior_binders(b, p, out),
         Term::Ret(r, _) => rhs(r, p, out),
     }
+}
+
+/// A call to retarget to an owning clone: (callee, parameter, argument).
+type OwningSite = (String, usize, String);
+
+/// What [`specialize_owning_calls`] changed, so a change the verifier refuses can be undone
+/// ([`undo_refused_owning_calls`]).
+#[derive(Default)]
+struct OwningClones {
+    /// each retargeted caller, as it was before
+    originals: HashMap<String, CoreFn>,
+    /// each owning clone → the function it copies
+    clones: HashMap<String, String>,
+}
+
+/// The process of one function (drop insertion and owned-parameter reclamation) as
+/// `lower_with` runs it: the function, the name whose tables it reads, the borrowed parameters
+/// and the borrow-returning summary.
+type ProcessFn<'a> = dyn Fn(
+        CoreFn,
+        &str,
+        &BorrowArgs,
+        &HashMap<String, HashSet<usize>>,
+    ) -> (CoreFn, Vec<SkipSeed>, Vec<TupleSkipSeed>)
+    + 'a;
+
+/// Owning clones. A function only reads a parameter it borrows, and its caller frees the argument
+/// afterwards: a list read by a recursion is freed by a second walk once the recursion is done,
+/// and while it runs, the list and whatever the function builds are both alive. When the caller
+/// frees the argument right after the call — it is the argument's last use — the call goes to a
+/// copy of the function that owns that parameter (`f$own0`, as if it were `%1`), so drop
+/// insertion frees it inside, where it is read: a `case` frees the cell it takes apart and passes
+/// the rest on. Inside the clone, its recursive call hands on a field of the cell it owns, which
+/// the cell's drop right after the call shows; that call is retargeted the same way, to the clone
+/// itself, so the clone consumes the whole structure as it goes. Rounds repeat until no call
+/// changes. Each changed function is processed again from its Core before drop insertion; the
+/// verifier then checks them, and whatever it refuses is undone.
+#[allow(clippy::too_many_arguments)]
+fn specialize_owning_calls(
+    result: &mut Vec<CoreFn>,
+    mut pre: HashMap<String, CoreFn>,
+    ba: &mut BorrowArgs,
+    br: &mut HashMap<String, HashSet<usize>>,
+    owned_key: &dyn Fn(&str, usize, usize) -> Option<String>,
+    process: &ProcessFn,
+    skip_seeds: &mut Vec<SkipSeed>,
+    tuple_skip_seeds: &mut Vec<TupleSkipSeed>,
+) -> OwningClones {
+    let mut done = OwningClones::default();
+    // (function copied, owned parameters) → clone
+    let mut by_key: HashMap<(String, Vec<usize>), String> = HashMap::new();
+    let mut owned_of: HashMap<String, Vec<usize>> = HashMap::new();
+    for _round in 0..8 {
+        // the calls to retarget, per caller: (callee, parameter, argument)
+        let mut sites: Vec<(String, Vec<OwningSite>)> = Vec::new();
+        for f in result.iter() {
+            if !pre.contains_key(&f.name) {
+                continue;
+            }
+            let mut found = Vec::new();
+            owning_call_sites(&f.body, &HashMap::new(), ba, &pre, &mut found);
+            found.retain(|(g, i, _)| {
+                let base = done.clones.get(g).unwrap_or(g);
+                let n = pre.get(base).map_or(0, |b| b.params.len());
+                owned_key(base, *i, n).is_some()
+            });
+            if !found.is_empty() {
+                sites.push((f.name.clone(), found));
+            }
+        }
+        if sites.is_empty() {
+            break;
+        }
+        let mut changed = false;
+        let mut new_clones: Vec<String> = Vec::new();
+        for (caller, found) in sites {
+            let Some(mut body) = pre.get(&caller).map(|f| f.body.clone()) else {
+                continue;
+            };
+            let mut hits = 0;
+            for (g, i, x) in found {
+                let base = done.clones.get(&g).cloned().unwrap_or_else(|| g.clone());
+                let mut owned = owned_of.get(&g).cloned().unwrap_or_default();
+                if !owned.contains(&i) {
+                    owned.push(i);
+                }
+                owned.sort_unstable();
+                let clone = match by_key.get(&(base.clone(), owned.clone())) {
+                    Some(c) => c.clone(),
+                    None => {
+                        let Some(src) = pre.get(&base) else {
+                            continue;
+                        };
+                        let name = format!(
+                            "{base}$own{}",
+                            owned
+                                .iter()
+                                .map(usize::to_string)
+                                .collect::<Vec<_>>()
+                                .join("_")
+                        );
+                        let mut c = src.clone();
+                        c.name = name.clone();
+                        let mut ok = true;
+                        for &j in &owned {
+                            let (Some(p), Some(key)) = (
+                                c.params.get(j).cloned(),
+                                owned_key(&base, j, c.params.len()),
+                            ) else {
+                                ok = false;
+                                break;
+                            };
+                            if !c.owned_params.contains(&p) {
+                                c.owned_params.push(p.clone());
+                                c.owned_drop_ty.push((p, Some(key)));
+                            }
+                        }
+                        if !ok {
+                            continue;
+                        }
+                        let mut b = ba.get(&base).cloned().unwrap_or_default();
+                        owned.iter().for_each(|j| {
+                            b.remove(j);
+                        });
+                        ba.insert(name.clone(), b);
+                        if let Some(r) = br.get(&base).cloned() {
+                            let r: HashSet<usize> =
+                                r.into_iter().filter(|j| !owned.contains(j)).collect();
+                            br.insert(name.clone(), r);
+                        }
+                        pre.insert(name.clone(), c);
+                        done.clones.insert(name.clone(), base.clone());
+                        owned_of.insert(name.clone(), owned.clone());
+                        by_key.insert((base.clone(), owned.clone()), name.clone());
+                        new_clones.push(name.clone());
+                        name
+                    }
+                };
+                hits += retarget_call(&mut body, &g, i, &x, &clone);
+            }
+            if hits == 0 {
+                continue;
+            }
+            changed = true;
+            if let Some(f) = pre.get_mut(&caller) {
+                f.body = body;
+            }
+            if let Some(pos) = result.iter().position(|f| f.name == caller) {
+                if !done.clones.contains_key(&caller) {
+                    done.originals
+                        .entry(caller.clone())
+                        .or_insert_with(|| result[pos].clone());
+                }
+                let key = done.clones.get(&caller).cloned().unwrap_or(caller.clone());
+                let (nf, s, t) = process(pre[&caller].clone(), &key, ba, br);
+                result[pos] = nf;
+                skip_seeds.extend(s);
+                tuple_skip_seeds.extend(t);
+            }
+        }
+        for name in new_clones {
+            let key = done.clones[&name].clone();
+            let (nf, s, t) = process(pre[&name].clone(), &key, ba, br);
+            result.push(nf);
+            skip_seeds.extend(s);
+            tuple_skip_seeds.extend(t);
+        }
+        if !changed {
+            break;
+        }
+    }
+    done
+}
+
+/// The calls in `t` (Core after drop insertion) that hand a borrowing parameter a value freed
+/// right after the call: `let r = call g … x …` followed by `drop x`, or by the drop of the
+/// structure a `case` took `x` out of. `(callee, parameter, argument)`.
+fn owning_call_sites(
+    t: &Term,
+    field_of: &HashMap<String, String>,
+    ba: &BorrowArgs,
+    pre: &HashMap<String, CoreFn>,
+    out: &mut Vec<OwningSite>,
+) {
+    match t {
+        Term::Let(_, rhs, _, body) => {
+            if let Rhs::Op(Op::CallDirect(g, args, _)) = rhs {
+                // the values freed right after the call, with nothing skipped
+                let mut freed = HashSet::new();
+                let mut next: &Term = body;
+                while let Term::Drop(x, _, skip, _, rest) = next {
+                    if skip.is_empty() {
+                        freed.insert(x.as_str());
+                    }
+                    next = rest;
+                }
+                let callee_ok = pre.get(g).is_some_and(|f| !f.is_closure);
+                for (i, a) in args.iter().enumerate() {
+                    let Atom::Var(x) = a else {
+                        continue;
+                    };
+                    let once = args
+                        .iter()
+                        .filter(|b| matches!(b, Atom::Var(y) if y == x))
+                        .count()
+                        == 1;
+                    let dies = freed.contains(x.as_str())
+                        || field_of.get(x).is_some_and(|s| freed.contains(s.as_str()));
+                    if callee_ok && once && dies && ba.get(g).is_some_and(|b| b.contains(&i)) {
+                        out.push((g.clone(), i, x.clone()));
+                    }
+                }
+            }
+            sites_in_rhs(rhs, field_of, ba, pre, out);
+            owning_call_sites(body, field_of, ba, pre, out);
+        }
+        Term::Drop(_, _, _, _, body) => owning_call_sites(body, field_of, ba, pre, out),
+        Term::Ret(rhs, _) => sites_in_rhs(rhs, field_of, ba, pre, out),
+    }
+}
+
+fn sites_in_rhs(
+    rhs: &Rhs,
+    field_of: &HashMap<String, String>,
+    ba: &BorrowArgs,
+    pre: &HashMap<String, CoreFn>,
+    out: &mut Vec<OwningSite>,
+) {
+    match rhs {
+        Rhs::Op(_) => {}
+        Rhs::If(_, t, e) => {
+            owning_call_sites(t, field_of, ba, pre, out);
+            owning_call_sites(e, field_of, ba, pre, out);
+        }
+        Rhs::Case(scrut, arms) => {
+            for (pat, body) in arms {
+                let mut inner = field_of.clone();
+                if let Atom::Var(s) = scrut {
+                    let mut binders = Vec::new();
+                    cpat_binders(pat, &mut binders);
+                    for b in binders {
+                        inner.insert(b, s.clone());
+                    }
+                }
+                owning_call_sites(body, &inner, ba, pre, out);
+            }
+        }
+    }
+}
+
+/// Renames the calls `g … x …` (with `x` as parameter `i`) in `t` to `to`; how many.
+fn retarget_call(t: &mut Term, g: &str, i: usize, x: &str, to: &str) -> usize {
+    let mut n = 0;
+    let mut stack = vec![t];
+    while let Some(t) = stack.pop() {
+        let rhs = match t {
+            Term::Let(_, rhs, _, body) => {
+                stack.push(body);
+                rhs
+            }
+            Term::Drop(_, _, _, _, body) => {
+                stack.push(body);
+                continue;
+            }
+            Term::Ret(rhs, _) => rhs,
+        };
+        match rhs {
+            Rhs::Op(Op::CallDirect(name, args, _)) => {
+                if name == g && matches!(args.get(i), Some(Atom::Var(y)) if y == x) {
+                    *name = to.to_string();
+                    n += 1;
+                }
+            }
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                stack.push(a);
+                stack.push(b);
+            }
+            Rhs::Case(_, arms) => stack.extend(arms.iter_mut().map(|(_, b)| b)),
+        }
+    }
+    n
+}
+
+/// Undoes what the verifier refuses among the owning clones' changes (or the model's copy, which
+/// `--certified` runs, where it covers a function): a refused clone, and any clone calling one, is
+/// dropped with every caller retargeted to it, which gets its original version back; a refused
+/// caller gets its original back. One round is enough: what is left are changed functions the
+/// verifier accepted, none of which calls what was dropped, and the originals.
+fn undo_refused_owning_calls(lowered: &mut Lowered, mut done: OwningClones) {
+    // test hook: keep every change, to show what the verifier refuses
+    if std::env::var_os("AXION_OWNING_KEEP_REFUSED").is_some() {
+        return;
+    }
+    let changed = |f: &str| done.clones.contains_key(f) || done.originals.contains_key(f);
+    let mut bad: HashSet<String> = crate::model_trace::refused(lowered, &changed);
+    if bad.is_empty() {
+        return;
+    }
+    // a clone calling a refused one goes too
+    loop {
+        let mut grew = false;
+        for f in &lowered.fns {
+            if done.clones.contains_key(&f.name)
+                && !bad.contains(&f.name)
+                && callees_any(&f.body, &bad)
+            {
+                bad.insert(f.name.clone());
+                grew = true;
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    // callers of a refused clone, and refused callers, get their originals back
+    for f in &mut lowered.fns {
+        if done.originals.contains_key(&f.name)
+            && (bad.contains(&f.name) || callees_any(&f.body, &bad))
+        {
+            if let Some(orig) = done.originals.remove(&f.name) {
+                *f = orig;
+            }
+        }
+    }
+    lowered
+        .fns
+        .retain(|f| !(bad.contains(&f.name) && done.clones.contains_key(&f.name)));
+    for b in &bad {
+        if done.clones.remove(b).is_some() {
+            lowered.borrow_args.remove(b);
+            lowered.param_keys.remove(b);
+            lowered.param_leaf.remove(b);
+        }
+    }
+}
+
+/// Whether `t` calls a function of `names`.
+fn callees_any(t: &Term, names: &HashSet<String>) -> bool {
+    let mut called = HashSet::new();
+    direct_callees(t, &mut called);
+    called.iter().any(|c| names.contains(c))
 }

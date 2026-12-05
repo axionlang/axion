@@ -7,10 +7,18 @@
 
 
 
+
+      drop xs
+      drop xs : List$Int
       let _t0 = call sum ys  ; Δ{}
+      let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -45,14 +53,13 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t2 : List$Int
+  ; Δ{}
   else
   else
   else
   else
   else
   else
-  let _d1000000 = call sum _t2  ; Δ{_t2}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _t0 = < n 2  ; Δ{}
@@ -62,7 +69,8 @@
   let _t0 = call range 15 22  ; Δ{} · makes List$Int
   let _t1 = &worker$step  ; Δ{_t0}
   let _t2 = rtcall axion_par_map _t1 48 16 _t0  ; Δ{_t0} · moves{_t0} · makes List
-  ret _d1000000  ; Δ{}
+  ret call sum$own0 _t2  ; Δ{_t2} · moves{_t2}
+  ret case xs of
   ret case xs of
   ret if _dd1 then
   ret if _dd1 then
@@ -80,3 +88,4 @@ range lo hi  =
 rangeFused lo hi c n  =
 rangeFusedSum lo hi acc  =
 sum xs  =
+sum$own0 xs  =

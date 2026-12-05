@@ -2,7 +2,11 @@
 
 
 
+
+      drop p : Point
       ret + a b  ; Δ{}
+      ret + a b  ; Δ{}
+    Point a b ->
     Point a b ->
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -10,12 +14,12 @@
     ret call axion_drop_List _dd0  ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t0 : Point
+  ; Δ{}
   else
-  let _d1000000 = call sumP _t0  ; Δ{_t0}
   let _dd1 = band _p 1  ; Δ{}
   let _t0 = record Point { x = 3 y = 4}  ; Δ{} · makes Point
-  ret _d1000000  ; Δ{}
+  ret call sumP$own0 _t0  ; Δ{_t0} · moves{_t0}
+  ret case p of
   ret case p of
   ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
@@ -23,3 +27,4 @@ axion_drop_Array _p  =
 axion_drop_List _p  =
 main  =
 sumP p  =
+sumP$own0 p  =

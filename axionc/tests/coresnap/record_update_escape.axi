@@ -9,24 +9,50 @@
 
 
 
+
+
+
+      drop b
+      drop bs
+      drop bs
+      drop bs : List$Box
+      drop bs : List$Box
+      drop p : List$Int
+      drop q : List$Int
       let _t0 = call lenBox b  ; Δ{}
       let _t0 = call lenBox b  ; Δ{}
+      let _t0 = call lenBox$own0 b  ; Δ{b rest} · moves{b}
+      let _t0 = call lenBox$own0 b  ; Δ{b rest} · moves{b}
+      let _t0 = call length p  ; Δ{p q}
       let _t0 = call length p  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t1 = call lenRest rest  ; Δ{}
       let _t1 = call lenRest rest  ; Δ{}
+      let _t1 = call lenRest$own0 rest  ; Δ{rest} · moves{rest}
+      let _t1 = call lenRest$own0 rest  ; Δ{rest} · moves{rest}
+      let _t1 = call length q  ; Δ{q}
       let _t1 = call length q  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret + _t0 _t1  ; Δ{}
       ret + _t0 _t1  ; Δ{}
       ret + _t0 _t1  ; Δ{}
+      ret + _t0 _t1  ; Δ{}
+      ret + _t0 _t1  ; Δ{}
+      ret + _t0 _t1  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
     Box p q ->
+    Box p q ->
+    Cons b rest ->
+    Cons b rest ->
     Cons b rest ->
     Cons b rest ->
     Cons y ys ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -51,12 +77,13 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   drop b0 : Box skip{1}
-  drop lst : List$Box
   else
   else
   else
-  let _d1000000 = call firstLen lst  ; Δ{b0 lst}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
@@ -79,10 +106,13 @@
   let b0 = record Box { xs = _t1 ys = _t4}  ; Δ{_t1 _t4} · moves{_t1 _t4} · makes Box
   let b1 = update b0 { xs = _t8}  ; Δ{_t8 b0} · moves{_t8} · makes heap
   let lst = con Cons b1 _t9  ; Δ{_t9 b0 b1} · moves{_t9 b1} · makes List$Box
-  ret _d1000000  ; Δ{b0}
   ret call axion_drop_List$Int _dd0  ; Δ{}
   ret call axion_drop_List$Int _dd1  ; Δ{}
+  ret call firstLen$own0 lst  ; Δ{b0 lst} · moves{lst}
   ret case b of
+  ret case b of
+  ret case bs of
+  ret case bs of
   ret case bs of
   ret case bs of
   ret case xs of
@@ -97,7 +127,10 @@ axion_drop_List _p  =
 axion_drop_List$Box _p  =
 axion_drop_List$Int _p  =
 firstLen bs  =
+firstLen$own0 bs  =
 lenBox b  =
+lenBox$own0 b  =
 lenRest bs  =
+lenRest$own0 bs  =
 length xs  =
 main  =

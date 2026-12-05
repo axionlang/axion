@@ -26,6 +26,11 @@
 
 
 
+
+
+
+
+
                               drop _t41 : String
                               let _d1000000 = putStrLn _t41  ; Δ{_t41}
                               let _t41 = call tempPart 9  ; Δ{} · makes String
@@ -93,21 +98,30 @@
         ret call filter$$hoflam10 ys  ; Δ{ys} · moves{ys} · makes List$tuple2$String$Int
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y} · makes List$tuple2$String$Int
       drop _t0 : String
+      drop _t0 : String
       drop _t0 : tuple2$String$Int skip{0}
+      drop _t1 : String
       drop _t1 : String
       drop _t6 : List$String
       drop _t7 : String
+      drop a : String
+      drop p : tuple2$Int$Int
       drop p : tuple2$String$Int skip{0}
       drop p : tuple2$String$String skip{1}
+      drop xs
+      drop xs
       drop xs
       drop xs
       drop xs
       drop xs : List$tuple2$String$Int
       else
       let $borrowcopy0 = rtcall axion_strcat _t0 ""  ; Δ{_t1} · makes String
+      let _d1000000 = rtcall axion_strcat a _t1  ; Δ{_t1 a} · makes String
       let _d1000000 = rtcall axion_strcat a _t1  ; Δ{_t1} · makes String
+      let _t0 = * a 10  ; Δ{p}
       let _t0 = * a 10  ; Δ{}
       let _t0 = call catL rest  ; Δ{} · makes String
+      let _t0 = call catL$own0 rest  ; Δ{a rest} · moves{rest} · makes String
       let _t0 = call fst$String$Int y  ; Δ{y ys} · moves{y} · makes String
       let _t0 = call hoflam10 y  ; Δ{y ys}
       let _t0 = call hoflam12 y  ; Δ{} · makes String
@@ -116,11 +130,13 @@
       let _t1 = call firsts ys  ; Δ{} · makes List$String
       let _t1 = call map$$fst$String$Int ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
       let _t1 = call map$$hoflam12 ys  ; Δ{_t0} · makes List$String
+      let _t1 = rtcall axion_strcat "," _t0  ; Δ{_t0 a} · makes String
       let _t1 = rtcall axion_strcat "," _t0  ; Δ{_t0} · makes String
       let _t6 = call map$$hoflam12 ps  ; Δ{ps} · makes List$String
       let _t7 = call catL _t6  ; Δ{_t6 ps} · makes String
       let _t8 = putStrLn _t7  ; Δ{_t7 ps}
       let ps = call mkPs 0  ; Δ{} · makes List$tuple2$String$Int
+      ret "."  ; Δ{}
       ret "."  ; Δ{}
       ret $tup0  ; Δ{}
       ret $tup1  ; Δ{}
@@ -130,7 +146,9 @@
       ret $tup6  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret + _t0 b  ; Δ{}
+      ret + _t0 b  ; Δ{}
       ret 0  ; Δ{}
+      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret a  ; Δ{_t0}
       ret a  ; Δ{p}
@@ -154,12 +172,15 @@
     (a, b) ->
     (a, b) ->
     (a, b) ->
+    (a, b) ->
+    Cons a rest ->
     Cons a rest ->
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -219,6 +240,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
   = help: collect the pieces in a `List String` and join them once with `strConcat` (or `strJoin sep`): a list `++` copies only its left list's cells
   drop _t0 : List$tuple2$String$Int
   drop _t2 : List$String
@@ -227,10 +250,12 @@
   drop _t4 : String
   drop _t5 : String
   drop s : String
+  drop x : List$tuple2$String$Int
   else
   else
   else
   else
+  let $aliascopy0 = call axion_copy_List$tuple2$String$Int x  ; Δ{} · makes List$tuple2$String$Int
   let $aliascopy0 = call axion_copy_List$tuple2$String$Int x  ; Δ{} · makes List$tuple2$String$Int
   let _d1000000 = rtcall axion_strcat _t0 _t5  ; Δ{_t5} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -250,6 +275,7 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _rcl2000000 = rtcall axion_strcat s "!"  ; Δ{_t0} · makes String
   let _t0 = call copy~$List$(String,Int) ps  ; Δ{} · makes List$tuple2$String$Int
+  let _t0 = call copy~$List$(String,Int)$own0 ps  ; Δ{} · makes List$tuple2$String$Int
   let _t0 = call mkPs 0  ; Δ{} · makes List$tuple2$String$Int
   let _t0 = call pairK n  ; Δ{} · makes tuple2$String$Int
   let _t0 = case p of
@@ -281,6 +307,7 @@
   let _t9 = con Nil  ; Δ{_t2 _t5 _t8} · makes List$tuple2$String$Int
   let s = case _t0 of
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
@@ -289,11 +316,15 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _rcl2000000  ; Δ{_rcl2000000 _t0} · moves{_rcl2000000}
   ret call filter$$hoflam10 _t0  ; Δ{_t0} · moves{_t0} · makes List$tuple2$String$Int
+  ret call filter$$hoflam10 _t0  ; Δ{_t0} · moves{_t0} · makes List$tuple2$String$Int
   ret call local$local$fst$let0 q  ; Δ{}
+  ret call local$local$fst$let0$own0 q  ; Δ{}
   ret case _t4 of
   ret case p of
   ret case p of
   ret case p of
+  ret case p of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -319,8 +350,11 @@ axion_drop_tuple2$String$Int _p  =
 axion_drop_tuple2$String$String _p  =
 axion_drop_tuple2$String$String_skip_1 _p  =
 big ps  =
+big$own0 ps  =
 catL xs  =
+catL$own0 xs  =
 copy~$List$(String,Int) x  =
+copy~$List$(String,Int)$own0 x  =
 filter$$hoflam10 xs  =
 firsts xs  =
 fst$String$Int p  =
@@ -330,6 +364,8 @@ keepIf y  =
 length xs  =
 local q  =
 local$local$fst$let0 p  =
+local$local$fst$let0$own0 p  =
+local$own0 q  =
 main  =
 map$$fst$String$Int xs  =
 map$$hoflam12 xs  =

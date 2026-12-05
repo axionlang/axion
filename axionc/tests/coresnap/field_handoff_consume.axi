@@ -18,6 +18,9 @@
 
 
 
+
+
+
         drop rest : List$String
         drop s : String
         let _t3 = call keepGood rest  ; Δ{rest s} · moves{rest} · makes Either$Int$List$String
@@ -25,8 +28,9 @@
         ret == c 13  ; Δ{}
         ret call consRight s _t3  ; Δ{_t3 s} · moves{_t3 s} · makes Either$Int$List$String
         ret con Left 403  ; Δ{} · makes Either$Int$List$String
-      drop _t6 : Either$Int$List$String
       drop _t8 : String
+      drop e
+      drop e
       drop r
       drop r
       drop s : String
@@ -44,13 +48,15 @@
       let _t3 = + i 1  ; Δ{}
       let _t5 = call words "a .. c"  ; Δ{} · makes List$String
       let _t6 = call keepGood _t5  ; Δ{_t5} · moves{_t5} · makes Either$Int$List$String
-      let _t7 = call count _t6  ; Δ{_t6}
+      let _t7 = call count$own0 _t6  ; Δ{_t6} · moves{_t6}
       let _t8 = call show$Int _t7  ; Δ{} · makes String
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret _d1000000  ; Δ{}
       ret call hoflam12 y  ; Δ{}
+      ret call hoflam12$own0 y  ; Δ{y} · moves{y}
+      ret call hoflam13 x  ; Δ{x} · moves{x}
       ret call hoflam13 x  ; Δ{}
       ret call wordEnd s _t3 n  ; Δ{}
       ret con Left e  ; Δ{e} · moves{e} · makes Either$Int$List$String
@@ -63,9 +69,11 @@
     Cons y ys ->
     Left e ->
     Left x ->
+    Left x ->
     Nil ->
     Nil ->
     Right xs ->
+    Right y ->
     Right y ->
     _ ->
     else
@@ -114,8 +122,9 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t1 : Either$Int$List$String
+  ; Δ{}
   drop _t3 : String
+  drop xs : List$String
   else
   else
   else
@@ -123,6 +132,7 @@
   else
   else
   else
+  let _d1000000 = call length xs  ; Δ{}
   let _dd1 = == _tag 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
@@ -137,17 +147,20 @@
   let _t1 = call isSpace _t0  ; Δ{}
   let _t1 = call keepGood _t0  ; Δ{_t0} · moves{_t0} · makes Either$Int$List$String
   let _t1 = rtcall axion_substr i _t0 s  ; Δ{} · makes String
-  let _t2 = call count _t1  ; Δ{_t1}
+  let _t2 = call count$own0 _t1  ; Δ{_t1} · moves{_t1}
   let _t2 = call wordsFrom s j n  ; Δ{_t1} · makes List$String
   let _t3 = call show$Int _t2  ; Δ{} · makes String
   let _t4 = putStrLn _t3  ; Δ{_t3}
   let _tag = loadraw _p+0  ; Δ{}
   let _tag = loadraw _p+0  ; Δ{}
   ret 0  ; Δ{}
+  ret _d1000000  ; Δ{}
   ret call either$$hoflam13$$hoflam12 r  ; Δ{}
+  ret call either$$hoflam13$$hoflam12$own0 r  ; Δ{}
   ret call length xs  ; Δ{}
   ret call wordsFrom s 0 _t0  ; Δ{} · makes List$String
   ret case _t4 of
+  ret case e of
   ret case e of
   ret case r of
   ret case segs of
@@ -171,8 +184,11 @@ axion_drop_List$String _p  =
 consRight s r  =
 consWord s i n j  =
 count r  =
+count$own0 r  =
 either$$hoflam13$$hoflam12 e  =
+either$$hoflam13$$hoflam12$own0 e  =
 hoflam12 xs  =
+hoflam12$own0 xs  =
 hoflam13 e  =
 isSpace c  =
 keepGood segs  =

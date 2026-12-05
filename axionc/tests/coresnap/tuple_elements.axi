@@ -24,14 +24,18 @@
 
 
 
+
+
+
+
+
                       drop _t15 : String
                       drop _t27 : String
                       drop _t37 : String
                       drop p$1 : tuple2$Int$Int
-                      drop ps : List$tuple2$String$Int
                       let _d1000000 = putStrLn _t37  ; Δ{_t37}
                       let _t26 = + x y  ; Δ{ns ps}
-                      let _t37 = call render ps  ; Δ{ps} · makes String
+                      let _t37 = call render$own0 ps  ; Δ{ps} · moves{ps} · makes String
                       ret _d1000000  ; Δ{}
                       ret call show$Int _t26  ; Δ{ns ps} · makes String
                     (x, y) ->
@@ -84,7 +88,6 @@
             ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$tuple2$String$Int
           drop _t12
           drop _t12
-          drop _t17 : List$tuple2$Int$String
           drop _t18 : List$String
           drop _t19 : String
           else
@@ -97,7 +100,7 @@
           let _t1 = call swapAll$Int$Int rest  ; Δ{_t0} · makes List$tuple2$Int$Int
           let _t1 = call swapAll$String$Int rest  ; Δ{_t0} · makes List$tuple2$Int$String
           let _t17 = call swapAll$String$Int ps  ; Δ{ps} · makes List$tuple2$Int$String
-          let _t18 = call map$$hoflam12 _t17  ; Δ{_t17 ps} · makes List$String
+          let _t18 = call map$$hoflam12$own0 _t17  ; Δ{_t17 ps} · moves{_t17} · makes List$String
           let _t19 = rtcall axion_str_join "," _t18  ; Δ{_t18 ps} · makes String
           let _t20 = putStrLn _t19  ; Δ{_t19 ps}
           ret case _t20 of
@@ -116,24 +119,46 @@
         _ ->
       drop _t0 : String
       drop _t0 : String
+      drop _t0 : String
+      drop _t0 : String
       drop _t1 : String
+      drop _t1 : String
+      drop k : String
+      drop k : String
+      drop p : tuple2$Int$String skip{1}
+      drop p : tuple2$String$Int skip{0}
+      drop xs
+      drop xs
+      drop xs
+      drop xs
       let $borrowcopy0 = call axion_copy_tuple2$Int$Int p  ; Δ{} · makes tuple2$Int$Int
       let $borrowcopy0 = call axion_copy_tuple2$String$Int p  ; Δ{} · makes tuple2$String$Int
+      let _d1000000 = rtcall axion_strcat _t0 k  ; Δ{_t0 p} · makes String
       let _d1000000 = rtcall axion_strcat _t0 k  ; Δ{_t0} · makes String
+      let _d1000000 = rtcall axion_strcat k _t1  ; Δ{_t1 p} · makes String
       let _d1000000 = rtcall axion_strcat k _t1  ; Δ{_t1} · makes String
       let _t0 = call hoflam10 y  ; Δ{} · makes String
+      let _t0 = call hoflam10$own0 y  ; Δ{y ys} · moves{y} · makes String
       let _t0 = call hoflam12 y  ; Δ{} · makes String
+      let _t0 = call hoflam12$own0 y  ; Δ{y ys} · moves{y} · makes String
       let _t0 = call length ys  ; Δ{}
+      let _t0 = call show$Int v  ; Δ{p} · makes String
+      let _t0 = call show$Int v  ; Δ{p} · makes String
       let _t0 = call show$Int v  ; Δ{} · makes String
       let _t0 = call show$Int v  ; Δ{} · makes String
       let _t1 = call map$$hoflam10 ys  ; Δ{_t0} · makes List$String
+      let _t1 = call map$$hoflam10$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
       let _t1 = call map$$hoflam12 ys  ; Δ{_t0} · makes List$String
+      let _t1 = call map$$hoflam12$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
+      let _t1 = rtcall axion_strcat ":" _t0  ; Δ{_t0 p} · makes String
       let _t1 = rtcall axion_strcat ":" _t0  ; Δ{_t0} · makes String
       let _t12 = call firstEl$String$Int ps  ; Δ{ps} · makes Maybe$tuple2$String$Int
       let _t15 = case _t12 of
       let _t16 = putStrLn _t15  ; Δ{ps}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
+      ret _d1000000  ; Δ{_d1000000 p} · moves{_d1000000}
+      ret _d1000000  ; Δ{_d1000000 p} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret case _t16 of
@@ -141,6 +166,8 @@
       ret case p of
       ret case p of
       ret case p of
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
@@ -151,11 +178,15 @@
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$tuple2$String$Int
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
     (k, v) ->
+    (k, v) ->
+    (v, k) ->
     (v, k) ->
     Cons p _ ->
     Cons p _ ->
@@ -167,6 +198,10 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -247,9 +282,13 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  drop _t1 : List$String
   drop _t1 : List$String
   drop _t10 : String
-  drop _t9 : List$tuple2$String$Int
   else
   else
   else
@@ -257,6 +296,7 @@
   else
   else
   else
+  let _d1000000 = rtcall axion_str_join "," _t1  ; Δ{_t1} · makes String
   let _d1000000 = rtcall axion_str_join "," _t1  ; Δ{_t1} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
@@ -274,8 +314,9 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = rtcall axion_strcat "a" ""  ; Δ{} · makes String
   let _t1 = call map$$hoflam10 ps  ; Δ{} · makes List$String
+  let _t1 = call map$$hoflam10$own0 ps  ; Δ{} · makes List$String
   let _t1 = tuple _t0 1  ; Δ{_t0} · moves{_t0} · makes heap
-  let _t10 = call render _t9  ; Δ{_t9 ps} · makes String
+  let _t10 = call render$own0 _t9  ; Δ{_t9 ps} · moves{_t9} · makes String
   let _t11 = putStrLn _t10  ; Δ{_t10 ps}
   let _t2 = rtcall axion_strcat "b" ""  ; Δ{_t1} · makes String
   let _t3 = tuple _t2 2  ; Δ{_t1 _t2} · moves{_t2} · makes heap
@@ -290,9 +331,12 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret case _t11 of
   ret case p of
   ret case p of
+  ret case p of
+  ret case p of
   ret case ps of
   ret case ps of
   ret case ps of
@@ -300,6 +344,8 @@
   ret case ps of
   ret case ps of
   ret case ps of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -327,13 +373,18 @@ firstEl ps  =
 firstEl$Int$Int ps  =
 firstEl$String$Int ps  =
 hoflam10 p  =
+hoflam10$own0 p  =
 hoflam12 p  =
+hoflam12$own0 p  =
 keepBig ps  =
 length xs  =
 main  =
 map$$hoflam10 xs  =
+map$$hoflam10$own0 xs  =
 map$$hoflam12 xs  =
+map$$hoflam12$own0 xs  =
 render ps  =
+render$own0 ps  =
 show$Int x  =
 swapAll ps  =
 swapAll$Int$Int ps  =

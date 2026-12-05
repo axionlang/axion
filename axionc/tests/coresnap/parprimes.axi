@@ -13,15 +13,23 @@
 
 
 
+
+      drop xs
+      drop xs : List$Int
       let _t0 = call sum ys  ; Δ{}
+      let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
       let _t4 = + d 1  ; Δ{}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret call noDivFrom n _t4  ; Δ{}
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     else
     else
@@ -63,7 +71,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t3 : List$Int
+  ; Δ{}
   else
   else
   else
@@ -71,7 +79,6 @@
   else
   else
   else
-  let _d1000000 = call sum _t3  ; Δ{_t3}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _t0 = * d d  ; Δ{}
@@ -88,10 +95,11 @@
   let _t3 = rtcall axion_par_map _t2 48 16 _t1  ; Δ{_t1} · moves{_t1} · makes List
   ret 2500  ; Δ{}
   ret 4  ; Δ{}
-  ret _d1000000  ; Δ{}
   ret call countRange lo _t1  ; Δ{}
   ret call le$Int y x  ; Δ{}
   ret call startsFrom 0 k  ; Δ{} · makes List$Int
+  ret call sum$own0 _t3  ; Δ{_t3} · moves{_t3}
+  ret case xs of
   ret case xs of
   ret if _dd1 then
   ret if _dd1 then
@@ -116,3 +124,4 @@ noDivFrom n d  =
 starts k  =
 startsFrom i k  =
 sum xs  =
+sum$own0 xs  =

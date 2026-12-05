@@ -27,6 +27,8 @@
 
 
 
+
+
                       drop _t13 : String
                       drop _t17 : String
                       drop _t21 : String
@@ -36,10 +38,9 @@
                       drop k : String
                       drop names : List$String
                       drop p$6 : tuple2$String$List$Int skip{0 1}
-                      drop v : List$Int
                       let _d1000000 = putStrLn _t48  ; Δ{_t48}
                       let _d1000001 = rtcall axion_strcat k _t34  ; Δ{_t34 names nums p$6 table} · makes String
-                      let _t34 = call show$List$Int v  ; Δ{names nums p$6 table} · makes String
+                      let _t34 = call show$List$Int$own0 v  ; Δ{names nums p$6 table} · makes String
                       let _t48 = rtcall axion_str_join "," names  ; Δ{names} · makes String
                       ret _d1000000  ; Δ{}
                       ret _d1000001  ; Δ{_d1000001 names nums p$6 table} · moves{_d1000001}
@@ -85,10 +86,9 @@
               drop _t19
               drop _t19
               drop p$1 : tuple2$List$Int$String skip{0 1}
-              drop x$2 : List$Int
               drop y$3 : String
               let _d1000003 = rtcall axion_strcat _t16 y$3  ; Δ{_t16 names nums p$1} · makes String
-              let _t16 = call show$List$Int x$2  ; Δ{names nums p$1} · makes String
+              let _t16 = call show$List$Int$own0 x$2  ; Δ{names nums p$1} · makes String
               let _t23 = rtcall axion_strcat "a" ""  ; Δ{names nums} · makes String
               let _t24 = con Nil  ; Δ{_t23 names nums} · makes List$Int
               let _t25 = con Cons 7 _t24  ; Δ{_t23 _t24 names nums} · moves{_t24} · makes List$Int
@@ -116,7 +116,6 @@
           drop _t15
           drop p : tuple2$String$List$Int skip{0 1}
           drop x : String
-          drop y : List$Int
           let $borrowcopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
           let $borrowcopy0 = rtcall axion_strcat k ""  ; Δ{} · makes String
           let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{} · makes String
@@ -133,7 +132,7 @@
           let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes heap
           let _t0 = tuple k v  ; Δ{} · makes heap
           let _t0 = tuple x y  ; Δ{} · makes heap
-          let _t12 = call show$List$Int y  ; Δ{names nums p} · makes String
+          let _t12 = call show$List$Int$own0 y  ; Δ{names nums p} · makes String
           let _t19 = call bothOf$String$String names names  ; Δ{names nums} · makes Maybe$Both$String$String
           let _t21 = case _t19 of
           let _t22 = putStrLn _t21  ; Δ{names nums}
@@ -171,9 +170,13 @@
         _ ->
       drop _t11
       drop _t11
+      drop xs
+      drop xs
       let _t0 = call length ys  ; Δ{}
+      let _t0 = call show$Int y  ; Δ{y ys} · moves{y} · makes String
       let _t0 = call show$Int y  ; Δ{} · makes String
       let _t1 = call showListItems$Int ys  ; Δ{_t0} · makes List$String
+      let _t1 = call showListItems$Int$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
       let _t15 = call firstPair$List$Int$String nums names  ; Δ{names nums} · makes Maybe$tuple2$List$Int$String
       let _t17 = case _t15 of
       let _t18 = putStrLn _t17  ; Δ{names nums}
@@ -189,6 +192,8 @@
       ret case ys of
       ret case ys of
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
@@ -207,7 +212,9 @@
     Cons x _ ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
     Just p ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -294,8 +301,12 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  drop _t0 : List$String
   drop _t0 : List$String
   drop _t1 : String
+  drop _t1 : String
+  drop _t2 : String
   drop _t2 : String
   else
   else
@@ -305,6 +316,7 @@
   else
   else
   else
+  let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -333,7 +345,9 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = call showListItems$Int xs  ; Δ{} · makes List$String
+  let _t0 = call showListItems$Int$own0 xs  ; Δ{} · makes List$String
   let _t0 = rtcall axion_strcat "ana" ""  ; Δ{} · makes String
+  let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_strcat "bo" ""  ; Δ{_t0} · makes String
   let _t10 = con Cons _t8 _t9  ; Δ{_t6 _t8 _t9 names} · moves{_t8 _t9} · makes List$List$Int
@@ -341,6 +355,7 @@
   let _t13 = case _t11 of
   let _t14 = putStrLn _t13  ; Δ{names nums}
   let _t2 = con Nil  ; Δ{_t0 _t1} · makes List$String
+  let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t3 = con Cons _t1 _t2  ; Δ{_t0 _t1 _t2} · moves{_t1 _t2} · makes List$String
   let _t4 = con Nil  ; Δ{names} · makes List$Int
@@ -356,6 +371,7 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call firstPair$List$Int$String$go xs ys  ; Δ{} · makes Maybe$tuple2$List$Int$String
   ret call firstPair$go xs ys  ; Δ{}
   ret call pairOf p q  ; Δ{} · makes Maybe
@@ -363,6 +379,7 @@
   ret case _t14 of
   ret case ps of
   ret case ps of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -408,4 +425,6 @@ pairOf$List$Int$String xs ys  =
 pairOf$String$List$Int xs ys  =
 show$Int x  =
 show$List$Int xs  =
+show$List$Int$own0 xs  =
 showListItems$Int xs  =
+showListItems$Int$own0 xs  =

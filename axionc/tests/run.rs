@@ -5140,8 +5140,9 @@ fn borrowed_arg_reclaimed_after_call() {
         stats.contains("1 allocs, 1 frees"),
         "expected reclamation of the borrowed argument (1==1), stats: {stats}"
     );
-    // the record's drop must come AFTER the call that borrows it
+    // the record's drop must come AFTER the call that borrows it (without owning clones)
     let core = axionc()
+        .env("AXION_NO_OWNING_CLONES", "1")
         .args(["--emit", "core", &fixture("borrow_reclaim.axi")])
         .output()
         .unwrap();
@@ -5155,6 +5156,19 @@ fn borrowed_arg_reclaimed_after_call() {
         drop > call,
         "the drop must come after the borrowed call:\n{main}"
     );
+    // with them, the record dies at the call, so it goes to a copy of `dist` that owns it and
+    // frees it there
+    let core = axionc()
+        .args(["--emit", "core", &fixture("borrow_reclaim.axi")])
+        .output()
+        .unwrap();
+    let core = String::from_utf8_lossy(&core.stdout);
+    let main = &core[core.find("main  =").expect("main function in Core")..];
+    let main = &main[..main.find("\n\n").unwrap_or(main.len())];
+    assert!(main.contains("call dist$own0 _t0"), "{main}");
+    assert!(!main.contains("drop _t0"), "{main}");
+    let clone = &core[core.find("dist$own0 ").expect("the owning clone")..];
+    assert!(clone.contains("drop "), "{clone}");
 }
 
 #[test]

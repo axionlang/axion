@@ -35,6 +35,11 @@
 
 
 
+
+
+
+
+
           drop s : String
           drop t : tuple2$String$tuple2$String$Int
           drop v
@@ -57,6 +62,7 @@
         drop y : tuple2$String$Int
         drop y : tuple2$String$J
         drop ys : List$tuple2$String$Int
+        drop ys : List$tuple2$String$Int
         let _t1 = call filter$$big ys  ; Δ{y ys} · moves{ys} · makes List$tuple2$String$Int
         let _t1 = call filter$$bigH ys  ; Δ{y ys} · moves{ys} · makes List$tuple2$String$Int
         let _t1 = call filter$$hoflam10 ys  ; Δ{y ys} · moves{ys} · makes List$tuple2$String$Int
@@ -65,7 +71,9 @@
         let _t1 = call filter$$isK _cap0 ys  ; Δ{y ys} · moves{ys} · makes List$tuple2$String$J
         let _t1 = call takeWhile$$big ys  ; Δ{y ys} · moves{ys} · makes List$tuple2$String$Int
         ret 1  ; Δ{}
+        ret 1  ; Δ{}
         ret call any$$big ys  ; Δ{}
+        ret call any$$big$own0 ys  ; Δ{ys} · moves{ys}
         ret call filter$$big ys  ; Δ{ys} · moves{ys} · makes List$tuple2$String$Int
         ret call filter$$bigH ys  ; Δ{ys} · moves{ys} · makes List$tuple2$String$Int
         ret call filter$$hoflam10 ys  ; Δ{ys} · moves{ys} · makes List$tuple2$String$Int
@@ -83,6 +91,8 @@
       drop m : tuple2$String$J skip{1}
       drop t
       drop t : tuple2$String$Int
+      drop t : tuple2$String$Int
+      drop t : tuple2$String$Int
       drop xs
       drop xs
       drop xs
@@ -99,6 +109,8 @@
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs : List$tuple2$String$Int
       else
       else
       else
@@ -107,9 +119,12 @@
       else
       else
       else
+      else
+      let _d1000000 = + _t0 b  ; Δ{t}
       let _t0 = call big y  ; Δ{y ys}
       let _t0 = call big y  ; Δ{y ys}
       let _t0 = call big y  ; Δ{}
+      let _t0 = call big$own0 y  ; Δ{y ys} · moves{y}
       let _t0 = call bigH y  ; Δ{y ys}
       let _t0 = call hoflam10 y  ; Δ{y ys}
       let _t0 = call hoflam12 y  ; Δ{y ys}
@@ -119,17 +134,21 @@
       let _t0 = call length ys  ; Δ{}
       let _t0 = rtcall axion_str_cmp a k  ; Δ{}
       let _t0 = rtcall axion_str_cmp a k  ; Δ{}
+      let _t0 = rtcall axion_str_len a  ; Δ{t}
       let _t0 = rtcall axion_str_len a  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret + _t0 b  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret == _t0 0  ; Δ{}
       ret == _t0 0  ; Δ{}
+      ret > b 1  ; Δ{}
       ret > b 1  ; Δ{}
       ret > b 1  ; Δ{}
       ret > b 1  ; Δ{}
       ret > b 2  ; Δ{}
+      ret _d1000000  ; Δ{}
       ret a  ; Δ{}
       ret b  ; Δ{}
       ret b  ; Δ{}
@@ -151,7 +170,10 @@
       ret if _t0 then
       ret if _t0 then
       ret if _t0 then
+      ret if _t0 then
       ret z  ; Δ{}
+    (a, b) ->
+    (a, b) ->
     (a, b) ->
     (a, b) ->
     (a, b) ->
@@ -174,6 +196,8 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -221,6 +245,7 @@
   ; Δ{y ys}
   ; Δ{y ys}
   ; Δ{y ys}
+  ; Δ{ys}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -249,22 +274,25 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  drop _t1 : List$tuple2$String$Int
   drop _t1 : List$tuple2$String$Int
   drop _t1 : List$tuple2$String$Int
   drop _t12 : List$tuple2$String$Int
-  drop _t15 : List$tuple2$String$Int
-  drop _t18 : List$tuple2$String$Int
-  drop _t25 : tuple2$String$Int
-  drop _t29 : tuple2$String$Int
   drop _t4 : List$tuple2$String$Int
   drop _t41 : tuple2$String$Int
   drop _t8 : List$tuple2$String$Int
+  drop x : List$tuple2$String$Int
   else
   else
   else
   else
   else
   let $aliascopy0 = call axion_copy_List$tuple2$String$Int x  ; Δ{} · makes List$tuple2$String$Int
+  let $aliascopy0 = call axion_copy_List$tuple2$String$Int x  ; Δ{} · makes List$tuple2$String$Int
+  let _d1000000 = call length _t1  ; Δ{_t1}
   let _d1000000 = call length _t1  ; Δ{_t1}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -287,10 +315,12 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = call copy~$List$(String,Int) xs  ; Δ{} · makes List$tuple2$String$Int
+  let _t0 = call copy~$List$(String,Int)$own0 xs  ; Δ{} · makes List$tuple2$String$Int
   let _t0 = call pairs 10  ; Δ{} · makes List$tuple2$String$Int
   let _t0 = call show$Int n  ; Δ{} · makes String
   let _t0 = call valOf m  ; Δ{}
   let _t1 = call filter$$big _t0  ; Δ{_t0} · moves{_t0} · makes List$tuple2$String$Int
+  let _t1 = call filter$$hoflamcap0 k _t0  ; Δ{_t0} · moves{_t0} · makes List$tuple2$String$Int
   let _t1 = call filter$$hoflamcap0 k _t0  ; Δ{_t0} · moves{_t0} · makes List$tuple2$String$Int
   let _t1 = tuple _t0 1  ; Δ{_t0} · moves{_t0} · makes heap
   let _t10 = + _t6 _t9  ; Δ{}
@@ -300,23 +330,23 @@
   let _t13 = call length _t12  ; Δ{_t12}
   let _t14 = + _t10 _t13  ; Δ{}
   let _t15 = call pairs 50  ; Δ{} · makes List$tuple2$String$Int
-  let _t16 = call count "51" _t15  ; Δ{_t15}
+  let _t16 = call count$own1 "51" _t15  ; Δ{_t15} · moves{_t15}
   let _t17 = + _t14 _t16  ; Δ{}
   let _t18 = call pairs 60  ; Δ{} · makes List$tuple2$String$Int
-  let _t19 = call any$$big _t18  ; Δ{_t18}
+  let _t19 = call any$$big$own0 _t18  ; Δ{_t18} · moves{_t18}
   let _t2 = + n 1  ; Δ{_t1}
   let _t2 = call length _t1  ; Δ{_t1}
   let _t22 = if _t19 then
   let _t23 = + _t17 _t22  ; Δ{}
   let _t24 = call show$Int 1234  ; Δ{} · makes String
   let _t25 = tuple _t24 5  ; Δ{_t24} · moves{_t24} · makes heap
-  let _t26 = call lenK _t25  ; Δ{_t25}
+  let _t26 = call lenK$own0 _t25  ; Δ{_t25} · moves{_t25}
   let _t27 = + _t23 _t26  ; Δ{}
   let _t28 = call show$Int 1234  ; Δ{} · makes String
   let _t29 = tuple _t28 5  ; Δ{_t28} · moves{_t28} · makes heap
   let _t3 = call pairs 20  ; Δ{} · makes List$tuple2$String$Int
   let _t3 = call show$Int _t2  ; Δ{_t1} · makes String
-  let _t30 = call lenK _t29  ; Δ{_t29}
+  let _t30 = call lenK$own0 _t29  ; Δ{_t29} · moves{_t29}
   let _t31 = + _t27 _t30  ; Δ{}
   let _t32 = call show$Int 9  ; Δ{} · makes String
   let _t33 = tuple _t32 3  ; Δ{_t32} · moves{_t32} · makes heap
@@ -364,12 +394,14 @@
   let _t9 = con Cons _t7 _t8  ; Δ{_t1 _t4 _t7 _t8} · moves{_t7 _t8} · makes List$tuple2$String$Int
   let _tag = loadraw _p+0  ; Δ{}
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
   ret + _t50 _t63  ; Δ{}
   ret + acc _t0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
+  ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret case _p0 of
   ret case _p0 of
@@ -383,6 +415,9 @@
   ret case t of
   ret case t of
   ret case t of
+  ret case t of
+  ret case t of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -401,6 +436,7 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
 any$$big xs  =
+any$$big$own0 xs  =
 axion_drop_Array _p  =
 axion_drop_J _p  =
 axion_drop_List _p  =
@@ -411,9 +447,12 @@ axion_drop_tuple2$String$J _p  =
 axion_drop_tuple2$String$J_skip_1 _p  =
 axion_drop_tuple2$String$tuple2$String$Int _p  =
 big t  =
+big$own0 t  =
 bigH _p0  =
 copy~$List$(String,Int) x  =
+copy~$List$(String,Int)$own0 x  =
 count k xs  =
+count$own1 k xs  =
 filter$$big xs  =
 filter$$bigH xs  =
 filter$$hoflam10 xs  =
@@ -429,6 +468,7 @@ hoflamcap0 k t  =
 inner t  =
 isK k m  =
 lenK t  =
+lenK$own0 t  =
 length xs  =
 main  =
 pairs n  =

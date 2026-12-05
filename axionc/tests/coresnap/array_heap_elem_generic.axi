@@ -9,6 +9,7 @@
 
 
 
+
       drop xs
       drop xs
       let _t0 = call length ys  ; Δ{}
@@ -33,12 +34,13 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t0 : List$Int
   drop _t2 : List$Int
   drop _t5 : List$Int
   drop a : Array$List$Int
+  drop x : List$Int
   else
   else
+  let _d1000000 = call axion_arrop_new$List$Int n x  ; Δ{} · makes Array$List$Int
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _i = - _n 1  ; Δ{}
@@ -54,8 +56,9 @@
   let _t4 = call axion_arrop_get$List$Int a 1  ; Δ{a} · makes List$Int
   let _t5 = call reverse$Int _t4  ; Δ{_t4} · moves{_t4} · makes List$Int
   let _t6 = call length _t5  ; Δ{_t5}
-  let a = call fill$arr$List$Int 3 _t0  ; Δ{_t0} · makes Array$List$Int
+  let a = call fill$arr$List$Int$own1 3 _t0  ; Δ{_t0} · moves{_t0} · makes Array$List$Int
   ret + _t3 _t6  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call axion_arrop_dropfrom$List$Int _p _i  ; Δ{}
   ret call axion_arrop_new$List$Int n x  ; Δ{} · makes Array$List$Int
   ret call reverseOnto$Int xs _t0  ; Δ{} · makes List$Int
@@ -72,6 +75,7 @@ axion_drop_List _p  =
 axion_drop_List$Int _p  =
 fill n x  =
 fill$arr$List$Int n x  =
+fill$arr$List$Int$own1 n x  =
 length xs  =
 main  =
 mk n  =

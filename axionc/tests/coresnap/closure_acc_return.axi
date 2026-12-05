@@ -12,17 +12,26 @@
 
 
 
+
+      drop xs
+      drop xs
       drop xs
       drop xs
       let _t0 = call foldr$Integer f z ys  ; Δ{y ys} · moves{ys}
+      let _t0 = call fromInt$fn y  ; Δ{y ys} · makes Integer
       let _t0 = call fromInt$fn y  ; Δ{} · makes Integer
       let _t1 = call map$$fromInt$fn ys  ; Δ{_t0} · makes List$Integer
+      let _t1 = call map$$fromInt$fn$own0 ys  ; Δ{_t0 y ys} · moves{ys} · makes List$Integer
       ret callclo f y _t0  ; Δ{y} · moves{y}
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1 y} · moves{_t0 _t1} · makes List$Integer
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Integer
+      ret con Nil  ; Δ{} · makes List$Integer
       ret con Nil  ; Δ{} · makes List$Integer
       ret z  ; Δ{}
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     Nil ->
     let _dd0 = loadraw _p+0  ; Δ{}
@@ -59,8 +68,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   drop _t0
-  drop _t2 : List$Int
   drop _t4 : Integer
   drop _t5 : String
   drop eta$1 : Integer
@@ -81,12 +90,13 @@
   let _t0 = closure lam$0  ; Δ{} · makes Closure
   let _t1 = rtcall axion_bignum_from_i64 0  ; Δ{_t0} · makes Integer
   let _t2 = call range 1 5  ; Δ{_t0 _t1} · makes List$Int
-  let _t3 = call map$$fromInt$fn _t2  ; Δ{_t0 _t1 _t2} · makes List$Integer
+  let _t3 = call map$$fromInt$fn$own0 _t2  ; Δ{_t0 _t1 _t2} · moves{_t2} · makes List$Integer
   let _t4 = call foldr$Integer _t0 _t1 _t3  ; Δ{_t0 _t1 _t3} · moves{_t1 _t3} · makes Integer
   let _t5 = rtcall axion_bignum_to_string _t4  ; Δ{_t4} · makes String
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
   ret acc  ; Δ{}
+  ret case xs of
   ret case xs of
   ret case xs of
   ret if _dd1 then
@@ -109,6 +119,7 @@ hoflam11 x acc  =
 lam$0 [env ]eta$1 eta$2  =
 main  =
 map$$fromInt$fn xs  =
+map$$fromInt$fn$own0 xs  =
 range lo hi  =
 rangeFused lo hi c n  =
 rangeFusedSum lo hi acc  =

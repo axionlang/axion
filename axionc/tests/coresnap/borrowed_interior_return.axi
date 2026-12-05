@@ -28,6 +28,11 @@
 
 
 
+
+
+
+
+
                                       drop _t54 : Maybe$String
                                       drop _t55 : String
                                       drop t : Tree$String$String
@@ -104,13 +109,25 @@
               let _t23 = putStrLn _t22  ; Δ{_t22}
               ret case _t23 of
             _ ->
+            drop b : String
+            drop b : String
+            drop b : String
+            drop b : String
+            drop rest : List$tuple2$Int$String
+            drop rest : List$tuple2$String$String
+            let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{p rest} · makes String
+            let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{p rest} · makes String
             let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{} · makes String
             let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{} · makes String
             ret call lookupE k rest  ; Δ{} · makes Maybe
             ret call lookupE$Int k rest  ; Δ{} · makes Maybe
             ret call lookupE$String$String k rest  ; Δ{} · makes Maybe$String
+            ret call lookupE$String$String$own1 k rest  ; Δ{p rest} · moves{rest} · makes Maybe$String
             ret call lookupI k rest  ; Δ{} · makes Maybe
             ret call lookupI$String k rest  ; Δ{} · makes Maybe$String
+            ret call lookupI$String$own1 k rest  ; Δ{p rest} · moves{rest} · makes Maybe$String
+            ret con Just $borrowcopy0  ; Δ{$borrowcopy0 p} · moves{$borrowcopy0}
+            ret con Just $borrowcopy0  ; Δ{$borrowcopy0 p} · moves{$borrowcopy0}
             ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
             ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
             ret con Just b  ; Δ{}
@@ -118,19 +135,33 @@
             ret con Just b  ; Δ{}
           drop _t18 : Maybe$String
           drop _t19 : String
+          drop a : String
           drop k2 : String
+          drop l : Tree$String$String
+          drop l : Tree$String$String
+          drop p : tuple2$Int$String skip{1}
+          drop p : tuple2$String$String skip{0 1}
+          drop r : Tree$String$String
+          drop v : String
+          drop v : String
           drop v2 : String
           else
           else
           else
           else
           else
+          else
+          else
+          let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{l r v} · makes String
           let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{} · makes String
+          let _t0 = == a k  ; Δ{p rest}
           let _t0 = == a k  ; Δ{}
           let _t0 = == a k  ; Δ{}
           let _t0 = == a k  ; Δ{}
           let _t0 = == a k  ; Δ{}
+          let _t0 = rtcall axion_str_cmp a k  ; Δ{p rest}
           let _t0 = rtcall axion_str_cmp a k  ; Δ{}
+          let _t1 = == _t0 0  ; Δ{p rest}
           let _t1 = == _t0 0  ; Δ{}
           let _t12 = rtcall axion_strcat "v" "1"  ; Δ{} · makes String
           let _t13 = tuple "k1" _t12  ; Δ{_t12} · moves{_t12} · makes heap
@@ -146,7 +177,9 @@
           let named = con Cons _t13 _t17  ; Δ{_t13 _t17} · moves{_t13 _t17} · makes List$tuple2$String$String
           ret call findT k r  ; Δ{} · makes Maybe
           ret call findT$String$String k r  ; Δ{} · makes Maybe$String
+          ret call findT$String$String$own1 k r  ; Δ{r} · moves{r} · makes Maybe$String
           ret case _t20 of
+          ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
           ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
           ret con Just v  ; Δ{}
           ret con Node l k v r  ; Δ{k2 l r v2} · moves{l r}
@@ -157,19 +190,30 @@
           ret if _t0 then
           ret if _t0 then
           ret if _t0 then
+          ret if _t0 then
+          ret if _t1 then
           ret if _t1 then
         (a, b) ->
         (a, b) ->
         (a, b) ->
         (a, b) ->
         (a, b) ->
+        (a, b) ->
+        (a, b) ->
         _ ->
+        drop k2 : String
+        drop k2 : String
+        drop r : Tree$String$String
+        drop v : String
+        else
         else
         else
         else
         else
         let _t1 = < k2 k  ; Δ{}
+        let _t2 = rtcall axion_str_cmp k2 k  ; Δ{k2 l r v}
         let _t2 = rtcall axion_str_cmp k2 k  ; Δ{}
+        let _t3 = < _t2 0  ; Δ{l r v}
         let _t3 = < _t2 0  ; Δ{}
         let _t3 = call insertT k v l  ; Δ{k2 l r v2} · moves{l} · makes Tree
         let _t4 = < k2 k  ; Δ{k2 l r v2}
@@ -178,29 +222,48 @@
         let _t6 = < _t5 0  ; Δ{k2 l r v2}
         ret call findT k l  ; Δ{} · makes Maybe
         ret call findT$String$String k l  ; Δ{} · makes Maybe$String
+        ret call findT$String$String$own1 k l  ; Δ{l} · moves{l} · makes Maybe$String
         ret con Node _t3 k2 v2 r  ; Δ{_t3 k2 r v2} · moves{_t3 k2 r v2}
         ret con Node _t4 k2 v2 r  ; Δ{_t4 k2 r v2} · moves{_t4 k2 r v2}
         ret if _t1 then
+        ret if _t3 then
         ret if _t3 then
         ret if _t4 then
         ret if _t6 then
       drop _t10 : String
       drop _t9 : Maybe$String
+      drop m
+      drop m
+      drop s : String
+      drop t
       drop t
       drop t
       drop t
       drop t : Tree$String$String
+      drop t : Tree$String$String
       drop tbl : List$tuple2$Int$String
+      drop xs
+      drop xs
+      drop xs : List$String
+      drop xs : List$String
+      drop xs : List$tuple2$Int$String
+      drop xs : List$tuple2$String$String
       else
       else
       else
       else
+      else
+      let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{xs y ys} · makes String
       let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{} · makes String
+      let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
+      let _d1000000 = con Just $borrowcopy0  ; Δ{$borrowcopy0 xs y ys} · moves{$borrowcopy0}
       let _t0 = < k k2  ; Δ{}
       let _t0 = con Leaf  ; Δ{t}
       let _t0 = con Leaf  ; Δ{t}
+      let _t0 = rtcall axion_str_cmp k k2  ; Δ{k2 l r v}
       let _t0 = rtcall axion_str_cmp k k2  ; Δ{}
+      let _t1 = < _t0 0  ; Δ{k2 l r v}
       let _t1 = < _t0 0  ; Δ{}
       let _t1 = con Leaf  ; Δ{t}
       let _t1 = con Leaf  ; Δ{t}
@@ -211,8 +274,13 @@
       let _t3 = < _t2 0  ; Δ{k2 l r v2}
       let _t9 = call lookupI$String 3 tbl  ; Δ{tbl} · makes Maybe$String
       ret "none"  ; Δ{}
+      ret "none"  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+      ret _d1000000  ; Δ{}
       ret case _t11 of
+      ret case p of
+      ret case p of
       ret case p of
       ret case p of
       ret case p of
@@ -231,7 +299,12 @@
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{}
       ret if _t0 then
+      ret if _t1 then
       ret if _t1 then
       ret if _t2 then
       ret if _t3 then
@@ -240,13 +313,21 @@
     Cons p rest ->
     Cons p rest ->
     Cons p rest ->
+    Cons p rest ->
+    Cons p rest ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Just s ->
     Just s ->
     Leaf ->
     Leaf ->
     Leaf ->
     Leaf ->
+    Leaf ->
+    Nil ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -256,8 +337,10 @@
     Nil ->
     Node l k2 v r ->
     Node l k2 v r ->
+    Node l k2 v r ->
     Node l k2 v2 r ->
     Node l k2 v2 r ->
+    Nothing ->
     Nothing ->
     _ ->
     let _dd0 = loadraw _p+0  ; Δ{}
@@ -325,11 +408,22 @@
   ; Δ{k2 l r v2}
   ; Δ{k2 l r v2}
   ; Δ{k2 l r v2}
+  ; Δ{k2 l r v}
+  ; Δ{l r v}
   ; Δ{named}
+  ; Δ{p rest}
+  ; Δ{p rest}
+  ; Δ{p rest}
+  ; Δ{p rest}
   ; Δ{tbl}
   ; Δ{t}
   ; Δ{t}
   ; Δ{ws}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -418,10 +512,15 @@
   ret call grabHead$String xs  ; Δ{} · makes Maybe$String
   ret case _t8 of
   ret case m of
+  ret case m of
   ret case t of
   ret case t of
   ret case t of
   ret case t of
+  ret case t of
+  ret case xs of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -457,17 +556,22 @@ axion_drop_tuple2$Int$String _p  =
 axion_drop_tuple2$String$String _p  =
 findT k t  =
 findT$String$String k t  =
+findT$String$String$own1 k t  =
 firstOf xs  =
 firstOf$String xs  =
 grabHead xs  =
 grabHead$String xs  =
+grabHead$String$own0 xs  =
 insertT k v t  =
 insertT$String$String k v t  =
 lookupE k xs  =
 lookupE$Int k xs  =
 lookupE$String$String k xs  =
+lookupE$String$String$own1 k xs  =
 lookupI k xs  =
 lookupI$String k xs  =
+lookupI$String$own1 k xs  =
 main  =
 orNone m  =
+orNone$own0 m  =
 show$Int x  =

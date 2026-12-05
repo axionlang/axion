@@ -23,6 +23,7 @@
 
 
 
+
                                               drop _t71 : String
                                               let _d1000000 = putStrLn _t71  ; Δ{_t71}
                                               let _t69 = newArray 4 7  ; Δ{} · makes Array
@@ -117,8 +118,6 @@
                 _ ->
               drop _t19 : List$Int
               drop _t22 : List$Int
-              drop _t23 : List$Int
-              drop _t25 : List$Int
               drop _t28 : String
               drop f : Array$List$Int
               let _t16 = con Nil  ; Δ{} · makes List$Int
@@ -129,9 +128,9 @@
               let _t21 = con Cons 20 _t20  ; Δ{_t20 e} · moves{_t20} · makes List$Int
               let _t22 = con Cons 10 _t21  ; Δ{_t21 e} · moves{_t21} · makes List$Int
               let _t23 = call axion_arrop_get$List$Int f 0  ; Δ{f} · makes List$Int
-              let _t24 = call sumL _t23  ; Δ{_t23 f}
+              let _t24 = call sumL$own0 _t23  ; Δ{_t23 f} · moves{_t23}
               let _t25 = call axion_arrop_get$List$Int f 1  ; Δ{f} · makes List$Int
-              let _t26 = call sumL _t25  ; Δ{_t25}
+              let _t26 = call sumL$own0 _t25  ; Δ{_t25} · moves{_t25}
               let _t27 = + _t24 _t26  ; Δ{}
               let _t28 = call show$Int _t27  ; Δ{} · makes String
               let _t29 = putStrLn _t28  ; Δ{_t28}
@@ -165,18 +164,25 @@
       drop _t0
       drop _t5 : String
       drop b : Array$String
+      drop xs
+      drop xs : List$Int
       let _t0 = call sumL r  ; Δ{}
+      let _t0 = call sumL$own0 r  ; Δ{r y} · moves{r}
       let _t4 = rtcall axion_array_len b  ; Δ{b}
       let _t5 = call show$Int _t4  ; Δ{} · makes String
       let _t6 = putStrLn _t5  ; Δ{_t5}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret case _t6 of
       ret rtcall axion_bignum_from_i64 0  ; Δ{} · makes Integer
       ret s  ; Δ{}
       ret v  ; Δ{v} · moves{v}
     Cons y r ->
+    Cons y r ->
     Just v ->
+    Nil ->
     Nil ->
     Nothing ->
     P s _ ->
@@ -223,6 +229,7 @@
   ; Δ{_t0}
   ; Δ{b}
   ; Δ{s}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -306,6 +313,7 @@
   ret case _t3 of
   ret case p of
   ret case xs of
+  ret case xs of
   ret if _dd1 then
   ret if _dd1 then
   ret if _dd2 then
@@ -341,4 +349,5 @@ main  =
 nameOf p  =
 show$Int x  =
 sumL xs  =
+sumL$own0 xs  =
 warning[AX0921]: `joinAll` builds a String one step at a time: it returns `++` around a call to itself, so its time grows with the square of the result's length

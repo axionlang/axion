@@ -10,16 +10,35 @@
 
 
 
+
+
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop y : Integer
       drop z : Integer
+      drop z : Integer
+      let _t0 = call addI z y  ; Δ{y ys} · makes Integer
       let _t0 = call addI z y  ; Δ{} · makes Integer
+      let _t0 = call fromInt$fn y  ; Δ{y ys} · makes Integer
       let _t0 = call fromInt$fn y  ; Δ{} · makes Integer
       let _t1 = call map$$fromInt$fn ys  ; Δ{_t0} · makes List$Integer
+      let _t1 = call map$$fromInt$fn$own0 ys  ; Δ{_t0 y ys} · moves{ys} · makes List$Integer
       ret call foldl$$addI _t0 ys  ; Δ{_t0} · moves{_t0} · makes Integer
+      ret call foldl$$addI$own1 _t0 ys  ; Δ{_t0 ys} · moves{_t0 ys} · makes Integer
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1 y} · moves{_t0 _t1} · makes List$Integer
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Integer
       ret con Nil  ; Δ{} · makes List$Integer
+      ret con Nil  ; Δ{} · makes List$Integer
+      ret z  ; Δ{}
       ret z  ; Δ{}
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     let _dd0 = loadraw _p+0  ; Δ{}
@@ -56,8 +75,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t1 : List$Int
-  drop _t2 : List$Integer
+  ; Δ{}
+  ; Δ{}
   drop _t3 : Integer
   drop _t4 : String
   else
@@ -75,10 +94,12 @@
   let _t0 = > lo hi  ; Δ{}
   let _t0 = rtcall axion_bignum_from_i64 0  ; Δ{} · makes Integer
   let _t1 = call range 1 5  ; Δ{_t0} · makes List$Int
-  let _t2 = call map$$fromInt$fn _t1  ; Δ{_t0 _t1} · makes List$Integer
-  let _t3 = call foldl$$addI _t0 _t2  ; Δ{_t0 _t2} · moves{_t0} · makes Integer
+  let _t2 = call map$$fromInt$fn$own0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Integer
+  let _t3 = call foldl$$addI$own1 _t0 _t2  ; Δ{_t0 _t2} · moves{_t0 _t2} · makes Integer
   let _t4 = rtcall axion_bignum_to_string _t3  ; Δ{_t3} · makes String
   ret _d1000000  ; Δ{}
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret if _dd1 then
@@ -96,9 +117,11 @@ axion_drop_List _p  =
 axion_drop_List$Int _p  =
 axion_drop_List$Integer _p  =
 foldl$$addI z xs  =
+foldl$$addI$own1 z xs  =
 fromInt$fn x0  =
 main  =
 map$$fromInt$fn xs  =
+map$$fromInt$fn$own0 xs  =
 range lo hi  =
 rangeFused lo hi c n  =
 rangeFusedSum lo hi acc  =

@@ -8,6 +8,7 @@
 
 
 
+
               drop h : Holder
               let _d1000000 = putStrLn _t20  ; Δ{h}
               let _t19 = call boxOf h  ; Δ{h}
@@ -28,6 +29,10 @@
       drop _t11 : Box
       drop _t13 : String
       drop _t8 : Box
+      drop m
+      drop m
+      drop s : String
+      let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
       let _t10 = 0  ; Δ{_t8 h}
       let _t11 = call boxOr _t10 h  ; Δ{_t8 h} · makes Box
@@ -38,6 +43,8 @@
       let _t8 = call boxOr _t7 h  ; Δ{h} · makes Box
       let _t9 = call unbox _t8  ; Δ{_t8 h}
       ret "none"  ; Δ{}
+      ret "none"  ; Δ{}
+      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret b  ; Δ{}
       ret case _t14 of
@@ -45,6 +52,8 @@
     Box s ->
     Holder b _ ->
     Just s ->
+    Just s ->
+    Nothing ->
     Nothing ->
     _ ->
     let $fieldcopy0 = call axion_copy_Box $fieldget0  ; Δ{} · makes Box
@@ -63,6 +72,7 @@
   ; Δ{h}
   ; Δ{h}
   ; Δ{h}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -94,6 +104,7 @@
   ret case b of
   ret case h of
   ret case m of
+  ret case m of
   ret if _dd1 then
   ret if _dd2 then
   ret if b then
@@ -106,5 +117,6 @@ axion_drop_Maybe$String _p  =
 boxOf h  =
 boxOr b h  =
 fromJustS m  =
+fromJustS$own0 m  =
 main  =
 unbox b  =

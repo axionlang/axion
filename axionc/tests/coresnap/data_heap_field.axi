@@ -11,6 +11,7 @@
 
 
 
+
         ret 1  ; Δ{}
         ret == c 13  ; Δ{}
       else
@@ -67,7 +68,6 @@
   else
   else
   else
-  let _d1000000 = call sizeBox b  ; Δ{b}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
@@ -78,17 +78,21 @@
   let _t0 = == c 32  ; Δ{}
   let _t0 = call words "alpha beta gamma"  ; Δ{} · makes List$String
   let _t0 = field items b  ; Δ{}
+  let _t0 = field items b  ; Δ{}
   let _t0 = rtcall axion_str_at i s  ; Δ{}
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t1 = call isSpace _t0  ; Δ{}
   let _t1 = call length _t0  ; Δ{}
+  let _t1 = call length _t0  ; Δ{}
   let _t1 = rtcall axion_substr i _t0 s  ; Δ{} · makes String
   let _t2 = call wordsFrom s j n  ; Δ{_t1} · makes List$String
   let _t2 = field tag b  ; Δ{}
+  let _t2 = field tag b  ; Δ{}
   let b = record Box { items = _t0 tag = 7}  ; Δ{_t0} · moves{_t0} · makes Box
   ret + _t1 _t2  ; Δ{}
-  ret _d1000000  ; Δ{}
+  ret + _t1 _t2  ; Δ{}
   ret call axion_drop_List$String _dd0  ; Δ{}
+  ret call sizeBox$own0 b  ; Δ{b} · moves{b}
   ret call wordsFrom s 0 _t0  ; Δ{} · makes List$String
   ret case xs of
   ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$String
@@ -108,6 +112,7 @@ isSpace c  =
 length xs  =
 main  =
 sizeBox b  =
+sizeBox$own0 b  =
 wordEnd s i n  =
 words s  =
 wordsFrom s i n  =

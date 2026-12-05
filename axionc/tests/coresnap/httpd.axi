@@ -80,6 +80,10 @@
 
 
 
+
+
+
+
                               ret "application/octet-stream"  ; Δ{}
                               ret "application/pdf"  ; Δ{}
                             drop _t0 : String
@@ -145,13 +149,12 @@
               drop m : String
               drop parts : List$String
               drop parts : List$String
-              drop segs : List$String
               drop v : String
               else
               let _t13 = rtcall axion_str_cmp _t0 "svg"  ; Δ{_t0}
               let _t14 = == _t13 0  ; Δ{_t0}
               let _t5 = call hasSuffix "/" d  ; Δ{d segs slash}
-              let _t6 = call joinSegs segs _t5  ; Δ{segs slash} · makes String
+              let _t6 = call joinSegs$own0 segs _t5  ; Δ{segs slash} · moves{segs} · makes String
               let _t7 = call pick 1 parts  ; Δ{m parts} · makes String
               let _t8 = call stripQuery _t7  ; Δ{_t7 m} · makes String
               let _t9 = call cleanPath _t8  ; Δ{_t8 m} · makes Either$Int$String
@@ -205,9 +208,14 @@
         drop acc : List$String
         drop rest : List$String
         drop s : String
+        drop y : String
+        drop y : String
+        drop ys : List$String
         else
         else
         else
+        let _d1000000 = rtcall axion_strcat y ""  ; Δ{y ys} · makes String
+        let _t1 = - n 1  ; Δ{ys}
         let _t1 = - n 1  ; Δ{}
         let _t20 = + i 3  ; Δ{}
         let _t21 = + i 1  ; Δ{}
@@ -231,9 +239,11 @@
         ret 0  ; Δ{}
         ret 1  ; Δ{}
         ret == c 13  ; Δ{}
+        ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
         ret call <=$Int c 70  ; Δ{}
         ret call percentDecode t _t20 _t30  ; Δ{_t30} · moves{_t30} · makes Either$Int$String
         ret call pick _t1 ys  ; Δ{} · makes String
+        ret call pick$own1 _t1 ys  ; Δ{ys} · moves{ys} · makes String
         ret con Left 400  ; Δ{} · makes Either$Int$String
         ret con Left 403  ; Δ{} · makes Either$Int$List$String
         ret if _t6 then
@@ -254,6 +264,8 @@
       drop segs
       drop xs
       drop xs
+      drop xs
+      drop xs
       else
       else
       else
@@ -261,6 +273,8 @@
       else
       else
       else
+      else
+      let _t0 = == n 0  ; Δ{y ys}
       let _t0 = == n 0  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = con Cons s xs  ; Δ{xs} · moves{xs} · makes List$String
@@ -304,6 +318,7 @@
       let _t8 = con Cons _t7 acc  ; Δ{_t7} · moves{_t7} · makes List$String
       let _t8 = rtcall axion_str_at _t7 t  ; Δ{}
       let _t9 = call hexVal _t8  ; Δ{}
+      ret ""  ; Δ{}
       ret ""  ; Δ{}
       ret "Bad Request"  ; Δ{}
       ret "Forbidden"  ; Δ{}
@@ -355,6 +370,7 @@
       ret i  ; Δ{}
       ret i  ; Δ{}
       ret if _t0 then
+      ret if _t0 then
       ret if _t19 then
       ret if _t2 then
       ret if _t2 then
@@ -371,10 +387,12 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
     Just x ->
     Left $bindErr$2 ->
     Left $bindErr$3 ->
     Left e ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -385,11 +403,12 @@
     Right xs ->
     _ ->
     drop _t0 : String
-    drop _t2 : List$String
     drop _t5 : String
     drop _t7 : String
     drop acc : List$String
     drop m : String
+    drop segs : List$String
+    drop segs : List$String
     drop v : String
     drop ws : List$String
     else
@@ -440,6 +459,7 @@
     let _t2 = call isSpace _t1  ; Δ{}
     let _t2 = call lastIndex 46 b 0 -1  ; Δ{}
     let _t2 = call length segs  ; Δ{_t1}
+    let _t2 = call length segs  ; Δ{_t1}
     let _t2 = call lowerChar _t1  ; Δ{}
     let _t2 = call reverse$String acc  ; Δ{} · makes List$String
     let _t2 = rtcall axion_str_at 0 t  ; Δ{}
@@ -458,7 +478,7 @@
     let _t3 = == _t2 63  ; Δ{}
     let _t3 = == _t2 c  ; Δ{}
     let _t3 = call isDigit _t2  ; Δ{}
-    let _t3 = call strConcat _t2  ; Δ{_t2} · makes String
+    let _t3 = call strConcat$own0 _t2  ; Δ{_t2} · moves{_t2} · makes String
     let _t3 = call wordEnd s i n  ; Δ{}
     let _t3 = if _t2 then
     let _t3 = rtcall axion_chr _t2  ; Δ{} · makes String
@@ -486,12 +506,15 @@
     let _t7 = rtcall axion_substr _t5 _t6 s  ; Δ{} · makes String
     let _t8 = rtcall axion_str_cmp _t7 q  ; Δ{_t7}
     ret ""  ; Δ{_t1}
+    ret ""  ; Δ{_t1}
     ret ""  ; Δ{}
     ret "."  ; Δ{}
+    ret "/"  ; Δ{_t1}
     ret "/"  ; Δ{_t1}
     ret "text/html; charset=utf-8"  ; Δ{}
     ret - c 48  ; Δ{}
     ret -1  ; Δ{}
+    ret 0  ; Δ{_t1}
     ret 0  ; Δ{_t1}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -522,6 +545,7 @@
     ret == _t8 0  ; Δ{}
     ret == e 20  ; Δ{}
     ret == x y  ; Δ{}
+    ret > _t2 0  ; Δ{_t1}
     ret > _t2 0  ; Δ{_t1}
     ret best  ; Δ{}
     ret c  ; Δ{}
@@ -597,6 +621,8 @@
   ; Δ{_t1}
   ; Δ{_t1}
   ; Δ{_t1}
+  ; Δ{_t1}
+  ; Δ{_t1}
   ; Δ{_t2 slash}
   ; Δ{_t2}
   ; Δ{_t4 d slash}
@@ -606,6 +632,8 @@
   ; Δ{rest s}
   ; Δ{rest s}
   ; Δ{rest s}
+  ; Δ{y ys}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -687,7 +715,8 @@
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
-  drop _t1 : List$String
+  drop _t0 : String
+  drop _t1 : String
   drop _t1 : String
   drop _t1 : String
   drop _t1 : String
@@ -699,7 +728,7 @@
   drop _t3 : String
   drop _t3 : String
   drop _t3 : String
-  drop _t8 : List$String
+  drop xs : List$String
   else
   else
   else
@@ -747,12 +776,14 @@
   else
   else
   else
-  let _d1000000 = call concatStr _t8  ; Δ{_t8} · makes String
+  else
+  else
   let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
-  let _d1000000 = call strConcat _t1  ; Δ{_t1} · makes String
   let _d1000000 = call toLower _t1  ; Δ{_t1} · makes String
+  let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0} · makes String
   let _d1000000 = rtcall axion_strcat _t1 _t3  ; Δ{_t1 _t3} · makes String
+  let _d1000000 = rtcall axion_strcat _t1 _t4  ; Δ{_t1} · makes String
   let _d1000000 = rtcall axion_strcat _t1 _t4  ; Δ{_t1} · makes String
   let _d1000000 = rtcall axion_strcat _t2 _t3  ; Δ{_t2 _t3} · makes String
   let _d1000000 = rtcall axion_strcat _t2 _t3  ; Δ{_t2 _t3} · makes String
@@ -793,6 +824,7 @@
   let _t0 = call findChar c s i n  ; Δ{}
   let _t0 = call findFrom s "\r\n\r\n" 0  ; Δ{}
   let _t0 = call firstLine raw  ; Δ{} · makes String
+  let _t0 = call joinWith segs  ; Δ{} · makes String
   let _t0 = call joinWith segs  ; Δ{} · makes String
   let _t0 = call lastIndex 46 b 0 -1  ; Δ{}
   let _t0 = call length ws  ; Δ{}
@@ -854,6 +886,7 @@
   let _t1 = rtcall axion_str_len s  ; Δ{}
   let _t1 = rtcall axion_str_len t  ; Δ{}
   let _t1 = rtcall axion_strcat "/" _t0  ; Δ{_t0} · makes String
+  let _t1 = rtcall axion_strcat "/" _t0  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_strcat "HTTP/1.1 " _t0  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_strcat _t0 " "  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_substr i _t0 s  ; Δ{} · makes String
@@ -880,9 +913,11 @@
   let _t3 = if _t1 then
   let _t3 = if _t1 then
   let _t3 = if dir then
+  let _t3 = if dir then
   let _t3 = rtcall axion_strcat _t2 "\n"  ; Δ{_t1 _t2} · makes String
   let _t4 = con Cons _t1 _t3  ; Δ{_t0 _t1 _t3} · moves{_t1 _t3} · makes List$String
   let _t4 = if _t2 then
+  let _t4 = if _t3 then
   let _t4 = if _t3 then
   let _t5 = con Cons "\r\nContent-Length: " _t4  ; Δ{_t0 _t4} · moves{_t4} · makes List$String
   let _t5 = if _t1 then
@@ -916,6 +951,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
   ret call baseAfter s _t1  ; Δ{} · makes String
+  ret call concatStr$own0 _t8  ; Δ{_t8} · moves{_t8} · makes String
   ret call consSplit c s i n _t0  ; Δ{} · makes List$String
   ret call fromMaybe$Int -1 _t1  ; Δ{_t1} · moves{_t1}
   ret call fromMaybe$Int 8080 _t1  ; Δ{_t1} · moves{_t1}
@@ -925,6 +961,8 @@
   ret call reverseOnto$String xs _t0  ; Δ{} · makes List$String
   ret call splitFrom c s 0 _t0  ; Δ{} · makes List$String
   ret call strConcat xs  ; Δ{} · makes String
+  ret call strConcat$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String
+  ret call strConcat$own0 xs  ; Δ{} · makes String
   ret call wordsFrom s 0 _t0  ; Δ{} · makes List$String
   ret case _t0 of
   ret case _t2 of
@@ -932,6 +970,7 @@
   ret case m of
   ret case r of
   ret case segs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -1000,6 +1039,7 @@ baseName s  =
 chunkSize d  =
 cleanPath t  =
 concatStr xs  =
+concatStr$own0 xs  =
 consRight s r  =
 consSplit c s i n j  =
 consWord s i n j  =
@@ -1025,6 +1065,7 @@ isDigit c  =
 isHead m  =
 isSpace c  =
 joinSegs segs dir  =
+joinSegs$own0 segs dir  =
 joinWith segs  =
 knownMethod m  =
 knownVersion v  =
@@ -1044,6 +1085,7 @@ okHeader path size  =
 parseReq raw  =
 percentDecode t i acc  =
 pick n xs  =
+pick$own1 n xs  =
 readInt s  =
 readIntGo s i acc  =
 reason code  =
@@ -1055,6 +1097,7 @@ splitOn c s  =
 startsWithSlash t  =
 statusLine code  =
 strConcat xs  =
+strConcat$own0 xs  =
 stripQuery t  =
 threeWords ws  =
 toLower s  =

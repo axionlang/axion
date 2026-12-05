@@ -6,6 +6,7 @@
 
 
 
+
       let _t0 = call length ys  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
@@ -22,10 +23,11 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  drop q : Q
   drop q0 : Q skip{0 2}
-  drop q1 : Q
   else
   else
+  let _d1000000 = call length _t0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
@@ -42,6 +44,7 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t0 = field a q  ; Δ{}
+  let _t0 = field a q  ; Δ{}
   let _t1 = con Cons 1 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   let _t10 = con Nil  ; Δ{q0} · makes List$Int
   let _t11 = con Cons 9 _t10  ; Δ{_t10 q0} · moves{_t10} · makes List$Int
@@ -50,7 +53,7 @@
   let _t14 = con Nil  ; Δ{_t13 q0} · makes List$Int
   let _t15 = con Cons 7 _t14  ; Δ{_t13 _t14 q0} · moves{_t14} · makes List$Int
   let _t16 = call lenA q0  ; Δ{q0 q1}
-  let _t17 = call lenA q1  ; Δ{q0 q1}
+  let _t17 = call lenA$own0 q1  ; Δ{q0 q1} · moves{q1}
   let _t2 = con Nil  ; Δ{_t1} · makes List$Int
   let _t3 = con Cons 2 _t2  ; Δ{_t1 _t2} · moves{_t2} · makes List$Int
   let _t4 = con Cons 2 _t3  ; Δ{_t1 _t3} · moves{_t3} · makes List$Int
@@ -62,6 +65,7 @@
   let q0 = record Q { a = _t1 b = _t4 c = _t6 d = _t9}  ; Δ{_t1 _t4 _t6 _t9} · moves{_t1 _t4 _t6 _t9} · makes Q
   let q1 = update q0 { b = _t13 d = _t15}  ; Δ{_t13 _t15 q0} · moves{_t13 _t15} · makes heap
   ret + _t16 _t17  ; Δ{q0}
+  ret _d1000000  ; Δ{}
   ret call axion_drop_List$Int _dd1  ; Δ{}
   ret call axion_drop_List$Int _dd3  ; Δ{}
   ret call length _t0  ; Δ{}
@@ -75,5 +79,6 @@ axion_drop_List$Int _p  =
 axion_drop_Q _p  =
 axion_drop_Q_skip_0_2 _p  =
 lenA q  =
+lenA$own0 q  =
 length xs  =
 main  =

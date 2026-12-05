@@ -44,6 +44,42 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
                                                       drop _t73 : List$tuple2$Int$String
                                                       drop _t76 : List$tuple2$Int$String
                                                       drop _t78 : String
@@ -158,6 +194,28 @@
               drop _t15 : tuple2$Int$String
               drop _t16 : List$tuple2$Int$String
               drop _t18 : String
+              drop x : tuple2$Int$String
+              drop x : tuple2$Int$String
+              drop x : tuple2$Int$String
+              drop x : tuple2$Int$String
+              drop x : tuple2$Integer$String
+              drop x : tuple2$Integer$String
+              drop x : tuple2$Integer$String
+              drop x : tuple2$Integer$String
+              drop y : tuple2$Int$String
+              drop y : tuple2$Int$String
+              drop y : tuple2$Int$String
+              drop y : tuple2$Int$String
+              drop y : tuple2$Integer$String
+              drop y : tuple2$Integer$String
+              drop y : tuple2$Integer$String
+              drop y : tuple2$Integer$String
+              let _d1000000 = call le$String a1 b1  ; Δ{x y}
+              let _d1000000 = call le$String a1 b1  ; Δ{x y}
+              let _d1000000 = call le$String a1 b1  ; Δ{x}
+              let _d1000000 = call le$String a1 b1  ; Δ{x}
+              let _d1000000 = call le$String a1 b1  ; Δ{y}
+              let _d1000000 = call le$String a1 b1  ; Δ{y}
               let _t15 = tuple 2 "a"  ; Δ{} · makes heap
               let _t16 = call pairs  ; Δ{_t15} · makes List$tuple2$Int$String
               let _t17 = call elemBy$(Int,String) _t15 _t16  ; Δ{_t15 _t16}
@@ -166,6 +224,18 @@
               ret 1  ; Δ{}
               ret 1  ; Δ{}
               ret 1  ; Δ{}
+              ret 1  ; Δ{}
+              ret 1  ; Δ{}
+              ret 1  ; Δ{}
+              ret 1  ; Δ{}
+              ret 1  ; Δ{}
+              ret 1  ; Δ{}
+              ret _d1000000  ; Δ{}
+              ret _d1000000  ; Δ{}
+              ret _d1000000  ; Δ{}
+              ret _d1000000  ; Δ{}
+              ret _d1000000  ; Δ{}
+              ret _d1000000  ; Δ{}
               ret call le$(Int,String) a1 b1  ; Δ{}
               ret call le$String a1 b1  ; Δ{}
               ret call le$String a1 b1  ; Δ{}
@@ -173,11 +243,46 @@
             _ ->
             drop _t2 : tuple2$tuple2$Int$String$List$tuple2$Int$String skip{0 1}
             drop _t5 : tuple2$List$tuple2$Int$String$List$tuple2$Int$String skip{0 1}
+            drop a1 : List$tuple2$Int$String
+            drop a1 : List$tuple2$Int$String
+            drop b1 : List$tuple2$Int$String
+            drop b1 : List$tuple2$Int$String
+            drop x : tuple2$Int$String
+            drop x : tuple2$Int$String
+            drop x : tuple2$Int$String
+            drop x : tuple2$Int$String
+            drop x : tuple2$Int$String
+            drop x : tuple2$Int$String
+            drop x : tuple2$Integer$String
+            drop x : tuple2$Integer$String
+            drop y : tuple2$Int$String
+            drop y : tuple2$Int$String
+            drop y : tuple2$Int$String
+            drop y : tuple2$Int$String
+            drop y : tuple2$Int$String
+            drop y : tuple2$Int$String
+            drop y : tuple2$Integer$String
+            drop y : tuple2$Integer$String
             else
             else
             else
+            else
+            else
+            else
+            else
+            else
+            else
+            let _d1000000 = call eq$String a1 b1  ; Δ{x y}
+            let _d1000000 = call eq$String a1 b1  ; Δ{x}
+            let _d1000000 = call eq$String a1 b1  ; Δ{y}
+            let _t1 = call le$Int b0 a0  ; Δ{x y}
+            let _t1 = call le$Int b0 a0  ; Δ{x}
+            let _t1 = call le$Int b0 a0  ; Δ{y}
             let _t1 = call le$Int b0 a0  ; Δ{}
             let _t1 = call le$Int b0 a0  ; Δ{}
+            let _t1 = call le$Integer b0 a0  ; Δ{x y}
+            let _t1 = call le$Integer b0 a0  ; Δ{x}
+            let _t1 = call le$Integer b0 a0  ; Δ{y}
             let _t1 = call le$Integer b0 a0  ; Δ{}
             let _t3 = con Cons z r  ; Δ{_t2 z} · moves{z}
             let _t6 = call sortMerge$(Int,String) a b  ; Δ{_t2 _t5} · makes List$tuple2$Int$String
@@ -187,9 +292,33 @@
             ret 0  ; Δ{}
             ret 0  ; Δ{}
             ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret 0  ; Δ{}
+            ret _d1000000  ; Δ{}
+            ret _d1000000  ; Δ{}
+            ret _d1000000  ; Δ{}
             ret call eq$(Int,String) a1 b1  ; Δ{}
             ret call eq$List$(Int,String) a1 b1  ; Δ{}
+            ret call eq$List$(Int,String)$own0 a1 b1  ; Δ{a1} · moves{a1}
+            ret call eq$List$(Int,String)$own0_1 a1 b1  ; Δ{a1 b1} · moves{a1 b1}
+            ret call eq$List$(Int,String)$own1 a1 b1  ; Δ{b1} · moves{b1}
             ret call eq$String a1 b1  ; Δ{}
+            ret if _t1 then
+            ret if _t1 then
+            ret if _t1 then
+            ret if _t1 then
+            ret if _t1 then
+            ret if _t1 then
             ret if _t1 then
             ret if _t1 then
             ret if _t1 then
@@ -201,6 +330,34 @@
           drop _t10 : tuple2$Int$String
           drop _t11 : List$tuple2$Int$String
           drop _t13 : String
+          drop a0 : tuple2$Int$String
+          drop a0 : tuple2$Int$String
+          drop a1 : List$tuple2$Int$String
+          drop a1 : List$tuple2$Int$String
+          drop x : List$tuple2$Int$String
+          drop x : List$tuple2$Int$String
+          drop x : List$tuple2$Int$String
+          drop x : List$tuple2$Int$String
+          drop y
+          drop y
+          drop y : List$tuple2$Int$String
+          drop y : List$tuple2$Int$String
+          drop y : List$tuple2$Int$String
+          drop y : List$tuple2$Int$String
+          drop y : List$tuple2$Int$String
+          drop y : List$tuple2$Int$String
+          else
+          else
+          else
+          else
+          else
+          else
+          else
+          else
+          else
+          else
+          else
+          else
           else
           else
           else
@@ -209,10 +366,22 @@
           else
           let _d1000000 = con Cons y2 _t1  ; Δ{_t0 _t1} · moves{_t1}
           let _t0 = call eq$(Int,String) a0 b0  ; Δ{}
+          let _t0 = call eq$(Int,String)$own0 a0 b0  ; Δ{a0 a1} · moves{a0}
+          let _t0 = call eq$(Int,String)$own0_1 a0 b0  ; Δ{a0 a1 b0 b1} · moves{a0 b0}
+          let _t0 = call eq$(Int,String)$own1 a0 b0  ; Δ{b0 b1} · moves{b0}
+          let _t0 = call eq$Int a0 b0  ; Δ{x y}
+          let _t0 = call eq$Int a0 b0  ; Δ{x}
+          let _t0 = call eq$Int a0 b0  ; Δ{y}
           let _t0 = call eq$Int a0 b0  ; Δ{}
           let _t0 = call eq$Int a0 b0  ; Δ{}
+          let _t0 = call le$Int a0 b0  ; Δ{x y}
+          let _t0 = call le$Int a0 b0  ; Δ{x}
+          let _t0 = call le$Int a0 b0  ; Δ{y}
           let _t0 = call le$Int a0 b0  ; Δ{}
           let _t0 = call le$Int a0 b0  ; Δ{}
+          let _t0 = call le$Integer a0 b0  ; Δ{x y}
+          let _t0 = call le$Integer a0 b0  ; Δ{x}
+          let _t0 = call le$Integer a0 b0  ; Δ{y}
           let _t0 = call le$Integer a0 b0  ; Δ{}
           let _t1 = call nub$(Int,String) rest  ; Δ{_t0} · makes List$tuple2$Int$String
           let _t10 = tuple 1 "a"  ; Δ{} · makes heap
@@ -222,6 +391,15 @@
           let _t14 = putStrLn _t13  ; Δ{_t13}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 0  ; Δ{}
+          ret 1  ; Δ{}
+          ret 1  ; Δ{}
+          ret 1  ; Δ{}
           ret 1  ; Δ{}
           ret _d1000000  ; Δ{_t0}
           ret case _t14 of
@@ -231,6 +409,27 @@
           ret if _t0 then
           ret if _t0 then
           ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+          ret if _t0 then
+        (b0, b1) ->
+        (b0, b1) ->
+        (b0, b1) ->
+        (b0, b1) ->
+        (b0, b1) ->
+        (b0, b1) ->
+        (b0, b1) ->
+        (b0, b1) ->
+        (b0, b1) ->
         (b0, b1) ->
         (b0, b1) ->
         (b0, b1) ->
@@ -238,17 +437,40 @@
         (b0, b1) ->
         (y2, rest) ->
         Cons b0 b1 ->
+        Cons b0 b1 ->
+        Cons b0 b1 ->
+        Cons b0 b1 ->
+        Nil ->
+        Nil ->
+        Nil ->
         Nil ->
         _ ->
         _ ->
         _ ->
-        drop $aliascopy1 : tuple2$Int$String
+        _ ->
+        _ ->
+        _ ->
+        _ ->
+        _ ->
+        _ ->
         drop _t2 : tuple2$List$tuple2$Int$String$List$tuple2$Int$String skip{0 1}
+        drop d : tuple2$Int$String
+        drop d : tuple2$Int$String
+        drop d : tuple2$Int$String
+        drop d : tuple2$Int$String
+        drop x : tuple2$Int$String
+        drop x : tuple2$Int$String
         drop xs
         drop xs
+        drop y : tuple2$Int$String
+        drop y : tuple2$Int$String
+        drop ys : List$tuple2$Int$String
+        drop ys : List$tuple2$Int$String
         drop z : tuple2$Int$String
+        let $aliascopy1 = call axion_copy_tuple2$Int$String d  ; Δ{y ys} · makes tuple2$Int$String
+        let $aliascopy1 = call axion_copy_tuple2$Int$String d  ; Δ{y ys} · makes tuple2$Int$String
         let $aliascopy1 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
-        let _d1000000 = call maxOr$(Int,String) $aliascopy1 ys  ; Δ{$aliascopy1} · makes tuple2$Int$String
+        let $aliascopy1 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
         let _t1 = call sortMergeR$(Int,String) y yt xt  ; Δ{x xt} · moves{xt} · makes List$tuple2$Int$String
         let _t1 = call sortMergeR$(Int,String) y yt xt  ; Δ{y yt} · moves{y yt} · makes List$tuple2$Int$String
         let _t2 = call nubDrop$(Int,String) y zs  ; Δ{z zs} · moves{zs} · makes tuple2$tuple2$Int$String$List$tuple2$Int$String
@@ -262,9 +484,21 @@
         let _t5 = call sortTake$(Int,String) _t4 r  ; Δ{_t2} · makes tuple2$List$tuple2$Int$String$List$tuple2$Int$String
         let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
         ret 1  ; Δ{}
-        ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+        ret 1  ; Δ{}
+        ret 1  ; Δ{}
+        ret 1  ; Δ{}
         ret call elemBy$(Int,String) x ys  ; Δ{}
+        ret call elemBy$(Int,String)$own0 x ys  ; Δ{}
+        ret call elemBy$(Int,String)$own0_1 x ys  ; Δ{ys} · moves{ys}
+        ret call elemBy$(Int,String)$own1 x ys  ; Δ{ys} · moves{ys}
         ret call maxOr$(Int,String) y ys  ; Δ{} · makes tuple2$Int$String
+        ret call maxOr$(Int,String) y ys  ; Δ{} · makes tuple2$Int$String
+        ret call maxOr$(Int,String)$own0 $aliascopy1 ys  ; Δ{$aliascopy1} · moves{$aliascopy1} · makes tuple2$Int$String
+        ret call maxOr$(Int,String)$own0 $aliascopy1 ys  ; Δ{$aliascopy1} · moves{$aliascopy1} · makes tuple2$Int$String
+        ret call maxOr$(Int,String)$own0_1 $aliascopy1 ys  ; Δ{$aliascopy1 ys} · moves{$aliascopy1 ys} · makes tuple2$Int$String
+        ret call maxOr$(Int,String)$own0_1 $aliascopy1 ys  ; Δ{$aliascopy1 ys} · moves{$aliascopy1 ys} · makes tuple2$Int$String
+        ret call maxOr$(Int,String)$own0_1 y ys  ; Δ{y ys} · moves{y ys} · makes tuple2$Int$String
+        ret call maxOr$(Int,String)$own0_1 y ys  ; Δ{y ys} · moves{y ys} · makes tuple2$Int$String
         ret call nubDrop$(Int,String) y zs  ; Δ{zs} · moves{zs} · makes tuple2$tuple2$Int$String$List$tuple2$Int$String
         ret case _t2 of
         ret case _t5 of
@@ -278,20 +512,43 @@
       Cons x xt ->
       Nil ->
       drop _t0 : String
+      drop _t0 : String
+      drop _t1 : String
       drop _t1 : String
       drop _t1 : tuple2$List$tuple2$Int$String$List$tuple2$Int$String skip{0}
       drop _t2 : String
+      drop _t2 : String
       drop _t3 : String
+      drop _t3 : String
+      drop _t4 : String
       drop _t4 : String
       drop _t5 : tuple2$Int$String
       drop _t6 : tuple2$Int$String
       drop _t8 : String
+      drop c1 : String
+      drop d : tuple2$Int$String
+      drop d : tuple2$Int$String
+      drop p : tuple2$Int$String skip{1}
+      drop x
+      drop x
+      drop x : tuple2$Int$String
+      drop x : tuple2$Int$String
       drop xs
       drop xs
       drop xs
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs : List$tuple2$Int$String
+      drop xs : List$tuple2$Int$String
       drop xs : List$tuple2$Int$String
       drop xs : List$tuple2$Int$String
       drop ys
@@ -301,22 +558,45 @@
       else
       else
       else
+      else
+      else
+      else
+      else
+      else
+      else
       let $aliascopy0 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
+      let $aliascopy0 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
+      let $aliascopy0 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
+      let $aliascopy0 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
+      let _d1000000 = rtcall axion_strcat "(" _t4  ; Δ{_t4 p} · makes String
       let _d1000000 = rtcall axion_strcat "(" _t4  ; Δ{_t4} · makes String
       let _t0 = + n 1  ; Δ{}
       let _t0 = call eq$(Int,String) x y  ; Δ{}
+      let _t0 = call eq$(Int,String) x y  ; Δ{}
+      let _t0 = call eq$(Int,String)$own1 x y  ; Δ{y ys} · moves{y}
+      let _t0 = call eq$(Int,String)$own1 x y  ; Δ{y ys} · moves{y}
+      let _t0 = call le$(Int,String) d y  ; Δ{y ys}
+      let _t0 = call le$(Int,String) d y  ; Δ{y ys}
+      let _t0 = call le$(Int,String) d y  ; Δ{}
       let _t0 = call le$(Int,String) d y  ; Δ{}
       let _t0 = call le$(Int,String) x y  ; Δ{x xt}
       let _t0 = call le$(Int,String) x y  ; Δ{y yt}
       let _t0 = call nubDrop$(Int,String) y ys  ; Δ{y ys} · moves{y ys} · makes tuple2$tuple2$Int$String$List$tuple2$Int$String
       let _t0 = call show$(Int,String) y  ; Δ{} · makes String
+      let _t0 = call show$(Int,String)$own0 y  ; Δ{y ys} · moves{y} · makes String
+      let _t0 = call show$Int c0  ; Δ{p} · makes String
       let _t0 = call show$Int c0  ; Δ{} · makes String
       let _t0 = con Nil  ; Δ{}
       let _t1 = call eq$(Int,String) y z  ; Δ{z zs}
+      let _t1 = call show$String c1  ; Δ{_t0 p} · makes String
       let _t1 = call show$String c1  ; Δ{_t0} · makes String
       let _t1 = call showListItems$(Int,String) ys  ; Δ{_t0} · makes List$String
+      let _t1 = call showListItems$(Int,String)$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
+      let _t2 = rtcall axion_strcat _t1 ")"  ; Δ{_t0 _t1 p} · makes String
       let _t2 = rtcall axion_strcat _t1 ")"  ; Δ{_t0 _t1} · makes String
+      let _t3 = rtcall axion_strcat ", " _t2  ; Δ{_t0 _t2 p} · makes String
       let _t3 = rtcall axion_strcat ", " _t2  ; Δ{_t0 _t2} · makes String
+      let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3 p} · makes String
       let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
       let _t5 = call mk 1  ; Δ{} · makes tuple2$Int$String
       let _t6 = call mk 2  ; Δ{_t5} · makes tuple2$Int$String
@@ -324,7 +604,14 @@
       let _t8 = call show$Bool _t7  ; Δ{} · makes String
       let _t9 = putStrLn _t8  ; Δ{_t8}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret _d1000000  ; Δ{_d1000000 p} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret call sortLength ys _t0  ; Δ{}
       ret call sortMergeL$(Int,String) x xt ys  ; Δ{x xt} · moves{x xt} · makes List$tuple2$Int$String
@@ -337,11 +624,34 @@
       ret case y of
       ret case y of
       ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret case y of
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons x xt  ; Δ{}
       ret con Cons y yt  ; Δ{}
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret if _t0 then
+      ret if _t0 then
+      ret if _t0 then
+      ret if _t0 then
+      ret if _t0 then
+      ret if _t0 then
       ret if _t0 then
       ret if _t0 then
       ret if _t0 then
@@ -356,8 +666,21 @@
     (a0, a1) ->
     (a0, a1) ->
     (a0, a1) ->
+    (a0, a1) ->
+    (a0, a1) ->
+    (a0, a1) ->
+    (a0, a1) ->
+    (a0, a1) ->
+    (a0, a1) ->
+    (a0, a1) ->
+    (a0, a1) ->
+    (a0, a1) ->
+    (c0, c1) ->
     (c0, c1) ->
     (s, _) ->
+    Cons a0 a1 ->
+    Cons a0 a1 ->
+    Cons a0 a1 ->
     Cons a0 a1 ->
     Cons x xt ->
     Cons x xt ->
@@ -366,8 +689,25 @@
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
     Cons y yt ->
     Cons z zs ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -402,6 +742,24 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 0  ; Δ{}
+    ret 1  ; Δ{}
+    ret 1  ; Δ{}
+    ret 1  ; Δ{}
+    ret 1  ; Δ{}
+    ret 1  ; Δ{}
+    ret 1  ; Δ{}
+    ret 1  ; Δ{}
+    ret 1  ; Δ{}
+    ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
@@ -424,8 +782,40 @@
   ; Δ{_t2 _t5}
   ; Δ{_t2 z}
   ; Δ{_t2}
+  ; Δ{a0 a1}
+  ; Δ{a0 a1}
+  ; Δ{a1 b1}
+  ; Δ{a1}
+  ; Δ{b1}
   ; Δ{x xt}
+  ; Δ{x y}
+  ; Δ{x y}
+  ; Δ{x y}
+  ; Δ{x y}
+  ; Δ{x y}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{x}
+  ; Δ{y ys}
+  ; Δ{y ys}
   ; Δ{y yt}
+  ; Δ{ys}
+  ; Δ{ys}
+  ; Δ{y}
+  ; Δ{y}
+  ; Δ{y}
+  ; Δ{y}
+  ; Δ{y}
   ; Δ{z zs}
   ; Δ{}
   ; Δ{}
@@ -488,11 +878,50 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  drop _t0 : List$String
   drop _t0 : List$String
   drop _t0 : String
   drop _t0 : tuple2$Int$String
   drop _t1 : String
+  drop _t1 : String
   drop _t1 : tuple2$Int$String
+  drop _t2 : String
   drop _t2 : String
   drop _t3 : String
   else
@@ -508,6 +937,16 @@
   else
   else
   else
+  else
+  else
+  else
+  else
+  else
+  else
+  else
+  else
+  else
+  let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "\"" _t0  ; Δ{_t0} · makes String
   let _dd0 = loadraw _p+8  ; Δ{}
@@ -531,11 +970,21 @@
   let _t0 = < n 2  ; Δ{}
   let _t0 = < x y  ; Δ{}
   let _t0 = call eq$(Int,String) x y  ; Δ{}
+  let _t0 = call eq$(Int,String)$own0 x y  ; Δ{}
+  let _t0 = call eq$(Int,String)$own0_1 x y  ; Δ{}
+  let _t0 = call eq$(Int,String)$own1 x y  ; Δ{}
   let _t0 = call le$(Int,(Int,String)) y x  ; Δ{}
   let _t0 = call le$(Int,String) y x  ; Δ{}
+  let _t0 = call le$(Int,String)$own0 y x  ; Δ{}
+  let _t0 = call le$(Int,String)$own0_1 y x  ; Δ{}
+  let _t0 = call le$(Int,String)$own1 y x  ; Δ{}
   let _t0 = call le$(Integer,String) x y  ; Δ{}
+  let _t0 = call le$(Integer,String)$own0 x y  ; Δ{}
+  let _t0 = call le$(Integer,String)$own0_1 x y  ; Δ{}
+  let _t0 = call le$(Integer,String)$own1 x y  ; Δ{}
   let _t0 = call mk 1  ; Δ{} · makes tuple2$Int$String
   let _t0 = call showListItems$(Int,String) xs  ; Δ{} · makes List$String
+  let _t0 = call showListItems$(Int,String)$own0 xs  ; Δ{} · makes List$String
   let _t0 = call sortLength xs 0  ; Δ{}
   let _t0 = rtcall axion_bignum_lt x y  ; Δ{}
   let _t0 = rtcall axion_str_cmp x y  ; Δ{}
@@ -546,8 +995,10 @@
   let _t1 = call mk 1  ; Δ{_t0} · makes tuple2$Int$String
   let _t1 = call sortTake$(Int,String) _t0 xs  ; Δ{} · makes tuple2$List$tuple2$Int$String$List$tuple2$Int$String
   let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
+  let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
   let _t1 = tuple 1 "b"  ; Δ{_t0} · makes heap
   let _t2 = call eq$(Int,String) _t0 _t1  ; Δ{_t0 _t1}
+  let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t2 = tuple 1 "a"  ; Δ{_t0 _t1} · makes heap
   let _t3 = call show$Bool _t2  ; Δ{} · makes String
@@ -565,10 +1016,18 @@
   ret == x y  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call le$(Int,String) x y  ; Δ{}
   ret call le$(Int,String) y x  ; Δ{}
+  ret call le$(Int,String)$own0 x y  ; Δ{}
+  ret call le$(Int,String)$own0 y x  ; Δ{}
+  ret call le$(Int,String)$own0_1 x y  ; Δ{}
+  ret call le$(Int,String)$own0_1 y x  ; Δ{}
+  ret call le$(Int,String)$own1 x y  ; Δ{}
+  ret call le$(Int,String)$own1 y x  ; Δ{}
   ret case _t1 of
   ret case _t4 of
+  ret case p of
   ret case p of
   ret case x of
   ret case x of
@@ -576,6 +1035,25 @@
   ret case x of
   ret case x of
   ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case x of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -597,6 +1075,15 @@
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
   ret if _t1 then
   ret if x then
   ret rtcall axion_array_free _p  ; Δ{}
@@ -604,8 +1091,17 @@
   ret showInt x  ; Δ{} · makes String
   ret tuple n "a"  ; Δ{} · makes heap
 /=$(Int,String) x y  =
+/=$(Int,String)$own0 x y  =
+/=$(Int,String)$own0_1 x y  =
+/=$(Int,String)$own1 x y  =
 <=$(Int,String) x y  =
+<=$(Int,String)$own0 x y  =
+<=$(Int,String)$own0_1 x y  =
+<=$(Int,String)$own1 x y  =
 >=$(Int,String) x y  =
+>=$(Int,String)$own0 x y  =
+>=$(Int,String)$own0_1 x y  =
+>=$(Int,String)$own1 x y  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$String _p  =
@@ -616,32 +1112,59 @@ axion_drop_tuple2$Integer$String _p  =
 axion_drop_tuple2$List$tuple2$Int$String$List$tuple2$Int$String_skip_0 _p  =
 big  =
 elemBy$(Int,String) x xs  =
+elemBy$(Int,String)$own0 x xs  =
+elemBy$(Int,String)$own0_1 x xs  =
+elemBy$(Int,String)$own1 x xs  =
 eq$(Int,(Int,String)) x y  =
 eq$(Int,String) x y  =
+eq$(Int,String)$own0 x y  =
+eq$(Int,String)$own0_1 x y  =
+eq$(Int,String)$own1 x y  =
 eq$Int x y  =
 eq$List$(Int,String) x y  =
+eq$List$(Int,String)$own0 x y  =
+eq$List$(Int,String)$own0_1 x y  =
+eq$List$(Int,String)$own1 x y  =
 eq$String x y  =
 gt$(Integer,String) x y  =
+gt$(Integer,String)$own0 x y  =
+gt$(Integer,String)$own0_1 x y  =
+gt$(Integer,String)$own1 x y  =
 le$(Int,(Int,String)) x y  =
 le$(Int,String) x y  =
+le$(Int,String)$own0 x y  =
+le$(Int,String)$own0_1 x y  =
+le$(Int,String)$own1 x y  =
 le$(Integer,String) x y  =
+le$(Integer,String)$own0 x y  =
+le$(Integer,String)$own0_1 x y  =
+le$(Integer,String)$own1 x y  =
 le$Int x y  =
 le$Integer x y  =
 le$String x y  =
 lt$(Int,(Int,String)) x y  =
 lt$(Int,String) x y  =
+lt$(Int,String)$own0 x y  =
+lt$(Int,String)$own0_1 x y  =
+lt$(Int,String)$own1 x y  =
 main  =
 maxOr$(Int,String) d xs  =
+maxOr$(Int,String)$own0 d xs  =
+maxOr$(Int,String)$own0_1 d xs  =
+maxOr$(Int,String)$own1 d xs  =
 mk n  =
 nub$(Int,String) xs  =
 nubDrop$(Int,String) y xs  =
 pairs  =
 show$(Int,String) p  =
+show$(Int,String)$own0 p  =
 show$Bool x  =
 show$Int x  =
 show$List$(Int,String) xs  =
+show$List$(Int,String)$own0 xs  =
 show$String s  =
 showListItems$(Int,String) xs  =
+showListItems$(Int,String)$own0 xs  =
 sort$(Int,String) xs  =
 sortLeaf$(Int,String) n xs  =
 sortLength xs n  =

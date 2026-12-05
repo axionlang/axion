@@ -103,23 +103,31 @@ fn expected(lowered: &Lowered, self_tail_is_jump: bool) -> HashMap<String, Bag> 
 
     type Keys = std::collections::HashSet<String>;
     // `looped`: this function's name when its tail self-calls are jumps; `tail`: in tail position
-    fn walk(t: &Term, keys: &Keys, bag: &mut Bag, looped: Option<&str>, tail: bool) {
+    fn walk(
+        t: &Term,
+        keys: &Keys,
+        ri: &crate::core::RecordInfo,
+        bag: &mut Bag,
+        looped: Option<&str>,
+        tail: bool,
+    ) {
         match t {
             Term::Let(_, rhs, _, body) => {
-                walk_rhs(rhs, keys, bag, looped, false);
-                walk(body, keys, bag, looped, tail);
+                walk_rhs(rhs, keys, ri, bag, looped, false);
+                walk(body, keys, ri, bag, looped, tail);
             }
             Term::Drop(_, ty, skip, _, body) => {
                 // user-function reclamation: one classified free per Drop.
                 bump(bag, classify(ty.as_deref(), skip, keys));
-                walk(body, keys, bag, looped, tail);
+                walk(body, keys, ri, bag, looped, tail);
             }
-            Term::Ret(rhs, _) => walk_rhs(rhs, keys, bag, looped, tail),
+            Term::Ret(rhs, _) => walk_rhs(rhs, keys, ri, bag, looped, tail),
         }
     }
     fn walk_rhs(
         rhs: &crate::core::Rhs,
         keys: &Keys,
+        ri: &crate::core::RecordInfo,
         bag: &mut Bag,
         looped: Option<&str>,
         tail: bool,
@@ -135,12 +143,25 @@ fn expected(lowered: &Lowered, self_tail_is_jump: bool) -> HashMap<String, Bag> 
                 }
             }
             Rhs::If(_, a, b) => {
-                walk(a, keys, bag, looped, tail);
-                walk(b, keys, bag, looped, tail);
+                walk(a, keys, ri, bag, looped, tail);
+                walk(b, keys, ri, bag, looped, tail);
             }
             Rhs::Case(_, arms) => {
-                for (_, b) in arms {
-                    walk(b, keys, bag, looped, tail);
+                // as the backends emit a `case`: the arms after one that always matches (a
+                // variable, a wildcard, a tuple, a single-constructor type's constructor) are
+                // never reached and not emitted
+                for (pat, b) in arms {
+                    walk(b, keys, ri, bag, looped, tail);
+                    let always = match pat {
+                        crate::core::CPat::Var(_)
+                        | crate::core::CPat::Wild
+                        | crate::core::CPat::Tuple(_) => true,
+                        crate::core::CPat::Con(c, _) => ri.tag(c).is_none(),
+                        crate::core::CPat::Int(_) => false,
+                    };
+                    if always {
+                        break;
+                    }
                 }
             }
         }
@@ -154,7 +175,14 @@ fn expected(lowered: &Lowered, self_tail_is_jump: bool) -> HashMap<String, Bag> 
         let looped =
             (self_tail_is_jump && crate::core::has_tail_self_call(f)).then_some(f.name.as_str());
         let mut bag = Bag::new();
-        walk(&f.body, &drop_keys, &mut bag, looped, true);
+        walk(
+            &f.body,
+            &drop_keys,
+            &lowered.recinfo,
+            &mut bag,
+            looped,
+            true,
+        );
         out.insert(f.name.clone(), bag);
     }
     out

@@ -9,18 +9,27 @@
 
 
 
+
+
+      drop b
       drop xs
       drop xs
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs : List$Box
       drop xs : List$List$Box
       let _t0 = call append$Box zs ys  ; Δ{z zs} · moves{zs} · makes List$Box
       let _t0 = call concat$Box ys  ; Δ{y ys} · moves{ys} · makes List$Box
       let _t0 = call val y  ; Δ{}
+      let _t0 = call val$own0 y  ; Δ{y ys} · moves{y}
       let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
       let _t1 = call sumB ys  ; Δ{}
+      let _t1 = call sumB$own0 ys  ; Δ{ys} · moves{ys}
       ret + _t0 _t1  ; Δ{}
+      ret + _t0 _t1  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret acc  ; Δ{}
       ret call append$Box y _t0  ; Δ{_t0 y} · moves{_t0 y} · makes List$Box
@@ -28,12 +37,16 @@
       ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
       ret con Nil  ; Δ{}
       ret n  ; Δ{}
+      ret n  ; Δ{}
       ret ys  ; Δ{}
+    Box n ->
     Box n ->
     Cons y ys ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
     Cons z zs ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -62,11 +75,11 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t12 : List$Box
+  ; Δ{}
+  ; Δ{}
   else
   else
   else
-  let _d1000000 = call sumB _t12  ; Δ{_t12}
   let _dd1 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
@@ -84,9 +97,11 @@
   let _t7 = con Nil  ; Δ{_t5 _t6} · makes List$Box
   let _t8 = con Cons _t6 _t7  ; Δ{_t5 _t6 _t7} · moves{_t6 _t7} · makes List$Box
   let _t9 = con Nil  ; Δ{_t5 _t8} · makes List$List$Box
-  ret _d1000000  ; Δ{}
   ret call reverseOnto$Box xs _t0  ; Δ{} · makes List$Box
+  ret call sumB$own0 _t12  ; Δ{_t12} · moves{_t12}
   ret case b of
+  ret case b of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -105,4 +120,6 @@ main  =
 reverse$Box xs  =
 reverseOnto$Box xs acc  =
 sumB xs  =
+sumB$own0 xs  =
 val b  =
+val$own0 b  =

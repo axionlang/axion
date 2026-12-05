@@ -22,16 +22,17 @@
 
 
 
-                                      drop _t73 : List$Int
-                                      drop _t74 : List$Int
+
+
+
                                       drop _t76 : String
                                       let _d1000000 = putStrLn _t76  ; Δ{_t76}
                                       let _t70 = con Nil  ; Δ{} · makes List$Int
                                       let _t71 = con Cons 3 _t70  ; Δ{_t70} · moves{_t70} · makes List$Int
                                       let _t72 = con Cons 2 _t71  ; Δ{_t71} · moves{_t71} · makes List$Int
                                       let _t73 = con Cons 1 _t72  ; Δ{_t72} · moves{_t72} · makes List$Int
-                                      let _t74 = call map$$hoflamcap0 k _t73  ; Δ{_t73} · makes List$Int
-                                      let _t75 = call sumL _t74  ; Δ{_t74}
+                                      let _t74 = call map$$hoflamcap0$own1 k _t73  ; Δ{_t73} · moves{_t73} · makes List$Int
+                                      let _t75 = call sumL$own0 _t74  ; Δ{_t74} · moves{_t74}
                                       let _t76 = showInt _t75  ; Δ{} · makes String
                                       ret _d1000000  ; Δ{}
                                     _ ->
@@ -63,15 +64,13 @@
                           let _t59 = putStrLn _t58  ; Δ{_t58}
                           ret case _t59 of
                         _ ->
-                      drop _t51 : List$Int
-                      drop _t52 : List$Int
                       drop _t54 : String
                       let _t48 = con Nil  ; Δ{} · makes List$Int
                       let _t49 = con Cons 3 _t48  ; Δ{_t48} · moves{_t48} · makes List$Int
                       let _t50 = con Cons 2 _t49  ; Δ{_t49} · moves{_t49} · makes List$Int
                       let _t51 = con Cons 1 _t50  ; Δ{_t50} · moves{_t50} · makes List$Int
-                      let _t52 = call map$$hoflam10 _t51  ; Δ{_t51} · makes List$Int
-                      let _t53 = call sumL _t52  ; Δ{_t52}
+                      let _t52 = call map$$hoflam10$own0 _t51  ; Δ{_t51} · moves{_t51} · makes List$Int
+                      let _t53 = call sumL$own0 _t52  ; Δ{_t52} · moves{_t52}
                       let _t54 = showInt _t53  ; Δ{} · makes String
                       let _t55 = putStrLn _t54  ; Δ{_t54}
                       ret case _t55 of
@@ -188,12 +187,23 @@
       drop _t7 : String
       drop _t8 : String
       drop _t9 : String
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs : List$Int
       let _d1000000 = rtcall axion_contract_fail _t13  ; Δ{_t13}
+      let _t0 = call hoflam10 y  ; Δ{y ys} · moves{y}
       let _t0 = call hoflam10 y  ; Δ{}
+      let _t0 = call hoflamcap0 _cap0 y  ; Δ{y ys}
       let _t0 = call hoflamcap0 _cap0 y  ; Δ{}
       let _t0 = call sumL rest  ; Δ{}
+      let _t0 = call sumL$own0 rest  ; Δ{rest y} · moves{rest}
       let _t1 = call map$$hoflam10 ys  ; Δ{} · makes List$Int
+      let _t1 = call map$$hoflam10$own0 ys  ; Δ{ys} · moves{ys} · makes List$Int
       let _t1 = call map$$hoflamcap0 _cap0 ys  ; Δ{} · makes List$Int
+      let _t1 = call map$$hoflamcap0$own1 _cap0 ys  ; Δ{y ys} · moves{ys} · makes List$Int
       let _t10 = rtcall axion_strcat _t9 ", result = "  ; Δ{_t9} · makes String
       let _t11 = showInt contract$r9  ; Δ{_t10} · makes String
       let _t12 = rtcall axion_strcat _t10 _t11  ; Δ{_t10 _t11} · makes String
@@ -209,20 +219,32 @@
       let _t7 = rtcall axion_strcat _t6 ", amount = "  ; Δ{_t6} · makes String
       let _t8 = showInt contract$p7  ; Δ{_t7} · makes String
       let _t9 = rtcall axion_strcat _t7 _t8  ; Δ{_t7 _t8} · makes String
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
       ret call <=$Int contract$r9 contract$a8  ; Δ{}
       ret case _t7 of
+      ret con Cons _t0 _t1  ; Δ{_t1 y} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
+      ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
+      ret con Nil  ; Δ{} · makes List$Int
+      ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret contract$r9  ; Δ{}
     Cons y rest ->
+    Cons y rest ->
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Cons y ys ->
+    Nil ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -353,6 +375,9 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   drop _t1 : String
   else
   else
@@ -397,6 +422,9 @@
   ret case xs of
   ret case xs of
   ret case xs of
+  ret case xs of
+  ret case xs of
+  ret case xs of
   ret div x d  ; Δ{}
   ret if _dd1 then
   ret if _dd1 then
@@ -427,11 +455,14 @@ lam$2 [env w]i _w1  =
 le$Int x y  =
 main  =
 map$$hoflam10 xs  =
+map$$hoflam10$own0 xs  =
 map$$hoflamcap0 _cap0 xs  =
+map$$hoflamcap0$own1 _cap0 xs  =
 safeDiv x d  =
 scale n x  =
 sumA a i acc  =
 sumL xs  =
+sumL$own0 xs  =
 sumTo n acc  =
 third x  =
 withdraw balance amount  =

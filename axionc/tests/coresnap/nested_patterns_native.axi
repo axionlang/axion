@@ -19,6 +19,11 @@
 
 
 
+
+
+
+
+
                                                                           drop _t102 : String
                                                                           drop _t89 : Maybe$Maybe$Int
                                                                           drop _t92 : Maybe$Maybe$Int
@@ -157,14 +162,22 @@
                   _ ->
                   drop _t0 : String
                   drop _t0 : String
+                  drop _t0 : String
+                  drop _t1 : String
                   drop _t1 : String
                   drop _t28 : List$Int
                   drop _t29 : String
+                  drop s$1003 : String
+                  drop s$1003 : String
                   let _d1000000 = rtcall axion_strcat "one " _t0  ; Δ{_t0} · makes String
+                  let _d1000000 = rtcall axion_strcat s$1003 _t0  ; Δ{$nf1 _t0} · makes String
                   let _d1000000 = rtcall axion_strcat s$1003 _t0  ; Δ{_t0} · makes String
+                  let _d1000001 = rtcall axion_strcat _t1 s$1003  ; Δ{$nf1 _t1} · makes String
                   let _d1000001 = rtcall axion_strcat _t1 s$1003  ; Δ{_t1} · makes String
                   let _t0 = showInt a  ; Δ{} · makes String
+                  let _t0 = showInt y  ; Δ{$nf1} · makes String
                   let _t0 = showInt y  ; Δ{} · makes String
+                  let _t1 = showInt x$1004  ; Δ{$nf1} · makes String
                   let _t1 = showInt x$1004  ; Δ{} · makes String
                   let _t27 = con Nil  ; Δ{} · makes List$Int
                   let _t28 = con Cons 9 _t27  ; Δ{_t27} · moves{_t27} · makes List$Int
@@ -174,14 +187,18 @@
                   ret 0  ; Δ{}
                   ret 1  ; Δ{}
                   ret 1  ; Δ{}
+                  ret _d1000000  ; Δ{$nf1 _d1000000} · moves{_d1000000}
                   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
                   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+                  ret _d1000001  ; Δ{$nf1 _d1000001} · moves{_d1000001}
                   ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
                   ret case _t30 of
                 0 ->
                 0 ->
                 0 ->
+                0 ->
                 Nil ->
+                _ ->
                 _ ->
                 _ ->
                 _ ->
@@ -194,9 +211,16 @@
               Cons $nf19 _ ->
               Nil ->
               _ ->
+              drop $nf2 : tuple2$Int$Int
+              drop $nf3
+              drop $nf3 : Shape
               drop _t24 : List$Int
               drop _t25 : String
+              drop l$1002 : String
+              drop l$1002 : String
+              let $fieldcopy0 = rtcall axion_strcat l$1002 ""  ; Δ{$nf3 l$1002} · makes String
               let $fieldcopy0 = rtcall axion_strcat l$1002 ""  ; Δ{} · makes String
+              let _d1000000 = rtcall axion_strcat "circle " l$1002  ; Δ{l$1002} · makes String
               let _t22 = con Nil  ; Δ{} · makes List$Int
               let _t23 = con Cons 0 _t22  ; Δ{_t22} · moves{_t22} · makes List$Int
               let _t24 = con Cons 7 _t23  ; Δ{_t23} · moves{_t23} · makes List$Int
@@ -204,22 +228,32 @@
               let _t26 = putStrLn _t25  ; Δ{_t25}
               ret "zero first"  ; Δ{}
               ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+              ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
               ret 0  ; Δ{}
               ret 0  ; Δ{}
+              ret 100  ; Δ{n$1002}
               ret 100  ; Δ{}
+              ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
               ret case $nf16 of
               ret case $nf22 of
               ret case $nf7 of
               ret case _t26 of
               ret case x$1004 of
+              ret case x$1004 of
+              ret n$1002  ; Δ{n$1002} · moves{n$1002}
               ret n$1002  ; Δ{}
               ret rtcall axion_strcat "circle " l$1002  ; Δ{} · makes String
             (x$1004, y) ->
+            (x$1004, y) ->
             0 ->
+            0 ->
+            Circle _ ->
             Circle _ ->
             Cons $nf16 _ ->
             Cons $nf7 _ ->
             Cons a $nf22 ->
+            _ ->
+            _ ->
             _ ->
             _ ->
             _ ->
@@ -241,14 +275,32 @@
           _ ->
           _ ->
           _ ->
+          drop $nf1
+          drop $nf1
+          drop $nf1
+          drop $nf1
+          drop $nf1 : Maybe$Int
+          drop $nf1 : tuple2$tuple2$Int$Int$String skip{0 1}
+          drop $nf2
+          drop $nf2
+          drop _d1000001 : List$String
+          drop _t0 : String
           drop _t0 : String
           drop _t19 : List$Int
           drop _t2 : String
           drop _t20 : String
+          drop a$1001 : String
+          drop a$1001 : String
+          drop b : String
+          let $fieldcopy0 = rtcall axion_strcat a$1001 ""  ; Δ{a$1001} · makes String
           let $fieldcopy0 = rtcall axion_strcat a$1001 ""  ; Δ{} · makes String
+          let _d1000000 = rtcall axion_strcat a$1001 _t0  ; Δ{_t0 a$1001} · makes String
           let _d1000000 = rtcall axion_strcat a$1001 _t0  ; Δ{_t0} · makes String
+          let _d1000001 = loadraw $nf2+8  ; Δ{$nf2 a$1001 b}
           let _d1000001 = rtcall axion_strcat "other " _t2  ; Δ{_t2} · makes String
+          let _t0 = * 3 r  ; Δ{$nf1}
           let _t0 = * 3 r  ; Δ{}
+          let _t0 = rtcall axion_strcat "+" b  ; Δ{a$1001 b} · makes String
           let _t0 = rtcall axion_strcat "+" b  ; Δ{} · makes String
           let _t1 = call length xs  ; Δ{}
           let _t17 = con Nil  ; Δ{} · makes List$Int
@@ -258,34 +310,50 @@
           let _t20 = call classify _t19  ; Δ{_t19} · makes String
           let _t21 = putStrLn _t20  ; Δ{_t20}
           ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+          ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+          ret * _t0 r  ; Δ{}
           ret * _t0 r  ; Δ{}
           ret * w h  ; Δ{}
+          ret * w h  ; Δ{}
+          ret - 0 1  ; Δ{}
           ret - 0 1  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 1  ; Δ{}
           ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+          ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
           ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
           ret case $nf14 of
           ret case $nf15 of
           ret case $nf2 of
+          ret case $nf2 of
+          ret case $nf3 of
           ret case $nf3 of
           ret case $nf6 of
           ret case _t21 of
           ret case n$1002 of
+          ret case n$1002 of
           ret case xs of
         ($nf2, s$1003) ->
+        ($nf2, s$1003) ->
         0 ->
+        Circle r ->
         Circle r ->
         Cons $nf14 _ ->
         Cons _ $nf15 ->
         Cons b _ ->
+        Cons b _ ->
         Just n$1002 ->
+        Just n$1002 ->
+        Named l$1002 $nf3 ->
         Named l$1002 $nf3 ->
         Nil ->
         Nil ->
+        Nil ->
         Nothing ->
+        Nothing ->
+        Rect w h ->
         Rect w h ->
         _ ->
         _ ->
@@ -305,6 +373,16 @@
       _ ->
       drop _t14 : List$Int
       drop _t15 : String
+      drop m
+      drop m
+      drop m
+      drop m
+      drop m
+      drop m
+      drop m : Maybe$Maybe$Int
+      drop m : Maybe$Shape
+      drop xs
+      drop xs
       else
       let $nfok17 = case xs of
       let _t0 = call length ys  ; Δ{}
@@ -314,18 +392,28 @@
       let _t15 = call classify _t14  ; Δ{_t14} · makes String
       let _t16 = putStrLn _t15  ; Δ{_t15}
       ret "-"  ; Δ{}
+      ret "-"  ; Δ{}
+      ret "?"  ; Δ{}
       ret "?"  ; Δ{}
       ret "none"  ; Δ{}
+      ret "none"  ; Δ{}
       ret + 1 _t0  ; Δ{}
+      ret - 0 2  ; Δ{}
       ret - 0 2  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
       ret case $nf1 of
       ret case $nf1 of
       ret case $nf1 of
       ret case $nf1 of
+      ret case $nf1 of
+      ret case $nf1 of
+      ret case $nf1 of
+      ret case $nf1 of
+      ret case $nf2 of
       ret case $nf2 of
       ret case $nf2 of
       ret case $nf5 of
@@ -335,13 +423,23 @@
     Cons $nf5 $nf6 ->
     Cons _ $nf2 ->
     Cons a$1001 $nf2 ->
+    Cons a$1001 $nf2 ->
     Cons y ys ->
     Just $nf1 ->
     Just $nf1 ->
     Just $nf1 ->
     Just $nf1 ->
+    Just $nf1 ->
+    Just $nf1 ->
+    Just $nf1 ->
+    Just $nf1 ->
     Nil ->
     Nil ->
+    Nil ->
+    Nothing ->
+    Nothing ->
+    Nothing ->
+    Nothing ->
     Nothing ->
     Nothing ->
     Nothing ->
@@ -390,6 +488,20 @@
     ret case xs of
     ret if $nfok13 then
     ret showInt _t0  ; Δ{} · makes String
+  ; Δ{$nf1}
+  ; Δ{$nf1}
+  ; Δ{$nf1}
+  ; Δ{$nf1}
+  ; Δ{$nf1}
+  ; Δ{$nf1}
+  ; Δ{$nf2 a$1001}
+  ; Δ{$nf3 l$1002}
+  ; Δ{n$1002}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -517,6 +629,11 @@
   ret case m of
   ret case m of
   ret case m of
+  ret case m of
+  ret case m of
+  ret case m of
+  ret case m of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret if $nfok3 then
@@ -531,6 +648,7 @@
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
 area m  =
+area$own0 m  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
@@ -545,9 +663,13 @@ axion_drop_tuple2$Int$Int _p  =
 axion_drop_tuple2$tuple2$Int$Int$String _p  =
 classify xs  =
 deep m  =
+deep$own0 m  =
 firstOr xs  =
 labelOf m  =
+labelOf$own0 m  =
 length xs  =
 lits m  =
+lits$own0 m  =
 main  =
 names xs  =
+names$own0 xs  =

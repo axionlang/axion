@@ -8,6 +8,7 @@
 
 
 
+
       let _t0 = call length ys  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
@@ -24,11 +25,12 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  drop b : Box
   drop b0 : Box skip{1}
   drop b1 : Box skip{0}
-  drop b2 : Box
   else
   else
+  let _d1000000 = call length _t0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
@@ -42,10 +44,11 @@
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t0 = field xs b  ; Δ{}
   let _t0 = field ys b  ; Δ{}
+  let _t0 = field ys b  ; Δ{}
   let _t1 = con Cons 1 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   let _t10 = con Cons 4 _t9  ; Δ{_t9 b0 b1} · moves{_t9} · makes List$Int
   let _t11 = call lenX b2  ; Δ{b0 b1 b2}
-  let _t12 = call lenY b2  ; Δ{b0 b1 b2}
+  let _t12 = call lenY$own0 b2  ; Δ{b0 b1 b2} · moves{b2}
   let _t2 = con Nil  ; Δ{_t1} · makes List$Int
   let _t3 = con Cons 2 _t2  ; Δ{_t1 _t2} · moves{_t2} · makes List$Int
   let _t4 = con Nil  ; Δ{b0} · makes List$Int
@@ -58,6 +61,7 @@
   let b1 = update b0 { xs = _t6}  ; Δ{_t6 b0} · moves{_t6} · makes heap
   let b2 = update b1 { ys = _t10}  ; Δ{_t10 b0 b1} · moves{_t10} · makes heap
   ret + _t11 _t12  ; Δ{b0 b1}
+  ret _d1000000  ; Δ{}
   ret call axion_drop_List$Int _dd0  ; Δ{}
   ret call axion_drop_List$Int _dd0  ; Δ{}
   ret call axion_drop_List$Int _dd1  ; Δ{}
@@ -75,5 +79,6 @@ axion_drop_List _p  =
 axion_drop_List$Int _p  =
 lenX b  =
 lenY b  =
+lenY$own0 b  =
 length xs  =
 main  =

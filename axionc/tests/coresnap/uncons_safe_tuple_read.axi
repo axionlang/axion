@@ -10,8 +10,15 @@
 
 
 
+
+          drop p : tuple2$tuple2$String$Int$List$tuple2$String$Int
+          let _d1000000 = call length rest  ; Δ{p}
+          ret _d1000000  ; Δ{}
           ret call length rest  ; Δ{}
         (h, rest) ->
+        (h, rest) ->
+      drop m
+      drop m : Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
       drop xs
       drop xs : List$tuple2$String$Int
       let _t0 = call length ys  ; Δ{}
@@ -19,14 +26,18 @@
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
+      ret 0  ; Δ{}
+      ret case p of
       ret case p of
       ret con Just _t0  ; Δ{_t0} · moves{_t0}
       ret con Nothing  ; Δ{}
     Cons y ys ->
     Cons y ys ->
     Just p ->
+    Just p ->
     Nil ->
     Nil ->
+    Nothing ->
     Nothing ->
     let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+0  ; Δ{}
@@ -42,6 +53,7 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$tuple2$String$Int _dd1  ; Δ{}
     ret call axion_drop_tuple2$tuple2$String$Int$List$tuple2$String$Int _dd0  ; Δ{}
+  ; Δ{p}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -49,7 +61,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t5 : Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
+  ; Δ{}
   drop _t7 : String
   else
   else
@@ -72,11 +84,12 @@
   let _t3 = con Cons _t1 _t2  ; Δ{_t0 _t1 _t2} · moves{_t1 _t2} · makes List$tuple2$String$Int
   let _t4 = con Cons _t0 _t3  ; Δ{_t0 _t3} · moves{_t0 _t3} · makes List$tuple2$String$Int
   let _t5 = call uncons$(String,Int) _t4  ; Δ{_t4} · moves{_t4} · makes Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
-  let _t6 = call pick _t5  ; Δ{_t5}
+  let _t6 = call pick$own0 _t5  ; Δ{_t5} · moves{_t5}
   let _t7 = call show$Int _t6  ; Δ{} · makes String
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{}
+  ret case m of
   ret case m of
   ret case xs of
   ret case xs of
@@ -96,5 +109,6 @@ length xs  =
 main  =
 mkp n  =
 pick m  =
+pick$own0 m  =
 show$Int x  =
 uncons$(String,Int) xs  =

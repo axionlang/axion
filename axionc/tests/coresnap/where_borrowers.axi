@@ -29,6 +29,11 @@
 
 
 
+
+
+
+
+
                               drop _t13 : String
                               drop _t17 : String
                               drop _t36 : String
@@ -106,14 +111,31 @@
             Just $nf1 ->
             Nothing ->
             _ ->
+            drop b : String
+            drop b : String
+            drop rest : List$tuple2$String$String
+            let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{p rest} · makes String
             let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{} · makes String
             ret call findKey$go k rest  ; Δ{} · makes Maybe$String
+            ret call findKey$go$own1 k rest  ; Δ{p rest} · moves{rest} · makes Maybe$String
+            ret con Just $borrowcopy0  ; Δ{$borrowcopy0 p} · moves{$borrowcopy0} · makes Maybe$String
             ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
+          drop _d1000000 : List$Int
+          drop a : String
+          drop bs
+          drop bs : List$Int
+          drop p : tuple2$String$String skip{0 1}
           else
+          else
+          let $borrowcopy0 = rtcall axion_strcat a ""  ; Δ{b} · makes String
           let $borrowcopy0 = rtcall axion_strcat a ""  ; Δ{} · makes String
+          let _d1000000 = loadraw bs+8  ; Δ{b bs}
+          let _t0 = rtcall axion_str_cmp a k  ; Δ{p rest}
           let _t0 = rtcall axion_str_cmp a k  ; Δ{}
+          let _t0 = tuple $borrowcopy0 b  ; Δ{$borrowcopy0 b} · moves{$borrowcopy0 b} · makes heap
           let _t0 = tuple $borrowcopy0 b  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes heap
           let _t0 = tuple a b  ; Δ{} · makes heap
+          let _t1 = == _t0 0  ; Δ{p rest}
           let _t1 = == _t0 0  ; Δ{}
           let _t11 = call heads$String$Int ws ns  ; Δ{ns ws} · makes Maybe$tuple2$String$Int
           let _t13 = case _t11 of
@@ -121,12 +143,18 @@
           ret case _t14 of
           ret con Just _t0  ; Δ{_t0} · moves{_t0}
           ret con Just _t0  ; Δ{_t0} · moves{_t0}
+          ret con Just _t0  ; Δ{_t0} · moves{_t0}
+          ret con Nothing  ; Δ{}
           ret con Nothing  ; Δ{}
           ret con Nothing  ; Δ{}
           ret if _t1 then
+          ret if _t1 then
+        (a, b) ->
         (a, b) ->
         Cons b _ ->
         Cons b _ ->
+        Cons b _ ->
+        Nil ->
         Nil ->
         Nil ->
         _ ->
@@ -134,8 +162,11 @@
         ret call findJ$$long$go rest  ; Δ{} · makes Maybe$String
         ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
       drop _t9 : String
+      drop bs : List$Int
       drop m
       drop m
+      drop xs
+      drop xs
       drop ys
       drop ys
       else
@@ -158,15 +189,21 @@
       ret case _t10 of
       ret case bs of
       ret case bs of
+      ret case bs of
+      ret case p of
       ret case p of
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{} · makes Maybe$String
       ret con Nothing  ; Δ{} · makes Maybe$String
       ret con Nothing  ; Δ{} · makes Maybe$String
       ret d  ; Δ{}
       ret if _t0 then
     Cons a _ ->
     Cons a _ ->
+    Cons a _ ->
+    Cons p rest ->
     Cons p rest ->
     Cons y rest ->
     Cons y rest ->
@@ -174,6 +211,8 @@
     Cons y rest ->
     Cons y rest ->
     Just x ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -221,9 +260,14 @@
   ; Δ{ns ws}
   ; Δ{ns ws}
   ; Δ{ns ws}
+  ; Δ{p rest}
+  ; Δ{p rest}
   ; Δ{ws}
   ; Δ{ws}
   ; Δ{ws}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -246,6 +290,7 @@
   ; Δ{}
   drop _t0
   drop _t6 : String
+  drop xs : List$String
   else
   else
   else
@@ -253,6 +298,7 @@
   else
   else
   let _d1000000 = call maybe$String d _t0 m  ; Δ{_t0}
+  let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
@@ -284,10 +330,13 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret > _t0 1  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{}
   ret call findJ$$long$go xs  ; Δ{} · makes Maybe$String
   ret call findKey$go k env  ; Δ{} · makes Maybe$String
+  ret call findKey$go$own1 k env  ; Δ{} · makes Maybe$String
   ret call heads$String$Int$go xs ys  ; Δ{} · makes Maybe$tuple2$String$Int
+  ret call heads$String$Int$go$own1 xs ys  ; Δ{} · makes Maybe$tuple2$String$Int
   ret call heads$go xs ys  ; Δ{}
   ret call lastOr$String$go d xs  ; Δ{} · makes String
   ret call lastOr$go d xs  ; Δ{}
@@ -297,6 +346,8 @@
   ret case m of
   ret case us of
   ret case us of
+  ret case us of
+  ret case xs of
   ret case xs of
   ret case ys of
   ret case ys of
@@ -325,10 +376,14 @@ findJ$$long xs  =
 findJ$$long$go ys  =
 findKey k env  =
 findKey$go k xs  =
+findKey$go$own1 k xs  =
+findKey$own1 k env  =
 fromMaybe$String d m  =
 heads xs ys  =
 heads$String$Int xs ys  =
 heads$String$Int$go us bs  =
+heads$String$Int$go$own1 us bs  =
+heads$String$Int$own1 xs ys  =
 heads$go us bs  =
 lam$0 [env ]x  =
 lastOr d xs  =
@@ -343,3 +398,4 @@ rev$String xs  =
 rev$String$go acc ys  =
 rev$go acc ys  =
 strConcat xs  =
+strConcat$own0 xs  =

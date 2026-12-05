@@ -23,6 +23,7 @@
 
 
 
+
                                         ret 1  ; Δ{}
                                         ret 1  ; Δ{}
                                       drop _t29 : String
@@ -53,17 +54,15 @@
                           let _t20 = putStrLn _t19  ; Δ{_t19}
                           ret case _t20 of
                         _ ->
-                      drop _t16 : Maybe$Int
                       drop _t17 : String
                       let _t16 = call readInt "4x"  ; Δ{} · makes Maybe$Int
-                      let _t17 = call show$Maybe$Int _t16  ; Δ{_t16} · makes String
+                      let _t17 = call show$Maybe$Int$own0 _t16  ; Δ{_t16} · moves{_t16} · makes String
                       let _t18 = putStrLn _t17  ; Δ{_t17}
                       ret case _t18 of
                     _ ->
-                  drop _t13 : Maybe$Int
                   drop _t14 : String
                   let _t13 = call readInt "42"  ; Δ{} · makes Maybe$Int
-                  let _t14 = call show$Maybe$Int _t13  ; Δ{_t13} · makes String
+                  let _t14 = call show$Maybe$Int$own0 _t13  ; Δ{_t13} · moves{_t13} · makes String
                   let _t15 = putStrLn _t14  ; Δ{_t14}
                   ret case _t15 of
                 _ ->
@@ -82,11 +81,18 @@
         ret 1  ; Δ{}
         ret == c 13  ; Δ{}
       drop _t0 : String
+      drop _t0 : String
+      drop _t1 : String
       drop _t1 : String
       drop _t5 : String
+      drop x
+      drop x
       else
       let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
+      let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
+      let _t0 = rtcall axion_strcat "Just" " "  ; Δ{a0} · makes String
       let _t0 = rtcall axion_strcat "Just" " "  ; Δ{} · makes String
+      let _t1 = call showArg$Int a0  ; Δ{_t0 a0} · moves{a0} · makes String
       let _t1 = call showArg$Int a0  ; Δ{_t0} · makes String
       let _t2 = == c 10  ; Δ{}
       let _t4 = + i 1  ; Δ{}
@@ -102,7 +108,9 @@
       let _t7 = - _t6 48  ; Δ{}
       let _t8 = + _t5 _t7  ; Δ{}
       ret "Nothing"  ; Δ{}
+      ret "Nothing"  ; Δ{}
       ret 1  ; Δ{}
+      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret call lastIndex c s _t4 i  ; Δ{}
       ret call lastIndex c s _t5 best  ; Δ{}
@@ -115,6 +123,8 @@
       ret if _t2 then
       ret j  ; Δ{}
     Just a0 ->
+    Just a0 ->
+    Nothing ->
     Nothing ->
     _ ->
     drop _t4 : String
@@ -213,6 +223,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   drop _t0 : String
   drop _t2 : String
   else
@@ -271,6 +282,7 @@
   ret call le$Int y x  ; Δ{}
   ret case _t3 of
   ret case x of
+  ret case x of
   ret if _dd0 then
   ret if _dd1 then
   ret if _t0 then
@@ -311,6 +323,7 @@ readIntGo s i acc  =
 show$Bool x  =
 show$Int x  =
 show$Maybe$Int x  =
+show$Maybe$Int$own0 x  =
 showArg$Int x  =
 trim s  =
 trimEnd s j  =

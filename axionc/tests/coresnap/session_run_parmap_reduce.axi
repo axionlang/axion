@@ -8,10 +8,18 @@
 
 
 
+
+      drop xs
+      drop xs
       let _t0 = call foldr$$maxOf z ys  ; Δ{}
+      let _t0 = call foldr$$maxOf$own1 z ys  ; Δ{y ys} · moves{ys}
+      ret call maxOf y _t0  ; Δ{y} · moves{y}
       ret call maxOf y _t0  ; Δ{}
       ret z  ; Δ{}
+      ret z  ; Δ{}
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -49,7 +57,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t2 : List$Int
+  ; Δ{}
   else
   else
   else
@@ -57,7 +65,6 @@
   else
   else
   else
-  let _d1000000 = call foldr$$maxOf 0 _t2  ; Δ{_t2}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _t0 = < a b  ; Δ{}
@@ -68,7 +75,8 @@
   let _t0 = call range 15 22  ; Δ{} · makes List$Int
   let _t1 = &worker$step  ; Δ{_t0}
   let _t2 = rtcall axion_par_map _t1 48 16 _t0  ; Δ{_t0} · moves{_t0} · makes List
-  ret _d1000000  ; Δ{}
+  ret call foldr$$maxOf$own1 0 _t2  ; Δ{_t2} · moves{_t2}
+  ret case xs of
   ret case xs of
   ret if _dd1 then
   ret if _dd1 then
@@ -83,6 +91,7 @@ axion_drop_List _p  =
 axion_drop_List$Int _p  =
 fib n  =
 foldr$$maxOf z xs  =
+foldr$$maxOf$own1 z xs  =
 main  =
 maxOf a b  =
 range lo hi  =

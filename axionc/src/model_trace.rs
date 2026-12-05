@@ -1243,6 +1243,31 @@ pub fn model_check(lowered: &Lowered) -> ModelCheck {
     mc
 }
 
+/// The functions among those `check` selects that the verifier refuses, and those inside the model's fragment it would refuse
+/// under `--certified` (where its verdict differs from the verifier's): what the owning clones
+/// (`core::specialize_owning_calls`) must not introduce.
+pub fn refused(lowered: &Lowered, check: &dyn Fn(&str) -> bool) -> HashSet<String> {
+    let mut out: HashSet<String> = crate::verify::verify_some(lowered, check)
+        .into_iter()
+        .filter(|f| f.cat.is_corruption() || crate::verify::leak_gates(f))
+        .map(|f| f.func)
+        .collect();
+    let ctx = context(lowered, &out);
+    let mut disagree = Vec::new();
+    for f in &lowered.fns {
+        if is_generated(&f.name) || !check(&f.name) {
+            continue;
+        }
+        if let Ok((e, b)) = translate(f, lowered, &ctx, !out.contains(&f.name)) {
+            if accepts(&b, &e) == out.contains(&f.name) {
+                disagree.push(f.name.clone());
+            }
+        }
+    }
+    out.extend(disagree);
+    out
+}
+
 fn verifier_rejects(lowered: &Lowered) -> HashSet<String> {
     crate::verify::verify(lowered)
         .into_iter()

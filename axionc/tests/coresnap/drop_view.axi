@@ -7,20 +7,28 @@
 
 
 
+
         let _t1 = - n 1  ; Δ{y ys}
         ret call drop$Int _t1 ys  ; Δ{y ys} · moves{ys} · makes List$Int
         ret con Cons y ys  ; Δ{y ys} · moves{y ys}
       drop xs
+      drop xs
+      drop xs : List$Int
       drop xs : List$Int
       else
       let _t0 = < n 1  ; Δ{y ys}
       let _t0 = call sum ys  ; Δ{}
+      let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret con Nil  ; Δ{}
       ret if _t0 then
     Cons y ys ->
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     Nil ->
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -51,9 +59,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  drop _t1 : List$Int
-  drop _t4 : List$Int
-  drop _t8 : List$Int
+  ; Δ{}
   else
   else
   else
@@ -66,15 +72,16 @@
   let _t0 = > lo hi  ; Δ{}
   let _t0 = call range 1 11  ; Δ{} · makes List$Int
   let _t1 = call drop$Int 5 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
-  let _t2 = call sum _t1  ; Δ{_t1}
+  let _t2 = call sum$own0 _t1  ; Δ{_t1} · moves{_t1}
   let _t3 = call range 1 11  ; Δ{} · makes List$Int
   let _t4 = call drop$Int 2 _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
-  let _t5 = call sum _t4  ; Δ{_t4}
+  let _t5 = call sum$own0 _t4  ; Δ{_t4} · moves{_t4}
   let _t6 = + _t2 _t5  ; Δ{}
   let _t7 = call range 1 11  ; Δ{} · makes List$Int
   let _t8 = call drop$Int 0 _t7  ; Δ{_t7} · moves{_t7} · makes List$Int
-  let _t9 = call sum _t8  ; Δ{_t8}
+  let _t9 = call sum$own0 _t8  ; Δ{_t8} · moves{_t8}
   ret + _t6 _t9  ; Δ{}
+  ret case xs of
   ret case xs of
   ret case xs of
   ret if _dd1 then
@@ -92,3 +99,4 @@ range lo hi  =
 rangeFused lo hi c n  =
 rangeFusedSum lo hi acc  =
 sum xs  =
+sum$own0 xs  =
