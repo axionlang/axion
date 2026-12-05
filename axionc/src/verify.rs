@@ -1390,6 +1390,41 @@ impl Verifier<'_> {
         }
     }
 
+    /// Whether a flat free of `x` (owned, of known type) leaves a heap field nobody owns: a heap
+    /// slot of its constructor that no `case` bound and no free took. The constructor is the one
+    /// the enclosing `case` arm matched, or the type's only one — outside an arm a value of a
+    /// type with several could be a field-less one (`Nil`, an immediate), so it is not judged.
+    fn flat_free_leaves_heap(&self, x: &str, st: &State) -> bool {
+        let Some(key) = st.get(x).and_then(|v| v.key.as_deref()) else {
+            return false;
+        };
+        if matches!(key, "Integer" | "String" | "Buffer" | "Closure") {
+            return false;
+        }
+        let con = match self.arm_con.get(x) {
+            Some(c) => c.clone(),
+            None => match self.recinfo.type_cons(ctor_base(key)) {
+                Some([only]) => only.clone(),
+                _ => return false,
+            },
+        };
+        let arity = self.recinfo.con_arity(&con).unwrap_or(0);
+        let taken: HashSet<usize> = self
+            .children
+            .get(x)
+            .into_iter()
+            .flatten()
+            .map(|(_, i)| *i)
+            .chain(self.consumed_slots.get(x).into_iter().flatten().copied())
+            .collect();
+        (0..arity).any(|i| {
+            !taken.contains(&i)
+                && (self.recinfo.field_is_heap(&con, i)
+                    || (self.recinfo.field_is_poly(&con, i)
+                        && self.recinfo.field_heap_under(&con, i, key)))
+        })
+    }
+
     /// `v` is a value this function holds but does not own: a genuinely borrowed parameter, or an
     /// interior alias (an element / field) of something else.
     fn not_owned_here(&self, v: &str, st: &State) -> bool {
@@ -1783,7 +1818,13 @@ impl Verifier<'_> {
             Some(_) => {
                 // An unkeyed (flat) free of a value that owns a heap resource moved into it
                 // reclaims only the cell: the moved-in resource leaks.
-                if key.is_none() && skip.is_empty() && self.heap_inside.contains_key(x) {
+                // …and so does one of a value whose type owns heap fields that no `case` took
+                // out of it (bound to a variable, owned from there) or freed on its own: a flat
+                // free of an owned `Box { inner = P … }` whose `inner` was only read leaks it.
+                if key.is_none()
+                    && skip.is_empty()
+                    && (self.heap_inside.contains_key(x) || self.flat_free_leaves_heap(x, st))
+                {
                     self.finding(Cat::Leak, x, sp);
                 }
                 // A deep drop of an OWNED value that shares a heap element with an
@@ -2948,6 +2989,94 @@ mod tests {
             fs.iter().any(|f| f.cat == Cat::WrongDropKey),
             "expected WrongDropKey for a flat-freed Integer param, got {fs:?}"
         );
+    }
+
+    /// A flat free must not leave a heap field behind. `Box` owns a `P`; a function owning a `Box`
+    /// that only reads `inner` and then frees the `Box` flat (`drop x`, no key) leaks the `P`
+    /// (an owning clone with no drop key for its parameter once did exactly this, and only the
+    /// sanitizer saw it). Freed with its destructor, or flat after a `case` took `inner` out and
+    /// freed it, it is clean.
+    #[test]
+    fn a_flat_free_that_leaves_a_heap_field_is_a_leak() {
+        let src = "data P = P { a :: Int, b :: Int }\n\
+                   data Box = Box { inner :: P, tag :: Int }\n\
+                   main :: Int\nmain = 0\n";
+        let tokens = crate::lexer::lex(src).unwrap();
+        let lines = crate::lexer::LineMap::new(src);
+        let module = crate::parser::parse_module(&crate::layout::layout(&tokens, &lines)).unwrap();
+        let ret = |v: &str| Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v.into()))), (0, 0));
+        let owning = |body: Term| CoreFn {
+            name: "t".into(),
+            params: vec!["x".into()],
+            captures: vec![],
+            is_closure: false,
+            owned_params: vec!["x".into()],
+            owned_drop_ty: vec![("x".into(), Some("Box".into()))],
+            body,
+        };
+        let check = |f: CoreFn| {
+            verify(&Lowered {
+                fns: vec![f],
+                borrow_args: BorrowArgs::new(),
+                recinfo: RecordInfo::build(&module),
+                param_keys: std::collections::HashMap::new(),
+                param_leaf: std::collections::HashMap::new(),
+                not_native: std::collections::HashMap::new(),
+            })
+        };
+        // let t = field tag x; drop x (flat); ret t
+        let read_then = |key: Option<String>| {
+            owning(Term::Let(
+                "t".into(),
+                Rhs::Op(Op::Field {
+                    name: "tag".into(),
+                    rec: Atom::Var("x".into()),
+                }),
+                (0, 0),
+                Box::new(Term::Drop(
+                    "x".into(),
+                    key,
+                    vec![],
+                    (0, 0),
+                    Box::new(ret("t")),
+                )),
+            ))
+        };
+        let fs = check(read_then(None));
+        assert!(
+            fs.iter().any(|f| f.cat == Cat::Leak && f.var == "x"),
+            "expected a leak for the flat free, got {fs:?}"
+        );
+        let fs = check(read_then(Some("Box".into())));
+        assert!(fs.is_empty(), "the destructor frees `inner` too: {fs:?}");
+        // case x of Box i t -> drop x (flat); drop i : P; ret t
+        let taken = owning(Term::Ret(
+            Rhs::Case(
+                Atom::Var("x".into()),
+                vec![(
+                    CPat::Con(
+                        "Box".into(),
+                        vec![CPat::Var("i".into()), CPat::Var("t".into())],
+                    ),
+                    Term::Drop(
+                        "x".into(),
+                        None,
+                        vec![],
+                        (0, 0),
+                        Box::new(Term::Drop(
+                            "i".into(),
+                            Some("P".into()),
+                            vec![],
+                            (0, 0),
+                            Box::new(ret("t")),
+                        )),
+                    ),
+                )],
+            ),
+            (0, 0),
+        ));
+        let fs = check(taken);
+        assert!(fs.is_empty(), "`inner` was taken out and freed: {fs:?}");
     }
 
     /// A well-balanced function (allocate, use, drop once) produces no corruption finding.
