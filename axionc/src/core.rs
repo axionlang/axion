@@ -16128,26 +16128,36 @@ fn reclaim_cond_escape(
             let mut view = vec![false; arms.len()];
             let arms = match scrut_name.as_deref() {
                 Some(s) if scrut_owned_here => {
-                    let freed: Option<Vec<(CPat, Term)>> = arms
+                    // decided on every arm first, then applied (an arm is not copied for a
+                    // change that may be dropped: in a chain of cases that copied the rest of it)
+                    let plans: Option<Vec<Option<ScrutFree>>> = arms
                         .iter()
-                        .enumerate()
-                        .map(|(i, (pat, arm))| {
-                            free_owned_scrutinee(s, pat, arm.clone(), scrut_key.as_deref(), recinfo)
-                                .or_else(|| {
-                                    let ok =
-                                        scrut_key.is_some() && view_arm_keeps(s, pat, arm, ba, br);
-                                    view[i] = ok;
-                                    ok.then(|| bind_field_tails(pat, arm.clone()))
-                                })
-                                .map(|a| (pat.clone(), a))
+                        .map(|(pat, arm)| {
+                            match scrut_free_plan(s, pat, arm, scrut_key.as_deref(), recinfo) {
+                                Some(p) => Some(Some(p)),
+                                None => (scrut_key.is_some()
+                                    && view_arm_keeps(s, pat, arm, ba, br))
+                                .then_some(None),
+                            }
                         })
                         .collect();
-                    match freed {
-                        Some(a) => a,
-                        None => {
-                            view.iter_mut().for_each(|v| *v = false);
-                            arms
-                        }
+                    match plans {
+                        Some(plans) => arms
+                            .into_iter()
+                            .zip(plans)
+                            .enumerate()
+                            .map(|(i, ((pat, arm), plan))| {
+                                let arm = match plan {
+                                    Some(p) => apply_scrut_free(s, p, arm),
+                                    None => {
+                                        view[i] = true;
+                                        bind_field_tails(&pat, arm)
+                                    }
+                                };
+                                (pat, arm)
+                            })
+                            .collect(),
+                        None => arms,
                     }
                 }
                 _ => arms,
@@ -16281,18 +16291,19 @@ fn reclaim_cond_escape(
     }
 }
 
-/// Frees the owned scrutinee `s` at the head of one `case` arm, for [`reclaim_cond_escape`]. A
+/// How to free the owned scrutinee `s` at the head of one `case` arm, for [`reclaim_cond_escape`]
+/// (applied by [`apply_scrut_free`]). A
 /// constructor arm frees only the cell (its heap fields are moved out into the pattern binders, which
 /// the caller then reclaims where they are dead); a wildcard arm frees the whole value; an arm that
 /// already frees `s` is kept as is. `None` when that is not provably right: the arm still reads `s`,
 /// a heap field is unnamed or nested (it would leak or need a skip destructor), or is `%1`-owned.
-fn free_owned_scrutinee(
+fn scrut_free_plan(
     s: &str,
     pat: &CPat,
-    arm: Term,
+    arm: &Term,
     key: Option<&str>,
     recinfo: &RecordInfo,
-) -> Option<Term> {
+) -> Option<ScrutFree> {
     fn frees(s: &str, t: &Term) -> bool {
         match t {
             Term::Drop(v, _, _, _, b) => v == s || frees(s, b),
@@ -16322,10 +16333,10 @@ fn free_owned_scrutinee(
             Term::Ret(..) => false,
         }
     }
-    if frees(s, &arm) || returns_whole(s, &arm) {
-        return Some(arm);
+    if frees(s, arm) || returns_whole(s, arm) {
+        return Some(ScrutFree::AsIs);
     }
-    if term_mentions_any(&arm, &HashSet::from([s.to_string()])) {
+    if term_mentions_any(arm, &HashSet::from([s.to_string()])) {
         return None;
     }
     let drop_key = match pat {
@@ -16342,14 +16353,25 @@ fn free_owned_scrutinee(
         CPat::Wild => Some(key?.to_string()),
         _ => return None,
     };
-    let sp = term_span(&arm);
-    Some(Term::Drop(
-        s.to_string(),
-        drop_key,
-        Vec::new(),
-        sp,
-        Box::new(arm),
-    ))
+    Some(ScrutFree::Drop(drop_key))
+}
+
+/// What [`scrut_free_plan`] decided for one arm: kept as is, or headed by a free of the scrutinee
+/// with this destructor key (`None`: the cell only).
+enum ScrutFree {
+    AsIs,
+    Drop(Option<String>),
+}
+
+/// The arm `arm` of a case on `s`, as [`scrut_free_plan`] decided.
+fn apply_scrut_free(s: &str, plan: ScrutFree, arm: Term) -> Term {
+    match plan {
+        ScrutFree::AsIs => arm,
+        ScrutFree::Drop(key) => {
+            let sp = term_span(&arm);
+            Term::Drop(s.to_string(), key, Vec::new(), sp, Box::new(arm))
+        }
+    }
 }
 
 /// A `case` arm that reads its owned scrutinee `s` WHOLE again may keep `s` owned (freed where it is

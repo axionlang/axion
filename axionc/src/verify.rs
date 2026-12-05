@@ -19,6 +19,7 @@ use crate::ast::Span;
 use crate::core::{Atom, BorrowArgs, CPat, CoreFn, Lowered, Op, RecordInfo, Rhs, Term};
 use crate::delta::op_delta_effect;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// The operand a DIRECT interior projection returns a HEAP pointer INTO — reading a HEAP
 /// field of a record. Its result aliases that operand's heap, so freeing the operand
@@ -31,12 +32,6 @@ fn alias_target<'a>(op: &'a Op, recinfo: &RecordInfo) -> Option<&'a Atom> {
     match op {
         Op::Field { name, rec } if recinfo.named_field_is_heap(name) => Some(rec),
         _ => None,
-    }
-}
-
-fn union_slots(into: &mut HashMap<String, HashSet<usize>>, from: &HashMap<String, HashSet<usize>>) {
-    for (k, v) in from {
-        into.entry(k.clone()).or_default().extend(v.iter().copied());
     }
 }
 
@@ -163,7 +158,143 @@ struct Val {
     share_key: Option<String>,
 }
 
-type State = HashMap<String, Val>;
+/// The resource state at a program point: each tracked variable's `Val`.
+///
+/// A persistent map, so the copy each arm of a `case` is checked on costs nothing, with a log of
+/// the names written (shared between copies, newest first), so the join after the arms reconciles
+/// only what they changed: a long chain of two-arm cases (`<-?` binds) used to copy and re-merge
+/// the whole state at every bind.
+///
+/// A join also changes values no arm wrote: one owned and freed (or moved) comes out of it not
+/// owned (`merge`). So such a value is kept in a layer of its own, `owned_dead`, over its joined
+/// form in `map`, and a join drops the whole layer at once: in a chain that frees each bind's
+/// value, the values freed so far no longer cost every later join. `owned_live` names the owned
+/// values still live, the ones a leak check reads (`leak_check`).
+#[derive(Clone, Default)]
+struct State {
+    map: crate::pmap::PMap<Rc<Val>>,
+    owned_dead: crate::pmap::PMap<Rc<Val>>,
+    owned_live: crate::pmap::PMap<()>,
+    writes: Names,
+}
+
+/// A persistent list of names, newest first.
+type Names = Option<Rc<NameNode>>;
+
+struct NameNode {
+    name: String,
+    next: Names,
+}
+
+impl State {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn get(&self, k: &str) -> Option<&Val> {
+        self.owned_dead
+            .get(k)
+            .or_else(|| self.map.get(k))
+            .map(|v| &**v)
+    }
+
+    fn contains_key(&self, k: &str) -> bool {
+        self.map.contains_key(k)
+    }
+
+    fn insert(&mut self, k: String, v: Val) {
+        if v.owned && v.dead.is_none() {
+            self.owned_live.insert(k.clone(), ());
+        } else {
+            self.owned_live.remove(&k);
+        }
+        if v.owned && v.dead.is_some() {
+            // its form after a join, which `join_all` reveals
+            let joined = Val {
+                owned: false,
+                ..v.clone()
+            };
+            self.map.insert(k.clone(), Rc::new(joined));
+            self.owned_dead.insert(k.clone(), Rc::new(v));
+        } else {
+            self.owned_dead.remove(&k);
+            self.map.insert(k.clone(), Rc::new(v));
+        }
+        self.writes = Some(Rc::new(NameNode {
+            name: k,
+            next: self.writes.take(),
+        }));
+    }
+
+    /// `k`'s value to change in place: written back (and logged) when the guard goes.
+    fn get_mut(&mut self, k: &str) -> Option<ValMut<'_>> {
+        let old = self.owned_dead.get(k).or_else(|| self.map.get(k))?.clone();
+        let val = (*old).clone();
+        Some(ValMut {
+            st: self,
+            key: k.to_string(),
+            old,
+            val,
+        })
+    }
+
+    /// Every binding, in name order.
+    fn iter(&self) -> impl Iterator<Item = (&str, &Val)> {
+        self.map
+            .iter()
+            .map(|(k, v)| (k, &**self.owned_dead.get(k).unwrap_or(v)))
+    }
+
+    /// What a join does to every value it does not reconcile: an owned value that is dead is no
+    /// longer owned.
+    fn join_all(&mut self) {
+        self.owned_dead = crate::pmap::PMap::default();
+    }
+
+    /// The names written in this state since `since` (a state it was copied from), newest first.
+    fn written_since<'a>(&'a self, since: &State) -> impl Iterator<Item = &'a str> {
+        let stop = since.writes.as_ref().map(Rc::as_ptr);
+        let mut cur = self.writes.as_ref();
+        std::iter::from_fn(move || {
+            let n = cur?;
+            if Some(Rc::as_ptr(n)) == stop {
+                return None;
+            }
+            cur = n.next.as_ref();
+            Some(n.name.as_str())
+        })
+    }
+}
+
+/// A value of a `State` being changed (`State::get_mut`).
+struct ValMut<'a> {
+    st: &'a mut State,
+    key: String,
+    old: Rc<Val>,
+    val: Val,
+}
+
+impl std::ops::Deref for ValMut<'_> {
+    type Target = Val;
+    fn deref(&self) -> &Val {
+        &self.val
+    }
+}
+
+impl std::ops::DerefMut for ValMut<'_> {
+    fn deref_mut(&mut self) -> &mut Val {
+        &mut self.val
+    }
+}
+
+impl Drop for ValMut<'_> {
+    fn drop(&mut self) {
+        if *self.old != self.val {
+            let val = std::mem::take(&mut self.val);
+            self.st.insert(std::mem::take(&mut self.key), val);
+        }
+    }
+}
 
 /// Per-function alias summary: parameter indices whose INTERIOR the function's return
 /// holds a pointer into — a PURE interior alias (`grab w = inner w` → `{0}`). A whole-value
@@ -786,7 +917,9 @@ fn run_fn(
         .map(|s| s.iter().filter_map(|&i| f.params.get(i).cloned()).collect())
         .unwrap_or_default();
     let mut sink = Vec::new();
+    let collect = out.is_some();
     let mut v = Verifier {
+        collect,
         f: &f.name,
         ba,
         recinfo,
@@ -805,6 +938,7 @@ fn run_fn(
         arm_con: HashMap::new(),
         binder_of: HashMap::new(),
         consumed_slots: HashMap::new(),
+        slots_log: Vec::new(),
         borrowed_params,
         captures: f.captures.iter().cloned().collect(),
         callee_keys: param_keys,
@@ -922,6 +1056,8 @@ struct Verifier<'a> {
     /// that does not skip them frees them a second time (a `case` that did not consume its
     /// scrutinee — it is used after — handing a field to a callee that frees it).
     consumed_slots: HashMap<String, HashSet<usize>>,
+    /// The additions to `consumed_slots`, in order (`add_slot`).
+    slots_log: Vec<(String, usize)>,
     /// The GENUINELY-borrowed params (in `borrow_args`): the caller retains and drops the
     /// whole structure. Distinct from a MOVED-in param modelled the same way here (a view
     /// like `dropWhile` — not in `borrow_args`). `consume` flags freeing an interior of one
@@ -955,10 +1091,16 @@ struct Verifier<'a> {
     /// drop-pass made them reclaim. `reclaim_cond_escape`'s seeding reads this to SKIP reclaiming
     /// such a param — the precise opposite of `consume`'s flag, from the same detection (one authority).
     elem_sink: Option<&'a mut HashMap<String, HashSet<usize>>>,
+    /// Whether anyone reads the findings (`out`): a summary pass discards them, so it does not
+    /// build them (at each exit, one per owned value still live).
+    collect: bool,
 }
 
 impl Verifier<'_> {
     fn finding(&mut self, cat: Cat, var: &str, span: Span) {
+        if !self.collect {
+            return;
+        }
         self.out.push(Finding {
             cat,
             func: self.f.to_string(),
@@ -1223,8 +1365,33 @@ impl Verifier<'_> {
             return;
         }
         if let Some((p, i)) = self.binder_of.get(v).cloned() {
-            self.consumed_slots.entry(p).or_default().insert(i);
+            self.add_slot(p, i);
         }
+    }
+
+    /// Records slot `i` of `p` as gone (`consumed_slots`), logged so an arm's additions can be
+    /// taken back before the next arm (`take_arm_slots`).
+    fn add_slot(&mut self, p: String, i: usize) {
+        if self.consumed_slots.entry(p.clone()).or_default().insert(i) {
+            self.slots_log.push((p, i));
+        }
+    }
+
+    /// Takes back the slots added since `mark` (one arm's), returning them: each arm of a branch
+    /// starts from the slots gone before it, and the join has those of every arm (`add_slot` on
+    /// each of them). The table is not copied per branch, which in a long chain of cases cost
+    /// the whole table at every one.
+    fn take_arm_slots(&mut self, mark: usize) -> Vec<(String, usize)> {
+        let added: Vec<(String, usize)> = self.slots_log.drain(mark..).collect();
+        for (p, i) in &added {
+            if let Some(set) = self.consumed_slots.get_mut(p) {
+                set.remove(i);
+                if set.is_empty() {
+                    self.consumed_slots.remove(p);
+                }
+            }
+        }
+        added
     }
 
     fn bind_op(&mut self, x: &str, op: &Op, sp: Span, st: &mut State) {
@@ -1774,8 +1941,15 @@ impl Verifier<'_> {
         // by-copy update's result, and whatever that moved into): those slot borrows are released
         for &i in skip {
             let name = shared_name(x, i);
-            for v in st.values_mut() {
-                v.borrows.remove(&name);
+            let holders: Vec<String> = st
+                .iter()
+                .filter(|(_, v)| v.borrows.contains(&name))
+                .map(|(k, _)| k.to_string())
+                .collect();
+            for h in holders {
+                if let Some(mut v) = st.get_mut(&h) {
+                    v.borrows.remove(&name);
+                }
             }
         }
         // …and a RESULT freed with a skip-destructor leaving a shared slot to its base does not
@@ -1909,7 +2083,7 @@ impl Verifier<'_> {
                         self.deep_freed_sharing.insert(x.to_string());
                     }
                 }
-                if let Some(v) = st.get_mut(x) {
+                if let Some(mut v) = st.get_mut(x) {
                     v.dead = Some(Cat::DoubleFree);
                 }
                 // a DEEP drop of `x` (has a destructor key) frees its extracted fields
@@ -1932,14 +2106,16 @@ impl Verifier<'_> {
                 }
                 let kids = key.and(self.children.get(x)).cloned().unwrap_or_default();
                 for (child, slot) in kids {
-                    if !skip.contains(&slot) {
-                        if let Some(cv) = st.get_mut(&child) {
-                            if cv.owned && cv.dead.is_none() {
-                                cv.dead = Some(Cat::DoubleFree);
-                                // a nested field (`case p of (c, n)` under `(a, p)`) goes too
-                                self.kill_descendants(&child, Cat::DoubleFree, st);
-                            }
+                    if !skip.contains(&slot)
+                        && st
+                            .get(&child)
+                            .is_some_and(|cv| cv.owned && cv.dead.is_none())
+                    {
+                        if let Some(mut cv) = st.get_mut(&child) {
+                            cv.dead = Some(Cat::DoubleFree);
                         }
+                        // a nested field (`case p of (c, n)` under `(a, p)`) goes too
+                        self.kill_descendants(&child, Cat::DoubleFree, st);
                     }
                 }
                 // §move-out: a skipped slot's heap field is MOVED OUT to whoever projected
@@ -1965,7 +2141,7 @@ impl Verifier<'_> {
                         .map(|(pv, _)| pv.clone())
                         .collect();
                     for pv in promote {
-                        if let Some(pval) = st.get_mut(&pv) {
+                        if let Some(mut pval) = st.get_mut(&pv) {
                             if pval.dead.is_none() {
                                 pval.owned = true;
                                 pval.borrows.remove(x);
@@ -2028,20 +2204,21 @@ impl Verifier<'_> {
     /// (leaving the merged state in `st`), and return the MERGED classification of the value
     /// the branches yield — owned/alias only if a branch actually returns a resource.
     fn branches(&mut self, arms: &[&Term], sp: Span, st: &mut State, tail: bool) -> Val {
-        let outer: Vec<String> = st.keys().cloned().collect();
+        let base = st.clone();
         let mut exits: Vec<State> = Vec::new();
         let mut rets: Vec<Val> = Vec::new();
-        let before = self.consumed_slots.clone();
-        let mut after = before.clone();
+        let mark = self.slots_log.len();
+        let mut added = Vec::new();
         for a in arms {
             let mut s = st.clone();
-            self.consumed_slots = before.clone();
             rets.push(self.term(a, &mut s, tail));
             exits.push(s);
-            union_slots(&mut after, &self.consumed_slots);
+            added.extend(self.take_arm_slots(mark));
         }
-        self.consumed_slots = after;
-        self.merge(&outer, &exits, sp, st);
+        for (p, i) in added {
+            self.add_slot(p, i);
+        }
+        self.merge(&base, &exits, sp, st);
         self.mixed_exit(&rets, sp, tail);
         merge_vals(&rets)
     }
@@ -2126,14 +2303,13 @@ impl Verifier<'_> {
                 return merge_vals(&[ret]);
             }
         }
-        let outer: Vec<String> = st.keys().cloned().collect();
+        let base = st.clone();
         let mut exits: Vec<State> = Vec::new();
         let mut rets: Vec<Val> = Vec::new();
-        let slots_before = self.consumed_slots.clone();
-        let mut slots_after = slots_before.clone();
+        let mark = self.slots_log.len();
+        let mut added = Vec::new();
         for (pat, body) in arms {
             let mut s = st.clone();
-            self.consumed_slots = slots_before.clone();
             rets.push(self.arm(
                 scrut,
                 pat,
@@ -2143,11 +2319,13 @@ impl Verifier<'_> {
                 &mut s,
                 tail,
             ));
-            union_slots(&mut slots_after, &self.consumed_slots);
+            added.extend(self.take_arm_slots(mark));
             exits.push(s);
         }
-        self.consumed_slots = slots_after;
-        self.merge(&outer, &exits, sp, st);
+        for (p, i) in added {
+            self.add_slot(p, i);
+        }
+        self.merge(&base, &exits, sp, st);
         self.mixed_exit(&rets, sp, tail);
         merge_vals(&rets)
     }
@@ -2456,12 +2634,27 @@ impl Verifier<'_> {
     /// path but dead on another is `Unbalanced`; the merged state marks it dead so a later
     /// use/drop on the still-live path is caught. Balanced code (every branch leaves the
     /// same live set) merges cleanly with no finding.
-    fn merge(&mut self, outer: &[String], exits: &[State], sp: Span, st: &mut State) {
+    fn merge(&mut self, base: &State, exits: &[State], sp: Span, st: &mut State) {
         // reconcile only the resources that existed BEFORE the branch (arm-local bindings
         // go out of scope at the join, so they never need to agree). A tail case whose
         // arms each terminate has no continuation — differing arm-local state is fine.
-        st.clear();
-        for name in outer {
+        // Of those, only the ones an arm wrote are reconciled one by one: every other one has its
+        // `base` value in every exit, which the join leaves as it is (its sharing was recorded
+        // when it was freed, and its borrows have not changed since), except that a value owned
+        // and dead is no longer owned after it, which `join_all` does to all of them at once.
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut names: Vec<&str> = Vec::new();
+        for e in exits {
+            for n in e.written_since(base) {
+                if base.contains_key(n) && seen.insert(n) {
+                    names.push(n);
+                }
+            }
+        }
+        names.sort_unstable();
+        *st = base.clone();
+        st.join_all();
+        for name in names {
             let vals: Vec<Val> = exits
                 .iter()
                 .map(|e| e.get(name).cloned().unwrap_or_default())
@@ -2496,9 +2689,11 @@ impl Verifier<'_> {
                 merged.dead = None;
             }
             if !merged.borrows.is_empty() && self.deep_freed.contains(name) {
-                self.deep_freed_sharing.insert(name.clone());
+                self.deep_freed_sharing.insert(name.to_string());
             }
-            st.insert(name.clone(), merged);
+            if st.get(name) != Some(&merged) {
+                st.insert(name.to_string(), merged);
+            }
         }
     }
 
@@ -2506,12 +2701,15 @@ impl Verifier<'_> {
     /// EXCEPT a polymorphic extracted field, whose heap-ness is unresolved here (see
     /// `leak_exempt`); reporting it would false-flag a scalar instantiation.
     fn leak_check(&mut self, sp: Span, st: &State) {
-        for (name, v) in st {
-            if v.owned && v.dead.is_none() && !self.leak_exempt.contains(name) {
+        if !self.collect {
+            return;
+        }
+        for (name, ()) in st.owned_live.iter() {
+            if !self.leak_exempt.contains(name) {
                 self.out.push(Finding {
                     cat: Cat::Leak,
                     func: self.f.to_string(),
-                    var: name.clone(),
+                    var: name.to_string(),
                     span: sp,
                 });
             }
@@ -2569,7 +2767,7 @@ impl Verifier<'_> {
     /// COPIED and an interior alias is a shared pointer (copying it is fine; its target
     /// still governs its validity), so neither is killed.
     fn kill(v: &str, cat: Cat, st: &mut State) {
-        if let Some(val) = st.get_mut(v) {
+        if let Some(mut val) = st.get_mut(v) {
             if (val.owned || val.moved_in) && val.dead.is_none() {
                 val.dead = Some(cat);
             }

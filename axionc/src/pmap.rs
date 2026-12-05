@@ -127,6 +127,82 @@ fn insert<V: Clone>(t: Option<&Rc<Node<V>>>, key: String, val: V) -> Rc<Node<V>>
     }
 }
 
+/// `t` without `key`; `found` says whether it was there (when not, `t` is returned unchanged).
+fn remove<V: Clone>(t: Option<&Rc<Node<V>>>, key: &str, found: &mut bool) -> Option<Rc<Node<V>>> {
+    let n = t?;
+    match key.cmp(n.key.as_str()) {
+        std::cmp::Ordering::Less => {
+            let l = remove(n.left.as_ref(), key, found);
+            if !*found {
+                return Some(n.clone());
+            }
+            Some(balance(n.key.clone(), n.val.clone(), l, n.right.clone()))
+        }
+        std::cmp::Ordering::Greater => {
+            let r = remove(n.right.as_ref(), key, found);
+            if !*found {
+                return Some(n.clone());
+            }
+            Some(balance(n.key.clone(), n.val.clone(), n.left.clone(), r))
+        }
+        std::cmp::Ordering::Equal => {
+            *found = true;
+            match (&n.left, &n.right) {
+                (None, r) => r.clone(),
+                (l, None) => l.clone(),
+                (Some(_), Some(r)) => {
+                    let (k, v, r) = remove_min(r);
+                    Some(balance(k, v, n.left.clone(), r))
+                }
+            }
+        }
+    }
+}
+
+/// The least binding of `n`, and `n` without it.
+fn remove_min<V: Clone>(n: &Rc<Node<V>>) -> (String, V, Option<Rc<Node<V>>>) {
+    match &n.left {
+        None => (n.key.clone(), n.val.clone(), n.right.clone()),
+        Some(l) => {
+            let (k, v, l) = remove_min(l);
+            let t = balance(n.key.clone(), n.val.clone(), l, n.right.clone());
+            (k, v, Some(t))
+        }
+    }
+}
+
+/// The bindings of a map in key order.
+pub struct Iter<'a, V> {
+    stack: Vec<&'a Node<V>>,
+}
+
+impl<'a, V> Iter<'a, V> {
+    fn descend(&mut self, mut t: Option<&'a Rc<Node<V>>>) {
+        while let Some(n) = t {
+            self.stack.push(n);
+            t = n.left.as_ref();
+        }
+    }
+}
+
+impl<'a, V> Iterator for Iter<'a, V> {
+    type Item = (&'a str, &'a V);
+    fn next(&mut self) -> Option<Self::Item> {
+        let n = self.stack.pop()?;
+        self.descend(n.right.as_ref());
+        Some((n.key.as_str(), &n.val))
+    }
+}
+
+impl<V> PMap<V> {
+    /// The bindings in key order.
+    pub fn iter(&self) -> Iter<'_, V> {
+        let mut it = Iter { stack: Vec::new() };
+        it.descend(self.root.as_ref());
+        it
+    }
+}
+
 impl<V: Clone> PMap<V> {
     pub fn get(&self, key: &str) -> Option<&V> {
         let mut cur = self.root.as_ref();
@@ -147,6 +223,15 @@ impl<V: Clone> PMap<V> {
     /// Binds `key` to `val`, replacing any binding it had.
     pub fn insert(&mut self, key: String, val: V) {
         self.root = Some(insert(self.root.as_ref(), key, val));
+    }
+
+    /// Unbinds `key` (nothing when it is not bound).
+    pub fn remove(&mut self, key: &str) {
+        let mut found = false;
+        let t = remove(self.root.as_ref(), key, &mut found);
+        if found {
+            self.root = t;
+        }
     }
 
     /// Binds `key` to `val` unless it is bound already.
@@ -200,5 +285,36 @@ mod tests {
         assert_eq!(m.get("new"), Some(&7));
         assert!(!before.contains_key("new"));
         check(m.root.as_ref());
+    }
+
+    #[test]
+    fn removes_and_iterates_in_order() {
+        let mut m: PMap<usize> = PMap::default();
+        let mut reference = std::collections::BTreeMap::new();
+        for i in 0..3000usize {
+            let k = format!("k{}", (i * 7919) % 1000);
+            if i % 3 == 0 {
+                m.remove(&k);
+                reference.remove(&k);
+            } else {
+                m.insert(k.clone(), i);
+                reference.insert(k, i);
+            }
+            if i % 97 == 0 {
+                check(m.root.as_ref());
+            }
+        }
+        check(m.root.as_ref());
+        let before = m.clone();
+        let got: Vec<(String, usize)> = m.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        let want: Vec<(String, usize)> = reference.iter().map(|(k, v)| (k.clone(), *v)).collect();
+        assert_eq!(got, want);
+        for k in reference.keys() {
+            m.remove(k);
+            check(m.root.as_ref());
+        }
+        assert!(m.iter().next().is_none());
+        m.remove("absent");
+        assert_eq!(before.iter().count(), reference.len());
     }
 }

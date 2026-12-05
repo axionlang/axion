@@ -122,7 +122,28 @@ fn a_long_program_compiles_in_about_linear_time() {
         n - 1
     ));
     let chain = write("long_let.axi", &src);
-    for (f, last) in [(&block, format!("{}\n", n - 1)), (&chain, format!("{n}\n"))] {
+    // a chain of 1 000 `<-?` binds, each a two-arm `case` inside the last: the verifier copied
+    // and re-merged its whole state at every one, lowering copied the rest of the chain at each,
+    // and the program was lowered three times (1 000: 21 s and 700 MB, 2 000: 91 s and 2.9 GB;
+    // now 1.3 s and 94 MB, and 4.9 s and 330 MB)
+    let m = 1000;
+    let mut src = String::from(
+        "step :: Int -> Maybe Int\nstep x = if x > 100000000 then Nothing else Just (x + 1)\n\n\
+         f :: Int -> Maybe Int\nf x0 = do\n",
+    );
+    for i in 1..=m {
+        src.push_str(&format!("  x{i} <-? step x{}\n", i - 1));
+    }
+    src.push_str(&format!(
+        "  Just x{m}\n\nmain :: IO ()\nmain = case f 0 of\n  Nothing -> putStrLn \"none\"\n  \
+         Just v -> putStrLn (showInt v)\n"
+    ));
+    let binds = write("long_binds.axi", &src);
+    for (f, last) in [
+        (&block, format!("{}\n", n - 1)),
+        (&chain, format!("{n}\n")),
+        (&binds, format!("{m}\n")),
+    ] {
         let t = std::time::Instant::now();
         let out = run(&["--backend", "cranelift"], f);
         let secs = t.elapsed().as_secs_f64();
