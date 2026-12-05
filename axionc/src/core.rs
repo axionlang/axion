@@ -13458,8 +13458,9 @@ pub fn classify_extractions(
                     .collect()
             })
             .unwrap_or_default();
+        let ix = MentionIndex::build(&f.body);
         extract_walk(
-            &f.body, &f.name, &field_tys, &pkey, &fn_names, recinfo, ba, &owned, &mut out,
+            &f.body, &f.name, &field_tys, &pkey, &fn_names, recinfo, ba, &owned, &ix, &mut out,
         );
     }
     out
@@ -13491,24 +13492,186 @@ fn extract_walk(
     recinfo: &RecordInfo,
     ba: &BorrowArgs,
     owned: &HashSet<String>,
+    ix: &MentionIndex,
     out: &mut Vec<ExtractFact>,
 ) {
     match t {
         Term::Let(_, rhs, _, body) => {
             extract_rhs(
-                rhs, func, field_tys, pkey, fn_names, recinfo, ba, owned, out,
+                rhs, func, field_tys, pkey, fn_names, recinfo, ba, owned, ix, out,
             );
             extract_walk(
-                body, func, field_tys, pkey, fn_names, recinfo, ba, owned, out,
+                body, func, field_tys, pkey, fn_names, recinfo, ba, owned, ix, out,
             );
         }
         Term::Drop(_, _, _, _, body) => extract_walk(
-            body, func, field_tys, pkey, fn_names, recinfo, ba, owned, out,
+            body, func, field_tys, pkey, fn_names, recinfo, ba, owned, ix, out,
         ),
         Term::Ret(rhs, _) => extract_rhs(
-            rhs, func, field_tys, pkey, fn_names, recinfo, ba, owned, out,
+            rhs, func, field_tys, pkey, fn_names, recinfo, ba, owned, ix, out,
         ),
     }
+}
+
+/// Where each name is mentioned in a function body, by preorder position, so that a question
+/// about one variable can be asked of only the parts of a term that mention it
+/// ([`MentionIndex::trim`]): the walks `push_extract_fact` makes for a `case` binder each covered
+/// the rest of the arm, the rest of the function in a chain of nested `case`s (`<-?` binds).
+/// Terms are known by address, so the body must only be read while the index is in use.
+struct MentionIndex {
+    /// a term's address → its preorder number and the number after its last descendant's
+    range: HashMap<usize, (u32, u32)>,
+    /// a name → the preorder numbers of the terms that mention it themselves, ascending
+    at: HashMap<String, Vec<u32>>,
+}
+
+impl MentionIndex {
+    fn build(t: &Term) -> Self {
+        let mut ix = MentionIndex {
+            range: HashMap::new(),
+            at: HashMap::new(),
+        };
+        let mut next = 0;
+        ix.term(t, &mut next);
+        ix
+    }
+
+    fn term(&mut self, t: &Term, next: &mut u32) {
+        let me = *next;
+        *next += 1;
+        match t {
+            Term::Let(_, rhs, _, body) => {
+                self.rhs(rhs, me, next);
+                self.term(body, next);
+            }
+            Term::Drop(v, _, _, _, body) => {
+                self.note(v, me);
+                self.term(body, next);
+            }
+            Term::Ret(rhs, _) => self.rhs(rhs, me, next),
+        }
+        self.range
+            .insert(std::ptr::from_ref(t) as usize, (me, *next));
+    }
+
+    fn rhs(&mut self, r: &Rhs, me: u32, next: &mut u32) {
+        match r {
+            Rhs::Op(op) => {
+                for a in crate::simd::op_atoms(op) {
+                    if let Atom::Var(v) = a {
+                        self.note(v, me);
+                    }
+                }
+            }
+            Rhs::If(c, a, b) => {
+                if let Atom::Var(v) = c {
+                    self.note(v, me);
+                }
+                self.term(a, next);
+                self.term(b, next);
+            }
+            Rhs::Case(sc, arms) => {
+                if let Atom::Var(v) = sc {
+                    self.note(v, me);
+                }
+                for (_, b) in arms {
+                    self.term(b, next);
+                }
+            }
+        }
+    }
+
+    fn note(&mut self, v: &str, me: u32) {
+        let list = self.at.entry(v.to_string()).or_default();
+        if list.last() != Some(&me) {
+            list.push(me);
+        }
+    }
+
+    /// Whether `v` is mentioned in `t` (a term the index was built over; any other counts as
+    /// mentioning it).
+    fn mentions(&self, t: &Term, v: &str) -> bool {
+        let Some(&(lo, hi)) = self.range.get(&(std::ptr::from_ref(t) as usize)) else {
+            return true;
+        };
+        self.at.get(v).is_some_and(|list| {
+            let k = list.partition_point(|&i| i < lo);
+            list.get(k).is_some_and(|&i| i < hi)
+        })
+    }
+
+    /// [`MentionIndex::trim`] of a term the index may not know at its address (one moved since the
+    /// index was built, such as a `case` arm taken out of its vector), whose descendants it knows:
+    /// its own node is kept, and its children trimmed.
+    fn trim_root(&self, t: &Term, v: &str) -> Term {
+        let trimmed = self.trim_children(t, v);
+        if check_arm_fvs() {
+            check_trim(t, &trimmed, v);
+        }
+        trimmed
+    }
+
+    fn trim_children(&self, t: &Term, v: &str) -> Term {
+        let rhs = |r: &Rhs| match r {
+            Rhs::Op(op) => Rhs::Op(op.clone()),
+            Rhs::If(c, a, b) => Rhs::If(
+                c.clone(),
+                Box::new(self.trim(a, v)),
+                Box::new(self.trim(b, v)),
+            ),
+            Rhs::Case(sc, arms) => Rhs::Case(
+                sc.clone(),
+                arms.iter()
+                    .map(|(p, b)| (p.clone(), self.trim(b, v)))
+                    .collect(),
+            ),
+        };
+        match t {
+            Term::Let(x, r, sp, body) => {
+                Term::Let(x.clone(), rhs(r), *sp, Box::new(self.trim(body, v)))
+            }
+            Term::Drop(x, ty, skip, sp, body) => Term::Drop(
+                x.clone(),
+                ty.clone(),
+                skip.clone(),
+                *sp,
+                Box::new(self.trim(body, v)),
+            ),
+            Term::Ret(r, sp) => Term::Ret(rhs(r), *sp),
+        }
+    }
+
+    /// `t` with every part that does not mention `v` replaced by `ret 0`: a question that only
+    /// looks for mentions of `v` (moved, embedded, returned, dropped, read through a field) has
+    /// the same answer on it, and it is as large as the paths to `v`'s mentions.
+    fn trim(&self, t: &Term, v: &str) -> Term {
+        if !self.mentions(t, v) {
+            return Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN);
+        }
+        self.trim_children(t, v)
+    }
+}
+
+/// With [`check_arm_fvs`] on: every question asked of a trimmed term ([`MentionIndex::trim`]) has
+/// the answer it has on the whole term.
+fn check_trim(full: &Term, trimmed: &Term, v: &str) {
+    let ba = BorrowArgs::new();
+    let set = HashSet::from([v.to_string()]);
+    let ask = |t: &Term| {
+        (
+            term_mentions_any(t, &set),
+            body_moves_var(v, t, &ba),
+            flows_into_inner_case(v, t),
+            body_drops_var(v, t),
+            returns_var_bare(v, t),
+            embedded_in_builder(v, t),
+        )
+    };
+    assert_eq!(
+        ask(full),
+        ask(trimmed),
+        "a term trimmed to the mentions of {v}"
+    );
 }
 
 /// Emit one `ExtractFact` for a mentioned heap field binder `n` at `slot` of `con`/tuple scrutinee
@@ -13525,11 +13688,18 @@ fn push_extract_fact(
     body: &Term,
     fn_names: &HashSet<String>,
     ba: &BorrowArgs,
+    ix: &MentionIndex,
     out: &mut Vec<ExtractFact>,
 ) {
-    if !term_mentions_any(body, &HashSet::from([n.to_string()])) {
+    if !ix.mentions(body, n) {
         return; // dead discard → reclaimed by the destructor, not an extract-and-use
     }
+    // every question below looks only for mentions of `n`
+    let trimmed = ix.trim(body, n);
+    if check_arm_fvs() {
+        check_trim(body, &trimmed, n);
+    }
+    let body = &trimmed;
     let escapes = body_moves_var(n, body, ba);
     // The WHOLE result IS the field (grab) vs the field EMBEDDED into a new structure / handed to a
     // consuming call. A grab out of a borrowed container is a borrow-return, not a copy.
@@ -13584,13 +13754,18 @@ fn extract_rhs(
     recinfo: &RecordInfo,
     ba: &BorrowArgs,
     owned: &HashSet<String>,
+    ix: &MentionIndex,
     out: &mut Vec<ExtractFact>,
 ) {
     match rhs {
         Rhs::Op(_) => {}
         Rhs::If(_, a, b) => {
-            extract_walk(a, func, field_tys, pkey, fn_names, recinfo, ba, owned, out);
-            extract_walk(b, func, field_tys, pkey, fn_names, recinfo, ba, owned, out);
+            extract_walk(
+                a, func, field_tys, pkey, fn_names, recinfo, ba, owned, ix, out,
+            );
+            extract_walk(
+                b, func, field_tys, pkey, fn_names, recinfo, ba, owned, ix, out,
+            );
         }
         Rhs::Case(scrut, arms) => {
             if let Atom::Var(s) = scrut {
@@ -13629,6 +13804,7 @@ fn extract_rhs(
                                             body,
                                             fn_names,
                                             ba,
+                                            ix,
                                             out,
                                         );
                                     }
@@ -13664,6 +13840,7 @@ fn extract_rhs(
                                             body,
                                             fn_names,
                                             ba,
+                                            ix,
                                             out,
                                         );
                                     }
@@ -13674,7 +13851,7 @@ fn extract_rhs(
                     }
                     // nested extractions inside the arm
                     extract_walk(
-                        body, func, field_tys, pkey, fn_names, recinfo, ba, owned, out,
+                        body, func, field_tys, pkey, fn_names, recinfo, ba, owned, ix, out,
                     );
                 }
             }
@@ -17404,6 +17581,9 @@ fn insert_drops(
         skip_seeds: Vec::new(),
         tuple_skip_seeds: Vec::new(),
         update_skip,
+        arm_fvs: HashMap::new(),
+        ix: MentionIndex::build(&f.body),
+        arm_heap: HashMap::new(),
     };
     let body = std::mem::replace(
         &mut f.body,
@@ -17454,6 +17634,92 @@ struct Elab<'a> {
     /// By-copy `UpdateRecord` result → `(type, non-updated field indices)`: its drop
     /// reclaims only the genuinely-owned updated heap slots (see `collect_update_skips`).
     update_skip: HashMap<String, (String, Vec<usize>)>,
+    /// The free names of `case` arms not yet elaborated, by the arm's address (see
+    /// [`arm_free_names`]): the walk an outer `case` makes for its own arms records those of every
+    /// `case` inside them, so a chain of nested `case`s (`<-?` binds) is walked once, not once per
+    /// level.
+    arm_fvs: HashMap<usize, HashSet<String>>,
+    /// Where each name is mentioned in the function body, built before elaboration: the questions
+    /// `case_arms` asks about a pattern binder look only at the parts of its arm that mention it
+    /// ([`MentionIndex::trim_root`]). Elaboration goes down the body and takes apart only what it
+    /// has reached, so the descendants of an arm not yet elaborated are where the index saw them.
+    ix: MentionIndex,
+    /// [`result_may_be_heap`] of `case` arms not yet elaborated, by address (see `arm_fvs`)
+    arm_heap: HashMap<usize, bool>,
+}
+
+/// Whether `case_arms` compares each arm's recorded free names with a walk of the arm: in debug
+/// builds, and with `AXION_CHECK_ARM_FVS` set.
+fn check_arm_fvs() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| cfg!(debug_assertions) || std::env::var_os("AXION_CHECK_ARM_FVS").is_some())
+}
+
+/// The names read in `t` at the positions [`fv_drop`] counts (borrows, `case` scrutinees, `if`
+/// conditions), free in `t`, whether droppable or not; `fv_drop` is this set restricted to the
+/// droppables. Built bottom-up, and the set of each `case` arm inside `t` (with its pattern's
+/// binders still in, as `case_arms` removes them only after expanding borrows) is recorded in `memo` under the arm's address, for [`Elab::case_arms`] to take when it
+/// reaches that `case`. An arm stays at that address until then: it sits in its `case`'s vector,
+/// which elaboration moves whole and only takes apart in `case_arms` (which removes the entries).
+fn arm_free_names(
+    t: &Term,
+    ba: &BorrowArgs,
+    memo: &mut HashMap<usize, HashSet<String>>,
+) -> HashSet<String> {
+    fn var(a: &Atom, out: &mut HashSet<String>) {
+        if let Atom::Var(n) = a {
+            out.insert(n.clone());
+        }
+    }
+    fn rhs(
+        r: &Rhs,
+        ba: &BorrowArgs,
+        memo: &mut HashMap<usize, HashSet<String>>,
+    ) -> HashSet<String> {
+        match r {
+            Rhs::Op(op) => {
+                let mut out = HashSet::new();
+                let e = crate::delta::op_delta_effect(op, ba);
+                for a in e
+                    .borrows
+                    .iter()
+                    .chain(e.nonstrict.iter())
+                    .chain(e.alias.iter())
+                {
+                    var(a, &mut out);
+                }
+                out
+            }
+            Rhs::If(c, t, e) => {
+                let mut out = arm_free_names(t, ba, memo);
+                out.extend(arm_free_names(e, ba, memo));
+                var(c, &mut out);
+                out
+            }
+            Rhs::Case(s, arms) => {
+                let mut out = HashSet::new();
+                for (p, b) in arms {
+                    let a = arm_free_names(b, ba, memo);
+                    let mut binders = Vec::new();
+                    cpat_binders(p, &mut binders);
+                    out.extend(a.iter().filter(|n| !binders.contains(n)).cloned());
+                    memo.insert(std::ptr::from_ref(b) as usize, a);
+                }
+                var(s, &mut out);
+                out
+            }
+        }
+    }
+    match t {
+        Term::Let(x, r, _, body) => {
+            let mut out = arm_free_names(body, ba, memo);
+            out.remove(x);
+            out.extend(rhs(r, ba, memo));
+            out
+        }
+        Term::Drop(_, _, _, _, body) => arm_free_names(body, ba, memo),
+        Term::Ret(r, _) => rhs(r, ba, memo),
+    }
 }
 
 /// `true` if any tail exit of `t` yields a value that could be a HEAP pointer
@@ -17464,16 +17730,47 @@ struct Elab<'a> {
 /// `case xs of Cons y ys -> inner y`, returning a heap sub-object of the borrowed
 /// `y`), and deep-dropping the scrutinee would then free a value that escapes.
 fn result_may_be_heap(t: &Term, recinfo: &RecordInfo) -> bool {
+    result_may_be_heap_in(t, recinfo, &mut HashMap::new())
+}
+
+/// [`result_may_be_heap`], recording the answer of each `case` arm on the way in `memo` under the
+/// arm's address (as [`arm_free_names`] records free names), for [`Elab::case_arms`] to take when
+/// it reaches that `case`: in a chain of nested `case`s each arm's result is the end of the chain.
+fn result_may_be_heap_in(t: &Term, recinfo: &RecordInfo, memo: &mut HashMap<usize, bool>) -> bool {
+    match t {
+        Term::Ret(Rhs::Case(_, arms), _) => {
+            let mut any = false;
+            for (_, b) in arms {
+                let h = result_may_be_heap_in(b, recinfo, memo);
+                memo.insert(std::ptr::from_ref(b) as usize, h);
+                any |= h;
+            }
+            any
+        }
+        Term::Ret(Rhs::If(_, th, el), _) => {
+            let a = result_may_be_heap_in(th, recinfo, memo);
+            result_may_be_heap_in(el, recinfo, memo) || a
+        }
+        Term::Let(_, _, _, body) | Term::Drop(_, _, _, _, body) => {
+            result_may_be_heap_in(body, recinfo, memo)
+        }
+        Term::Ret(..) => result_may_be_heap_direct(t, recinfo),
+    }
+}
+
+fn result_may_be_heap_direct(t: &Term, recinfo: &RecordInfo) -> bool {
     match t {
         Term::Ret(rhs, _) => match rhs {
             Rhs::Op(op) => op_result_may_be_heap(op, recinfo),
             Rhs::If(_, th, el) => {
-                result_may_be_heap(th, recinfo) || result_may_be_heap(el, recinfo)
+                result_may_be_heap_direct(th, recinfo) || result_may_be_heap_direct(el, recinfo)
             }
-            Rhs::Case(_, arms) => arms.iter().any(|(_, b)| result_may_be_heap(b, recinfo)),
+            Rhs::Case(_, arms) => arms
+                .iter()
+                .any(|(_, b)| result_may_be_heap_direct(b, recinfo)),
         },
         Term::Let(_, _, _, body) | Term::Drop(_, _, _, _, body) => {
-            result_may_be_heap(body, recinfo)
+            result_may_be_heap_direct(body, recinfo)
         }
     }
 }
@@ -18293,16 +18590,30 @@ impl Elab<'_> {
         let fvs: Vec<HashSet<String>> = arms
             .iter()
             .map(|(p, b)| {
-                let mut s = HashSet::new();
+                // the arm's free names, recorded by the walk of an enclosing `case`, or walked now
+                // (which records those of the `case`s inside it)
+                let names = self.arm_fvs.remove(&(std::ptr::from_ref(b) as usize));
                 if lone_plain {
-                    return s;
+                    return HashSet::new();
                 }
-                self.fv_drop(b, &mut s);
-                // the arm's own binders are not free in it (see `fv_rhs_in`)
+                let names = names.unwrap_or_else(|| arm_free_names(b, self.ba, &mut self.arm_fvs));
+                // the arm's own binders are not free in it (see `fv_rhs_in`); removed after the
+                // expansion, as a binder that borrows from a droppable is a use of that droppable
+                let mut s = self.expand(&names);
                 let mut binders = Vec::new();
                 cpat_binders(p, &mut binders);
-                for n in binders {
-                    s.remove(&n);
+                for n in &binders {
+                    s.remove(n);
+                }
+                if check_arm_fvs() {
+                    let mut walked = HashSet::new();
+                    self.fv_drop(b, &mut walked);
+                    let mut binders = Vec::new();
+                    cpat_binders(p, &mut binders);
+                    for n in binders {
+                        walked.remove(&n);
+                    }
+                    assert_eq!(s, walked, "recorded free names of a case arm");
                 }
                 s
             })
@@ -18329,6 +18640,27 @@ impl Elab<'_> {
         let mut out = Vec::with_capacity(arms.len());
         // the arms' RAW free set (see `go_fv`), each without its pattern's binders
         let mut raw_all: HashSet<String> = HashSet::new();
+        // whether each arm's result may be a heap value (only read with a droppable scrutinee),
+        // recorded by an enclosing `case` or found now; taken while the arms are still in place
+        let heaps: Vec<bool> = arms
+            .iter()
+            .map(|(_, b)| {
+                let recorded = self.arm_heap.remove(&(std::ptr::from_ref(b) as usize));
+                if scrut_drop.is_none() {
+                    return false;
+                }
+                let h = recorded
+                    .unwrap_or_else(|| result_may_be_heap_in(b, self.recinfo, &mut self.arm_heap));
+                if check_arm_fvs() {
+                    assert_eq!(
+                        h,
+                        result_may_be_heap_direct(b, self.recinfo),
+                        "recorded result"
+                    );
+                }
+                h
+            })
+            .collect();
         for (i, (pat, body)) in arms.into_iter().enumerate() {
             let info = &infos[i];
             // A VIEW arm: one that reads its scrutinee again as a whole value (a fall-through to a
@@ -18348,7 +18680,10 @@ impl Elab<'_> {
                             && self.recinfo.field_transfers_heap(con, fi)
                         {
                             self.drp.insert(n.clone());
-                            if !term_mentions_any(&body, &[n.clone()].into_iter().collect()) {
+                            if !term_mentions_any(
+                                &self.ix.trim_root(&body, n),
+                                &[n.clone()].into_iter().collect(),
+                            ) {
                                 let key = self.recinfo.field_drop_slot(con, fi);
                                 unused.push((n.clone(), key));
                             }
@@ -18380,22 +18715,24 @@ impl Elab<'_> {
             // result) shell-free the scrutinee and leave the element for us.
             // (only read with a droppable scrutinee: `result_may_be_heap` walks to the arm's
             // result, which in a `do` block is the end of the block, at every statement)
-            let result_heap = scrut_drop.is_some() && result_may_be_heap(&body, self.recinfo);
+            let result_heap = heaps[i];
             let deep_safe0 = !info.non_owning && !result_heap;
             if let (false, false, Some(_), CPat::Con(con, subs), Atom::Var(sname)) =
                 (deep_safe0, view_arm, &scrut_drop, &pat, scrut)
             {
                 for (fi, sp) in subs.iter().enumerate() {
                     if let CPat::Var(n) = sp {
-                        let mentioned = term_mentions_any(&body, &HashSet::from([n.clone()]));
+                        // (each question looks only for mentions of `n`)
+                        let body = &self.ix.trim_root(&body, n);
+                        let mentioned = term_mentions_any(body, &HashSet::from([n.clone()]));
                         // borrowed-then-dead: used but never MOVED out (a borrowing call like
                         // `addI z y` is not a move — `body_moves_var` is `ba`-aware, unlike the
                         // syntactic `occurs_nonborrow` which counts every call arg as an escape),
                         // AND not read via a heap-field projection (which would return an interior
                         // alias of `n`, so `n` is not dead — the `firstInner`/`grab` class).
                         let borrowed_dead = mentioned
-                            && !body_moves_var(n, &body, self.ba)
-                            && !reads_heap_field(n, &body, self.recinfo);
+                            && !body_moves_var(n, body, self.ba)
+                            && !reads_heap_field(n, body, self.recinfo);
                         if self.recinfo.field_transfers_heap(con, fi)
                             && !self.recinfo.field_is_owned(con, fi)
                             && !self.drp.contains(n)
@@ -18403,8 +18740,8 @@ impl Elab<'_> {
                             // _ -> f (Cons t acc)` — does not consume it: it is reclaimed per path
                             // by `reclaim_cond_escape` instead, never dropped here after its move)
                             && (borrowed_dead
-                                || (flows_into_inner_case(n, &body)
-                                    && !body_moves_var(n, &body, self.ba)))
+                                || (flows_into_inner_case(n, body)
+                                    && !body_moves_var(n, body, self.ba)))
                         {
                             if let Some(key) = self.consumed_elem_key(con, fi, sname) {
                                 self.drp.insert(n.clone());
@@ -18430,10 +18767,11 @@ impl Elab<'_> {
                 {
                     for (fi, sp) in subs.iter().enumerate() {
                         if let CPat::Var(n) = sp {
-                            let mentioned = term_mentions_any(&body, &HashSet::from([n.clone()]));
+                            let body = &self.ix.trim_root(&body, n);
+                            let mentioned = term_mentions_any(body, &HashSet::from([n.clone()]));
                             let borrowed_dead = mentioned
-                                && !body_moves_var(n, &body, self.ba)
-                                && !reads_heap_field(n, &body, self.recinfo);
+                                && !body_moves_var(n, body, self.ba)
+                                && !reads_heap_field(n, body, self.recinfo);
                             if borrowed_dead && !self.drp.contains(n) {
                                 if let Some(Some(key)) = keys.get(fi) {
                                     self.drp.insert(n.clone());
@@ -18455,7 +18793,10 @@ impl Elab<'_> {
                     if let CPat::Var(n) = sp {
                         if self.recinfo.field_transfers_heap(con, fi)
                             && !self.recinfo.field_is_owned(con, fi)
-                            && term_mentions_any(&body, &HashSet::from([n.clone()]))
+                            && term_mentions_any(
+                                &self.ix.trim_root(&body, n),
+                                &HashSet::from([n.clone()]),
+                            )
                         {
                             mentioned_heap.insert(n.clone());
                             mentioned_slots.insert(fi);
@@ -18476,7 +18817,10 @@ impl Elab<'_> {
                     for (fi, sp) in subs.iter().enumerate() {
                         if let CPat::Var(n) = sp {
                             if elems.get(fi).is_some_and(Option::is_some)
-                                && term_mentions_any(&body, &HashSet::from([n.clone()]))
+                                && term_mentions_any(
+                                    &self.ix.trim_root(&body, n),
+                                    &HashSet::from([n.clone()]),
+                                )
                             {
                                 mentioned_heap.insert(n.clone());
                                 mentioned_slots.insert(fi);
@@ -19344,7 +19688,7 @@ fn specialize_owning_calls(
                 continue;
             }
             let mut found = Vec::new();
-            owning_call_sites(&f.body, &HashMap::new(), ba, &pre, &mut found);
+            owning_call_sites(&f.body, &mut HashMap::new(), ba, &pre, &mut found);
             found.retain(|(g, i, _)| {
                 let base = done.clones.get(g).unwrap_or(g);
                 let n = pre.get(base).map_or(0, |b| b.params.len());
@@ -19463,7 +19807,7 @@ fn specialize_owning_calls(
 /// structure a `case` took `x` out of. `(callee, parameter, argument)`.
 fn owning_call_sites(
     t: &Term,
-    field_of: &HashMap<String, String>,
+    field_of: &mut HashMap<String, String>,
     ba: &BorrowArgs,
     pre: &HashMap<String, CoreFn>,
     out: &mut Vec<OwningSite>,
@@ -19507,7 +19851,7 @@ fn owning_call_sites(
 
 fn sites_in_rhs(
     rhs: &Rhs,
-    field_of: &HashMap<String, String>,
+    field_of: &mut HashMap<String, String>,
     ba: &BorrowArgs,
     pre: &HashMap<String, CoreFn>,
     out: &mut Vec<OwningSite>,
@@ -19519,16 +19863,25 @@ fn sites_in_rhs(
             owning_call_sites(e, field_of, ba, pre, out);
         }
         Rhs::Case(scrut, arms) => {
+            // each arm's binders are fields of the scrutinee, in that arm: added to `field_of`
+            // and taken back after it (a copy per arm made a chain of nested `case`s quadratic)
             for (pat, body) in arms {
-                let mut inner = field_of.clone();
+                let mut outer = Vec::new();
                 if let Atom::Var(s) = scrut {
                     let mut binders = Vec::new();
                     cpat_binders(pat, &mut binders);
                     for b in binders {
-                        inner.insert(b, s.clone());
+                        let before = field_of.insert(b.clone(), s.clone());
+                        outer.push((b, before));
                     }
                 }
-                owning_call_sites(body, &inner, ba, pre, out);
+                owning_call_sites(body, field_of, ba, pre, out);
+                for (b, before) in outer.into_iter().rev() {
+                    match before {
+                        Some(s) => field_of.insert(b, s),
+                        None => field_of.remove(&b),
+                    };
+                }
             }
         }
     }

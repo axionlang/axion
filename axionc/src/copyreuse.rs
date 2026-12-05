@@ -32,12 +32,58 @@ pub const COPY_FN: &str = "copy~";
 /// clone band (`CLONE_SPAN_STRIDE`), so a clone shifting the band keeps them distinct.
 const SYNTH_OFFSET: usize = 9_000_000;
 
+/// The `if`/`case`/guard alternatives a point sits in, innermost first: each node is (branch node,
+/// alternative) and the alternatives around it. Shared, so recording a point's path is a copy of a
+/// pointer (a copy of the whole path per occurrence was quadratic in a chain of nested `case`s).
+#[derive(Clone, Default)]
+struct Path(Option<std::rc::Rc<PathNode>>);
+
+struct PathNode {
+    branch: usize,
+    alt: usize,
+    depth: usize,
+    up: Path,
+}
+
+impl Path {
+    fn depth(&self) -> usize {
+        self.0.as_ref().map_or(0, |n| n.depth)
+    }
+
+    fn push(&mut self, branch: usize, alt: usize) {
+        let up = std::mem::take(self);
+        let depth = up.depth() + 1;
+        *self = Path(Some(std::rc::Rc::new(PathNode {
+            branch,
+            alt,
+            depth,
+            up,
+        })));
+    }
+
+    fn pop(&mut self) {
+        *self = self.0.as_ref().map(|n| n.up.clone()).unwrap_or_default();
+    }
+
+    fn up(&self) -> Path {
+        self.0.as_ref().map(|n| n.up.clone()).unwrap_or_default()
+    }
+
+    fn same(&self, other: &Path) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => std::rc::Rc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
 /// One occurrence of a local variable.
 struct Occ {
     binder: usize,
     span: Span,
-    /// the `if`/`case`/guard alternatives it sits in: (branch node, alternative)
-    path: Vec<(usize, usize)>,
+    /// the `if`/`case`/guard alternatives it sits in
+    path: Path,
     /// inside a lambda or local function that its binder is outside of: it may run at any time
     deferred: bool,
 }
@@ -67,7 +113,7 @@ struct Walk<'a> {
     env: HashMap<String, Vec<(usize, usize)>>,
     next_binder: usize,
     next_branch: usize,
-    path: Vec<(usize, usize)>,
+    path: Path,
     depth: usize,
     occs: Vec<Occ>,
     cands: Vec<Cand>,
@@ -175,7 +221,7 @@ impl Walk<'_> {
                 let branching = arms.len() > 1;
                 for (i, (p, body)) in arms.iter().enumerate() {
                     if branching {
-                        self.path.push((b, i));
+                        self.path.push(b, i);
                     }
                     let vs = Self::pats_vars(std::slice::from_ref(p));
                     self.bind(&vs);
@@ -239,7 +285,7 @@ impl Walk<'_> {
         let b = self.next_branch;
         self.next_branch += 1;
         for (i, a) in arms.iter().enumerate() {
-            self.path.push((b, i));
+            self.path.push(b, i);
             self.expr(a);
             self.path.pop();
         }
@@ -280,7 +326,7 @@ impl Walk<'_> {
                 for (i, (g, r)) in arms.iter().enumerate() {
                     // a guard runs whenever the guards above it failed: on the common path
                     self.expr(g);
-                    self.path.push((b, i));
+                    self.path.push(b, i);
                     self.expr(r);
                     self.path.pop();
                 }
@@ -302,10 +348,32 @@ fn spine(e: &Expr) -> (&Expr, Vec<&Expr>) {
     (cur, args)
 }
 
-/// Two occurrences can both run: no `if`/`case`/guard puts them in different alternatives.
-fn same_path(a: &[(usize, usize)], b: &[(usize, usize)]) -> bool {
-    a.iter()
-        .all(|(n, i)| b.iter().all(|(m, j)| n != m || i == j))
+/// Two occurrences can both run: no `if`/`case`/guard puts them in different alternatives. A
+/// branch node is entered from one path, so two paths that both go through it share everything
+/// above it: they are apart exactly when, just below where they part, they took different
+/// alternatives of the same branch node.
+fn same_path(a: &Path, b: &Path) -> bool {
+    let (mut a, mut b) = (a.clone(), b.clone());
+    // the nodes just below where the two paths meet
+    let (mut below_a, mut below_b) = (Path::default(), Path::default());
+    while a.depth() > b.depth() {
+        below_a = a.clone();
+        a = a.up();
+    }
+    while b.depth() > a.depth() {
+        below_b = b.clone();
+        b = b.up();
+    }
+    while !a.same(&b) {
+        below_a = a.clone();
+        below_b = b.clone();
+        a = a.up();
+        b = b.up();
+    }
+    match (&below_a.0, &below_b.0) {
+        (Some(x), Some(y)) => x.branch != y.branch || x.alt == y.alt,
+        _ => true, // one path is the start of the other
+    }
 }
 
 /// The spans of the arguments to copy in one top-level function, and which of them are copies
@@ -320,7 +388,7 @@ fn to_copy(
         env: HashMap::new(),
         next_binder: 0,
         next_branch: 0,
-        path: Vec::new(),
+        path: Path::default(),
         depth: 0,
         occs: Vec::new(),
         cands: Vec::new(),

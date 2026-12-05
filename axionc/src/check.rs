@@ -1753,7 +1753,7 @@ fn check_func(
         {
             let mut heap: HashSet<String> = HashSet::new();
             // declared types of the parameters (and, below, of binders whose type follows)
-            let tys: HashMap<String, Type> = clause
+            let mut tys: HashMap<String, Type> = clause
                 .pats
                 .iter()
                 .zip(&ptypes)
@@ -1803,17 +1803,19 @@ fn check_func(
             }
             // walk the clause body (Plain, or each guarded result) + `where` bodies
             match &clause.body {
-                Body::Plain(body) => check_contraction(body, &heap, &tys, ctx, &locals, diags),
+                Body::Plain(body) => {
+                    check_contraction(body, &mut heap, &mut tys, ctx, &locals, diags);
+                }
                 Body::Guarded(arms) => {
                     for (_, r) in arms {
-                        check_contraction(r, &heap, &tys, ctx, &locals, diags);
+                        check_contraction(r, &mut heap, &mut tys, ctx, &locals, diags);
                     }
                 }
             }
             for w in &clause.wher {
                 for c in &w.clauses {
                     if let Body::Plain(rhs) = &c.body {
-                        check_contraction(rhs, &heap, &tys, ctx, &locals, diags);
+                        check_contraction(rhs, &mut heap, &mut tys, ctx, &locals, diags);
                     }
                 }
             }
@@ -1986,46 +1988,66 @@ fn use_after_move_diag(name: &str, mv: Span, use_sp: Span) -> Diagnostic {
 /// deeper). Bare polymorphic binders are never flagged (see `is_heap_ty`).
 fn check_contraction(
     e: &Expr,
-    heap: &HashSet<String>,
-    tys: &HashMap<String, Type>,
+    heap: &mut HashSet<String>,
+    tys: &mut HashMap<String, Type>,
     ctx: &Ctx,
     locals: &LocalHeap,
     diags: &mut Diagnostics,
 ) {
+    // `heap` and `tys` are the scope at `e`: a `case` arm or a `let` adds to them and takes its
+    // additions back before returning (copying them at each level made a chain of nested `case`s,
+    // `<-?` binds, quadratic in time and memory)
     match e {
         Expr::Case(scrut, arms, _) => {
             check_contraction(scrut, heap, tys, ctx, locals, diags);
             let sty = scrut_type(scrut, tys, ctx);
             for (pat, body) in arms {
-                let mut heap = heap.clone();
-                let mut tys = tys.clone();
                 let mut shadowed = HashSet::new();
                 pat_names(pat, &mut shadowed);
-                tys.retain(|n, _| !shadowed.contains(n));
-                for (name, span) in pat_heap_binders(pat, sty.as_ref(), ctx, &mut tys) {
+                // the pattern's names, with the types they had outside the arm
+                let outer: Vec<(String, Option<Type>)> = shadowed
+                    .into_iter()
+                    .map(|n| {
+                        let t = tys.remove(&n);
+                        (n, t)
+                    })
+                    .collect();
+                let mut added = Vec::new();
+                for (name, span) in pat_heap_binders(pat, sty.as_ref(), ctx, tys) {
                     let n = analyze(body, &name, Mode::Consume, ctx).0;
                     if n > 1 {
                         push_contraction(&name, span, n, &[body], ctx, diags);
                     }
-                    heap.insert(name);
+                    if heap.insert(name.clone()) {
+                        added.push(name);
+                    }
                 }
-                check_contraction(body, &heap, &tys, ctx, locals, diags);
+                check_contraction(body, heap, tys, ctx, locals, diags);
+                for n in added {
+                    heap.remove(&n);
+                }
+                for (n, t) in outer {
+                    match t {
+                        Some(t) => tys.insert(n, t),
+                        None => tys.remove(&n),
+                    };
+                }
             }
         }
         Expr::Let(binds, body, _) => {
-            let mut heap = heap.clone();
-            let mut tys = tys.clone();
+            let mut added = Vec::new();
+            let mut outer: Vec<(String, Option<Type>)> = Vec::new();
             for f in binds {
                 if let [c] = f.clauses.as_slice() {
                     if let (true, Body::Plain(rhs)) = (c.pats.is_empty(), &c.body) {
-                        if let Some(t) = scrut_type(rhs, &tys, ctx) {
-                            tys.insert(f.name.clone(), t);
+                        if let Some(t) = scrut_type(rhs, tys, ctx) {
+                            outer.push((f.name.clone(), tys.insert(f.name.clone(), t)));
                         }
                     }
                 }
                 for c in &f.clauses {
                     if let Body::Plain(rhs) = &c.body {
-                        check_contraction(rhs, &heap, &tys, ctx, locals, diags);
+                        check_contraction(rhs, heap, tys, ctx, locals, diags);
                     }
                 }
                 // a plain `let name = rhs` (no params) whose RHS is a heap value:
@@ -2035,7 +2057,7 @@ fn check_contraction(
                 if let [c] = f.clauses.as_slice() {
                     if c.pats.is_empty() {
                         if let Body::Plain(rhs) = &c.body {
-                            if rhs_is_heap(rhs, &heap, ctx, locals) {
+                            if rhs_is_heap(rhs, heap, ctx, locals) {
                                 let mut n = analyze(body, &f.name, Mode::Consume, ctx).0;
                                 for g in binds {
                                     if g.name != f.name {
@@ -2055,13 +2077,25 @@ fn check_contraction(
                                     }
                                     push_contraction(&f.name, rhs.span(), n, &scope, ctx, diags);
                                 }
-                                heap.insert(f.name.clone());
+                                if heap.insert(f.name.clone()) {
+                                    added.push(f.name.clone());
+                                }
                             }
                         }
                     }
                 }
             }
-            check_contraction(body, &heap, &tys, ctx, locals, diags);
+            check_contraction(body, heap, tys, ctx, locals, diags);
+            for n in added {
+                heap.remove(&n);
+            }
+            // undone newest first, so a name bound twice gets back its type from before both
+            for (n, t) in outer.into_iter().rev() {
+                match t {
+                    Some(t) => tys.insert(n, t),
+                    None => tys.remove(&n),
+                };
+            }
         }
         Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => {
             check_contraction(a, heap, tys, ctx, locals, diags);

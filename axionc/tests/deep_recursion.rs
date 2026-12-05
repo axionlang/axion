@@ -122,11 +122,12 @@ fn a_long_program_compiles_in_about_linear_time() {
         n - 1
     ));
     let chain = write("long_let.axi", &src);
-    // a chain of 1 000 `<-?` binds, each a two-arm `case` inside the last: the verifier copied
-    // and re-merged its whole state at every one, lowering copied the rest of the chain at each,
-    // and the program was lowered three times (1 000: 21 s and 700 MB, 2 000: 91 s and 2.9 GB;
-    // now 1.3 s and 94 MB, and 4.9 s and 330 MB)
-    let m = 1000;
+    // a chain of 4 000 `<-?` binds, each a two-arm `case` inside the last: passes that walked
+    // or copied the rest of the chain at every bind made it quadratic in time and memory (the
+    // verifier's state, drop insertion's free variables and per-binder questions, the linearity
+    // check's scope, copyreuse's paths, the owning-clone search, Cranelift variables; 4 000 binds
+    // took 17 s and 1.3 GB, now 1.6 s and 120 MB; the limit leaves room for a loaded machine)
+    let m = 4000;
     let mut src = String::from(
         "step :: Int -> Maybe Int\nstep x = if x > 100000000 then Nothing else Just (x + 1)\n\n\
          f :: Int -> Maybe Int\nf x0 = do\n",

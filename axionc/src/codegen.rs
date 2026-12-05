@@ -409,6 +409,7 @@ impl Cg {
             let mut fx = Fx {
                 builder,
                 vars: HashMap::new(),
+                vals: HashMap::new(),
                 next: 0,
                 ids: &self.ids,
                 module: &mut self.module,
@@ -437,12 +438,17 @@ impl Cg {
                         fx.builder
                             .ins()
                             .load(types::I64, MemFlags::new(), env, (i as i32 + 3) * 8);
-                    fx.bind_val(cap, v);
+                    fx.bind_var(cap, v);
                 }
             }
             let mut at = usize::from(f.is_closure);
             for (p, w) in f.params.iter().zip(&pw) {
-                fx.bind_vals(p, argvals[at..at + w].to_vec());
+                let vals = argvals[at..at + w].to_vec();
+                if vals.len() == 1 && fx.width(p) == 1 {
+                    fx.bind_var(p, vals[0]);
+                } else {
+                    fx.bind_vals(p, vals);
+                }
                 at += w;
             }
             if let Some((me, grow)) = stk_fns {
@@ -483,7 +489,12 @@ impl Cg {
 /// Context of emitting a function.
 struct Fx<'a, 'b> {
     builder: FunctionBuilder<'b>,
+    /// the parameters and captures, which a loop (a tail call to itself) assigns again
     vars: HashMap<String, Variable>,
+    /// the other names (`let`s, pattern binders), each defined once where it dominates its uses:
+    /// plain SSA values. A `Variable` each made Cranelift's SSA builder keep a table over every
+    /// block per name, quadratic in a long function (a chain of 4 000 `<-?` binds: 50 MB here)
+    vals: HashMap<String, Value>,
     next: u32,
     ids: &'a HashMap<String, (FuncId, usize)>,
     module: &'a mut JITModule,
@@ -792,8 +803,29 @@ impl Fx<'_, '_> {
     }
 
     fn bind_val(&mut self, name: &str, val: Value) {
+        if self.vars.contains_key(name) {
+            // a name a parameter already has keeps its `Variable`
+            return self.bind_var(name, val);
+        }
+        self.vals.insert(name.to_string(), val);
+    }
+
+    /// Binds `name` to a fresh `Variable` (a parameter or capture, see [`Fx::vars`]).
+    fn bind_var(&mut self, name: &str, val: Value) {
         let v = self.fresh_var(val);
+        self.vals.remove(name);
         self.vars.insert(name.to_string(), v);
+    }
+
+    /// The value of a bound name, if any.
+    fn var_value(&mut self, name: &str) -> Option<Value> {
+        if let Some(v) = self.vals.get(name) {
+            return Some(*v);
+        }
+        self.vars
+            .get(name)
+            .copied()
+            .map(|v| self.builder.use_var(v))
     }
 
     /// Allocates a block of `nslots` fields (i64 each) and returns the pointer.
@@ -897,10 +929,9 @@ impl Fx<'_, '_> {
                 let eight = self.builder.ins().iconst(types::I64, 8);
                 Ok(self.builder.ins().iadd(base, eight))
             }
-            Atom::Var(name) => match self.vars.get(name) {
-                Some(v) => Ok(self.builder.use_var(*v)),
-                None => Err(format!("variable '{name}' not bound in the Core")),
-            },
+            Atom::Var(name) => self
+                .var_value(name)
+                .ok_or_else(|| format!("variable '{name}' not bound in the Core")),
         }
     }
 
@@ -964,12 +995,9 @@ impl Fx<'_, '_> {
     /// Auto-Drop: frees the heap object at its death point (deep-drop destructor
     /// if the type owns heap fields, else a flat `free`).
     fn emit_drop(&mut self, name: &str, ty: Option<&str>, skip: &[usize]) -> Result<(), String> {
-        let v = self
-            .vars
-            .get(name)
-            .copied()
+        let ptr = self
+            .var_value(name)
             .ok_or_else(|| format!("drop of unbound variable '{name}'"))?;
-        let ptr = self.builder.use_var(v);
         // a String is reclaimed by the tagged runtime drop (frees a heap string,
         // skips a static literal via its zero size-header) — never the plain
         // `axion_free`, which would free a literal's rodata.
