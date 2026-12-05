@@ -1255,7 +1255,8 @@ fn hof_specialization_matches_generic_on_all_backends() {
 fn a_clone_of_a_clone_keeps_both_sets_of_captures() {
     // `sumK$$hoflamcap0$$hoflamcap0`: the second specialization's captures got the same names as
     // the first's (`_cap0 _cap1 _cap1 n`), so the continuation added the wrong `n` (sumK 10 gave
-    // 51, digits 5 gave 11335). Every executor runs the specialized program.
+    // 51, digits 5 gave 11335). Every executor runs the specialized program. `chainK`, whose
+    // lambda captures two closure parameters, made the specializer clone without end.
     let fx = fixture("hof_nested_captures.axi");
     for backend in ["interp", "cranelift", "llvm"] {
         let out = axionc()
@@ -1269,7 +1270,7 @@ fn a_clone_of_a_clone_keeps_both_sets_of_captures() {
         );
         assert_eq!(
             String::from_utf8_lossy(&out.stdout),
-            "55\n12345\n",
+            "55\n12345\n511\n",
             "{backend}"
         );
     }

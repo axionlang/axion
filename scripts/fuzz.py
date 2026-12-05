@@ -16,7 +16,10 @@ and flags, as HARD failures:
                   OTHER than the documented AX0912 heap-alias guard (or vice-versa),
   * HANG        — any compile/run step exceeds the timeout (an infinite loop or a
                   super-linear blow-up, e.g. the scope-unaware eta_expand miscompile that
-                  froze axfm) — never swallowed as a slow pass or a "consistent reject".
+                  froze axfm) — never swallowed as a slow pass or a "consistent reject",
+  * SPECDIV     — the program prints something else with higher-order specialization off
+                  (`AXION_NO_SPECIALIZE=1`): every executor runs the specialized program, so a
+                  wrong clone makes them all agree on a wrong answer (`gen_hof_nest`).
 
 Two generator families target the bug classes a recent session exposed: `gen_shadow` builds
 programs where a local binder (param / `let` / lambda param / `where`-local) collides with a
@@ -2406,6 +2409,9 @@ def gen(rng):
     if r < 0.04:
         return gen_generic_dup(rng)     # a generic function copying a heap argument, nested types
     r = (r - 0.04) / 0.96
+    if r < 0.04:
+        return gen_hof_nest(rng)        # continuations and closures of closures, cloned in layers
+    r = (r - 0.04) / 0.96
     if r < 0.08:
         return gen_sharing(rng)         # axmpv's shapes: shared-field updates, branch ownership
     r = (r - 0.08) / 0.92
@@ -3266,6 +3272,104 @@ def gen_user_borrowers(rng):
     return ("-- fuzz:userborrow\n" + pre + "\n" + "\n\n".join(funs)
             + "\n\nmain :: IO ()\nmain = do\n" + "\n".join(lines) + "\n")
 
+def gen_hof_nest(rng):
+    """Higher-order shapes the specializer clones in layers: a continuation passed down a recursion
+    and wrapped at every level (`go (n - 1) (\\r -> k (r + n))`), lambdas capturing lambdas,
+    `compose`/`twice`/`applyN` over them, partial applications. Each call of a higher-order
+    function at a new closure makes a clone, and a clone of a clone has capture parameters of its
+    own (the `_cap0 _cap1 _cap1` shadowing that made `sumK 10` print 51 on every executor, the
+    interpreter included, which runs the specialized program). All `Int`: the oracle is the same
+    program run with `AXION_NO_SPECIALIZE=1` (see `check`), as well as the backends agreeing."""
+    pre = ("compose :: (Int -> Int) -> (Int -> Int) -> Int -> Int\n"
+           "compose f g x = f (g x)\n\n"
+           "twice :: (Int -> Int) -> Int -> Int\n"
+           "twice f x = f (f x)\n\n"
+           "applyN :: Int -> (Int -> Int) -> Int -> Int\n"
+           "applyN n f x = if n == 0 then x else applyN (n - 1) f (f x)\n\n"
+           "addK :: Int -> Int -> Int\n"
+           "addK a b = a + b\n\n"
+           "mulK :: Int -> Int -> Int\n"
+           "mulK a b = mod (a * b) 1000003\n")
+    funs = []
+    names = []                                   # (name, kind): "int" go n a k, "list" go xs k
+
+    def small(e, vs):                            # an Int expression over the names in `vs`
+        if not vs or rng.random() < 0.25:
+            return str(rng.randint(0, 9))
+        a = rng.choice(vs)
+        op = rng.choice(["+", "-", "*"])
+        b = rng.choice(vs + [str(rng.randint(1, 9))])
+        x = f"{a} {op} {b}"
+        return f"mod ({x}) 1009" if op == "*" else f"({x})"
+
+    for j in range(rng.randint(1, 3)):
+        n = f"go{j}"
+        if rng.random() < 0.6:
+            # continuation over an Int recursion, with an accumulator
+            body_r = small(None, ["r", "n", "a"])
+            body_a = small(None, ["a", "n"])
+            wrap = rng.choice([
+                f"(\\r -> k ({body_r}))",
+                f"(\\r -> k (k0 ({body_r})))",          # capture a second closure
+                f"(compose k (\\r -> {body_r}))",        # a closure built by a combinator
+                f"(\\r -> twice k ({body_r}))",
+            ])
+            k0 = "" if "k0" not in wrap else " k0"
+            sig_k0 = "" if not k0 else "(Int -> Int) -> "
+            funs.append(f"{n} :: {sig_k0}Int -> Int -> (Int -> Int) -> Int\n"
+                        f"{n}{k0} n a k = if n == 0 then k a else {n}{k0} (n - 1) ({body_a}) "
+                        f"{wrap}")
+            names.append((n, "int2" if k0 else "int"))
+        else:
+            # continuation over a list
+            body_r = small(None, ["r", "y"])
+            wrap = rng.choice([f"(\\r -> k ({body_r}))", f"(compose k (addK y))",
+                               f"(\\r -> k (mulK r (y + 1)))"])
+            funs.append(f"{n} :: List Int -> (Int -> Int) -> Int\n"
+                        f"{n} xs k = case xs of\n  Nil -> k 0\n  Cons y ys -> {n} ys {wrap}")
+            names.append((n, "list"))
+
+    def clo(d, vs):                              # an expression of type Int -> Int
+        r = rng.random()
+        if d > 2 or r < 0.25:
+            c = rng.choice(vs + [str(rng.randint(1, 9))])
+            return rng.choice([f"(\\x -> x + {c})", f"(addK {c})", f"(mulK {c})",
+                               f"(\\x -> x * 2 - {c})"])
+        if r < 0.45:
+            return f"(compose {clo(d + 1, vs)} {clo(d + 1, vs)})"
+        if r < 0.6:
+            return f"(twice {clo(d + 1, vs)})"
+        if r < 0.7:
+            return f"(applyN {rng.randint(0, 3)} {clo(d + 1, vs)})"
+        if r < 0.85 and names:
+            name, kind = rng.choice(names)
+            k = clo(d + 1, vs)
+            if kind == "list":
+                return f"(\\x -> {name} [x, {rng.randint(0, 5)}, x + 1] {k})"
+            if kind == "int2":
+                return f"(\\x -> {name} {clo(d + 1, vs)} {rng.randint(0, 4)} x {k})"
+            return f"(\\x -> {name} {rng.randint(0, 4)} x {k})"
+        inner = clo(d + 1, vs)
+        return f"(\\x -> {inner} (x + {rng.choice(vs + ['1'])}))"
+
+    lines = []
+    vs = []
+    for i in range(rng.randint(1, 3)):
+        lines.append(f"  let v{i} = {rng.randint(0, 20)}")
+        vs.append(f"v{i}")
+    for i in range(rng.randint(2, 5)):
+        name, kind = rng.choice(names)
+        k = clo(0, vs)
+        if kind == "list":
+            call = f"{name} [{', '.join(str(rng.randint(0, 9)) for _ in range(rng.randint(0, 5)))}] {k}"
+        elif kind == "int2":
+            call = f"{name} {clo(0, vs)} {rng.randint(0, 6)} {rng.choice(vs)} {k}"
+        else:
+            call = f"{name} {rng.randint(0, 6)} {rng.choice(vs)} {k}"
+        lines.append(f"  putStrLn (showInt ({call}))")
+    return ("-- fuzz:hofnest\n" + pre + "\n" + "\n\n".join(funs)
+            + "\n\nmain :: IO ()\nmain = do\n" + "\n".join(lines) + "\n")
+
 def _safe_by_construction(prog):
     """Generators whose every program is safe value-semantics code: a native AX0910/AX0911 on one is
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
@@ -3277,9 +3381,10 @@ def _safe_by_construction(prog):
             or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
             or "fuzz:userborrow" in prog)
 
-def run(args, want_bin=None, timeout=HANG_SECS):
+def run(args, want_bin=None, timeout=HANG_SECS, env=None):
     try:
-        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
+                           env=None if env is None else {**os.environ, **env})
         return p.returncode, p.stdout, p.stderr
     except subprocess.TimeoutExpired:
         return HANG_RC, "", "timeout"
@@ -3356,6 +3461,14 @@ def check(prog, work):
     # like a "consistent reject". Flag it the moment it happens, with the program for a repro.
     if ri == HANG_RC:
         return ("hang", f"interp/compile exceeded {HANG_SECS}s:\n{prog[:500]}")
+    if ri == 0:
+        # The interpreter runs the program after higher-order specialization, as the backends do,
+        # so a wrong clone fools every executor alike (a continuation reading another lambda's
+        # capture printed 51 for 55 on all three). The same program unspecialized is a second
+        # opinion on that pass.
+        ru, ou, eu = run([AXIONC, str(src)], env={"AXION_NO_SPECIALIZE": "1"})
+        if ru == 0 and ou != oi:
+            return ("specdiv", f"specialized={oi!r} unspecialized={ou!r}")
     # genuinely native-only programs (e.g. arenas: interp lacks `withArena` → runtime "name not
     # found") have no interp oracle, so ASan-check the native build for corruption/leak only. Array
     # programs no longer land here — the interpreter runs them, so they take the full-differential
@@ -3448,7 +3561,7 @@ def main():
             verdict, detail = check(prog, work)
             tally[verdict] = tally.get(verdict, 0) + 1
             if verdict in ("corruption", "divergence", "verdict", "hang", "sessleak", "bileak",
-                           "biax0910", "gap", "safeleak"):
+                           "biax0910", "gap", "safeleak", "specdiv"):
                 hard += 1
                 FAILDIR.mkdir(exist_ok=True)
                 f = FAILDIR / f"seed{a.seed}_i{i}_{verdict}.axi"
@@ -3462,7 +3575,7 @@ def main():
                 (d / f"seed{a.seed}_i{i}.axi").write_text(prog)
                 (d / f"seed{a.seed}_i{i}.err").write_text(detail or "")
             if verdict not in ("corruption", "divergence", "verdict", "hang", "sessleak", "bileak",
-                               "biax0910", "gap", "safeleak") and i % 25 == 0:
+                               "biax0910", "gap", "safeleak", "specdiv") and i % 25 == 0:
                 print(f"  {i}/{a.count} … {dict(tally)}")
     print(f"\nsummary (seed {a.seed}): {dict(tally)}")
     if hard:

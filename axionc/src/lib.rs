@@ -2454,6 +2454,9 @@ fn wrap_builtin_closure_args(module: &mut ast::Module) {
     }
 }
 
+/// How deep a higher-order clone may be cloned again (`f$$a$$b…`, see `specialize_hofs`).
+const MAX_HOF_CLONE_DEPTH: usize = 6;
+
 /// Higher-order specialization (defunctionalization). Clones a HOF per statically-known
 /// top-level-function closure argument — `foldr addI` → `foldr$$addI` — turning the dynamic
 /// `callclo` into a direct call. Everything downstream (consume-inference, borrow analysis,
@@ -2668,6 +2671,12 @@ fn specialize_hofs(
             collect_func_demands(f, &hof_arrow, &fn_names, &HashSet::new(), &mut demands);
         }
         demands.retain(|(_, clos)| !unsafe_clos.contains(clos));
+        // A clone of a clone of … is made when a recursion wraps a closure it got in a lambda that
+        // also captures another closure parameter (`go k0 (n - 1) (\r -> k (k0 r))`): replacing
+        // `k0` changes the lambda's body, which is then lifted under a new name, and asks for a
+        // further clone, without end (the compiler hung). Past a few levels the call keeps its
+        // closure parameter and calls it, as an unspecialized higher-order function does.
+        demands.retain(|(hof, _)| hof.matches("$$").count() < MAX_HOF_CLONE_DEPTH);
         // sorted: the clones are appended in this order, and later passes number fresh names
         // (`eta$N`) in function order — a hash order made the output differ from run to run
         let mut fresh: Vec<(String, String)> = demands.difference(&generated).cloned().collect();
