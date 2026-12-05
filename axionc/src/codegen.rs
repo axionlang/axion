@@ -5,7 +5,6 @@
 #![allow(unsafe_code)]
 
 use crate::ast;
-use crate::ast::Span;
 use crate::core::{
     self, is_bool, is_float, is_int, result_type, Atom, CPat, CoreFn, Op, RecordInfo, Rhs, Term,
 };
@@ -18,7 +17,6 @@ use cranelift::prelude::{
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module};
 use std::collections::HashMap;
-use std::collections::HashSet;
 
 // FFI (§18): resolves a symbol already loaded in the process (libc + axionc's
 // runtime) via `dlsym(RTLD_DEFAULT, …)`. Serves the JIT's `symbol_lookup_fn`.
@@ -1856,30 +1854,7 @@ impl Fx<'_, '_> {
 /// if `entry :: Int` (the caller prints `n`); `None` if `:: IO ()` (the effects
 /// have already been executed during the run).
 #[allow(clippy::too_many_arguments)]
-pub fn run(
-    module: &ast::Module,
-    entry: &str,
-    inplace: &HashSet<Span>,
-    fuse: bool,
-    makecon_tys: &HashMap<Span, ast::Type>,
-    array_tys: &HashMap<Span, ast::Type>,
-    integer_pats: &HashSet<Span>,
-    consume_exempt: &HashSet<String>,
-    where_ret_tys: &HashMap<String, ast::Type>,
-    where_param_tys: &HashMap<String, Vec<Option<ast::Type>>>,
-) -> Result<Option<i64>, String> {
-    let fns = core::lower_with(
-        module,
-        inplace,
-        makecon_tys,
-        array_tys,
-        integer_pats,
-        consume_exempt,
-        where_ret_tys,
-        where_param_tys,
-        fuse,
-    )
-    .fns;
+pub fn run(module: &ast::Module, entry: &str, fns: Vec<CoreFn>) -> Result<Option<i64>, String> {
     let entry_ok = fns
         .iter()
         .find(|f| f.name == entry)
@@ -1971,29 +1946,7 @@ pub fn run(
 /// (`--emit clif`). The stream-fusion pass runs inside `core::lower`; the
 /// `--fuse` flag is threaded through so the dump matches the JIT's code.
 #[allow(clippy::too_many_arguments)]
-pub fn emit_ir(
-    module: &ast::Module,
-    inplace: &HashSet<Span>,
-    fuse: bool,
-    makecon_tys: &HashMap<Span, ast::Type>,
-    array_tys: &HashMap<Span, ast::Type>,
-    integer_pats: &HashSet<Span>,
-    consume_exempt: &HashSet<String>,
-    where_ret_tys: &HashMap<String, ast::Type>,
-    where_param_tys: &HashMap<String, Vec<Option<ast::Type>>>,
-) -> Result<String, String> {
-    let fns = core::lower_with(
-        module,
-        inplace,
-        makecon_tys,
-        array_tys,
-        integer_pats,
-        consume_exempt,
-        where_ret_tys,
-        where_param_tys,
-        fuse,
-    )
-    .fns;
+pub fn emit_ir(module: &ast::Module, fns: Vec<CoreFn>) -> Result<String, String> {
     if fns.is_empty() {
         return Ok("; no natively compilable function (Int core).\n".into());
     }

@@ -501,15 +501,10 @@ pub fn run_cli() -> ExitCode {
     // which the backends use to mutate the block instead of alloc+copy.
     let inplace: std::collections::HashSet<(usize, usize)> =
         analysis.inplace.iter().map(|ip| ip.span).collect();
-
-    // --- Axion Core IR: dump da baixada ANF (partilhada pelos backends) ---
-    if check_coherence {
-        // Δ-3 coherence cross-check (report-only): the emitted Core's drop
-        // classification/anchors must agree with the front-end DropPoints
-        // (`check.rs`) that the LSP ownership overlay surfaces. This is a
-        // NON-soundness regression guard — the soundness judgment is the
-        // drop-balance verifier (`--emit verify`, default-on AX0910/AX0911).
-        let lowered = core::lower_with(
+    // the program lowered to Core: lowering is deterministic, so a native build lowers once and
+    // the entry checks, the verifier and the backend all read the same Core (`native_lowered`)
+    let lower = || {
+        core::lower_with(
             &module,
             &inplace,
             &analysis.makecon_tys,
@@ -519,7 +514,17 @@ pub fn run_cli() -> ExitCode {
             &analysis.where_ret_tys,
             &analysis.where_param_tys,
             fuse,
-        );
+        )
+    };
+
+    // --- Axion Core IR: dump da baixada ANF (partilhada pelos backends) ---
+    if check_coherence {
+        // Δ-3 coherence cross-check (report-only): the emitted Core's drop
+        // classification/anchors must agree with the front-end DropPoints
+        // (`check.rs`) that the LSP ownership overlay surfaces. This is a
+        // NON-soundness regression guard — the soundness judgment is the
+        // drop-balance verifier (`--emit verify`, default-on AX0910/AX0911).
+        let lowered = lower();
         let errs = delta::check_drop_coherence(
             &lowered.fns,
             &lowered.borrow_args,
@@ -550,17 +555,7 @@ pub fn run_cli() -> ExitCode {
         // Δ-2: the annotated dump — `core::dump` plus the live-resource env
         // (Δ) on every `let`/`ret` (report-only; same output shape as `dump`
         // for unannotated lines).
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = lower();
         print!(
             "{}",
             delta::dump_annotated(&lowered.fns, &lowered.borrow_args, &lowered.recinfo)
@@ -572,17 +567,7 @@ pub fn run_cli() -> ExitCode {
         // Drop-balance verifier (translation validation): re-derives the linear-resource
         // discipline over the FINAL drop-inserted Core and reports any double-free /
         // use-after-free / unbalanced / leak. A soundness net under Auto-Drop.
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = lower();
         let findings = verify::verify(&lowered);
         let corruption = findings.iter().filter(|f| f.cat.is_corruption()).count();
         let leaks = findings.len() - corruption;
@@ -609,17 +594,7 @@ pub fn run_cli() -> ExitCode {
         // into a Lean `AxionMove.Expr` and emit `example : AxionMove.acceptsL <T> = <verdict> :=
         // by rfl`, so the proven executable model verdict is machine-checked against the real
         // verifier across the whole fragment (metatheory/bridge.sh appends this to AxionMove.lean).
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = lower();
         print!("{}", model_trace::emit_model_trace(&lowered));
         return ExitCode::SUCCESS;
     }
@@ -628,36 +603,15 @@ pub fn run_cli() -> ExitCode {
         // M3: codegen reclamation-preservation translation validation. Independently compute the
         // reclamation the Core `Drop` sites require and the reclamation the emitted LLVM IR actually
         // performs, and check they match 1:1 (no dropped/duplicated/invented/mis-keyed frees).
-        let ir = match llvm::emit_ir(
-            &module,
-            &inplace,
-            fuse,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-        ) {
+        // expected and observed are derived from the same Core
+        let lowered = lower();
+        let ir = match llvm::emit_ir(&module, lowered.fns.clone()) {
             Ok(ir) => ir,
             Err(e) => {
                 eprintln!("llvm: {e}");
                 return ExitCode::FAILURE;
             }
         };
-        // Lower with the SAME arguments `emit_ir` uses internally, so expected and observed are
-        // derived from identical inputs.
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
         print!("{}", codegen_tv::report(&lowered, &ir));
         return if codegen_tv::check(&lowered, &ir).is_empty() {
             ExitCode::SUCCESS
@@ -670,17 +624,7 @@ pub fn run_cli() -> ExitCode {
         // M3 for the Cranelift `--dev` backend: the same reclamation-preservation TV, over the
         // emitted CLIF. Lower ONCE and feed the same Core to both EXPECTED and the CLIF emitter, so
         // any discrepancy is a real lowering fault (dropped/duplicated/invented/mis-keyed free).
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = lower();
         let (clif, fn_names, reclaim) =
             match codegen::emit_ir_tv(&lowered, core::RecordInfo::build(&module)) {
                 Ok(t) => t,
@@ -704,17 +648,7 @@ pub fn run_cli() -> ExitCode {
         // R-1 (docs/call-site-ownership.md): the whole-value param-return relation. Report-only
         // — a debug view of the analysis that the future call-site ownership pass (R-2) will
         // consume. One line per function that may return a parameter, with the param indices.
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = lower();
         let summary = verify::ret_alias_summary(&lowered.fns);
         let mut rows: Vec<(String, Vec<usize>)> = summary
             .into_iter()
@@ -746,17 +680,7 @@ pub fn run_cli() -> ExitCode {
         // tag-checker (Step 2) and the lowering (Step 3) will consume. One line per heap-field
         // `case`-extraction, plus a summary of how many sites the intra rule tags confidently vs.
         // how many hinge on a callee (the interprocedural summary).
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = lower();
         let facts = core::classify_extractions(
             &lowered.fns,
             &module,
@@ -810,17 +734,7 @@ pub fn run_cli() -> ExitCode {
         // report every site that DROPS a value the ExtractOp tags prove is a borrow. Empty on the
         // ASan-clean corpus (faithful); fires on the Integer grab-via-case reuse where AX0910 is
         // blind (strictly stronger). NON-gating; Step 3 flips it to the sole authority.
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = lower();
         let facts = core::classify_extractions(
             &lowered.fns,
             &module,
@@ -843,17 +757,7 @@ pub fn run_cli() -> ExitCode {
         // Ownership IR, call-argument layer: does each heap parameter mean the same thing to the
         // checker (what callers were checked against), to lowering (borrowed set / `%1`), and to
         // the verifier (how it seeds the parameter)? Read-only; lists every disagreement.
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = lower();
         print!("{}", arg_modes_report(&lowered, &analysis.caller_mults));
         return ExitCode::SUCCESS;
     }
@@ -862,17 +766,7 @@ pub fn run_cli() -> ExitCode {
         // docs/safety-model-spike.md Phase A: prove the ExtractOp tags are FAITHFUL to what the
         // `case_arms` lowering already emits, before letting the tags DRIVE lowering. Read-only.
         // First invariant: a BorrowRef field is not independently dropped (the owner frees it).
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = lower();
         let facts = core::classify_extractions(
             &lowered.fns,
             &module,
@@ -898,17 +792,7 @@ pub fn run_cli() -> ExitCode {
         // What the compiler decided about each heap value of the user's functions — created,
         // lent, moved, copied (and why), returned, freed — read off the FINAL Core through the
         // Δ judgment (report-only).
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = lower();
         let trace = delta::ownership_trace(&lowered.fns, &lowered.borrow_args, &lowered.recinfo);
         let spans: Vec<ast::Span> = lowered
             .fns
@@ -926,17 +810,7 @@ pub fn run_cli() -> ExitCode {
         // agreement). Report-only debug view; the SOUNDNESS gate is the
         // drop-balance verifier (`--emit verify`), the coherence guard is
         // `--check-coherence`.
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = lower();
         print!(
             "{}",
             delta::dump_delta(
@@ -963,23 +837,14 @@ pub fn run_cli() -> ExitCode {
     // it calls, is outside the native subset), say why, down to the function and the reason
     // (AX0916), or that there is no `main` at all (AX0917). Not for `--emit llvm`/`clif`, which
     // print the IR of whatever is native, `main` or not.
+    let mut native_lowered: Option<core::Lowered> = None;
     if native_build && !matches!(emit, Emit::Clif | Emit::Llvm) {
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
-        if let Some(d) = native_entry_problem(&module, &lowered, &src) {
+        let lowered = &*native_lowered.get_or_insert_with(lower);
+        if let Some(d) = native_entry_problem(&module, lowered, &src) {
             eprint!("{}", d.render(&path, &src, &lines));
             return ExitCode::FAILURE;
         }
-        if let Some(d) = native_unsupported(&module, &lowered) {
+        if let Some(d) = native_unsupported(&module, lowered) {
             eprint!("{}", d.render(&path, &src, &lines));
             return ExitCode::FAILURE;
         }
@@ -1057,17 +922,7 @@ pub fn run_cli() -> ExitCode {
             }
             return ExitCode::FAILURE;
         }
-        let lowered = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        );
+        let lowered = &*native_lowered.get_or_insert_with(lower);
         // SIMD vectors have their own representation natively (`simd.rs`): one stored where only
         // a 64-bit slot fits (a tuple/record field, a closure capture, …) cannot compile.
         if let Err((msg, span)) = simd::analyze(&lowered.fns, "main") {
@@ -1084,7 +939,7 @@ pub fn run_cli() -> ExitCode {
             eprint!("{}", d.render(&path, &src, &lines));
             return ExitCode::FAILURE;
         }
-        let all = verify::verify(&lowered);
+        let all = verify::verify(lowered);
         let corruption: Vec<_> = all.iter().filter(|f| f.cat.is_corruption()).collect();
         if !corruption.is_empty() {
             for f in &corruption {
@@ -1254,7 +1109,7 @@ pub fn run_cli() -> ExitCode {
             // re-checked by the model's own executable judgment (`AxionDrop.acceptsL`, proven
             // sound in Lean), not by verify.rs. A disagreement means one of the two is wrong, so
             // the build is not certified.
-            let mc = model_trace::model_check(&lowered);
+            let mc = model_trace::model_check(lowered);
             if !mc.disagree.is_empty() {
                 eprintln!(
                     "axionc: NOT CERTIFIED {path} — the Lean-proven model checker disagrees with \
@@ -1288,19 +1143,11 @@ pub fn run_cli() -> ExitCode {
         }
     }
 
+    // the Core the backend compiles: the one the checks above read, or lowered now
+    let mut native_fns = || native_lowered.take().map_or_else(|| lower().fns, |l| l.fns);
     // --- native --dev backend (Cranelift): IR dump or JIT+run main::Int ---
     if emit == Emit::Clif {
-        match codegen::emit_ir(
-            &module,
-            &inplace,
-            fuse,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-        ) {
+        match codegen::emit_ir(&module, native_fns()) {
             Ok(ir) => {
                 print!("{ir}");
                 return ExitCode::SUCCESS;
@@ -1313,17 +1160,7 @@ pub fn run_cli() -> ExitCode {
     }
     // --- backend --release (LLVM): dump do IR ou compilar+correr ---
     if emit == Emit::Llvm {
-        match llvm::emit_ir(
-            &module,
-            &inplace,
-            fuse,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-        ) {
+        match llvm::emit_ir(&module, native_fns()) {
             Ok(ir) => {
                 print!("{ir}");
                 return ExitCode::SUCCESS;
@@ -1338,48 +1175,15 @@ pub fn run_cli() -> ExitCode {
     // generates its IR (so a function outside the native subset is reported), then stops.
     if check_only && matches!(backend, Backend::Cranelift | Backend::Llvm) {
         // the same entry test the native run makes: a `main` the lowering dropped fails here too
-        let fns = core::lower_with(
-            &module,
-            &inplace,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-            fuse,
-        )
-        .fns;
+        let fns = native_fns();
         if !fns.iter().any(|f| f.name == "main" && f.params.is_empty()) {
             eprintln!("'main' must be a native function with no parameters");
             return ExitCode::FAILURE;
         }
         let ir = if backend == Backend::Cranelift {
-            codegen::emit_ir(
-                &module,
-                &inplace,
-                fuse,
-                &analysis.makecon_tys,
-                &analysis.array_tys,
-                &analysis.integer_lits,
-                &analysis.consume_native_exempt,
-                &analysis.where_ret_tys,
-                &analysis.where_param_tys,
-            )
-            .map(drop)
+            codegen::emit_ir(&module, fns).map(drop)
         } else {
-            llvm::emit_ir(
-                &module,
-                &inplace,
-                fuse,
-                &analysis.makecon_tys,
-                &analysis.array_tys,
-                &analysis.integer_lits,
-                &analysis.consume_native_exempt,
-                &analysis.where_ret_tys,
-                &analysis.where_param_tys,
-            )
-            .map(drop)
+            llvm::emit_ir(&module, fns).map(drop)
         };
         if let Err(e) = ir {
             eprintln!("codegen: {e}");
@@ -1393,18 +1197,7 @@ pub fn run_cli() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if backend == Backend::Cranelift {
-        return match codegen::run(
-            &module,
-            "main",
-            &inplace,
-            fuse,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
-        ) {
+        return match codegen::run(&module, "main", native_fns()) {
             Ok(Some(n)) => {
                 println!("{n}");
                 ExitCode::SUCCESS
@@ -1420,14 +1213,7 @@ pub fn run_cli() -> ExitCode {
         return match llvm::build_and_run(
             &module,
             "main",
-            &inplace,
-            fuse,
-            &analysis.makecon_tys,
-            &analysis.array_tys,
-            &analysis.integer_lits,
-            &analysis.consume_native_exempt,
-            &analysis.where_ret_tys,
-            &analysis.where_param_tys,
+            native_fns(),
             out_path.as_deref().map(std::path::Path::new),
         ) {
             Ok(()) => {

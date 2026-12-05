@@ -250,29 +250,7 @@ const TBAA_METADATA: &str = "\n!0 = !{!\"axion.array.tbaa\"}\n\
 /// stream-fusion pass runs inside `core::lower`; `build_and_run` passes its
 /// `--fuse` flag through, so the emitted IR matches what the JIT runs.
 #[allow(clippy::too_many_arguments)]
-pub fn emit_ir(
-    module: &ast::Module,
-    inplace: &HashSet<Span>,
-    fuse: bool,
-    makecon_tys: &HashMap<Span, ast::Type>,
-    array_tys: &HashMap<Span, ast::Type>,
-    integer_pats: &HashSet<Span>,
-    consume_exempt: &HashSet<String>,
-    where_ret_tys: &HashMap<String, ast::Type>,
-    where_param_tys: &HashMap<String, Vec<Option<ast::Type>>>,
-) -> Result<String, String> {
-    let fns = core::lower_with(
-        module,
-        inplace,
-        makecon_tys,
-        array_tys,
-        integer_pats,
-        consume_exempt,
-        where_ret_tys,
-        where_param_tys,
-        fuse,
-    )
-    .fns;
+pub fn emit_ir(module: &ast::Module, fns: Vec<CoreFn>) -> Result<String, String> {
     let sigs = crate::simd::analyze(&fns, "main").map_err(|(m, _)| format!("AX0915: {m}"))?;
     // the functions that check their stack, each with an unchecked twin (`core::with_stack_twins`)
     let (fns, stack_checked) = core::with_stack_twins(fns, |f| {
@@ -444,44 +422,15 @@ fn resolve_soname(soname: &str) -> Option<std::path::PathBuf> {
 pub fn build_and_run(
     module: &ast::Module,
     entry: &str,
-    inplace: &HashSet<Span>,
-    fuse: bool,
-    makecon_tys: &HashMap<Span, ast::Type>,
-    array_tys: &HashMap<Span, ast::Type>,
-    integer_pats: &HashSet<Span>,
-    consume_exempt: &HashSet<String>,
-    where_ret_tys: &HashMap<String, ast::Type>,
-    where_param_tys: &HashMap<String, Vec<Option<ast::Type>>>,
+    fns: Vec<CoreFn>,
     out: Option<&std::path::Path>,
 ) -> Result<(), String> {
-    let fns = core::lower_with(
-        module,
-        inplace,
-        makecon_tys,
-        array_tys,
-        integer_pats,
-        consume_exempt,
-        where_ret_tys,
-        where_param_tys,
-        fuse,
-    )
-    .fns;
     if !fns.iter().any(|f| f.name == entry && f.params.is_empty()) {
         return Err(format!(
             "'{entry}' must be a native function with no parameters"
         ));
     }
-    let ir = emit_ir(
-        module,
-        inplace,
-        fuse,
-        makecon_tys,
-        array_tys,
-        integer_pats,
-        consume_exempt,
-        where_ret_tys,
-        where_param_tys,
-    )?;
+    let ir = emit_ir(module, fns)?;
 
     let dir = std::env::temp_dir();
     let pid = std::process::id();
