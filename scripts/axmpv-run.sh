@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
 # Run the Axión axmpv video player with SDL2 on the dynamic-loader path.
 #
-# axmpv's `foreign "libSDL2.so" …` dlopens by soname; on NixOS there is no ldconfig cache, so the
-# SDL libraries must be on LD_LIBRARY_PATH. This wrapper resolves them (via nix, unless you pass
-# the dirs in AXMPV_SDL_LIBS) and runs the player.
+# axmpv's `foreign "libSDL2.so" …` / `"libavformat.so"` … dlopen by name; on NixOS there is no
+# ldconfig cache, so SDL's and FFmpeg's libraries must be on LD_LIBRARY_PATH. This wrapper resolves
+# them (via nix, unless you pass the dirs in AXMPV_SDL_LIBS / AXMPV_AV_LIBS) and runs the player.
 #
 #   scripts/axmpv-run.sh video.mkv other.mp4
 #   AXMPV_SDL_LIBS=/path/to/SDL2/lib scripts/axmpv-run.sh video.mkv
@@ -25,6 +25,13 @@ if [ -z "${AXMPV_SDL_LIBS:-}" ]; then
 	fi
 	AXMPV_SDL_LIBS="$s2/lib${s3:+:$s3/lib}"
 fi
+
+# FFmpeg's libraries (axmpv decodes in-process through them): AXMPV_AV_LIBS, else nix's ffmpeg
+if [ -z "${AXMPV_AV_LIBS:-}" ]; then
+	fl=$(nix build --no-link --print-out-paths nixpkgs#ffmpeg.lib 2>/dev/null || true)
+	[ -n "$fl" ] && AXMPV_AV_LIBS="$fl/lib"
+fi
+AXMPV_SDL_LIBS="${AXMPV_SDL_LIBS}${AXMPV_AV_LIBS:+:$AXMPV_AV_LIBS}"
 
 export LD_LIBRARY_PATH="${AXMPV_SDL_LIBS}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 

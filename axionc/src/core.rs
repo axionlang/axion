@@ -40,7 +40,8 @@ pub enum Atom {
 /// transfers to C (the arg is consumed and Axión must not free it — the `Own T` annotation).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FfiArg {
-    pub float: bool,
+    /// How the argument crosses the C ABI (`Float` → double, `I32` → int, …).
+    pub ty: crate::ast::CTy,
     pub own: bool,
 }
 
@@ -50,7 +51,7 @@ pub struct FfiArg {
 pub struct ForeignInfo {
     pub symbol: String,
     pub arg_kinds: Vec<FfiArg>,
-    pub ret_float: bool,
+    pub ret: crate::ast::CTy,
 }
 
 /// A leaf computation (right-hand side of a `let`, no control).
@@ -165,12 +166,12 @@ pub enum Op {
     },
     /// FFI call (§18): the C function `name`, resolved by `dlsym`. Each arg passes as i64
     /// (pointers/handles/Int) or f64 (`Float`, in an FP register) per `arg_kinds`; the result is
-    /// i64 unless `ret_float`. `arg_kinds[i].own` marks an arg whose ownership transfers to C.
+    /// i64 unless `ret` says otherwise (a C double, narrow int or void). `arg_kinds[i].own` marks an arg whose ownership transfers to C.
     Ffi {
         name: String,
         args: Vec<Atom>,
         arg_kinds: Vec<FfiArg>,
-        ret_float: bool,
+        ret: crate::ast::CTy,
     },
     /// AST shape outside the native subset — codegen rejects with this text
     Unsupported(String),
@@ -905,6 +906,15 @@ fn sess_builtin_rt(name: &str) -> Option<(&'static str, usize)> {
         "peekU8" => ("axion_peek_u8", 2),
         "peekU16" => ("axion_peek_u16", 2),
         "peekU32" => ("axion_peek_u32", 2),
+        "peekAddrU8" => ("axion_peek_addr_u8", 2),
+        "peekAddrU16" => ("axion_peek_addr_u16", 2),
+        "peekAddrU32" => ("axion_peek_addr_u32", 2),
+        "peekAddrI32" => ("axion_peek_addr_i32", 2),
+        "peekAddrU64" => ("axion_peek_addr_u64", 2),
+        "pokeAddrU8" => ("axion_poke_addr_u8", 3),
+        "pokeAddrU16" => ("axion_poke_addr_u16", 3),
+        "pokeAddrU32" => ("axion_poke_addr_u32", 3),
+        "pokeAddrU64" => ("axion_poke_addr_u64", 3),
         "peekU64" => ("axion_peek_u64", 2),
         "peekF64" => ("axion_peek_f64", 2),
         "bufPtr" => ("axion_buf_ptr", 1),
@@ -2332,6 +2342,15 @@ fn global_names(module: &ast::Module) -> HashSet<String> {
         "peekU32",
         "peekU64",
         "peekF64",
+        "peekAddrU8",
+        "peekAddrU16",
+        "peekAddrU32",
+        "peekAddrI32",
+        "peekAddrU64",
+        "pokeAddrU8",
+        "pokeAddrU16",
+        "pokeAddrU32",
+        "pokeAddrU64",
         "bufPtr",
         "bufPtrN",
         "substr",
@@ -2791,6 +2810,10 @@ impl Lower<'_> {
                     "pokeU16" => Some("axion_poke_u16"),
                     "pokeU64" => Some("axion_poke_u64"),
                     "pokeF64" => Some("axion_poke_f64"),
+                    "pokeAddrU8" => Some("axion_poke_addr_u8"),
+                    "pokeAddrU16" => Some("axion_poke_addr_u16"),
+                    "pokeAddrU32" => Some("axion_poke_addr_u32"),
+                    "pokeAddrU64" => Some("axion_poke_addr_u64"),
                     _ => None,
                 } {
                     return self.rtcall(f, &args, true, buf);
@@ -2803,6 +2826,11 @@ impl Lower<'_> {
                     "peekU32" => Some("axion_peek_u32"),
                     "peekU64" => Some("axion_peek_u64"),
                     "peekF64" => Some("axion_peek_f64"),
+                    "peekAddrU8" => Some("axion_peek_addr_u8"),
+                    "peekAddrU16" => Some("axion_peek_addr_u16"),
+                    "peekAddrU32" => Some("axion_peek_addr_u32"),
+                    "peekAddrI32" => Some("axion_peek_addr_i32"),
+                    "peekAddrU64" => Some("axion_peek_addr_u64"),
                     _ => None,
                 } {
                     return self.rtcall(f, &args, true, buf);
@@ -3327,7 +3355,7 @@ impl Lower<'_> {
             arg_kinds.resize(
                 vals.len(),
                 FfiArg {
-                    float: false,
+                    ty: crate::ast::CTy::I64,
                     own: false,
                 },
             );
@@ -3335,7 +3363,7 @@ impl Lower<'_> {
                 name: info.symbol.clone(),
                 args: vals,
                 arg_kinds,
-                ret_float: info.ret_float,
+                ret: info.ret,
             }
         } else if self.globals.contains(name) && !self.local_names.contains(name) {
             // top-level function / `where` local (resolves the mangling). `local_names`
@@ -7289,16 +7317,16 @@ pub fn lower_with(
         .foreigns
         .iter()
         .map(|f| {
-            let (kinds, ret_float) = f.ffi_kinds();
+            let (kinds, ret) = f.ffi_kinds();
             (
                 f.name.clone(),
                 ForeignInfo {
                     symbol: f.c_symbol(),
                     arg_kinds: kinds
                         .into_iter()
-                        .map(|(own, float)| FfiArg { float, own })
+                        .map(|(own, ty)| FfiArg { ty, own })
                         .collect(),
-                    ret_float,
+                    ret,
                 },
             )
         })
@@ -19339,22 +19367,31 @@ pub fn dump_op(op: &Op) -> String {
             name,
             args,
             arg_kinds,
-            ret_float,
+            ret,
         } => {
-            // Default (all-borrow, no float) renders exactly as before, so existing FFI snapshots
-            // don't churn; float/own args and a float result add a compact `[..]` suffix.
-            let suffix = if *ret_float || arg_kinds.iter().any(|k| k.float || k.own) {
+            // Default (all-borrow, all i64) renders exactly as before, so existing FFI snapshots
+            // don't churn; float/narrow/own args and a non-i64 result add a compact `[..]` suffix.
+            let plain = crate::ast::CTy::I64;
+            let suffix = if *ret != plain || arg_kinds.iter().any(|k| k.ty != plain || k.own) {
                 let flags: String = arg_kinds
                     .iter()
-                    .map(|k| match (k.float, k.own) {
-                        (true, true) => "fo",
-                        (true, false) => "f",
-                        (false, true) => "o",
-                        _ => "-",
+                    .map(|k| {
+                        let t = k.ty.tag();
+                        match (t.is_empty(), k.own) {
+                            (false, true) => format!("{t}o"),
+                            (false, false) => t.to_string(),
+                            (true, true) => "o".to_string(),
+                            _ => "-".to_string(),
+                        }
                     })
                     .collect::<Vec<_>>()
                     .join(",");
-                format!(" [{flags}{}]", if *ret_float { "->f" } else { "" })
+                let r = if *ret == plain {
+                    String::new()
+                } else {
+                    format!("->{}", ret.tag())
+                };
+                format!(" [{flags}{r}]")
             } else {
                 String::new()
             };

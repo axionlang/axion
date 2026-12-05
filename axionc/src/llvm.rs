@@ -49,6 +49,15 @@ declare i64 @axion_peek_u16(i64, i64)
 declare i64 @axion_peek_u32(i64, i64)
 declare i64 @axion_peek_u64(i64, i64)
 declare i64 @axion_peek_f64(i64, i64)
+declare i64 @axion_peek_addr_u8(i64, i64)
+declare i64 @axion_peek_addr_u16(i64, i64)
+declare i64 @axion_peek_addr_u32(i64, i64)
+declare i64 @axion_peek_addr_i32(i64, i64)
+declare i64 @axion_peek_addr_u64(i64, i64)
+declare i64 @axion_poke_addr_u8(i64, i64, i64)
+declare i64 @axion_poke_addr_u16(i64, i64, i64)
+declare i64 @axion_poke_addr_u32(i64, i64, i64)
+declare i64 @axion_poke_addr_u64(i64, i64, i64)
 declare i64 @axion_buf_ptr(i64)
 declare i64 @axion_buf_ptr_n(i64, i64)
 declare i64 @axion_buf_copy(i64)
@@ -286,24 +295,24 @@ pub fn emit_ir(module: &ast::Module, fns: Vec<CoreFn>) -> Result<String, String>
     }
     // declarations of the FFI imports (§18): `declare <ret> @name(<arg tys>)`, where a `Float`
     // arg/result is `double` (FP register, SysV ABI) and everything else is `i64`.
-    let mut ffi: HashMap<String, (Vec<bool>, bool)> = HashMap::new();
+    let mut ffi: HashMap<String, FfiSig> = HashMap::new();
     for f in &fns {
         collect_ffi(&f.body, &mut ffi);
     }
-    let mut ffi_sorted: Vec<(&String, &(Vec<bool>, bool))> = ffi.iter().collect();
+    let mut ffi_sorted: Vec<(&String, &FfiSig)> = ffi.iter().collect();
     ffi_sorted.sort();
-    for (name, (arg_floats, ret_float)) in ffi_sorted {
+    for (name, (arg_tys, ret)) in ffi_sorted {
         // a runtime symbol called directly (`ax_net_accept` in examples/echo.axi) is already
         // declared above: a second `declare` is an IR error
         if RT_DECLS.contains(&format!("@{name}(")) {
             continue;
         }
-        let params = arg_floats
+        let params = arg_tys
             .iter()
-            .map(|&f| if f { "double" } else { "i64" })
+            .map(|&t| c_param(t))
             .collect::<Vec<_>>()
             .join(", ");
-        let ret = if *ret_float { "double" } else { "i64" };
+        let ret = c_ret(*ret);
         out.push_str(&format!("declare {ret} @{name}({params})\n"));
     }
     if nowrap_audit() {
@@ -598,21 +607,61 @@ fn op_atoms(op: &Op) -> Vec<&Atom> {
     }
 }
 
-/// Collects the used FFI imports (C symbol → (per-arg float flags, result-float flag)), to
-/// declare them in the IR with the correct mixed i64/double signature. Keyed by C symbol; an
-/// aliased symbol is expected to be used at one consistent C signature (last occurrence wins).
-fn collect_ffi(t: &Term, out: &mut HashMap<String, (Vec<bool>, bool)>) {
-    fn rhs(r: &Rhs, out: &mut HashMap<String, (Vec<bool>, bool)>) {
+/// An FFI import's C signature: the per-arg C types and the result's.
+type FfiSig = (Vec<crate::ast::CTy>, crate::ast::CTy);
+
+/// The LLVM type of a C integer/float/void at the FFI boundary (§18).
+fn c_ty_ir(t: crate::ast::CTy) -> &'static str {
+    use crate::ast::CTy;
+    match t {
+        CTy::F64 => "double",
+        CTy::I8 | CTy::U8 => "i8",
+        CTy::I16 | CTy::U16 => "i16",
+        CTy::I32 | CTy::U32 => "i32",
+        CTy::I64 => "i64",
+        CTy::Void => "void",
+    }
+}
+
+/// The extension attribute the C ABI wants on a narrow integer (`signext`/`zeroext`), or "".
+fn c_ext(t: crate::ast::CTy) -> &'static str {
+    if t.narrow_bits().is_none() {
+        ""
+    } else if t.is_signed() {
+        " signext"
+    } else {
+        " zeroext"
+    }
+}
+
+fn c_param(t: crate::ast::CTy) -> String {
+    format!("{}{}", c_ty_ir(t), c_ext(t))
+}
+
+fn c_ret(t: crate::ast::CTy) -> String {
+    let e = c_ext(t);
+    if e.is_empty() {
+        c_ty_ir(t).to_string()
+    } else {
+        format!("{} {}", e.trim(), c_ty_ir(t))
+    }
+}
+
+/// Collects the used FFI imports (C symbol → its C signature), to declare them in the IR with
+/// the correct mixed i64/double/narrow-int/void signature. Keyed by C symbol; an aliased symbol
+/// is expected to be used at one consistent C signature (last occurrence wins).
+fn collect_ffi(t: &Term, out: &mut HashMap<String, FfiSig>) {
+    fn rhs(r: &Rhs, out: &mut HashMap<String, FfiSig>) {
         match r {
             Rhs::Op(Op::Ffi {
                 name,
                 arg_kinds,
-                ret_float,
+                ret,
                 ..
             }) => {
                 out.insert(
                     name.clone(),
-                    (arg_kinds.iter().map(|k| k.float).collect(), *ret_float),
+                    (arg_kinds.iter().map(|k| k.ty).collect(), *ret),
                 );
             }
             Rhs::Op(_) => {}
@@ -1939,20 +1988,29 @@ impl Emit<'_> {
                 name,
                 args,
                 arg_kinds,
-                ret_float,
+                ret,
             } => {
                 // Each arg is i64, except a `Float` arg which must go in an FP register: Axión's
                 // Float IS the f64 bit-pattern held in an i64, so `bitcast i64 -> double` recovers
-                // the double the C ABI wants. A float result is `bitcast double -> i64` back.
+                // the double the C ABI wants. A float result is `bitcast double -> i64` back. A
+                // narrow C integer (`I32` = int, `U8`, …) is truncated to its width on the way in
+                // and sign/zero-extended on the way out (the callee leaves the upper bits of the
+                // register undefined); a `void` result reads as 0.
+                use crate::ast::CTy;
                 let vs = self.atoms(args)?;
                 let a = vs
                     .iter()
                     .enumerate()
                     .map(|(i, v)| {
-                        if arg_kinds.get(i).is_some_and(|k| k.float) {
+                        let t = arg_kinds.get(i).map_or(CTy::I64, |k| k.ty);
+                        if t.is_float() {
                             let d = self.val();
                             self.ins(&format!("{d} = bitcast i64 {v} to double"));
                             format!("double {d}")
+                        } else if t.narrow_bits().is_some() {
+                            let n = self.val();
+                            self.ins(&format!("{n} = trunc i64 {v} to {}", c_ty_ir(t)));
+                            format!("{} {n}", c_param(t))
                         } else {
                             format!("i64 {v}")
                         }
@@ -1960,10 +2018,20 @@ impl Emit<'_> {
                     .collect::<Vec<_>>()
                     .join(", ");
                 let r = self.val();
-                if *ret_float {
+                if *ret == CTy::Void {
+                    self.ins(&format!("call void @{name}({a})"));
+                    self.ins(&format!("{r} = add i64 0, 0"));
+                    Ok(r)
+                } else if ret.is_float() {
                     self.ins(&format!("{r} = call double @{name}({a})"));
                     let ri = self.val();
                     self.ins(&format!("{ri} = bitcast double {r} to i64"));
+                    Ok(ri)
+                } else if ret.narrow_bits().is_some() {
+                    self.ins(&format!("{r} = call {} @{name}({a})", c_ret(*ret)));
+                    let ri = self.val();
+                    let ext = if ret.is_signed() { "sext" } else { "zext" };
+                    self.ins(&format!("{ri} = {ext} {} {r} to i64", c_ty_ir(*ret)));
                     Ok(ri)
                 } else {
                     self.ins(&format!("{r} = call i64 @{name}({a})"));

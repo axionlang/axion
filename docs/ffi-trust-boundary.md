@@ -53,6 +53,15 @@ so the boundary is honest rather than silently lossy:
 - **The float ABI is correct.** A `Float` argument/result crosses as a `double` in an FP register
   (the backends bitcast at the boundary), matching the C ABI — not the integer-register path that
   silently returned wrong values before.
+- **C integer widths and `void` are part of the signature.** `I32` (C `int`), `U32`, `I16`, `U16`,
+  `I8`, `U8` type-check as `Int`; an argument is truncated to its width (and sign- or zero-extended
+  in the register, as the C ABI expects), and a result is sign- or zero-extended back to 64 bits. A
+  C function returning `int` leaves the upper half of the register undefined, so declaring it
+  `-> Int` reads garbage for every negative result: `creat` failing returns 4294967295, not -1.
+  A `()` result is a C `void`: it has no value, so using it as a number is a type error (AX0200)
+  rather than arithmetic on whatever the register held (axmpv's audio stopped after every seek
+  because a `void` "result" was added into a success flag). One C symbol may be imported at two C
+  types (`write` taking a `String` and taking an address); each call uses its own signature.
 - **The interpreter refuses what it cannot run faithfully.** `Foreign::interp_safe` restricts the
   interpreter to all-scalar (`Int`/`Bool`) signatures of arity ≤ 3; a float/pointer/high-arity FFI
   call is refused with an explicit *native-only* error rather than run as a diverging approximation.
@@ -78,6 +87,15 @@ raw pointer the verifier can no longer track.
     boundary). **Rule: a buffer passed to C by pointer must have a use after that call** (e.g. a
     `peek` read back), which anchors the drop past the call. (This bit the aximv zoom path: the rect
     buffer was freed before `SDL_RenderCopy` read it → a black frame.)
+- **`peekAddrU8/U16/U32/I32/U64 :: Int -> Int -> Int`** (address, byte offset) and
+  **`pokeAddrU8/U16/U32/U64 :: Int -> Int -> Int -> Int`** (address, offset, value) read and write
+  C memory at an address C handed back — a struct field (`peekAddrU64 frame 304`), an array
+  element. Little-endian, any alignment, `I32` sign-extended, a narrow write truncated. Nothing
+  checks the address: a wrong offset, a freed object or a too-short object is UB. They are
+  effects (never dropped or moved across another call), native-only (the interpreter's buffers
+  have no C address, so it refuses them), and `--emit ffi` lists every use. A read through the
+  address of a `Buffer` does not count as a use of the buffer: when C writes into one, read the
+  result with `peek` on the buffer itself, which is what keeps it alive across the call.
 - **`intToPtr :: Int -> Ptr a`** / **`ptrToInt :: Ptr a -> Int`** / **`nullPtr :: Ptr a`** are the
   `Ptr` escape hatches. `intToPtr` fabricates a handle from an arbitrary integer; passing a bogus or
   dangling `Ptr` to C is UB. The type system guarantees only that you do not *mix kinds* — not that a
@@ -119,7 +137,9 @@ discharges. The checklist:
    `IMG_Animation`) stay plain `Int`s: their owner's handle is the one that must be tracked.
 5. **Run FFI programs natively.** The interpreter refuses non-scalar FFI by design; `--backend
    cranelift` / `--release` are the faithful executors.
-6. **Mark only side-effect-free imports `foreign pure`.** Every other import is an effect: an unused
+6. **Declare the C types.** `I32` for an `int` result (and `U32`, `U8`, … for the other widths),
+   `()` for `void`, `Float` for `double`; `Int` only for 64-bit integers and pointers.
+7. **Mark only side-effect-free imports `foreign pure`.** Every other import is an effect: an unused
    `where` binding that calls one (directly or through a wrapper) warns AX0920 because it would
    never run, and no optimization may drop, merge or reorder the call. `pure` lifts that, so it is
    for math like `sqrt`, never for anything that writes, allocates something you must free, or
@@ -128,7 +148,8 @@ discharges. The checklist:
 To review the boundary, run `axionc --emit ffi file.axi`: every import with its C symbol, library,
 per-argument `own`/`borrow` and effect status, then every place the file mentions one, with the
 enclosing function and whether it is a full call, a partial application or passed as a value. The
-list is stable text, so its diff is what changed at the trust boundary.
+list is stable text, so its diff is what changed at the trust boundary. Reads and writes of raw C
+memory (`peekAddr*`/`pokeAddr*`) follow, one line per use.
 
 `examples/aximv.axi` is the worked example: a real SDL2 viewer that follows this contract (sized
 `bufPtrN` at every call, a `peek` read-back that anchors each scratch buffer past its FFI call, and

@@ -77,11 +77,12 @@ for f in "$DIR"/*.axi; do
 done
 
 # 4. the player itself, headless (SDL's dummy video/audio drivers), on generated test media, driven
-#    by a `--script`, built with ASan + LSan. Needs ffmpeg/ffprobe, SDL2 (AXMPV_SDL_LIBS, else nix)
-#    and clang. The final status line is asserted on.
+#    by a `--script`, built with ASan + LSan. Needs ffmpeg (to make the test media) and its
+#    libraries (AXMPV_AV_LIBS, else nix), SDL2 (AXMPV_SDL_LIBS, else nix) and clang. The final
+#    status line is asserted on.
 run_player() {
-  if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-    skip_or_fail "ffmpeg/ffprobe not available: headless player run"; return
+  if ! command -v ffmpeg >/dev/null 2>&1; then
+    skip_or_fail "ffmpeg not available: headless player run"; return
   fi
   if ! command -v "$CLANG" >/dev/null 2>&1; then
     skip_or_fail "no clang: headless player run"; return
@@ -96,6 +97,15 @@ run_player() {
   if [ -z "$libs" ]; then
     skip_or_fail "SDL2 not found (set AXMPV_SDL_LIBS): headless player run"; return
   fi
+  # FFmpeg's libraries (axmpv decodes in-process, examples/axmpv/Av.axi): AXMPV_AV_LIBS, else nix's,
+  # else the system's (already on the default search path, as on the CI's Ubuntu)
+  local avlibs="${AXMPV_AV_LIBS:-}"
+  if [ -z "$avlibs" ] && command -v nix >/dev/null 2>&1; then
+    local fl
+    fl=$(nix build --no-link --print-out-paths nixpkgs#ffmpeg.lib 2>/dev/null || true)
+    [ -n "$fl" ] && avlibs="$fl/lib"
+  fi
+  [ -n "$avlibs" ] && libs="$libs:$avlibs"
   local ff="env -u LD_LIBRARY_PATH"
   $ff ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc=duration=4:size=320x240:rate=25 \
     -f lavfi -i sine=frequency=440:duration=4 -c:v mpeg4 -q:v 5 -c:a aac -shortest "$WORK/a.mkv" \
@@ -111,7 +121,8 @@ run_player() {
   local lflags=()
   for d in "${ldirs[@]}"; do lflags+=("-L$d"); done
   if ! "$CLANG" -fsanitize="$SANITIZE" -pthread -O1 -w "$WORK/axmpv.ll" axion-rt/target/release/libaxion_rt.a \
-       "${lflags[@]}" -l:libSDL2.so "$LIBC_FLAG" -ldl -lm -o "$WORK/axmpv"; then
+       "${lflags[@]}" -l:libSDL2.so -l:libavformat.so -l:libavcodec.so -l:libavutil.so -l:libswscale.so \
+       -l:libavfilter.so "$LIBC_FLAG" -ldl -lm -o "$WORK/axmpv"; then
     echo "✗ could not build the ASan player"; fail=1; return
   fi
   # Every run gets a sandboxed HOME: no user config is read, nothing is written under the real one.
@@ -216,6 +227,23 @@ LUA
     echo "✓ player: zoom/pan/rotate: $out6"
   else
     echo "✗ player: zoom/pan/rotate: unexpected status '$out6'"; head -5 "$WORK/s6.err"; fail=1
+  fi
+  # the sound itself, through SDL's disk audio driver (the samples the device played, in a file):
+  # it must go on after a seek (it once stopped for good at the first seek, which no status line
+  # shows), so the last 0.5 s of output must not be silent
+  printf '1500 seek_backward\n2800 quit\n' > "$WORK/s7"
+  local out7 tail7
+  out7=$(cd "$WORK" && env -u LD_LIBRARY_PATH LD_LIBRARY_PATH="$libs" HOME="$WORK/home" SDL_VIDEODRIVER=dummy \
+    SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=s7.raw timeout 60 ./axmpv --script s7 a.mkv 2> s7.err | tail -1)
+  tail7=$(python3 -c 'import struct,sys
+d=open(sys.argv[1],"rb").read(); d=d[len(d)//2*2-96000:len(d)//2*2]
+print(max((abs(x) for x in struct.unpack("<%dh" % (len(d)//2), d)), default=0))' "$WORK/s7.raw" 2>/dev/null || echo 0)
+  if grep -qE "ERROR: (Address|Leak)Sanitizer" "$WORK/s7.err"; then
+    echo "✗ player: audio after a seek: sanitizer report:"; grep -E "ERROR|SUMMARY" "$WORK/s7.err" | head -5; fail=1
+  elif [ "${tail7:-0}" -gt 500 ]; then
+    echo "✓ player: audio after a seek (peak $tail7 in the last 0.5 s): $out7"
+  else
+    echo "✗ player: audio after a seek: silent at the end (peak ${tail7:-?}): '$out7'"; head -5 "$WORK/s7.err"; fail=1
   fi
 }
 run_player

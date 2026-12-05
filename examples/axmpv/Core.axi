@@ -1,6 +1,6 @@
 -- axmpv Core — the PURE part of the player: no FFI, so it runs on the interpreter as well as the
 -- native backends (CoreTest.axi prints its results on all three; any difference is a compiler bug).
--- The player (axmpv.axi) imports it for: time formatting, ffprobe parsing, the player state and its
+-- The player (axmpv.axi) imports it for: time formatting, the stream facts, the player state and its
 -- actions, key tokens + mpv's default bindings, config keymap lookup, `.srt` subtitles, audio volume
 -- scaling and the OSD layout.
 
@@ -30,59 +30,19 @@ fmtTime ms =
   let s = (if ms < 0 then 0 else ms) / 1000 in
   pad2 (s / 3600) ++ ":" ++ pad2 (mod (s / 60) 60) ++ ":" ++ pad2 (mod s 60)
 
--- "4.000000" (seconds, as ffprobe prints them) → 4000 ms; "N/A" or junk → 0
-parseMs :: String -> Int
-parseMs s = case splitOn '.' (trim s) of
-  Cons whole rest -> intOr 0 whole * 1000 + fracMs rest
-  Nil -> 0
-
+-- the milliseconds after a decimal point: "5" → 500, "250" → 250, "1234" → 123
 fracMs :: List String -> Int
 fracMs rest = case rest of
   Cons f _ -> intOr 0 (substr 0 3 (strAppend f "000"))
   Nil -> 0
 
--- ─── ffprobe ─────────────────────────────────────────────────────────────────────────────────────
--- `ffprobe -show_entries stream=width,height,r_frame_rate:format=duration -of csv=p=0` prints the
--- stream line `320,240,25/1` and then the format line `4.000000`.
+pad3 :: Int -> String
+pad3 n = if n < 10 then "00" ++ showInt n else if n < 100 then "0" ++ showInt n else showInt n
+
+-- ─── the stream ──────────────────────────────────────────────────────────────────────────────────
+-- What the player needs to know of a file (filled in by `Av.probeOf` from the open decoder): the
+-- video's size, its frame rate and the file's duration.
 data Probe = Probe { pw :: Int, ph :: Int, fpsN :: Int, fpsD :: Int, durMs :: Int }
-
-parseProbe :: String -> Probe
-parseProbe out = probeLines (lines out)
-
-probeLines :: List String -> Probe
-probeLines ls = case ls of
-  Cons l1 rest -> probeFrom (splitOn ',' l1) (durOf rest)
-  Nil -> noProbe 0
-
-durOf :: List String -> Int
-durOf ls = case ls of
-  Cons l _ -> parseMs l
-  Nil -> 0
-
-noProbe :: Int -> Probe
-noProbe d = Probe { pw = 0, ph = 0, fpsN = 25, fpsD = 1, durMs = d }
-
--- (Nested constructor patterns such as `Cons w (Cons h (Cons r _))` run on the interpreter but do
--- not compile natively yet — "nested pattern in a constructor" — so the list is taken apart one
--- `case` at a time.)
-probeFrom :: List String -> Int -> Probe
-probeFrom fs d = case fs of
-  Cons w r1 -> case r1 of
-    Cons h r2 -> case r2 of
-      Cons r _ -> withRate (intOr 0 w) (intOr 0 h) (splitOn '/' r) d
-      Nil -> noProbe d
-    Nil -> noProbe d
-  Nil -> noProbe d
-
-withRate :: Int -> Int -> List String -> Int -> Probe
-withRate w h rate d = case rate of
-  Cons n r1 -> case r1 of
-    Cons dn _ ->
-      let fn = intOr 25 n in
-      let fd = intOr 1 dn in
-      Probe { pw = w, ph = h, fpsN = (if fn > 0 then fn else 25), fpsD = (if fd > 0 then fd else 1), durMs = d }
-    Nil -> Probe { pw = w, ph = h, fpsN = 25, fpsD = 1, durMs = d }
-  Nil -> Probe { pw = w, ph = h, fpsN = 25, fpsD = 1, durMs = d }
 
 -- the presentation time of frame `k` (ms)
 frameMs :: Probe -> Int -> Int
@@ -97,9 +57,9 @@ frameAt p ms = ms * fpsN p / (1000 * fpsD p)
 effNone :: Int
 effNone = 0
 effSeek :: Int
-effSeek = 1        -- restart the pipes at `seekTo`
+effSeek = 1        -- seek the decoders to `seekTo`
 effRespawn :: Int
-effRespawn = 2     -- restart the pipes at the current position (speed changed)
+effRespawn = 2     -- restart the audio at the current position (speed changed)
 effShot :: Int
 effShot = 3        -- save a screenshot
 effQuit :: Int
@@ -555,29 +515,6 @@ scaleSample u pct =
 effVolume :: Player -> Int
 effVolume p = if muted p then 0 else vol p
 
--- ─── media commands ──────────────────────────────────────────────────────────────────────────────
--- The ffmpeg/ffprobe command lines (run through `sh -c` by `popen`/`runCapture`). `env -u
--- LD_LIBRARY_PATH`: the player runs with SDL's libraries on that path (scripts/axmpv-run.sh), which
--- can carry a C library ffmpeg's own dependencies do not match.
-secs :: Int -> String
-secs ms = showInt (ms / 1000) ++ "." ++ pad3 (ms - (ms / 1000) * 1000)
-
-pad3 :: Int -> String
-pad3 n = if n < 10 then "00" ++ showInt n else if n < 100 then "0" ++ showInt n else showInt n
-
-probeCmd :: String -> String
-probeCmd f =
-  "env -u LD_LIBRARY_PATH ffprobe -v error -select_streams v:0 "
-  ++ "-show_entries stream=width,height,r_frame_rate:format=duration -of csv=p=0 "
-  ++ shQuote f ++ " 2>/dev/null"
-
--- raw BGRA frames of the first video stream, from `seekMs` on (`-ss` before `-i`: an accurate seek;
--- the output's frame 0 is the first frame at or after `seekMs`)
-videoCmd :: String -> Int -> String
-videoCmd f seekMs =
-  "env -u LD_LIBRARY_PATH ffmpeg -nostdin -v error -ss " ++ secs seekMs ++ " -i " ++ shQuote f
-  ++ " -an -f rawvideo -pix_fmt bgra - 2>/dev/null"
-
 -- ─── layout ──────────────────────────────────────────────────────────────────────────────────────
 data Rect = Rect Int Int Int Int
 
@@ -672,13 +609,6 @@ pcmBytesPerMs = 192
 -- `speed` (percent) as an `atempo` factor: 110 → "1.10"
 tempo :: Int -> String
 tempo s = showInt (s / 100) ++ "." ++ pad2 (s - (s / 100) * 100)
-
--- the first audio stream as raw PCM from `seekMs` on, played at `speed`% (pitch kept). A file with
--- no audio makes ffmpeg exit at once: the pipe is empty and the player plays silently.
-audioCmd :: String -> Int -> Int -> String
-audioCmd f seekMs speed =
-  "env -u LD_LIBRARY_PATH ffmpeg -nostdin -v error -ss " ++ secs seekMs ++ " -i " ++ shQuote f
-  ++ " -vn -af " ++ atempoChain speed ++ " -f s16le -ac 2 -ar 48000 - 2>/dev/null"
 
 -- `atempo` takes 0.5…100: a slower speed (down to 25%) is two filters in a row
 atempoChain :: Int -> String

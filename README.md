@@ -62,7 +62,7 @@ AddressSanitizer + LeakSanitizer on the native code):
 
 | Program | What it is | Gate |
 |---------|-----------|------|
-| [`examples/axmpv/`](examples/axmpv/axmpv.axi) | **mpv-like video player**: ffmpeg pipes, SDL2 window + audio, A/V timing, seeking, speed, volume, playlist, `.srt` subtitles, an on-screen display in its own bitmap font, screenshots, A-B loop, key bindings in `~/.config/axmpv/config.lua` | `scripts/axmpv-test.sh` |
+| [`examples/axmpv/`](examples/axmpv/axmpv.axi) | **mpv-like video player**: decodes in-process through FFmpeg's libraries over the FFI (FFmpeg 6–9), SDL2 window + audio, A/V timing, seeking, speed, volume, playlist, `.srt` subtitles, an on-screen display in its own bitmap font, screenshots, A-B loop, key bindings in `~/.config/axmpv/config.lua` | `scripts/axmpv-test.sh` |
 | [`examples/axpass/`](examples/axpass/axpass.axi) | `pass(1)` password store, full upstream parity (gpg, git, clipboard, QR) | `scripts/axpass-test.sh`, `axpass-asan.sh` |
 | [`examples/axfm.axi`](examples/axfm.axi) | `fff`-style terminal file manager with previews and a Lua keymap | `scripts/fff-test.sh` |
 | [`examples/aximv.axi`](examples/aximv.axi) | `imv`-style image viewer (SDL2), animated GIFs, Lua keymap | — |

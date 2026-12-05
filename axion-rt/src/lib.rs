@@ -2861,6 +2861,50 @@ pub unsafe extern "C" fn axion_peek_u64(buf: i64, off: i64) -> i64 {
     }
     u64::from_le_bytes(b) as i64
 }
+// Raw C memory (§18, docs/ffi-trust-boundary.md §3): read or write a little-endian value at the
+// address `addr + off` — a pointer C handed back (a struct field, an array element). UNCHECKED:
+// the program asserts the address is valid for that many bytes. Unaligned accesses are allowed.
+#[no_mangle]
+pub unsafe extern "C" fn axion_peek_addr_u8(addr: i64, off: i64) -> i64 {
+    i64::from(((addr + off) as *const u8).read_unaligned())
+}
+#[no_mangle]
+pub unsafe extern "C" fn axion_peek_addr_u16(addr: i64, off: i64) -> i64 {
+    i64::from(((addr + off) as *const u16).read_unaligned())
+}
+#[no_mangle]
+pub unsafe extern "C" fn axion_peek_addr_u32(addr: i64, off: i64) -> i64 {
+    i64::from(((addr + off) as *const u32).read_unaligned())
+}
+#[no_mangle]
+pub unsafe extern "C" fn axion_peek_addr_i32(addr: i64, off: i64) -> i64 {
+    i64::from(((addr + off) as *const i32).read_unaligned())
+}
+#[no_mangle]
+pub unsafe extern "C" fn axion_peek_addr_u64(addr: i64, off: i64) -> i64 {
+    ((addr + off) as *const u64).read_unaligned() as i64
+}
+#[no_mangle]
+pub unsafe extern "C" fn axion_poke_addr_u8(addr: i64, off: i64, v: i64) -> i64 {
+    ((addr + off) as *mut u8).write_unaligned(v as u8);
+    0
+}
+#[no_mangle]
+pub unsafe extern "C" fn axion_poke_addr_u16(addr: i64, off: i64, v: i64) -> i64 {
+    ((addr + off) as *mut u16).write_unaligned(v as u16);
+    0
+}
+#[no_mangle]
+pub unsafe extern "C" fn axion_poke_addr_u32(addr: i64, off: i64, v: i64) -> i64 {
+    ((addr + off) as *mut u32).write_unaligned(v as u32);
+    0
+}
+#[no_mangle]
+pub unsafe extern "C" fn axion_poke_addr_u64(addr: i64, off: i64, v: i64) -> i64 {
+    ((addr + off) as *mut u64).write_unaligned(v as u64);
+    0
+}
+
 /// read 8 bytes as an f64 and return its i64 bit-pattern (Axión `Float`).
 #[no_mangle]
 pub unsafe extern "C" fn axion_peek_f64(buf: i64, off: i64) -> i64 {
@@ -3855,6 +3899,15 @@ pub fn runtime_symbols() -> Vec<(&'static str, *const u8)> {
         ("axion_buf_sum", axion_buf_sum as *const u8),
         ("axion_buf_xor", axion_buf_xor as *const u8),
         ("axion_peek_f64", axion_peek_f64 as *const u8),
+        ("axion_peek_addr_u8", axion_peek_addr_u8 as *const u8),
+        ("axion_peek_addr_u16", axion_peek_addr_u16 as *const u8),
+        ("axion_peek_addr_u32", axion_peek_addr_u32 as *const u8),
+        ("axion_peek_addr_i32", axion_peek_addr_i32 as *const u8),
+        ("axion_peek_addr_u64", axion_peek_addr_u64 as *const u8),
+        ("axion_poke_addr_u8", axion_poke_addr_u8 as *const u8),
+        ("axion_poke_addr_u16", axion_poke_addr_u16 as *const u8),
+        ("axion_poke_addr_u32", axion_poke_addr_u32 as *const u8),
+        ("axion_poke_addr_u64", axion_poke_addr_u64 as *const u8),
         ("axion_peek_u16", axion_peek_u16 as *const u8),
         ("axion_peek_u32", axion_peek_u32 as *const u8),
         ("axion_peek_u64", axion_peek_u64 as *const u8),

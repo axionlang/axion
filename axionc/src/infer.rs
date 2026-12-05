@@ -3626,6 +3626,77 @@ impl<'a> Infer<'a> {
                 ),
             },
         );
+        // raw C memory (§18): peekAddr* :: Int -> Int -> Int (address, byte offset), pokeAddr* ::
+        // Int -> Int -> Int -> Int (address, offset, value; 0)
+        let i3 = || {
+            Ty::Fun(
+                Box::new(int()),
+                Box::new(Ty::Fun(Box::new(int()), Box::new(int()))),
+            )
+        };
+        env.insert(
+            "peekAddrU8".into(),
+            Scheme {
+                vars: vec![],
+                ty: i3(),
+            },
+        );
+        env.insert(
+            "peekAddrU16".into(),
+            Scheme {
+                vars: vec![],
+                ty: i3(),
+            },
+        );
+        env.insert(
+            "peekAddrU32".into(),
+            Scheme {
+                vars: vec![],
+                ty: i3(),
+            },
+        );
+        env.insert(
+            "peekAddrI32".into(),
+            Scheme {
+                vars: vec![],
+                ty: i3(),
+            },
+        );
+        env.insert(
+            "peekAddrU64".into(),
+            Scheme {
+                vars: vec![],
+                ty: i3(),
+            },
+        );
+        env.insert(
+            "pokeAddrU8".into(),
+            Scheme {
+                vars: vec![],
+                ty: Ty::Fun(Box::new(int()), Box::new(i3())),
+            },
+        );
+        env.insert(
+            "pokeAddrU16".into(),
+            Scheme {
+                vars: vec![],
+                ty: Ty::Fun(Box::new(int()), Box::new(i3())),
+            },
+        );
+        env.insert(
+            "pokeAddrU32".into(),
+            Scheme {
+                vars: vec![],
+                ty: Ty::Fun(Box::new(int()), Box::new(i3())),
+            },
+        );
+        env.insert(
+            "pokeAddrU64".into(),
+            Scheme {
+                vars: vec![],
+                ty: Ty::Fun(Box::new(int()), Box::new(i3())),
+            },
+        );
         // withBuffer :: forall a b. Int -> (Buffer a -> b) -> b
         env.insert(
             "withBuffer".into(),

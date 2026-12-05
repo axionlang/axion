@@ -132,6 +132,15 @@ impl Cg {
             ("axion_peek_u32", 2, true),
             ("axion_peek_u64", 2, true),
             ("axion_peek_f64", 2, true),
+            ("axion_peek_addr_u8", 2, true),
+            ("axion_peek_addr_u16", 2, true),
+            ("axion_peek_addr_u32", 2, true),
+            ("axion_peek_addr_i32", 2, true),
+            ("axion_peek_addr_u64", 2, true),
+            ("axion_poke_addr_u8", 3, true),
+            ("axion_poke_addr_u16", 3, true),
+            ("axion_poke_addr_u32", 3, true),
+            ("axion_poke_addr_u64", 3, true),
             ("axion_poke_u8", 3, true),
             ("axion_poke_u16", 3, true),
             ("axion_poke_u64", 3, true),
@@ -1543,48 +1552,86 @@ impl Fx<'_, '_> {
                 name,
                 args,
                 arg_kinds,
-                ret_float,
+                ret,
             } => {
                 // FFI (§18): declare the C function with the right ABI and call it (symbol
                 // resolved via dlsym). A `Float` arg/result is an F64 in an FP register; Axión's
-                // Float is the f64 bit-pattern in an i64, so bitcast at the boundary.
+                // Float is the f64 bit-pattern in an i64, so bitcast at the boundary. A narrow C
+                // integer (`I32` = int, `U8`, …) is passed truncated to its width, extended as the
+                // C ABI expects, and a narrow result is sign- or zero-extended back to 64 bits (the
+                // callee leaves the upper bits undefined). A `()` result is a C `void`: nothing is
+                // returned, and the value Axión sees is 0.
+                use crate::ast::CTy;
+                fn abi(t: CTy) -> AbiParam {
+                    let p = AbiParam::new(match t {
+                        CTy::F64 => types::F64,
+                        CTy::I8 | CTy::U8 => types::I8,
+                        CTy::I16 | CTy::U16 => types::I16,
+                        CTy::I32 | CTy::U32 => types::I32,
+                        CTy::I64 | CTy::Void => types::I64,
+                    });
+                    if t.narrow_bits().is_none() {
+                        p
+                    } else if t.is_signed() {
+                        p.sext()
+                    } else {
+                        p.uext()
+                    }
+                }
+                let kind = |i: usize| arg_kinds.get(i).map_or(CTy::I64, |k| k.ty);
                 let mut sig = self.module.make_signature();
                 for (i, _) in args.iter().enumerate() {
-                    let ty = if arg_kinds.get(i).is_some_and(|k| k.float) {
-                        types::F64
-                    } else {
-                        types::I64
-                    };
-                    sig.params.push(AbiParam::new(ty));
+                    sig.params.push(abi(kind(i)));
                 }
-                sig.returns.push(AbiParam::new(if *ret_float {
-                    types::F64
-                } else {
-                    types::I64
-                }));
-                let id = self
-                    .module
-                    .declare_function(name, Linkage::Import, &sig)
-                    .map_err(|e| e.to_string())?;
+                if *ret != CTy::Void {
+                    sig.returns.push(abi(*ret));
+                }
+                // Two imports may bind one C symbol at different C types (`write` with a String and
+                // with an address argument): the symbol is declared once, and a call at another
+                // signature goes through its address with its own signature.
+                let (id, indirect) = match self.module.declare_function(name, Linkage::Import, &sig)
+                {
+                    Ok(id) => (id, false),
+                    Err(e) => match self.module.get_name(name) {
+                        Some(cranelift_module::FuncOrDataId::Func(id)) => (id, true),
+                        _ => return Err(e.to_string()),
+                    },
+                };
                 let vals = self.atoms(args)?;
                 let vals: Vec<Value> = vals
                     .iter()
                     .enumerate()
                     .map(|(i, &v)| {
-                        if arg_kinds.get(i).is_some_and(|k| k.float) {
+                        let p = abi(kind(i));
+                        if kind(i).is_float() {
                             self.builder.ins().bitcast(types::F64, MemFlags::new(), v)
+                        } else if kind(i).narrow_bits().is_some() {
+                            self.builder.ins().ireduce(p.value_type, v)
                         } else {
                             v
                         }
                     })
                     .collect();
                 let callee = self.module.declare_func_in_func(id, self.builder.func);
-                let call = self.builder.ins().call(callee, &vals);
-                let r = self.builder.inst_results(call)[0];
-                Ok(if *ret_float {
-                    self.builder.ins().bitcast(types::I64, MemFlags::new(), r)
+                let call = if indirect {
+                    let addr = self.builder.ins().func_addr(types::I64, callee);
+                    let sref = self.builder.import_signature(sig);
+                    self.builder.ins().call_indirect(sref, addr, &vals)
                 } else {
+                    self.builder.ins().call(callee, &vals)
+                };
+                if *ret == CTy::Void {
+                    return Ok(self.builder.ins().iconst(types::I64, 0));
+                }
+                let r = self.builder.inst_results(call)[0];
+                Ok(if ret.is_float() {
+                    self.builder.ins().bitcast(types::I64, MemFlags::new(), r)
+                } else if ret.narrow_bits().is_none() {
                     r
+                } else if ret.is_signed() {
+                    self.builder.ins().sextend(types::I64, r)
+                } else {
+                    self.builder.ins().uextend(types::I64, r)
                 })
             }
             Op::ArrayNew { len, init, .. } => {

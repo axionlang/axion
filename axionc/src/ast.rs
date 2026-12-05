@@ -72,6 +72,23 @@ impl Type {
         (false, self)
     }
 
+    /// How a value of this type crosses the C ABI as a `foreign` argument or result (§18).
+    pub fn c_ty(&self) -> CTy {
+        match self {
+            Type::Unit => CTy::Void,
+            _ => match self.head_con() {
+                Some("Float") => CTy::F64,
+                Some("I8") => CTy::I8,
+                Some("U8" | "Byte") => CTy::U8,
+                Some("I16") => CTy::I16,
+                Some("U16") => CTy::U16,
+                Some("I32") => CTy::I32,
+                Some("U32") => CTy::U32,
+                _ => CTy::I64,
+            },
+        }
+    }
+
     /// `true` iff this type is `Float` (an f64 in the C ABI — passed in an FP register, not an
     /// integer register). Used to drive the FFI float-ABI lowering.
     pub fn is_ffi_float(&self) -> bool {
@@ -406,6 +423,78 @@ pub struct Field {
     pub mult: Mult,
 }
 
+/// How a `foreign` argument or result crosses the C ABI (§18). Axión values are 64-bit; `Float` is
+/// a C `double` (an FP register); the narrower C integers (`I32` for `int`, `U8` for `uint8_t`, …)
+/// type-check as `Int` and are truncated to their width on the way in and sign- or zero-extended
+/// on the way out — a C function returning `int` leaves the upper half of the 64-bit register
+/// undefined, so reading it as `Int` would give garbage for a negative result; `()` is a C `void`
+/// result, which has no value to use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub enum CTy {
+    #[default]
+    I64,
+    F64,
+    I8,
+    U8,
+    I16,
+    U16,
+    I32,
+    U32,
+    Void,
+}
+
+impl CTy {
+    /// The width in bits of a narrow C integer (`None` for `I64`, `F64` and `Void`).
+    pub fn narrow_bits(self) -> Option<u32> {
+        match self {
+            CTy::I8 | CTy::U8 => Some(8),
+            CTy::I16 | CTy::U16 => Some(16),
+            CTy::I32 | CTy::U32 => Some(32),
+            _ => None,
+        }
+    }
+
+    pub fn is_signed(self) -> bool {
+        matches!(self, CTy::I8 | CTy::I16 | CTy::I32)
+    }
+
+    pub fn is_float(self) -> bool {
+        self == CTy::F64
+    }
+
+    /// `v` as this C type holds it, widened back to 64 bits: a narrow integer keeps its low bits,
+    /// sign- or zero-extended; anything else is unchanged. What the backends' truncate + extend
+    /// does, for the interpreter.
+    pub fn extend(self, v: i64) -> i64 {
+        match self.narrow_bits() {
+            None => v,
+            Some(b) => {
+                let sh = 64 - b;
+                if self.is_signed() {
+                    (v << sh) >> sh
+                } else {
+                    ((v as u64) << sh >> sh) as i64
+                }
+            }
+        }
+    }
+
+    /// The short tag `--emit core` prints for a non-default kind.
+    pub fn tag(self) -> &'static str {
+        match self {
+            CTy::I64 => "",
+            CTy::F64 => "f",
+            CTy::I8 => "i8",
+            CTy::U8 => "u8",
+            CTy::I16 => "i16",
+            CTy::U16 => "u16",
+            CTy::I32 => "i32",
+            CTy::U32 => "u32",
+            CTy::Void => "void",
+        }
+    }
+}
+
 /// A `foreign struct Name { f: T, ... }` (§18): a C-ABI-laid-out byte record for FFI interop.
 /// Expanded in the front-end into a buffer-allocating constructor + per-field `peek` selectors
 /// (offsets from [`ForeignStruct::c_layout`]); the runtime value is a `Buffer` of the struct size.
@@ -729,29 +818,32 @@ impl Foreign {
         self.sig.strip_ffi_wrappers()
     }
 
-    /// Per-argument FFI kinds, left→right — `(own, float)` for each top-level arrow param — plus
-    /// whether the RESULT is a float. Drives the float-ABI lowering (which args/result go in FP
-    /// registers) and the per-arg ownership (which args are consumed vs borrowed).
-    pub fn ffi_kinds(&self) -> (Vec<(bool, bool)>, bool) {
+    /// Per-argument FFI kinds, left→right — `(own, C type)` for each top-level arrow param — plus
+    /// the RESULT's C type. Drives the ABI lowering (which args/result go in FP registers, the
+    /// width a C integer is truncated to or widened from, a `void` result) and the per-arg
+    /// ownership (which args are consumed vs borrowed).
+    pub fn ffi_kinds(&self) -> (Vec<(bool, CTy)>, CTy) {
         let mut args = Vec::new();
         let mut t = &self.sig;
         while let Type::Arrow { from, to, .. } = t {
             let (own, inner) = from.ffi_ownership();
-            args.push((own, inner.is_ffi_float()));
+            args.push((own, inner.c_ty()));
             t = to;
         }
-        (args, t.ffi_ownership().1.is_ffi_float())
+        (args, t.ffi_ownership().1.c_ty())
     }
 
     /// `true` iff the interpreter can call this FFI import with FULL FIDELITY to the native
     /// backends (§18, item #4 — no silent divergence). The interp passes/returns i64 by value and
     /// cannot faithfully model: the `double`/FP-register float ABI, C reading or writing through a
     /// `String`/`Buffer`/`Ptr` pointer (the interp's copy is not what C sees), or arities beyond 3.
-    /// So only an all-scalar (`Int`/`Bool`) signature of arity ≤ 3 is interp-safe; everything else
-    /// is native-only and the interp refuses it explicitly rather than diverging.
+    /// So only an all-scalar (`Int`/`Bool`, or a narrow C integer `I32`/`U8`/…, which the interp
+    /// truncates and extends as the backends do) signature of arity ≤ 3 — with a `()` (`void`)
+    /// result allowed — is interp-safe; everything else is native-only and the interp refuses it
+    /// explicitly rather than diverging.
     pub fn interp_safe(&self) -> bool {
         fn scalar(t: &Type) -> bool {
-            matches!(t.head_con(), Some("Int" | "Bool"))
+            matches!(t.head_con(), Some("Int" | "Bool")) || t.c_ty().narrow_bits().is_some()
         }
         let clean = self.clean_sig();
         let mut t = &clean;
@@ -763,7 +855,7 @@ impl Foreign {
             arity += 1;
             t = to;
         }
-        arity <= 3 && scalar(t)
+        arity <= 3 && (scalar(t) || matches!(t, Type::Unit))
     }
 }
 

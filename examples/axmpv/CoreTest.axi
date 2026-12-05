@@ -107,11 +107,8 @@ keymapSample = "dd\t!rm %s\nC-<Right>\tseek_forward_long\n\x01volume\t70\nS\tscr
 main :: IO ()
 main = do
   putStrLn (fmtTime 0 ++ " " ++ fmtTime 61999 ++ " " ++ fmtTime 3723000 ++ " " ++ fmtTime (0 - 5))
-  putStrLn (showInt (parseMs "4.000000") ++ " " ++ showInt (parseMs "12.5") ++ " " ++ showInt (parseMs "N/A"))
-  putStrLn (showProbe (parseProbe "320,240,25/1\n4.000000\n"))
-  putStrLn (showProbe (parseProbe "1920,1080,30000/1001\n61.250000"))
-  putStrLn (showProbe (parseProbe ""))
-  let pr = parseProbe "640,360,24/1\n10.0"
+  let pr = Probe { pw = 640, ph = 360, fpsN = 24, fpsD = 1, durMs = 10000 }
+  putStrLn (showProbe pr)
   putStrLn (showInt (frameMs pr 0) ++ " " ++ showInt (frameMs pr 24) ++ " " ++ showInt (frameAt pr 1500))
   runAll ["volume_up", "volume_down", "mute", "pause", "speed_up", "speed_down", "speed_reset", "seek_forward", "seek_backward", "ab_loop", "ab_loop", "ab_loop", "sub_toggle", "sub_delay_up", "playlist_next", "playlist_prev", "playlist_prev", "nonsense", "quit"] ((newPlayer 3) { dur = 60000, pos = 2000 })
   putStrLn (showP (loopCheck ((newPlayer 1) { loopA = 1000, loopB = 3000, pos = 3500 })))
@@ -124,11 +121,10 @@ main = do
   let cues = cueArray (parseSrt srtSample)
   putStrLn ("[" ++ subtitleAt cues 500 ++ "] [" ++ subtitleAt cues 1000 ++ "] [" ++ subtitleAt cues 3500 ++ "] [" ++ subtitleAt cues 62400 ++ "] [" ++ subtitleAt cues 70000 ++ "]")
   putStrLn (showInt (scaleSample 1000 50) ++ " " ++ showInt (scaleSample 65535 200) ++ " " ++ showInt (scaleSample 30000 130) ++ " " ++ showInt (scaleSample 40000 130) ++ " " ++ showInt (scaleSample 12345 0))
-  putStrLn (secs 0 ++ " " ++ secs 1500 ++ " " ++ secs 61005 ++ " | " ++ videoCmd "/a b/c.mkv" 2500)
   putStrLn (showRect (fitRect 320 240 800 600) ++ " " ++ showRect (fitRect 1920 1080 800 600) ++ " " ++ showRect (fitRect 100 400 800 600) ++ " " ++ showRect (fitRect 0 0 800 600))
   showSteps (parseScript "# test\n500 pause\n\n1500  seek_forward \n2000 quit")
   putStrLn (statusLine ((newPlayer 2) { pos = 1234, muted = True }) 99 3 1)
-  putStrLn (tempo 100 ++ " " ++ tempo 110 ++ " " ++ tempo 99 ++ " " ++ tempo 205 ++ " " ++ atempoChain 30 ++ " | " ++ audioCmd "x.mkv" 1500 110)
+  putStrLn (tempo 100 ++ " " ++ tempo 110 ++ " " ++ tempo 99 ++ " " ++ tempo 205 ++ " " ++ atempoChain 30)
   putStrLn (keyAction keymapSample "" "d" ++ "|" ++ keyPending keymapSample "" "d" ++ "|" ++ keyAction keymapSample "d" "d" ++ "|" ++ keyAction keymapSample "d" "q" ++ "|" ++ keyAction keymapSample "" "S" ++ "|" ++ keyAction keymapSample "" "m")
   putStrLn (showP (configured "\x01volume\t70\n\x01speed\t150\n\x01fullscreen\tyes\n\x01subtitles\tno" (newPlayer 1)) ++ " full=" ++ showB (fullscreen (configured "\x01fullscreen\tyes" (newPlayer 1))))
   putStr (art "axmpv 12:34%" 0)

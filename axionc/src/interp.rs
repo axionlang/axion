@@ -8,6 +8,21 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+/// An FFI import's argument C types and result C type (§18), shared by its partial applications.
+/// An FFI import as the interpreter calls it, shared by every partial application (kept behind
+/// one `Rc` so `Value` stays small: the interpreter's frames hold `Value`s).
+#[derive(Debug)]
+struct ForeignSig {
+    /// the C symbol dlsym resolves (an alias binds an uppercase C name)
+    sym: String,
+    arity: usize,
+    /// false for signatures the interpreter cannot call faithfully (§18 #4)
+    interp_safe: bool,
+    /// the C types of the arguments and the result (narrow ints are truncated + extended)
+    cargs: Vec<crate::ast::CTy>,
+    cret: crate::ast::CTy,
+}
+
 type Env = Rc<Scope>;
 
 struct Scope {
@@ -22,7 +37,7 @@ pub struct Program {
     selectors: HashSet<String>,         // field names usable as selectors
     // FFI: Axión name → (dlsym C symbol, arity, interp-safe). `interp_safe` (§18 #4) is false for
     // float/pointer/arity>3 signatures the interp cannot execute faithfully — those are native-only.
-    foreigns: HashMap<String, (String, usize, bool)>,
+    foreigns: HashMap<String, std::rc::Rc<ForeignSig>>,
     methods: HashSet<String>, // typeclass method names (dynamic dispatch)
     con_type: HashMap<String, String>, // constructor → data type name (for dispatch)
 }
@@ -74,9 +89,7 @@ enum Value {
     /// signatures the interpreter cannot call faithfully (float/pointer args, arity > 3) — those
     /// are native-only and refused explicitly at the call site (§18 #4).
     Foreign {
-        name: String,
-        arity: usize,
-        interp_safe: bool,
+        sig: std::rc::Rc<ForeignSig>,
         args: Vec<Value>,
     },
     /// A dense linear `Array` (§A). `Rc<RefCell<…>>` models the native in-place semantics:
@@ -165,10 +178,16 @@ fn build_program(module: &Module) -> Program {
         .foreigns
         .iter()
         .map(|f| {
-            (
-                f.name.clone(),
-                (f.c_symbol(), f.sig.param_mults().len(), f.interp_safe()),
-            )
+            (f.name.clone(), {
+                let (args, cret) = f.ffi_kinds();
+                std::rc::Rc::new(ForeignSig {
+                    sym: f.c_symbol(),
+                    arity: f.sig.param_mults().len(),
+                    interp_safe: f.interp_safe(),
+                    cargs: args.into_iter().map(|(_, t)| t).collect(),
+                    cret,
+                })
+            })
         })
         .collect();
     // method names of all classes (what triggers dynamic dispatch)
@@ -314,7 +333,9 @@ fn builtin_arity(name: &str) -> usize {
         "join" | "strAppend" | "strJoin" | "divInteger" | "modInteger" | "charAt" | "strCmp"
         | "writeFile" | "renameFile" | "execCapture" | "execStatus" | "netConnect" | "netSend"
         | "newArray" | "getArray" | "arrayDot" | "peekU8" | "peekU16" | "peekU32" | "peekU64"
-        | "peekF64" | "bufPtrN" | "fileRead" | "xorInPlace" | "parFor" => 2,
+        | "peekF64" | "bufPtrN" | "fileRead" | "xorInPlace" | "parFor" | "peekAddrU8"
+        | "peekAddrU16" | "peekAddrU32" | "peekAddrI32" | "peekAddrU64" => 2,
+        "pokeAddrU8" | "pokeAddrU16" | "pokeAddrU32" | "pokeAddrU64" => 3,
         "netSendBuf" => 4,
         _ => 1,
     }
@@ -866,11 +887,9 @@ fn resolve_var(prog: &Program, env: &Env, name: &str) -> Result<Value, RunError>
             name: name.to_string(),
         });
     }
-    if let Some((sym, arity, interp_safe)) = prog.foreigns.get(name) {
+    if let Some(sig) = prog.foreigns.get(name) {
         return Ok(Value::Foreign {
-            name: sym.clone(), // the C symbol dlsym resolves (an alias binds an uppercase C name)
-            arity: *arity,
-            interp_safe: *interp_safe,
+            sig: sig.clone(),
             args: Vec::new(),
         });
     }
@@ -982,6 +1001,42 @@ fn resolve_var(prog: &Program, env: &Env, name: &str) -> Result<Value, RunError>
         }),
         "peekF64" => Ok(Value::Builtin {
             name: "peekF64",
+            args: Vec::new(),
+        }),
+        "peekAddrU8" => Ok(Value::Builtin {
+            name: "peekAddrU8",
+            args: Vec::new(),
+        }),
+        "peekAddrU16" => Ok(Value::Builtin {
+            name: "peekAddrU16",
+            args: Vec::new(),
+        }),
+        "peekAddrU32" => Ok(Value::Builtin {
+            name: "peekAddrU32",
+            args: Vec::new(),
+        }),
+        "peekAddrI32" => Ok(Value::Builtin {
+            name: "peekAddrI32",
+            args: Vec::new(),
+        }),
+        "peekAddrU64" => Ok(Value::Builtin {
+            name: "peekAddrU64",
+            args: Vec::new(),
+        }),
+        "pokeAddrU8" => Ok(Value::Builtin {
+            name: "pokeAddrU8",
+            args: Vec::new(),
+        }),
+        "pokeAddrU16" => Ok(Value::Builtin {
+            name: "pokeAddrU16",
+            args: Vec::new(),
+        }),
+        "pokeAddrU32" => Ok(Value::Builtin {
+            name: "pokeAddrU32",
+            args: Vec::new(),
+        }),
+        "pokeAddrU64" => Ok(Value::Builtin {
+            name: "pokeAddrU64",
             args: Vec::new(),
         }),
         "pokeU8" => Ok(Value::Builtin {
@@ -1336,19 +1391,15 @@ fn apply(prog: &Program, callee: Value, arg: Value) -> Result<Value, RunError> {
                 type_name(&other)
             )),
         },
-        Value::Foreign {
-            name,
-            arity,
-            interp_safe,
-            mut args,
-        } => {
+        Value::Foreign { sig, mut args } => {
             args.push(arg);
-            if args.len() >= arity {
+            if args.len() >= sig.arity {
+                let name = &sig.sym;
                 // §18 #4 — no silent divergence: the interpreter executes ONLY the FFI subset it can
                 // call with full fidelity (all-scalar Int/Bool args + result, arity ≤ 3). A float or
                 // pointer signature, or arity > 3, is native-only — refuse explicitly instead of
                 // running a degraded approximation (lost buffer write-back, wrong float ABI).
-                if !interp_safe {
+                if !sig.interp_safe {
                     return Err(format!(
                         "FFI call to '{name}' is native-only: the interpreter cannot faithfully \
                          execute float or pointer (String/Buffer/Ptr) arguments/results, or arity \
@@ -1358,7 +1409,7 @@ fn apply(prog: &Program, callee: Value, arg: Value) -> Result<Value, RunError> {
                 }
                 #[cfg(feature = "native")]
                 {
-                    call_foreign(&name, &args)
+                    call_foreign(name, &args, &sig)
                 }
                 #[cfg(not(feature = "native"))]
                 {
@@ -1368,12 +1419,7 @@ fn apply(prog: &Program, callee: Value, arg: Value) -> Result<Value, RunError> {
                     ))
                 }
             } else {
-                Ok(Value::Foreign {
-                    name,
-                    arity,
-                    interp_safe,
-                    args,
-                })
+                Ok(Value::Foreign { sig, args })
             }
         }
         // Typeclass method: dispatches by the 1st argument's type head to
@@ -1646,7 +1692,7 @@ fn net_call_foreign(name: &str, args: &[Value]) -> Option<Value> {
 // FFI (§18): resolves the C symbol via dlsym and calls it with the Int ABI (i64).
 #[cfg(feature = "native")]
 #[allow(unsafe_code)]
-fn call_foreign(name: &str, args: &[Value]) -> Result<Value, RunError> {
+fn call_foreign(name: &str, args: &[Value], sig: &ForeignSig) -> Result<Value, RunError> {
     let cname = std::ffi::CString::new(name).map_err(|_| "invalid FFI name".to_string())?;
     // SAFETY: `dlsym` with RTLD_DEFAULT searches the process symbol table;
     // the result is either a valid function pointer or NULL. (`RTLD_DEFAULT` is OS-specific:
@@ -1664,7 +1710,8 @@ fn call_foreign(name: &str, args: &[Value]) -> Result<Value, RunError> {
     let mut _strings: Vec<std::ffi::CString> = Vec::new();
     for (i, v) in args.iter().enumerate() {
         a[i] = match v {
-            Value::Int(n) => *n,
+            // a narrow C integer goes in truncated and extended to the register, as the backends pass it
+            Value::Int(n) => sig.cargs.get(i).map_or(*n, |t| t.extend(*n)),
             Value::Str(s) => {
                 let cs = std::ffi::CString::new(s.clone())
                     .map_err(|_| format!("FFI '{name}': string argument contains null byte"))?;
@@ -1697,7 +1744,10 @@ fn call_foreign(name: &str, args: &[Value]) -> Result<Value, RunError> {
             }
         }
     };
-    Ok(Value::Int(r))
+    Ok(match sig.cret {
+        crate::ast::CTy::Void => Value::Unit,
+        t => Value::Int(t.extend(r)),
+    })
 }
 
 fn run_func(
@@ -2372,6 +2422,16 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
             }
             Ok(Value::Int(0))
         }
+        // raw C memory (§18) is native-only: the interpreter's buffers have no C address
+        // (`bufPtrN` is 0 here), so a read or write through one cannot mean what it means natively
+        (
+            "peekAddrU8" | "peekAddrU16" | "peekAddrU32" | "peekAddrI32" | "peekAddrU64"
+            | "pokeAddrU8" | "pokeAddrU16" | "pokeAddrU32" | "pokeAddrU64",
+            _,
+        ) => Err(format!(
+            "'{name}' reads or writes raw C memory and is native-only. Run it with `--backend \
+             cranelift` or `--backend llvm` (`--release`)."
+        )),
         ("peekU8", [b, o]) => buf_peek(b, o, 1),
         ("peekU16", [b, o]) => buf_peek(b, o, 2),
         ("peekU32", [b, o]) => buf_peek(b, o, 4),

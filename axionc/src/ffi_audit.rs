@@ -86,8 +86,50 @@ pub fn report(
             how
         ));
     }
+    // reads and writes of raw C memory (`peekAddr*`/`pokeAddr*`): unchecked like the C code,
+    // so they belong in the same list (printed only when there are any)
+    let probes: Vec<Foreign> = RAW_MEMORY
+        .iter()
+        .map(|n| Foreign {
+            name: (*n).to_string(),
+            symbol: None,
+            sig: Type::Unit,
+            lib: None,
+            pure: false,
+            span: (0, 0),
+        })
+        .collect();
+    let raw_by: HashMap<&str, &Foreign> = probes.iter().map(|f| (f.name.as_str(), f)).collect();
+    let mut raw = Vec::new();
+    for f in &user.funcs {
+        walk_func(f, &f.name, &raw_by, &mut HashSet::new(), &mut raw);
+    }
+    raw.sort_by_key(|s| s.span.0);
+    if !raw.is_empty() {
+        out.push_str(&format!(
+            "raw memory: {} (unchecked reads/writes at C addresses)\n",
+            raw.len()
+        ));
+        for s in &raw {
+            let (l, c) = pos(s.span.0);
+            out.push_str(&format!("  {path}:{l}:{c}  in {}  {}\n", s.func, s.name));
+        }
+    }
     out
 }
+
+/// The builtins that read or write memory at an arbitrary C address (§18).
+const RAW_MEMORY: &[&str] = &[
+    "peekAddrU8",
+    "peekAddrU16",
+    "peekAddrU32",
+    "peekAddrI32",
+    "peekAddrU64",
+    "pokeAddrU8",
+    "pokeAddrU16",
+    "pokeAddrU32",
+    "pokeAddrU64",
+];
 
 /// Whether the user's code mentions the import `name` anywhere (shadowing respected).
 pub fn mentions(user: &Module, name: &str) -> bool {
@@ -109,13 +151,15 @@ pub fn mentions(user: &Module, name: &str) -> bool {
 
 /// `own String -> borrow (Handle Ren) -> Int -> Int`: each parameter with its ownership
 /// spelled out. An unwrapped heap parameter is borrowed (the caller keeps and frees it), so
-/// it is printed `borrow` too; scalars (`Int`/`Float`/`Bool`/`Ptr`) carry no ownership.
+/// it is printed `borrow` too; scalars (`Int`/`Float`/`Bool`/`Ptr`, the C widths `I32`/`U8`/…)
+/// carry no ownership.
 fn signature(t: &Type) -> String {
     let mut parts = Vec::new();
     let mut t = t;
     while let Type::Arrow { from, to, .. } = t {
         let (own, inner) = from.ffi_ownership();
-        let scalar = matches!(inner.head_con(), Some("Int" | "Float" | "Bool" | "Ptr"));
+        let scalar = matches!(inner.head_con(), Some("Int" | "Float" | "Bool" | "Ptr"))
+            || inner.c_ty().narrow_bits().is_some();
         let ty = fmt_atom(inner);
         parts.push(if scalar {
             ty

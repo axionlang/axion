@@ -190,6 +190,17 @@ pub fn is_effectful(name: &str) -> bool {
             | "fileSize"
             | "fileRead"
             | "fileClose"
+            // raw C memory (§18): a read sees what C last wrote, a write changes what C sees next,
+            // so neither may be dropped or moved across another call
+            | "peekAddrU8"
+            | "peekAddrU16"
+            | "peekAddrU32"
+            | "peekAddrI32"
+            | "peekAddrU64"
+            | "pokeAddrU8"
+            | "pokeAddrU16"
+            | "pokeAddrU32"
+            | "pokeAddrU64"
     )
 }
 
@@ -1571,6 +1582,15 @@ pub fn builtins() -> HashSet<String> {
         "pokeF64",
         "bufPtr",
         "bufPtrN",
+        "peekAddrU8",
+        "peekAddrU16",
+        "peekAddrU32",
+        "peekAddrI32",
+        "peekAddrU64",
+        "pokeAddrU8",
+        "pokeAddrU16",
+        "pokeAddrU32",
+        "pokeAddrU64",
         "foldBytes",
         "imperative",
         "intToPtr",
@@ -3012,6 +3032,16 @@ fn build_ctx(module: &Module) -> Ctx {
     for n in ["pokeU8", "pokeU16", "pokeU32", "pokeU64", "pokeF64"] {
         consumers.insert(n.to_string(), vec![Mult::Many, Mult::Many, Mult::Many]);
     }
+    // raw C memory (§18): plain Int address + offset (+ value) — nothing Axión owns
+    consumers.insert("peekAddrU8".to_string(), vec![Mult::Many; 2]);
+    consumers.insert("peekAddrU16".to_string(), vec![Mult::Many; 2]);
+    consumers.insert("peekAddrU32".to_string(), vec![Mult::Many; 2]);
+    consumers.insert("peekAddrI32".to_string(), vec![Mult::Many; 2]);
+    consumers.insert("peekAddrU64".to_string(), vec![Mult::Many; 2]);
+    consumers.insert("pokeAddrU8".to_string(), vec![Mult::Many; 3]);
+    consumers.insert("pokeAddrU16".to_string(), vec![Mult::Many; 3]);
+    consumers.insert("pokeAddrU32".to_string(), vec![Mult::Many; 3]);
+    consumers.insert("pokeAddrU64".to_string(), vec![Mult::Many; 3]);
     // Array (§A Phase 2): setArray consumes the array (in-place), others borrow.
     consumers.insert("newArray".to_string(), vec![Mult::Many, Mult::Many]);
     consumers.insert("getArray".to_string(), vec![Mult::Many, Mult::Many]);

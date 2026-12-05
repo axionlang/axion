@@ -820,6 +820,88 @@ fn ffi_float_args_and_results_run_natively() {
 }
 
 #[test]
+fn ffi_narrow_ints_and_void_results_cross_the_c_abi() {
+    // §18: a C `int` result leaves the upper half of the 64-bit register undefined, so a result
+    // declared `I32` is sign-extended (`ntohl 255` read as an int is -16777216, not 4278190080),
+    // `U16`/`U32` zero-extended, an argument truncated to its width (`abs` of 4294967289 is abs(-7));
+    // a `()` result is a C `void`; `abs` imported at two C types (Cranelift calls the second
+    // through the symbol's address). Same answers on all three executors.
+    let fx = fixture("ffi_c_widths.axi");
+    for backend in ["interp", "cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend, &fx])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "7\n7\n13330\n13326\n-16777216\n9\nvoid ok\n",
+            "{backend}: narrow C ints / void"
+        );
+    }
+    // a `void` result has no value: using it as an Int is a type error, not register garbage
+    let dir = std::env::temp_dir().join(format!("axion_ffi_void_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let p = dir.join("void_arith.axi");
+    std::fs::write(
+        &p,
+        "foreign \"libc.so.6\" srand :: U32 -> ()\n\nmain :: IO ()\nmain = putStrLn (showInt (srand 1 + 1))\n",
+    )
+    .unwrap();
+    let out = axionc()
+        .args(["--check", p.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let msg =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && msg.contains("AX0200"),
+        "a void FFI result used as an Int must be AX0200, got: {msg}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ffi_raw_memory_reads_and_writes_at_c_addresses() {
+    // §18: pokeAddr*/peekAddr* at a C address (here a buffer's own data pointer): little-endian,
+    // unaligned, `I32` sign-extended, narrow writes truncated. Native-only: the interpreter's
+    // buffers have no C address, so it refuses instead of reading garbage.
+    let fx = fixture("ffi_raw_memory.axi");
+    for backend in ["cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend, &fx])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "81985529216486895\n239 43981 591751049\n4294967295 -1 4660 1\n81985529216486895 1\n",
+            "{backend}: raw memory round trip"
+        );
+    }
+    let interp = axionc()
+        .args(["run", "--backend", "interp", &fx])
+        .output()
+        .unwrap();
+    assert!(
+        !interp.status.success() && String::from_utf8_lossy(&interp.stderr).contains("native-only"),
+        "the interpreter must refuse raw memory access"
+    );
+    // listed by the trust-boundary audit
+    let audit = axionc().args(["--emit", "ffi", &fx]).output().unwrap();
+    let a = String::from_utf8_lossy(&audit.stdout);
+    assert!(a.contains("raw memory: 12"), "{a}");
+}
+
+#[test]
 fn ffi_nonfaithful_signatures_refused_on_interp() {
     // §18 #4 — no silent divergence: the interpreter REFUSES an FFI signature it cannot execute
     // faithfully (float ABI, pointer args, arity > 3) with an explicit native-only error, instead
