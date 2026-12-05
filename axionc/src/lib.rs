@@ -4305,6 +4305,35 @@ fn make_hof_spec(
     }
     // fresh leading capture parameters, and the closure-param replacement `gt cap0 cap1 …`.
     let cap_names: Vec<String> = (0..captures).map(|i| format!("_cap{i}")).collect();
+    // A clone of a clone already has capture parameters of its own (`sumK$$hoflamcap0` has
+    // `_cap0 _cap1`, the captures of the lambda it was made for): give those other names first, or
+    // the new ones would shadow them and the lambda would read the wrong value (a continuation
+    // `\r -> k (r + n)` passed down a recursion added the inner `n` twice).
+    let depth = clone.name.matches("$$").count();
+    for cl in &mut clone.clauses {
+        // (the parameter being replaced may be one of them, a captured closure: it keeps its name)
+        let mut taken = Vec::new();
+        for (i, p) in cl.pats.iter_mut().enumerate() {
+            if let ast::Pat::Var(n, _) = p {
+                if i != k && cap_names.contains(n) {
+                    let new = format!("{n}_{depth}");
+                    taken.push((std::mem::replace(n, new.clone()), new));
+                }
+            }
+        }
+        for (old, new) in taken {
+            match &mut cl.body {
+                ast::Body::Plain(e) => rename_var(e, &old, &new),
+                ast::Body::Guarded(arms) => arms.iter_mut().for_each(|(g, r)| {
+                    rename_var(g, &old, &new);
+                    rename_var(r, &old, &new);
+                }),
+            }
+            for w in &mut cl.wher {
+                for_each_func_expr_mut(w, &mut |e| rename_var(e, &old, &new));
+            }
+        }
+    }
     for (cl, (param, pspan)) in clone.clauses.iter_mut().zip(params) {
         cl.pats.remove(k);
         // Each capture gets its OWN (zero-width) span: rewrites are keyed by span, and the class

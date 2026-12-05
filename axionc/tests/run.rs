@@ -1252,6 +1252,30 @@ fn hof_specialization_matches_generic_on_all_backends() {
 }
 
 #[test]
+fn a_clone_of_a_clone_keeps_both_sets_of_captures() {
+    // `sumK$$hoflamcap0$$hoflamcap0`: the second specialization's captures got the same names as
+    // the first's (`_cap0 _cap1 _cap1 n`), so the continuation added the wrong `n` (sumK 10 gave
+    // 51, digits 5 gave 11335). Every executor runs the specialized program.
+    let fx = fixture("hof_nested_captures.axi");
+    for backend in ["interp", "cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend, &fx])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "55\n12345\n",
+            "{backend}"
+        );
+    }
+}
+
+#[test]
 fn hof_specialization_of_consuming_closures_is_sound() {
     // The guard lift: a `%1`-CONSUMING closure is now safe to specialize (its direct call MOVES
     // the arg, matching the generic callclo's Route-C move). `pairUp` (whole-param embed, Rule
