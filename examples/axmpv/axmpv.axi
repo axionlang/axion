@@ -82,6 +82,8 @@ foreign "libSDL2.so" sdlSetFullscreen = "SDL_SetWindowFullscreen" :: Borrow (Han
 foreign "libSDL2.so" sdlWaitEventTimeout = "SDL_WaitEventTimeout" :: Int -> Int -> Int
 -- SDL_GetTicks takes no argument; the extra one is ignored by the C calling convention
 foreign "libSDL2.so" sdlGetTicks = "SDL_GetTicks" :: Int -> Int
+foreign "libSDL2.so" sdlPumpEvents = "SDL_PumpEvents" :: Int -> Int
+foreign "libSDL2.so" sdlPeepEvents = "SDL_PeepEvents" :: Int -> Int -> Int -> Int -> Int -> Int
 -- the audio device, in queue mode (no callback): an SDL device id, opened once, closed once
 foreign "libSDL2.so" sdlOpenAudio = "SDL_OpenAudioDevice" :: Int -> Int -> Int -> Int -> Int -> Handle Aud
 foreign "libSDL2.so" sdlCloseAudio = "SDL_CloseAudioDevice" :: Own (Handle Aud) -> Int
@@ -249,11 +251,11 @@ finish win ren aud p shown dropped shots = do
 closeFile :: Handle Aud -> Handle Tex %1 -> Handle Pipe %1 -> Handle Pipe %1 -> Int
 closeFile aud tex pipe apipe = sdlDestroyTexture tex + pclose pipe + pclose apipe + sdlClearQueued aud
 
--- Restart the audio pipe at `ms` (a seek, or a new speed): the queued audio belongs to the old one.
-respawnAudio :: Handle Aud -> Handle Pipe %1 -> String -> Int -> Int -> Handle Pipe
-respawnAudio aud apipe f ms spd =
-  let c = pclose apipe + sdlClearQueued aud in
-  popen (audioCmd f (ms + c * 0) spd) "r"
+-- Retire the audio pipe a seek or a new speed replaced: wait for its ffmpeg to exit and drop the
+-- audio it queued. Called AFTER the new pipes are opened: an ffmpeg takes ~100 ms to shut down
+-- and ~150 ms to start (it loads a few hundred shared libraries), and this way the two overlap.
+retireAudio :: Handle Aud -> Handle Pipe %1 -> Int
+retireAudio aud apipe = pclose apipe + sdlClearQueued aud
 
 -- ─── the playback loop ───────────────────────────────────────────────────────────────────────────
 -- One iteration: advance the clock, top up the audio queue, run any script step that is due, then
@@ -381,10 +383,30 @@ waitInput win ren aud tex pipe apipe buf fs subs pr p v steps ms = do
     then loop win ren aud tex pipe apipe buf fs subs pr p v steps
     else case ty of
       SDL_QUIT -> act win ren aud tex pipe apipe buf fs subs pr (p { effect = effQuit }) v steps
-      SDL_KEYDOWN -> onKey win ren aud tex pipe apipe buf fs subs pr p v steps (keyToken (peekU32 ev 20) (peekU16 ev 24))
+      SDL_KEYDOWN ->
+        if peekU8 ev 13 /= 0 && releasedSince (peekU32 ev 16)
+          then loop win ren aud tex pipe apipe buf fs subs pr p v steps    -- a stale auto-repeat
+          else onKey win ren aud tex pipe apipe buf fs subs pr p v steps (keyToken (peekU32 ev 20) (peekU16 ev 24))
       _ -> do
         present ren tex fs subs pr p v
         loop win ren aud tex pipe apipe buf fs subs pr p v steps
+
+-- Has the key with scancode `sc` come up since this event was queued? Holding a key queues an
+-- auto-repeat KEYDOWN ~30 times a second, and a seek (ffmpeg respawned, first frame awaited) takes
+-- longer than that, so repeats pile up; once the key's KEYUP is waiting behind them they are stale,
+-- and skipping them stops seeking the moment the key is released. Peeks (does not take) up to 32
+-- queued KEYUPs (SDL_Event is 56 bytes, the scancode at byte 16).
+releasedSince :: Int -> Bool
+releasedSince sc =
+  let b = newBuffer (32 * 56) in
+  let n = sdlPumpEvents 0 * 0 + sdlPeepEvents (bufPtrN b (32 * 56)) 32 1 769 769 in   -- SDL_PEEKEVENT, SDL_KEYUP
+  scanAny b sc 0 n
+
+scanAny :: Buffer Int -> Int -> Int -> Int -> Bool
+scanAny b sc i n =
+  if i >= n then False
+  else if peekU32 b (i * 56 + 16) == sc then True
+  else scanAny b sc (i + 1) n
 
 -- A key token: resolve it against the config keymap (sequences wait for their next key), then run
 -- the action — a built-in name, or `!cmd` through the shell on the current file.
@@ -413,13 +435,15 @@ perform win ren aud tex pipe apipe buf fs subs pr p v steps e f =
     closeFile aud tex pipe apipe
     finish win ren aud (settled p) (vshown v) (vdropped v) (vshots v)
   else if e == effSeek then do
+    let np = popen (videoCmd f (seekTo p)) "r"                  -- the new pipes first, then
+    let na = popen (audioCmd f (seekTo p) (speed p)) "r"        -- wait for the old ones to exit
     pclose pipe
-    let np = popen (videoCmd f (seekTo p)) "r"
-    let na = respawnAudio aud apipe f (seekTo p) (speed p)
+    retireAudio aud apipe
     loop win ren aud tex np na buf fs subs pr (settled (p { pos = seekTo p }))
       (v { vk = 0, vbase = seekTo p, vfd = fileno np, vafd = fileno na, vaeof = 0 }) steps
   else if e == effRespawn then do
-    let na = respawnAudio aud apipe f (pos p) (speed p)
+    let na = popen (audioCmd f (pos p) (speed p)) "r"
+    retireAudio aud apipe
     loop win ren aud tex pipe na buf fs subs pr (settled p) (v { vafd = fileno na, vaeof = 0 }) steps
   else if e == effGoto then do
     closeFile aud tex pipe apipe
