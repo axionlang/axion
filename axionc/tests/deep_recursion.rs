@@ -40,14 +40,14 @@ fn run(flags: &[&str], file: &std::path::Path) -> std::process::Output {
 #[test]
 fn deep_non_tail_recursion_returns_on_every_executor() {
     let _turn = heavy();
-    // a list built by non-tail recursion, 200 000 deep: past the interpreter's old fixed stack.
-    // An unoptimized interpreter takes about 19 KB of stack per level (2.5 KB optimized), so a
-    // debug build goes 50 000 deep, which still leaves the thread's stack for heap segments
-    // within the 512 MiB budget (200 000 would need 3.7 GB).
+    // a list built by non-tail recursion, far past a default thread stack. The 512 MiB budget
+    // bounds the interpreter's whole stack (thread and segments): an optimized interpreter takes
+    // about 3.2 KB per level (about 150 000 levels fit), an unoptimized one about 19 KB (27 000),
+    // so each goes two thirds of the way; the native executors go as deep in far less.
     let depth = if cfg!(debug_assertions) {
-        50_000
+        15_000
     } else {
-        200_000
+        100_000
     };
     let f = write(
         "deep_build.axi",

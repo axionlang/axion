@@ -820,6 +820,39 @@ fn ffi_float_args_and_results_run_natively() {
 }
 
 #[test]
+fn ffi_nullary_c_functions_are_called_at_each_mention() {
+    // `rand :: I32` has no arguments: each mention is a call (a `let` keeps one result), on every
+    // executor; it was left unbound natively and an unapplied function in the interpreter
+    let fx = fixture("ffi_nullary.axi");
+    for backend in ["interp", "cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend, &fx])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "same seed, same number\na let keeps one result\neach mention calls\npid ok\n",
+            "{backend}: nullary C functions"
+        );
+    }
+    // the audit lists each mention as a call
+    let out = axionc().args(["--emit", "ffi", &fx]).output().unwrap();
+    let audit = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        audit
+            .lines()
+            .filter(|l| l.contains("rand (rand)"))
+            .all(|l| l.ends_with("call")),
+        "{audit}"
+    );
+}
+
+#[test]
 fn unit_is_a_value_and_a_pattern_on_every_executor() {
     // `()` as an expression (the branch of an `if`/`case` where a `void` effect does not happen)
     // and as a pattern (`case`, a clause head, a lambda): same answers on all three executors

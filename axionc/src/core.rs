@@ -2529,6 +2529,16 @@ impl Lower<'_> {
                 if n == "nullPtr" {
                     return Atom::Int(0);
                 }
+                // A C function of no arguments (`rand :: I32`): each mention is a call, as each
+                // mention of an effectful top-level value is
+                if !self.local_names.contains(n)
+                    && self.foreigns.get(n).is_some_and(|f| f.arg_kinds.is_empty())
+                {
+                    let op = self.call_named(n, Vec::new());
+                    let t = self.fresh();
+                    buf.push((t.clone(), Rhs::Op(op), e.span()));
+                    return Atom::Var(t);
+                }
                 // A bare reference to a nullary global — a top-level CAF (`x = 5`) or a
                 // captured `where`-local thunk — is a zero-arg call, not a local
                 // variable. Route it through call_named so the mangling and any

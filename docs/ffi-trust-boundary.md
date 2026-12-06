@@ -62,6 +62,10 @@ so the boundary is honest rather than silently lossy:
   rather than arithmetic on whatever the register held (axmpv's audio stopped after every seek
   because a `void` "result" was added into a success flag). One C symbol may be imported at two C
   types (`write` taking a `String` and taking an address); each call uses its own signature.
+- **A C function of no arguments is called at each mention.** `foreign "libc.so.6" rand :: I32`
+  imports `int rand(void)`: every `rand` in the program is a call, like a mention of an effectful
+  top-level value, and `let r = rand` keeps one result (`--emit ffi` lists each mention as a call).
+  Write `if on == 1 then srand s else ()` for an effect on one branch only.
 - **The interpreter refuses what it cannot run faithfully.** `Foreign::interp_safe` restricts the
   interpreter to all-scalar (`Int`/`Bool`) signatures of arity ≤ 3; a float/pointer/high-arity FFI
   call is refused with an explicit *native-only* error rather than run as a diverging approximation.

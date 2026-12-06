@@ -1236,16 +1236,16 @@ pub fn run_cli() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    // Run the interpreter on a large-stack thread (like the native backends) so
-    // deep recursion doesn't overflow the small default stack. The whole run
+    // Run the interpreter on a large-stack thread (up to its stack budget, `interp::stack_budget`)
+    // so deep recursion doesn't overflow the small default stack. The whole run
     // happens inside the thread — its `Rc` values never cross the boundary.
     let result = std::thread::scope(|s| {
         std::thread::Builder::new()
-            .stack_size(codegen::EVAL_STACK_SIZE)
+            .stack_size(interp::thread_stack_size())
             .spawn_scoped(s, || {
                 // running out of it ends with `axion: stack exhausted …`, as a native binary does
                 #[cfg(feature = "native")]
-                let _guard = axion_rt::stack_guard::enter(codegen::EVAL_STACK_SIZE);
+                let _guard = axion_rt::stack_guard::enter(interp::thread_stack_size());
                 interp::run(&module)
             })
             .map_err(|e| format!("spawn interp thread: {e}"))?

@@ -71,7 +71,10 @@ pub fn report(
         let (l, c) = pos(s.span.0);
         let f = by_name[s.name.as_str()];
         let arity = f.sig.param_types().len();
-        let how = if s.applied == 0 {
+        let how = if arity == 0 {
+            // a C function of no arguments is called wherever it is mentioned
+            "call".to_string()
+        } else if s.applied == 0 {
             "passed as a value".to_string()
         } else if s.applied < arity {
             format!("partial {}/{}", s.applied, arity)

@@ -27,9 +27,11 @@ and a `--release` standalone binary died of a bare SIGSEGV (exit 139, no message
   fault goes to the previous handler or the default action (a null dereference still crashes).
 - **Interpreter.** Its recursion runs through `interp::eval`, which moves onto a fresh 64 MiB heap
   segment (`stacker`) when under 1 MiB is left, so its depth is bounded by memory, not by its
-  thread's stack. The segments in use are capped at a quarter of physical memory
-  (`AXION_STACK_LIMIT` overrides it, in bytes) — past that, the same message, instead of the
-  kernel's OOM killer. Cost: ~6.4 KB of stack per level of user recursion.
+  thread's stack. Its whole stack, the thread's (the budget, up to 2 GiB) and the segments
+  together, is capped at a quarter of physical memory (`AXION_STACK_LIMIT` overrides it, in bytes)
+  — past that, the same message, instead of the kernel's OOM killer. Cost: ~3.2 KB of stack per
+  level of user recursion (2026-12-06: was ~5.5 KB, and the cap counted only the segments, so a
+  runaway recursion could take 2 GiB more than it).
 - **Found on the way:** the interpreter copied a whole data value on every clone (a record's fields
   were a `Vec`), so a list built by recursion was quadratic in time and memory (1 000 elements:
   614 MB; 2 000 aborted). The fields are now shared (`Rc<[…]>`): 1 000 elements, 20 MB.

@@ -615,20 +615,16 @@ fn eval(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
     }
 }
 
-/// Runs `f` on a new heap stack segment of `size` bytes. The segments in use are capped at a
-/// quarter of the machine's memory: past that, the program ends as a native one does when its stack runs out
-/// (`axion: stack exhausted …`, status 1), rather than being killed when memory runs out.
+/// The most stack the interpreter's recursion may use, thread stack and heap segments together:
+/// a quarter of the machine's memory (the values the recursion builds need room too), or
+/// `AXION_STACK_LIMIT` bytes (the tests use a small one). Past it the program ends as a native one
+/// does when its stack runs out (`axion: stack exhausted …`, status 1), rather than being killed
+/// when memory runs out.
 #[cfg(not(target_arch = "wasm32"))]
-fn grown<R>(size: usize, f: impl FnOnce() -> R) -> R {
-    use std::cell::Cell;
+pub fn stack_budget() -> usize {
     use std::sync::OnceLock;
-    thread_local! {
-        static IN_USE: Cell<usize> = const { Cell::new(0) };
-    }
     static BUDGET: OnceLock<usize> = OnceLock::new();
-    // a quarter of the memory: the values the recursion builds need room too
-    // (`AXION_STACK_LIMIT`, in bytes, sets it instead: the tests use a small one)
-    let budget = *BUDGET.get_or_init(|| {
+    *BUDGET.get_or_init(|| {
         if let Some(n) = std::env::var("AXION_STACK_LIMIT")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
@@ -640,9 +636,27 @@ fn grown<R>(size: usize, f: impl FnOnce() -> R) -> R {
             return m / 4;
         }
         usize::MAX
-    });
+    })
+}
+
+/// The stack of the thread the interpreter runs on: the budget, up to 2 GiB (lazily committed:
+/// only the pages a deep recursion touches cost memory). Past it, heap segments (`grown`) take the
+/// rest of the budget.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn thread_stack_size() -> usize {
+    stack_budget().clamp(16 << 20, 2 << 30)
+}
+
+/// Runs `f` on a new heap stack segment of `size` bytes, if the thread's stack and the segments in
+/// use stay within [`stack_budget`]; else the program ends with `axion: stack exhausted …`.
+#[cfg(not(target_arch = "wasm32"))]
+fn grown<R>(size: usize, f: impl FnOnce() -> R) -> R {
+    use std::cell::Cell;
+    thread_local! {
+        static IN_USE: Cell<usize> = const { Cell::new(0) };
+    }
     let used = IN_USE.with(Cell::get) + size;
-    if used > budget {
+    if thread_stack_size() + used > stack_budget() {
         eprintln!("axion: stack exhausted (recursion too deep)");
         std::process::exit(1);
     }
@@ -980,6 +994,10 @@ fn resolve_var(prog: &Program, env: &Env, name: &str) -> Result<Value, RunError>
         });
     }
     if let Some(sig) = prog.foreigns.get(name) {
+        // a C function of no arguments (`rand :: I32`): each mention is a call
+        if sig.arity == 0 {
+            return run_foreign(sig, &[]);
+        }
         return Ok(Value::Foreign {
             sig: sig.clone(),
             args: Vec::new(),
@@ -1452,6 +1470,35 @@ fn apply(prog: &Program, callee: Value, arg: Value) -> Result<Value, RunError> {
     }
 }
 
+/// Calls the C function `sig` with `args` (all of them), or refuses one the interpreter cannot
+/// call faithfully.
+fn run_foreign(sig: &ForeignSig, args: &[Value]) -> Result<Value, RunError> {
+    let name = &sig.sym;
+    // §18 #4 — no silent divergence: the interpreter executes ONLY the FFI subset it can
+    // call with full fidelity (all-scalar Int/Bool args + result, arity ≤ 3). A float or
+    // pointer signature, or arity > 3, is native-only — refuse explicitly instead of
+    // running a degraded approximation (lost buffer write-back, wrong float ABI).
+    if !sig.interp_safe {
+        return Err(format!(
+            "FFI call to '{name}' is native-only: the interpreter cannot faithfully \
+             execute float or pointer (String/Buffer/Ptr) arguments/results, or arity \
+             beyond 3, without diverging from the compiled backends. Run it with \
+             `--backend cranelift` or `--backend llvm` (`--release`)."
+        ));
+    }
+    #[cfg(feature = "native")]
+    {
+        call_foreign(name, args, sig)
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = args;
+        Err(format!(
+            "foreign function '{name}' is not available in the browser"
+        ))
+    }
+}
+
 /// `apply` for a callee that is not a closure: a built-in, constructor, selector, C function or
 /// class method.
 #[inline(never)]
@@ -1497,30 +1544,7 @@ fn apply_other(prog: &Program, callee: Value, arg: Value) -> Result<Value, RunEr
         Value::Foreign { sig, mut args } => {
             args.push(arg);
             if args.len() >= sig.arity {
-                let name = &sig.sym;
-                // §18 #4 — no silent divergence: the interpreter executes ONLY the FFI subset it can
-                // call with full fidelity (all-scalar Int/Bool args + result, arity ≤ 3). A float or
-                // pointer signature, or arity > 3, is native-only — refuse explicitly instead of
-                // running a degraded approximation (lost buffer write-back, wrong float ABI).
-                if !sig.interp_safe {
-                    return Err(format!(
-                        "FFI call to '{name}' is native-only: the interpreter cannot faithfully \
-                         execute float or pointer (String/Buffer/Ptr) arguments/results, or arity \
-                         beyond 3, without diverging from the compiled backends. Run it with \
-                         `--backend cranelift` or `--backend llvm` (`--release`)."
-                    ));
-                }
-                #[cfg(feature = "native")]
-                {
-                    call_foreign(name, &args, &sig)
-                }
-                #[cfg(not(feature = "native"))]
-                {
-                    let _ = &args;
-                    Err(format!(
-                        "foreign function '{name}' is not available in the browser"
-                    ))
-                }
+                run_foreign(&sig, &args)
             } else {
                 Ok(Value::Foreign { sig, args })
             }
