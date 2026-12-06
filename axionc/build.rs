@@ -41,6 +41,10 @@ fn main() {
         .arg(rt.join("Cargo.toml"))
         .arg("--target-dir")
         .arg(&rt_target)
+        // The runtime is linked into programs for this machine, and is looked for under
+        // `release/` below: a target set for the outer build (Nix's buildRustPackage sets one)
+        // would put it under `<triple>/release/`.
+        .env_remove("CARGO_BUILD_TARGET")
         .status()
         .expect("failed to invoke cargo to build axion-rt");
     assert!(status.success(), "axion-rt staticlib build failed");

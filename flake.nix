@@ -2,7 +2,7 @@
   description = "Axion — Phase 0: disposable EDSL prototype (semantic validation of linearity over Linear Haskell)";
 
   # Stable nixpkgs, well served by the binary cache (cache.nixos.org).
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs = { self, nixpkgs }:
     let
