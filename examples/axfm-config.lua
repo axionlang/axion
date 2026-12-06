@@ -67,8 +67,9 @@ local keys = {
 --   home "~"          prev "-"          doGoDir ":"       doSearch "/"
 --   searchNext ";"    searchPrev ","    doMkdir "n"       doMkfile "f"
 --   doRename "r"      doAttr "x"        doChmod "X"       doBulk "R"
---   markCopy "y"      markMove "m"      markLink "s"      markTrash "d"
---   markAllCopy "Y"   markAllMove "M"   markAllLink "S"   markAllTrash "D"
+--   markCopy "y"      markMove "m"      markLink "s"      sendToTrash "d"
+--   markAllCopy "Y"   markAllMove "M"   markAllLink "S"   sendAllToTrash "D"
+--   toggleSelect " " (space)
 --   clearMarks "c"    doPaste "p"       doShell "!"       doSort "o"
 --   doFilter "F"      doRestore "u"     doCopyPath "P"    doDiskUsage "i"
 --   doSetMark "b"     doJumpMark "B"    doTabNew "t"      doTabClose "T"

@@ -498,337 +498,408 @@
 
 
 
-                                                                                                ret call doTabGo cwd sel marked prog hidden rows key  ; Δ{}
-                                                                                                ret call favOrIgnore cwd sel marked prog hidden rows key  ; Δ{}
+
+
+
+
+
+
+
+                                                                                                    ret ""  ; Δ{}
+                                                                                                    ret "K"  ; Δ{}
+                                                                                                  else
+                                                                                                  let _t96 = rtcall axion_str_cmp a "scrollUp"  ; Δ{}
+                                                                                                  let _t97 = == _t96 0  ; Δ{}
+                                                                                                  ret "J"  ; Δ{}
+                                                                                                  ret call doTabGo cwd sel marked prog hidden rows key  ; Δ{}
+                                                                                                  ret call favOrIgnore cwd sel marked prog hidden rows key  ; Δ{}
+                                                                                                  ret if _t97 then
+                                                                                                else
+                                                                                                else
+                                                                                                let _t151 = call digitStart key  ; Δ{}
+                                                                                                let _t94 = rtcall axion_str_cmp a "scrollDown"  ; Δ{}
+                                                                                                let _t95 = == _t94 0  ; Δ{}
+                                                                                                ret "q"  ; Δ{}
+                                                                                                ret call quit cwd  ; Δ{}
+                                                                                                ret if _t151 then
+                                                                                                ret if _t95 then
                                                                                               else
-                                                                                              let _t127 = call digitStart key  ; Δ{}
-                                                                                              ret ""  ; Δ{}
-                                                                                              ret "K"  ; Δ{}
+                                                                                              else
+                                                                                              let _t149 = rtcall axion_str_cmp key ""  ; Δ{}
+                                                                                              let _t150 = == _t149 0  ; Δ{}
+                                                                                              let _t92 = rtcall axion_str_cmp a "quit"  ; Δ{}
+                                                                                              let _t93 = == _t92 0  ; Δ{}
+                                                                                              ret "?"  ; Δ{}
                                                                                               ret call quit cwd  ; Δ{}
-                                                                                              ret if _t127 then
+                                                                                              ret if _t150 then
+                                                                                              ret if _t93 then
                                                                                             else
                                                                                             else
-                                                                                            let _t125 = rtcall axion_str_cmp key ""  ; Δ{}
-                                                                                            let _t126 = == _t125 0  ; Δ{}
-                                                                                            let _t90 = rtcall axion_str_cmp a "scrollUp"  ; Δ{}
+                                                                                            let _t147 = rtcall axion_str_cmp key "\u{1b}"  ; Δ{}
+                                                                                            let _t148 = == _t147 0  ; Δ{}
+                                                                                            let _t90 = rtcall axion_str_cmp a "doHelp"  ; Δ{}
                                                                                             let _t91 = == _t90 0  ; Δ{}
-                                                                                            ret "J"  ; Δ{}
+                                                                                            ret "["  ; Δ{}
                                                                                             ret call quit cwd  ; Δ{}
-                                                                                            ret if _t126 then
+                                                                                            ret if _t148 then
                                                                                             ret if _t91 then
+                                                                                          drop _t143 : String
                                                                                           else
                                                                                           else
-                                                                                          let _t123 = rtcall axion_str_cmp key "\u{1b}"  ; Δ{}
-                                                                                          let _t124 = == _t123 0  ; Δ{}
-                                                                                          let _t88 = rtcall axion_str_cmp a "scrollDown"  ; Δ{}
+                                                                                          let _t143 = call readLastQ 0  ; Δ{} · makes String
+                                                                                          let _t144 = call searchPrev raw _t143 sel  ; Δ{_t143}
+                                                                                          let _t145 = rtcall axion_str_cmp key "q"  ; Δ{}
+                                                                                          let _t146 = == _t145 0  ; Δ{}
+                                                                                          let _t88 = rtcall axion_str_cmp a "doTabPrev"  ; Δ{}
                                                                                           let _t89 = == _t88 0  ; Δ{}
-                                                                                          ret "q"  ; Δ{}
-                                                                                          ret call quit cwd  ; Δ{}
-                                                                                          ret if _t124 then
+                                                                                          ret "]"  ; Δ{}
+                                                                                          ret call loop cwd _t144 marked prog hidden rows cols raw  ; Δ{}
+                                                                                          ret if _t146 then
                                                                                           ret if _t89 then
-                                                                                        drop _t119 : String
+                                                                                        drop _t139 : String
                                                                                         else
                                                                                         else
-                                                                                        let _t119 = call readLastQ 0  ; Δ{} · makes String
-                                                                                        let _t120 = call searchPrev raw _t119 sel  ; Δ{_t119}
-                                                                                        let _t121 = rtcall axion_str_cmp key "q"  ; Δ{}
-                                                                                        let _t122 = == _t121 0  ; Δ{}
-                                                                                        let _t86 = rtcall axion_str_cmp a "quit"  ; Δ{}
+                                                                                        let _t139 = call readLastQ 0  ; Δ{} · makes String
+                                                                                        let _t140 = call searchNext raw _t139 sel  ; Δ{_t139}
+                                                                                        let _t141 = rtcall axion_str_cmp key ","  ; Δ{}
+                                                                                        let _t142 = == _t141 0  ; Δ{}
+                                                                                        let _t86 = rtcall axion_str_cmp a "doTabNext"  ; Δ{}
                                                                                         let _t87 = == _t86 0  ; Δ{}
-                                                                                        ret "?"  ; Δ{}
-                                                                                        ret call loop cwd _t120 marked prog hidden rows cols raw  ; Δ{}
-                                                                                        ret if _t122 then
+                                                                                        ret "T"  ; Δ{}
+                                                                                        ret call loop cwd _t140 marked prog hidden rows cols raw  ; Δ{}
+                                                                                        ret if _t142 then
                                                                                         ret if _t87 then
-                                                                                      drop _t115 : String
                                                                                       else
                                                                                       else
-                                                                                      let _t115 = call readLastQ 0  ; Δ{} · makes String
-                                                                                      let _t116 = call searchNext raw _t115 sel  ; Δ{_t115}
-                                                                                      let _t117 = rtcall axion_str_cmp key ","  ; Δ{}
-                                                                                      let _t118 = == _t117 0  ; Δ{}
-                                                                                      let _t84 = rtcall axion_str_cmp a "doHelp"  ; Δ{}
+                                                                                      let _t137 = rtcall axion_str_cmp key ";"  ; Δ{}
+                                                                                      let _t138 = == _t137 0  ; Δ{}
+                                                                                      let _t84 = rtcall axion_str_cmp a "doTabClose"  ; Δ{}
                                                                                       let _t85 = == _t84 0  ; Δ{}
-                                                                                      ret "["  ; Δ{}
-                                                                                      ret call loop cwd _t116 marked prog hidden rows cols raw  ; Δ{}
-                                                                                      ret if _t118 then
+                                                                                      ret "t"  ; Δ{}
+                                                                                      ret call doHelp cwd sel marked prog hidden rows  ; Δ{}
+                                                                                      ret if _t138 then
                                                                                       ret if _t85 then
                                                                                     else
                                                                                     else
-                                                                                    let _t113 = rtcall axion_str_cmp key ";"  ; Δ{}
-                                                                                    let _t114 = == _t113 0  ; Δ{}
-                                                                                    let _t82 = rtcall axion_str_cmp a "doTabPrev"  ; Δ{}
+                                                                                    let _t135 = rtcall axion_str_cmp key "?"  ; Δ{}
+                                                                                    let _t136 = == _t135 0  ; Δ{}
+                                                                                    let _t82 = rtcall axion_str_cmp a "doTabNew"  ; Δ{}
                                                                                     let _t83 = == _t82 0  ; Δ{}
-                                                                                    ret "]"  ; Δ{}
-                                                                                    ret call doHelp cwd sel marked prog hidden rows  ; Δ{}
-                                                                                    ret if _t114 then
+                                                                                    ret "B"  ; Δ{}
+                                                                                    ret call doTabPrev cwd sel marked prog hidden rows  ; Δ{}
+                                                                                    ret if _t136 then
                                                                                     ret if _t83 then
                                                                                   else
                                                                                   else
-                                                                                  let _t111 = rtcall axion_str_cmp key "?"  ; Δ{}
-                                                                                  let _t112 = == _t111 0  ; Δ{}
-                                                                                  let _t80 = rtcall axion_str_cmp a "doTabNext"  ; Δ{}
+                                                                                  let _t133 = rtcall axion_str_cmp key "["  ; Δ{}
+                                                                                  let _t134 = == _t133 0  ; Δ{}
+                                                                                  let _t80 = rtcall axion_str_cmp a "doJumpMark"  ; Δ{}
                                                                                   let _t81 = == _t80 0  ; Δ{}
-                                                                                  ret "T"  ; Δ{}
-                                                                                  ret call doTabPrev cwd sel marked prog hidden rows  ; Δ{}
-                                                                                  ret if _t112 then
+                                                                                  ret "b"  ; Δ{}
+                                                                                  ret call doTabNext cwd sel marked prog hidden rows  ; Δ{}
+                                                                                  ret if _t134 then
                                                                                   ret if _t81 then
                                                                                 else
                                                                                 else
-                                                                                let _t109 = rtcall axion_str_cmp key "["  ; Δ{}
-                                                                                let _t110 = == _t109 0  ; Δ{}
-                                                                                let _t78 = rtcall axion_str_cmp a "doTabClose"  ; Δ{}
+                                                                                let _t131 = rtcall axion_str_cmp key "]"  ; Δ{}
+                                                                                let _t132 = == _t131 0  ; Δ{}
+                                                                                let _t78 = rtcall axion_str_cmp a "doSetMark"  ; Δ{}
                                                                                 let _t79 = == _t78 0  ; Δ{}
-                                                                                ret "t"  ; Δ{}
-                                                                                ret call doTabNext cwd sel marked prog hidden rows  ; Δ{}
-                                                                                ret if _t110 then
+                                                                                ret "i"  ; Δ{}
+                                                                                ret call doTabClose cwd sel marked prog hidden rows  ; Δ{}
+                                                                                ret if _t132 then
                                                                                 ret if _t79 then
                                                                               else
                                                                               else
-                                                                              let _t107 = rtcall axion_str_cmp key "]"  ; Δ{}
-                                                                              let _t108 = == _t107 0  ; Δ{}
-                                                                              let _t76 = rtcall axion_str_cmp a "doTabNew"  ; Δ{}
+                                                                              let _t129 = rtcall axion_str_cmp key "T"  ; Δ{}
+                                                                              let _t130 = == _t129 0  ; Δ{}
+                                                                              let _t76 = rtcall axion_str_cmp a "doDiskUsage"  ; Δ{}
                                                                               let _t77 = == _t76 0  ; Δ{}
-                                                                              ret "B"  ; Δ{}
-                                                                              ret call doTabClose cwd sel marked prog hidden rows  ; Δ{}
-                                                                              ret if _t108 then
+                                                                              ret "P"  ; Δ{}
+                                                                              ret call doTabNew cwd sel marked prog hidden rows  ; Δ{}
+                                                                              ret if _t130 then
                                                                               ret if _t77 then
                                                                             else
                                                                             else
-                                                                            let _t105 = rtcall axion_str_cmp key "T"  ; Δ{}
-                                                                            let _t106 = == _t105 0  ; Δ{}
-                                                                            let _t74 = rtcall axion_str_cmp a "doJumpMark"  ; Δ{}
+                                                                            let _t127 = rtcall axion_str_cmp key "t"  ; Δ{}
+                                                                            let _t128 = == _t127 0  ; Δ{}
+                                                                            let _t74 = rtcall axion_str_cmp a "doCopyPath"  ; Δ{}
                                                                             let _t75 = == _t74 0  ; Δ{}
-                                                                            ret "b"  ; Δ{}
-                                                                            ret call doTabNew cwd sel marked prog hidden rows  ; Δ{}
-                                                                            ret if _t106 then
+                                                                            ret "u"  ; Δ{}
+                                                                            ret call doJumpMark cwd sel marked prog hidden rows  ; Δ{}
+                                                                            ret if _t128 then
                                                                             ret if _t75 then
                                                                           else
                                                                           else
-                                                                          let _t103 = rtcall axion_str_cmp key "t"  ; Δ{}
-                                                                          let _t104 = == _t103 0  ; Δ{}
-                                                                          let _t72 = rtcall axion_str_cmp a "doSetMark"  ; Δ{}
+                                                                          let _t125 = rtcall axion_str_cmp key "B"  ; Δ{}
+                                                                          let _t126 = == _t125 0  ; Δ{}
+                                                                          let _t72 = rtcall axion_str_cmp a "doRestore"  ; Δ{}
                                                                           let _t73 = == _t72 0  ; Δ{}
-                                                                          ret "i"  ; Δ{}
-                                                                          ret call doJumpMark cwd sel marked prog hidden rows  ; Δ{}
-                                                                          ret if _t104 then
+                                                                          ret "F"  ; Δ{}
+                                                                          ret call doSetMark cwd sel marked prog hidden rows  ; Δ{}
+                                                                          ret if _t126 then
                                                                           ret if _t73 then
                                                                         else
                                                                         else
-                                                                        let _t101 = rtcall axion_str_cmp key "B"  ; Δ{}
-                                                                        let _t102 = == _t101 0  ; Δ{}
-                                                                        let _t70 = rtcall axion_str_cmp a "doDiskUsage"  ; Δ{}
+                                                                        let _t123 = rtcall axion_str_cmp key "b"  ; Δ{}
+                                                                        let _t124 = == _t123 0  ; Δ{}
+                                                                        let _t70 = rtcall axion_str_cmp a "doFilter"  ; Δ{}
                                                                         let _t71 = == _t70 0  ; Δ{}
-                                                                        ret "P"  ; Δ{}
-                                                                        ret call doSetMark cwd sel marked prog hidden rows  ; Δ{}
-                                                                        ret if _t102 then
+                                                                        ret "o"  ; Δ{}
+                                                                        ret call doDiskUsage cwd sel marked prog hidden rows cols raw  ; Δ{}
+                                                                        ret if _t124 then
                                                                         ret if _t71 then
                                                                       else
                                                                       else
-                                                                      let _t100 = == _t99 0  ; Δ{}
-                                                                      let _t68 = rtcall axion_str_cmp a "doCopyPath"  ; Δ{}
+                                                                      let _t121 = rtcall axion_str_cmp key "i"  ; Δ{}
+                                                                      let _t122 = == _t121 0  ; Δ{}
+                                                                      let _t68 = rtcall axion_str_cmp a "doSort"  ; Δ{}
                                                                       let _t69 = == _t68 0  ; Δ{}
-                                                                      let _t99 = rtcall axion_str_cmp key "b"  ; Δ{}
-                                                                      ret "u"  ; Δ{}
-                                                                      ret call doDiskUsage cwd sel marked prog hidden rows cols raw  ; Δ{}
-                                                                      ret if _t100 then
+                                                                      ret "!"  ; Δ{}
+                                                                      ret call doCopyPath cwd sel marked prog hidden rows cols raw  ; Δ{}
+                                                                      ret if _t122 then
                                                                       ret if _t69 then
                                                                     else
                                                                     else
-                                                                    let _t66 = rtcall axion_str_cmp a "doRestore"  ; Δ{}
+                                                                    let _t119 = rtcall axion_str_cmp key "P"  ; Δ{}
+                                                                    let _t120 = == _t119 0  ; Δ{}
+                                                                    let _t66 = rtcall axion_str_cmp a "doShell"  ; Δ{}
                                                                     let _t67 = == _t66 0  ; Δ{}
-                                                                    let _t97 = rtcall axion_str_cmp key "i"  ; Δ{}
-                                                                    let _t98 = == _t97 0  ; Δ{}
-                                                                    ret "F"  ; Δ{}
-                                                                    ret call doCopyPath cwd sel marked prog hidden rows cols raw  ; Δ{}
+                                                                    ret "p"  ; Δ{}
+                                                                    ret call doRestore cwd sel marked prog hidden rows  ; Δ{}
+                                                                    ret if _t120 then
                                                                     ret if _t67 then
-                                                                    ret if _t98 then
                                                                   else
                                                                   else
-                                                                  let _t64 = rtcall axion_str_cmp a "doFilter"  ; Δ{}
+                                                                  let _t117 = rtcall axion_str_cmp key "u"  ; Δ{}
+                                                                  let _t118 = == _t117 0  ; Δ{}
+                                                                  let _t64 = rtcall axion_str_cmp a "doPaste"  ; Δ{}
                                                                   let _t65 = == _t64 0  ; Δ{}
-                                                                  let _t95 = rtcall axion_str_cmp key "P"  ; Δ{}
-                                                                  let _t96 = == _t95 0  ; Δ{}
-                                                                  ret "o"  ; Δ{}
-                                                                  ret call doRestore cwd sel marked prog hidden rows  ; Δ{}
+                                                                  ret "c"  ; Δ{}
+                                                                  ret call doFilter cwd sel marked prog hidden rows  ; Δ{}
+                                                                  ret if _t118 then
                                                                   ret if _t65 then
-                                                                  ret if _t96 then
                                                                 else
                                                                 else
-                                                                let _t62 = rtcall axion_str_cmp a "doSort"  ; Δ{}
+                                                                let _t115 = rtcall axion_str_cmp key "F"  ; Δ{}
+                                                                let _t116 = == _t115 0  ; Δ{}
+                                                                let _t62 = rtcall axion_str_cmp a "clearMarks"  ; Δ{}
                                                                 let _t63 = == _t62 0  ; Δ{}
-                                                                let _t93 = rtcall axion_str_cmp key "u"  ; Δ{}
-                                                                let _t94 = == _t93 0  ; Δ{}
-                                                                ret "!"  ; Δ{}
-                                                                ret call doFilter cwd sel marked prog hidden rows  ; Δ{}
+                                                                ret "D"  ; Δ{}
+                                                                ret call doSort cwd sel marked prog hidden rows  ; Δ{}
+                                                                ret if _t116 then
                                                                 ret if _t63 then
-                                                                ret if _t94 then
                                                               else
                                                               else
-                                                              let _t60 = rtcall axion_str_cmp a "doShell"  ; Δ{}
+                                                              let _t113 = rtcall axion_str_cmp key "o"  ; Δ{}
+                                                              let _t114 = == _t113 0  ; Δ{}
+                                                              let _t60 = rtcall axion_str_cmp a "markAllTrash"  ; Δ{}
                                                               let _t61 = == _t60 0  ; Δ{}
-                                                              let _t91 = rtcall axion_str_cmp key "F"  ; Δ{}
-                                                              let _t92 = == _t91 0  ; Δ{}
-                                                              ret "p"  ; Δ{}
-                                                              ret call doSort cwd sel marked prog hidden rows  ; Δ{}
+                                                              ret "d"  ; Δ{}
+                                                              ret call doShell cwd sel marked prog hidden rows  ; Δ{}
+                                                              ret if _t114 then
                                                               ret if _t61 then
-                                                              ret if _t92 then
                                                             else
                                                             else
-                                                            let _t58 = rtcall axion_str_cmp a "doPaste"  ; Δ{}
+                                                            let _t111 = rtcall axion_str_cmp key "!"  ; Δ{}
+                                                            let _t112 = == _t111 0  ; Δ{}
+                                                            let _t58 = rtcall axion_str_cmp a "markTrash"  ; Δ{}
                                                             let _t59 = == _t58 0  ; Δ{}
-                                                            let _t89 = rtcall axion_str_cmp key "o"  ; Δ{}
-                                                            let _t90 = == _t89 0  ; Δ{}
-                                                            ret "c"  ; Δ{}
-                                                            ret call doShell cwd sel marked prog hidden rows  ; Δ{}
+                                                            ret " "  ; Δ{}
+                                                            ret call doBulk cwd sel marked prog hidden rows  ; Δ{}
+                                                            ret if _t112 then
                                                             ret if _t59 then
-                                                            ret if _t90 then
                                                           else
                                                           else
-                                                          let _t56 = rtcall axion_str_cmp a "clearMarks"  ; Δ{}
+                                                          let _t109 = rtcall axion_str_cmp key "R"  ; Δ{}
+                                                          let _t110 = == _t109 0  ; Δ{}
+                                                          let _t56 = rtcall axion_str_cmp a "toggleSelect"  ; Δ{}
                                                           let _t57 = == _t56 0  ; Δ{}
-                                                          let _t87 = rtcall axion_str_cmp key "!"  ; Δ{}
-                                                          let _t88 = == _t87 0  ; Δ{}
                                                           ret "D"  ; Δ{}
-                                                          ret call doBulk cwd sel marked prog hidden rows  ; Δ{}
+                                                          ret call doPaste cwd sel marked prog hidden rows  ; Δ{}
+                                                          ret if _t110 then
                                                           ret if _t57 then
-                                                          ret if _t88 then
                                                         else
                                                         else
-                                                        let _t54 = rtcall axion_str_cmp a "markAllTrash"  ; Δ{}
+                                                        let _t107 = rtcall axion_str_cmp key "p"  ; Δ{}
+                                                        let _t108 = == _t107 0  ; Δ{}
+                                                        let _t54 = rtcall axion_str_cmp a "sendAllToTrash"  ; Δ{}
                                                         let _t55 = == _t54 0  ; Δ{}
-                                                        let _t85 = rtcall axion_str_cmp key "R"  ; Δ{}
-                                                        let _t86 = == _t85 0  ; Δ{}
                                                         ret "S"  ; Δ{}
-                                                        ret call doPaste cwd sel marked prog hidden rows  ; Δ{}
+                                                        ret call loop cwd sel "" "" hidden rows cols raw  ; Δ{}
+                                                        ret if _t108 then
                                                         ret if _t55 then
-                                                        ret if _t86 then
+                                                      drop _t100 : String
+                                                      drop _t102 : String
+                                                      drop _t103 : String
+                                                      drop _t104 : String
                                                       else
                                                       else
+                                                      let _d1000011 = call doTrash cwd sel marked prog hidden rows cols raw _t100 _t104  ; Δ{_t100 _t104}
+                                                      let _t100 = call allPathsOf cwd raw  ; Δ{} · makes String
+                                                      let _t101 = call countLines raw  ; Δ{_t100}
+                                                      let _t102 = showInt _t101  ; Δ{_t100} · makes String
+                                                      let _t103 = rtcall axion_strcat _t102 " item(s) in this directory? [Y/n] "  ; Δ{_t100 _t102} · makes String
+                                                      let _t104 = rtcall axion_strcat "trash ALL " _t103  ; Δ{_t100 _t103} · makes String
+                                                      let _t105 = rtcall axion_str_cmp key "c"  ; Δ{}
+                                                      let _t106 = == _t105 0  ; Δ{}
                                                       let _t52 = rtcall axion_str_cmp a "markAllLink"  ; Δ{}
                                                       let _t53 = == _t52 0  ; Δ{}
-                                                      let _t83 = rtcall axion_str_cmp key "p"  ; Δ{}
-                                                      let _t84 = == _t83 0  ; Δ{}
                                                       ret "M"  ; Δ{}
-                                                      ret call loop cwd sel "" "" hidden rows cols raw  ; Δ{}
+                                                      ret _d1000011  ; Δ{}
+                                                      ret if _t106 then
                                                       ret if _t53 then
-                                                      ret if _t84 then
-                                                    drop _t80 : String
+                                                    drop _t97 : String
                                                     else
                                                     else
-                                                    let _d1000009 = call loop cwd sel _t80 "trash" hidden rows cols raw  ; Δ{_t80}
+                                                    let _d1000010 = call loop cwd sel _t97 "ln -s" hidden rows cols raw  ; Δ{_t97}
                                                     let _t50 = rtcall axion_str_cmp a "markAllMove"  ; Δ{}
                                                     let _t51 = == _t50 0  ; Δ{}
-                                                    let _t80 = call allPathsOf cwd raw  ; Δ{} · makes String
-                                                    let _t81 = rtcall axion_str_cmp key "c"  ; Δ{}
-                                                    let _t82 = == _t81 0  ; Δ{}
+                                                    let _t97 = call allPathsOf cwd raw  ; Δ{} · makes String
+                                                    let _t98 = rtcall axion_str_cmp key "D"  ; Δ{}
+                                                    let _t99 = == _t98 0  ; Δ{}
                                                     ret "Y"  ; Δ{}
-                                                    ret _d1000009  ; Δ{}
+                                                    ret _d1000010  ; Δ{}
                                                     ret if _t51 then
-                                                    ret if _t82 then
-                                                  drop _t77 : String
+                                                    ret if _t99 then
+                                                  drop _t80 : String
+                                                  drop _t82 : String
+                                                  drop _t83 : String
+                                                  drop _t84 : String
+                                                  drop _t85 : String
+                                                  drop _t86 : String
+                                                  drop _t87 : String
+                                                  drop _t88 : String
+                                                  drop _t94 : String
                                                   else
                                                   else
-                                                  let _d1000008 = call loop cwd sel _t77 "ln -s" hidden rows cols raw  ; Δ{_t77}
+                                                  let _d1000006 = call doTrash cwd sel marked prog hidden rows cols raw _t80 _t82  ; Δ{_t80 _t82}
+                                                  let _d1000007 = call doTrash cwd sel marked prog hidden rows cols raw _t84 _t88  ; Δ{_t84 _t88}
+                                                  let _d1000009 = call loop cwd sel _t94 "mv" hidden rows cols raw  ; Δ{_t94}
                                                   let _t48 = rtcall axion_str_cmp a "markAllCopy"  ; Δ{}
                                                   let _t49 = == _t48 0  ; Δ{}
-                                                  let _t77 = call allPathsOf cwd raw  ; Δ{} · makes String
-                                                  let _t78 = rtcall axion_str_cmp key "D"  ; Δ{}
-                                                  let _t79 = == _t78 0  ; Δ{}
+                                                  let _t80 = call dup marked  ; Δ{} · makes String
+                                                  let _t81 = call markCount marked  ; Δ{_t80}
+                                                  let _t82 = call trashPrompt _t81  ; Δ{_t80} · makes String
+                                                  let _t83 = call selPathOf cwd raw sel  ; Δ{} · makes String
+                                                  let _t84 = rtcall axion_strcat _t83 "\n"  ; Δ{_t83} · makes String
+                                                  let _t85 = call lineAt raw sel  ; Δ{_t84} · makes String
+                                                  let _t86 = call stripSlash _t85  ; Δ{_t84 _t85} · makes String
+                                                  let _t87 = rtcall axion_strcat _t86 "? [Y/n] "  ; Δ{_t84 _t86} · makes String
+                                                  let _t88 = rtcall axion_strcat "trash " _t87  ; Δ{_t84 _t87} · makes String
+                                                  let _t94 = call allPathsOf cwd raw  ; Δ{} · makes String
+                                                  let _t95 = rtcall axion_str_cmp key "S"  ; Δ{}
+                                                  let _t96 = == _t95 0  ; Δ{}
                                                   ret "d"  ; Δ{}
-                                                  ret _d1000008  ; Δ{}
+                                                  ret _d1000006  ; Δ{}
+                                                  ret _d1000007  ; Δ{}
+                                                  ret _d1000009  ; Δ{}
                                                   ret if _t49 then
-                                                  ret if _t79 then
-                                                drop _t74 : String
+                                                  ret if _t96 then
+                                                drop _t91 : String
                                                 else
                                                 else
-                                                let _d1000007 = call loop cwd sel _t74 "mv" hidden rows cols raw  ; Δ{_t74}
-                                                let _t46 = rtcall axion_str_cmp a "markTrash"  ; Δ{}
+                                                else
+                                                let _d1000008 = call loop cwd sel _t91 "cp -R" hidden rows cols raw  ; Δ{_t91}
+                                                let _t46 = rtcall axion_str_cmp a "sendToTrash"  ; Δ{}
                                                 let _t47 = == _t46 0  ; Δ{}
-                                                let _t74 = call allPathsOf cwd raw  ; Δ{} · makes String
-                                                let _t75 = rtcall axion_str_cmp key "S"  ; Δ{}
-                                                let _t76 = == _t75 0  ; Δ{}
+                                                let _t78 = call markCount marked  ; Δ{}
+                                                let _t79 = > _t78 0  ; Δ{}
+                                                let _t91 = call allPathsOf cwd raw  ; Δ{} · makes String
+                                                let _t92 = rtcall axion_str_cmp key "M"  ; Δ{}
+                                                let _t93 = == _t92 0  ; Δ{}
                                                 ret "s"  ; Δ{}
-                                                ret _d1000007  ; Δ{}
+                                                ret _d1000008  ; Δ{}
+                                                ret call loop cwd sel marked prog hidden rows cols raw  ; Δ{}
                                                 ret if _t47 then
-                                                ret if _t76 then
-                                              drop _t71 : String
+                                                ret if _t79 then
+                                                ret if _t93 then
                                               else
                                               else
-                                              let _d1000006 = call loop cwd sel _t71 "cp -R" hidden rows cols raw  ; Δ{_t71}
+                                              else
                                               let _t44 = rtcall axion_str_cmp a "markLink"  ; Δ{}
                                               let _t45 = == _t44 0  ; Δ{}
-                                              let _t71 = call allPathsOf cwd raw  ; Δ{} · makes String
-                                              let _t72 = rtcall axion_str_cmp key "M"  ; Δ{}
-                                              let _t73 = == _t72 0  ; Δ{}
+                                              let _t76 = call countLines raw  ; Δ{}
+                                              let _t77 = == _t76 0  ; Δ{}
+                                              let _t89 = rtcall axion_str_cmp key "Y"  ; Δ{}
+                                              let _t90 = == _t89 0  ; Δ{}
                                               ret "m"  ; Δ{}
-                                              ret _d1000006  ; Δ{}
                                               ret if _t45 then
-                                              ret if _t73 then
-                                            drop _t67 : String
-                                            drop _t68 : String
+                                              ret if _t77 then
+                                              ret if _t90 then
+                                            drop _t72 : String
+                                            drop _t73 : String
                                             else
                                             else
-                                            let _d1000005 = call loop cwd sel _t68 "trash" hidden rows cols raw  ; Δ{_t68}
+                                            let _d1000005 = call loop cwd sel _t73 "ln -s" hidden rows cols raw  ; Δ{_t73}
                                             let _t42 = rtcall axion_str_cmp a "markMove"  ; Δ{}
                                             let _t43 = == _t42 0  ; Δ{}
-                                            let _t67 = call selPathOf cwd raw sel  ; Δ{} · makes String
-                                            let _t68 = call markToggle marked _t67  ; Δ{_t67} · makes String
-                                            let _t69 = rtcall axion_str_cmp key "Y"  ; Δ{}
-                                            let _t70 = == _t69 0  ; Δ{}
+                                            let _t72 = call selPathOf cwd raw sel  ; Δ{} · makes String
+                                            let _t73 = call markFor marked prog _t72  ; Δ{_t72} · makes String
+                                            let _t74 = rtcall axion_str_cmp key "d"  ; Δ{}
+                                            let _t75 = == _t74 0  ; Δ{}
                                             ret "y"  ; Δ{}
                                             ret _d1000005  ; Δ{}
                                             ret if _t43 then
-                                            ret if _t70 then
-                                          drop _t63 : String
-                                          drop _t64 : String
+                                            ret if _t75 then
+                                          drop _t68 : String
+                                          drop _t69 : String
                                           else
                                           else
-                                          let _d1000004 = call loop cwd sel _t64 "ln -s" hidden rows cols raw  ; Δ{_t64}
+                                          let _d1000004 = call loop cwd sel _t69 "mv" hidden rows cols raw  ; Δ{_t69}
                                           let _t40 = rtcall axion_str_cmp a "markCopy"  ; Δ{}
                                           let _t41 = == _t40 0  ; Δ{}
-                                          let _t63 = call selPathOf cwd raw sel  ; Δ{} · makes String
-                                          let _t64 = call markToggle marked _t63  ; Δ{_t63} · makes String
-                                          let _t65 = rtcall axion_str_cmp key "d"  ; Δ{}
-                                          let _t66 = == _t65 0  ; Δ{}
+                                          let _t68 = call selPathOf cwd raw sel  ; Δ{} · makes String
+                                          let _t69 = call markFor marked prog _t68  ; Δ{_t68} · makes String
+                                          let _t70 = rtcall axion_str_cmp key "s"  ; Δ{}
+                                          let _t71 = == _t70 0  ; Δ{}
                                           ret "R"  ; Δ{}
                                           ret _d1000004  ; Δ{}
                                           ret if _t41 then
-                                          ret if _t66 then
-                                        drop _t59 : String
+                                          ret if _t71 then
                                         drop _t60 : String
+                                        drop _t61 : String
+                                        drop _t64 : String
+                                        drop _t65 : String
                                         else
                                         else
-                                        let _d1000003 = call loop cwd sel _t60 "mv" hidden rows cols raw  ; Δ{_t60}
+                                        let _d1000002 = call loop cwd _t59 _t61 prog hidden rows cols raw  ; Δ{_t61}
+                                        let _d1000003 = call loop cwd sel _t65 "cp -R" hidden rows cols raw  ; Δ{_t65}
                                         let _t38 = rtcall axion_str_cmp a "doBulk"  ; Δ{}
                                         let _t39 = == _t38 0  ; Δ{}
-                                        let _t59 = call selPathOf cwd raw sel  ; Δ{} · makes String
-                                        let _t60 = call markToggle marked _t59  ; Δ{_t59} · makes String
-                                        let _t61 = rtcall axion_str_cmp key "s"  ; Δ{}
-                                        let _t62 = == _t61 0  ; Δ{}
+                                        let _t57 = + sel 1  ; Δ{}
+                                        let _t58 = call countLines raw  ; Δ{}
+                                        let _t59 = call clampSel _t57 _t58  ; Δ{}
+                                        let _t60 = call selPathOf cwd raw sel  ; Δ{} · makes String
+                                        let _t61 = call markToggle marked _t60  ; Δ{_t60} · makes String
+                                        let _t64 = call selPathOf cwd raw sel  ; Δ{} · makes String
+                                        let _t65 = call markFor marked prog _t64  ; Δ{_t64} · makes String
+                                        let _t66 = rtcall axion_str_cmp key "m"  ; Δ{}
+                                        let _t67 = == _t66 0  ; Δ{}
                                         ret "X"  ; Δ{}
+                                        ret _d1000002  ; Δ{}
                                         ret _d1000003  ; Δ{}
+                                        ret call loop cwd sel marked prog hidden rows cols raw  ; Δ{}
                                         ret if _t39 then
-                                        ret if _t62 then
-                                      drop _t55 : String
-                                      drop _t56 : String
+                                        ret if _t67 then
                                       else
                                       else
-                                      let _d1000002 = call loop cwd sel _t56 "cp -R" hidden rows cols raw  ; Δ{_t56}
+                                      else
                                       let _t36 = rtcall axion_str_cmp a "doChmod"  ; Δ{}
                                       let _t37 = == _t36 0  ; Δ{}
-                                      let _t55 = call selPathOf cwd raw sel  ; Δ{} · makes String
-                                      let _t56 = call markToggle marked _t55  ; Δ{_t55} · makes String
-                                      let _t57 = rtcall axion_str_cmp key "m"  ; Δ{}
-                                      let _t58 = == _t57 0  ; Δ{}
+                                      let _t55 = call countLines raw  ; Δ{}
+                                      let _t56 = == _t55 0  ; Δ{}
+                                      let _t62 = rtcall axion_str_cmp key "y"  ; Δ{}
+                                      let _t63 = == _t62 0  ; Δ{}
                                       ret "x"  ; Δ{}
-                                      ret _d1000002  ; Δ{}
                                       ret if _t37 then
-                                      ret if _t58 then
+                                      ret if _t56 then
+                                      ret if _t63 then
                                     else
                                     else
                                     let _t34 = rtcall axion_str_cmp a "doAttr"  ; Δ{}
                                     let _t35 = == _t34 0  ; Δ{}
-                                    let _t53 = rtcall axion_str_cmp key "y"  ; Δ{}
+                                    let _t53 = rtcall axion_str_cmp key " "  ; Δ{}
                                     let _t54 = == _t53 0  ; Δ{}
                                     ret "r"  ; Δ{}
                                     ret call doChmod cwd sel marked prog hidden rows raw  ; Δ{}
@@ -1170,6 +1241,8 @@
             let _t3 = call </> cwd n  ; Δ{} · makes String
             let _t5 = call archiveList path  ; Δ{} · makes String
             let _t5 = call hasInfix "bzip" m  ; Δ{}
+            let _t5 = call nEntries cwd hidden  ; Δ{}
+            let _t6 = call clampSel sel _t5  ; Δ{}
             let _t6 = call scrollPipe poff ph  ; Δ{_t5} · makes String
             let _t7 = rtcall axion_strcat _t5 _t6  ; Δ{_t5 _t6} · makes String
             let _t8 = == c 116  ; Δ{}
@@ -1202,6 +1275,7 @@
             ret call cmdGo prompt rows cwd _t18  ; Δ{_t18} · moves{_t18} · makes String
             ret call drawLines$own0 _t9 1 px pw ph  ; Δ{_t9} · moves{_t9} · makes String
             ret call open cwd sel marked prog hidden rows raw  ; Δ{}
+            ret call reloop cwd _t6 "" "" hidden rows  ; Δ{}
             ret if _t11 then
             ret if _t11 then
             ret if _t11 then
@@ -1211,6 +1285,7 @@
             ret if _t24 then
             ret if _t5 then
             ret if _t8 then
+          _ ->
           drop _t0 : String
           drop _t0 : String
           drop _t0 : String
@@ -1310,10 +1385,10 @@
           let _t0 = call fallbackTy y  ; Δ{} · makes String
           let _t0 = call fallbackTy y  ; Δ{} · makes String
           let _t0 = con Cons q qs  ; Δ{p q qs} · moves{q qs} · makes List$String
-          let _t1 = call rowFor lsc icfg y _t0 row sel marked cwd listW prev  ; Δ{_t0 y ys} · makes String
-          let _t1 = call rowFor lsc icfg y _t0 row sel marked cwd listW prev  ; Δ{_t0 y ys} · makes String
-          let _t1 = call rowFor lsc icfg y _t0 row sel marked cwd listW prev  ; Δ{_t0} · makes String
-          let _t1 = call rowFor lsc icfg y _t0 row sel marked cwd listW prev  ; Δ{_t0} · makes String
+          let _t1 = call rowFor lsc icfg y _t0 row sel marked prog cwd listW prev  ; Δ{_t0 y ys} · makes String
+          let _t1 = call rowFor lsc icfg y _t0 row sel marked prog cwd listW prev  ; Δ{_t0 y ys} · makes String
+          let _t1 = call rowFor lsc icfg y _t0 row sel marked prog cwd listW prev  ; Δ{_t0} · makes String
+          let _t1 = call rowFor lsc icfg y _t0 row sel marked prog cwd listW prev  ; Δ{_t0} · makes String
           let _t1 = con Cons p _t0  ; Δ{_t0 p} · moves{_t0 p} · makes List$String
           let _t1 = rtcall axion_str_cmp o _t0  ; Δ{_t0 n ns o os}
           let _t1 = rtcall axion_str_cmp o _t0  ; Δ{_t0 n ns}
@@ -1365,10 +1440,10 @@
           let _t3 = showInt r  ; Δ{ln lns} · makes String
           let _t3 = showInt r  ; Δ{} · makes String
           let _t4 = call buildConfig 0  ; Δ{}
-          let _t4 = call drawRowsParts$own2_3 lsc icfg ys _t2 _t3 sel marked cwd listW prev  ; Δ{_t1 _t2 ys} · moves{_t2 ys} · makes List$String
-          let _t4 = call drawRowsParts$own2_3 lsc icfg ys _t2 _t3 sel marked cwd listW prev  ; Δ{_t1 _t2 ys} · moves{_t2 ys} · makes List$String
-          let _t4 = call drawRowsParts$own3 lsc icfg ys _t2 _t3 sel marked cwd listW prev  ; Δ{_t1 _t2} · moves{_t2} · makes List$String
-          let _t4 = call drawRowsParts$own3 lsc icfg ys _t2 _t3 sel marked cwd listW prev  ; Δ{_t1 _t2} · moves{_t2} · makes List$String
+          let _t4 = call drawRowsParts$own2_3 lsc icfg ys _t2 _t3 sel marked prog cwd listW prev  ; Δ{_t1 _t2 ys} · moves{_t2 ys} · makes List$String
+          let _t4 = call drawRowsParts$own2_3 lsc icfg ys _t2 _t3 sel marked prog cwd listW prev  ; Δ{_t1 _t2 ys} · moves{_t2 ys} · makes List$String
+          let _t4 = call drawRowsParts$own3 lsc icfg ys _t2 _t3 sel marked prog cwd listW prev  ; Δ{_t1 _t2} · moves{_t2} · makes List$String
+          let _t4 = call drawRowsParts$own3 lsc icfg ys _t2 _t3 sel marked prog cwd listW prev  ; Δ{_t1 _t2} · moves{_t2} · makes List$String
           let _t4 = call editorCmd 0  ; Δ{} · makes String
           let _t4 = call hasInfix "gzip" m  ; Δ{}
           let _t4 = call isArchiveMime mime  ; Δ{}
@@ -1386,10 +1461,10 @@
           let _t5 = == _t4 0  ; Δ{}
           let _t5 = call infoMime _t2  ; Δ{_t2} · makes String
           let _t5 = call prefetch cwd sel rows raw cols  ; Δ{}
-          let _t5 = call rowFor lsc icfg y ty row sel marked cwd listW prev  ; Δ{ty tyss y ys} · makes String
-          let _t5 = call rowFor lsc icfg y ty row sel marked cwd listW prev  ; Δ{ty tyss} · makes String
-          let _t5 = call rowFor lsc icfg y ty row sel marked cwd listW prev  ; Δ{y ys} · makes String
-          let _t5 = call rowFor lsc icfg y ty row sel marked cwd listW prev  ; Δ{} · makes String
+          let _t5 = call rowFor lsc icfg y ty row sel marked prog cwd listW prev  ; Δ{ty tyss y ys} · makes String
+          let _t5 = call rowFor lsc icfg y ty row sel marked prog cwd listW prev  ; Δ{ty tyss} · makes String
+          let _t5 = call rowFor lsc icfg y ty row sel marked prog cwd listW prev  ; Δ{y ys} · makes String
+          let _t5 = call rowFor lsc icfg y ty row sel marked prog cwd listW prev  ; Δ{} · makes String
           let _t5 = call shQuote tmp  ; Δ{_t4} · makes String
           let _t5 = putStr _t4  ; Δ{_t4}
           let _t5 = rtcall axion_strcat _t4 "H"  ; Δ{_t3 _t4 ln lns} · makes String
@@ -1412,10 +1487,10 @@
           let _t7 = call bulkApply$own0 os ns cwd  ; Δ{os} · moves{os}
           let _t7 = call bulkApply$own0_1 os ns cwd  ; Δ{ns os} · moves{ns os}
           let _t7 = call bulkApply$own1 os ns cwd  ; Δ{ns} · moves{ns}
-          let _t7 = call drawRowsParts lsc icfg ys tyss _t6 sel marked cwd listW prev  ; Δ{_t5} · makes List$String
-          let _t7 = call drawRowsParts$own2 lsc icfg ys tyss _t6 sel marked cwd listW prev  ; Δ{_t5 ys} · moves{ys} · makes List$String
-          let _t7 = call drawRowsParts$own2_3 lsc icfg ys tyss _t6 sel marked cwd listW prev  ; Δ{_t5 tyss ys} · moves{tyss ys} · makes List$String
-          let _t7 = call drawRowsParts$own3 lsc icfg ys tyss _t6 sel marked cwd listW prev  ; Δ{_t5 tyss} · moves{tyss} · makes List$String
+          let _t7 = call drawRowsParts lsc icfg ys tyss _t6 sel marked prog cwd listW prev  ; Δ{_t5} · makes List$String
+          let _t7 = call drawRowsParts$own2 lsc icfg ys tyss _t6 sel marked prog cwd listW prev  ; Δ{_t5 ys} · moves{ys} · makes List$String
+          let _t7 = call drawRowsParts$own2_3 lsc icfg ys tyss _t6 sel marked prog cwd listW prev  ; Δ{_t5 tyss ys} · moves{tyss ys} · makes List$String
+          let _t7 = call drawRowsParts$own3 lsc icfg ys tyss _t6 sel marked prog cwd listW prev  ; Δ{_t5 tyss} · moves{tyss} · makes List$String
           let _t7 = call nEntries cwd hidden  ; Δ{}
           let _t7 = putStr "\n[any key]"  ; Δ{}
           let _t7 = rtcall axion_read_key 0  ; Δ{} · makes String
@@ -1447,6 +1522,8 @@
           ret ""  ; Δ{}
           ret ""  ; Δ{}
           ret "1;31"  ; Δ{}
+          ret "38;2;125;207;255"  ; Δ{}
+          ret "38;2;247;118;142"  ; Δ{}
           ret "G"  ; Δ{}
           ret "\u{f1c6}"  ; Δ{}
           ret "archive"  ; Δ{}
@@ -1490,6 +1567,7 @@
           ret call loop cwd _t17 marked prog hidden rows cols raw  ; Δ{}
           ret call pixHeader "[pdf] " path mime px pw ph  ; Δ{} · makes String
           ret call reloop cwd _t10 "" "" hidden rows  ; Δ{}
+          ret call reloop cwd sel marked prog hidden rows  ; Δ{}
           ret call reloop cwd sel marked prog hidden rows  ; Δ{}
           ret call tabBarGo$own0 _t1 ai 0  ; Δ{_t1} · moves{_t1} · makes String
           ret case _t4 of
@@ -1540,6 +1618,7 @@
         Nil ->
         Nil ->
         Nil ->
+        _ ->
         _ ->
         _ ->
         _ ->
@@ -1649,6 +1728,7 @@
         else
         else
         else
+        else
         let _d1000000 = call arrowKey b2  ; Δ{b2 k} · makes String
         let _d1000000 = call doUserCmdTty cwd sel marked prog hidden rows raw _t11  ; Δ{_t11}
         let _d1000000 = call dup y  ; Δ{y ys} · makes String
@@ -1723,10 +1803,13 @@
         let _t3 = + i 1  ; Δ{}
         let _t3 = call hasInfix "rar" m  ; Δ{}
         let _t3 = call hasPrefix "application/pdf" mime  ; Δ{}
+        let _t3 = call runPaste cwd paths "trash"  ; Δ{}
         let _t3 = showInt px  ; Δ{_t2 y ys} · makes String
         let _t3 = showInt px  ; Δ{_t2 y ys} · makes String
         let _t3 = showInt px  ; Δ{_t2} · makes String
         let _t3 = showInt px  ; Δ{_t2} · makes String
+        let _t4 = call confirmDefYes prompt rows  ; Δ{}
+        let _t4 = call okOrErr _t3 "trash failed" rows  ; Δ{}
         let _t4 = rtcall axion_strcat _t3 "H"  ; Δ{_t2 _t3 y ys} · makes String
         let _t4 = rtcall axion_strcat _t3 "H"  ; Δ{_t2 _t3 y ys} · makes String
         let _t4 = rtcall axion_strcat _t3 "H"  ; Δ{_t2 _t3} · makes String
@@ -1749,12 +1832,14 @@
         let _t6 = rtcall axion_str_cmp a "bottom"  ; Δ{}
         let _t6 = rtcall axion_str_cmp b "D"  ; Δ{}
         let _t6 = rtcall axion_str_cmp prog "cp -R"  ; Δ{}
+        let _t6 = rtcall axion_str_cmp prog "trash"  ; Δ{}
         let _t6 = rtcall axion_str_cmp ty "x"  ; Δ{}
         let _t6 = rtcall axion_str_cmp ty "x"  ; Δ{}
         let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5 y ys} · makes String
         let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5 y ys} · makes String
         let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5} · makes String
         let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5} · makes String
+        let _t7 = == _t6 0  ; Δ{}
         let _t7 = == _t6 0  ; Δ{}
         let _t7 = == _t6 0  ; Δ{}
         let _t7 = == _t6 0  ; Δ{}
@@ -1785,6 +1870,7 @@
         let b2 = rtcall axion_read_key_timeout 25  ; Δ{k} · makes String
         ret ""  ; Δ{}
         ret "0;36"  ; Δ{}
+        ret "38;2;187;154;247"  ; Δ{}
         ret "\u{1b}"  ; Δ{}
         ret "\u{f1c7}"  ; Δ{}
         ret "audio"  ; Δ{}
@@ -1869,6 +1955,8 @@
         ret call rdtPartGo ys ds _t6  ; Δ{_t6 ys} · moves{_t6 ys} · makes List$String
         ret call runPaste cwd marked prog  ; Δ{}
         ret call stripSlash y  ; Δ{} · makes String
+        ret call trashIfYes cwd sel marked prog hidden rows paths _t4  ; Δ{}
+        ret case _t4 of
         ret con Cons _t11 _t13  ; Δ{_t11 _t13} · moves{_t11 _t13} · makes List$String
         ret con Cons _t11 _t13  ; Δ{_t11 _t13} · moves{_t11 _t13} · makes List$String
         ret con Cons _t9 _t11  ; Δ{_t11 _t9} · moves{_t11 _t9} · makes List$String
@@ -1907,6 +1995,9 @@
         ret if _t7 then
         ret if _t7 then
         ret if _t7 then
+        ret if _t7 then
+      _ ->
+      _ ->
       drop _t0 : String
       drop _t0 : String
       drop _t0 : String
@@ -2048,6 +2139,7 @@
       drop y : String
       drop y : String
       drop y : String
+      else
       else
       else
       else
@@ -2270,6 +2362,7 @@
       let _t3 = putStr _t2  ; Δ{_t2}
       let _t3 = rtcall axion_run _t2  ; Δ{_t2} · makes String
       let _t3 = rtcall axion_str_at i s  ; Δ{}
+      let _t3 = rtcall axion_str_cmp k "\n"  ; Δ{}
       let _t3 = rtcall axion_str_len key  ; Δ{}
       let _t3 = rtcall axion_system "test -t 0 && stty sane 2>/dev/null"  ; Δ{}
       let _t3 = rtcall axion_system _t2  ; Δ{_t2}
@@ -2292,6 +2385,7 @@
       let _t4 = call audioExts  ; Δ{} · makes List$String
       let _t4 = call audioExts  ; Δ{} · makes List$String
       let _t4 = call countLines raw  ; Δ{}
+      let _t4 = call flashInfo "choose an operation for the selection: y copy · m move · s link" rows  ; Δ{}
       let _t4 = call hasPrefix "application/pdf" mime  ; Δ{}
       let _t4 = call rdtIsDir y  ; Δ{y ys}
       let _t4 = call shEscParts s _t3 n  ; Δ{} · makes List$String
@@ -2305,6 +2399,7 @@
       let _t4 = rtcall axion_str_at _t3 s  ; Δ{}
       let _t4 = rtcall axion_str_cmp a "top"  ; Δ{}
       let _t4 = rtcall axion_str_cmp b "C"  ; Δ{}
+      let _t4 = rtcall axion_str_cmp prog "ln -s"  ; Δ{}
       let _t4 = rtcall axion_str_cmp prog "ln -s"  ; Δ{}
       let _t4 = rtcall axion_str_cmp ty "b"  ; Δ{}
       let _t4 = rtcall axion_str_cmp ty "b"  ; Δ{}
@@ -2323,12 +2418,14 @@
       let _t5 = == _t4 0  ; Δ{}
       let _t5 = == _t4 0  ; Δ{}
       let _t5 = == _t4 0  ; Δ{}
+      let _t5 = == _t4 0  ; Δ{}
       let _t5 = call clampSel sel _t4  ; Δ{}
       let _t5 = call elemBy$String$own1 e _t4  ; Δ{_t4} · moves{_t4}
       let _t5 = call elemBy$String$own1 e _t4  ; Δ{_t4} · moves{_t4}
       let _t5 = call elemBy$String$own1 e _t4  ; Δ{_t4} · moves{_t4}
       let _t5 = call hasPrefix "!" a  ; Δ{a}
       let _t5 = call nEntries cwd hidden  ; Δ{}
+      let _t5 = call pasteConfirmed cwd marked prog rows  ; Δ{}
       let _t5 = call searchPrompt rows acc  ; Δ{} · makes String
       let _t5 = call selPathOf cwd raw sel  ; Δ{} · makes String
       let _t5 = call spGoParts cmd rep _t4  ; Δ{_t3} · makes List$String
@@ -2411,6 +2508,7 @@
       ret ""  ; Δ{}
       ret "-S"  ; Δ{}
       ret "1;35"  ; Δ{}
+      ret "38;2;255;158;100"  ; Δ{}
       ret "\u{1b}"  ; Δ{}
       ret "\u{f1c8}"  ; Δ{}
       ret "j"  ; Δ{}
@@ -2461,6 +2559,7 @@
       ret 1  ; Δ{}
       ret 1  ; Δ{}
       ret 1  ; Δ{}
+      ret == _t3 0  ; Δ{}
       ret == _t4 10  ; Δ{}
       ret == _t4 58  ; Δ{}
       ret == _t5 10  ; Δ{}
@@ -2491,7 +2590,6 @@
       ret call <=$Int _t3 126  ; Δ{}
       ret call <=$Int _t4 57  ; Δ{}
       ret call clGo s _t3 n  ; Δ{}
-      ret call confirm "overwrite existing file(s)? [y/N] " rows  ; Δ{}
       ret call dblNl s _t7 n  ; Δ{}
       ret call doRunList cwd sel marked prog hidden rows cols raw key  ; Δ{}
       ret call dup nm  ; Δ{} · makes String
@@ -2517,6 +2615,7 @@
       ret call matchBefore ys q _t0 hi _t4  ; Δ{}
       ret call matchBefore$own0 ys q _t0 hi _t4  ; Δ{ys} · moves{ys}
       ret call nlScan s _t4  ; Δ{}
+      ret call pasteIfYes cwd sel marked prog hidden rows _t5  ; Δ{}
       ret call pixHeader "[image] " path mime px pw ph  ; Δ{} · makes String
       ret call pollKey cwd sel marked prog hidden rows cols raw poff  ; Δ{}
       ret call rdtApp _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
@@ -2547,6 +2646,7 @@
       ret case _t3 of
       ret case _t3 of
       ret case _t3 of
+      ret case _t4 of
       ret case _t4 of
       ret case _t4 of
       ret case _t6 of
@@ -2655,6 +2755,7 @@
       ret if _t4 then
       ret if _t4 then
       ret if _t4 then
+      ret if _t5 then
       ret if _t5 then
       ret if _t5 then
       ret if _t5 then
@@ -2836,6 +2937,8 @@
     drop _t1 : String
     drop _t1 : String
     drop _t1 : String
+    drop _t1 : String
+    drop _t1 : String
     drop _t10 : String
     drop _t10 : String
     drop _t10 : String
@@ -2878,8 +2981,7 @@
     drop _t2 : String
     drop _t2 : String
     drop _t2 : String
-    drop _t3 : String
-    drop _t3 : String
+    drop _t2 : String
     drop _t3 : String
     drop _t3 : String
     drop _t3 : String
@@ -2944,7 +3046,6 @@
     drop _t7 : String
     drop _t7 : String
     drop _t7 : String
-    drop _t8 : String
     drop _t8 : String
     drop _t8 : String
     drop _t8 : String
@@ -3086,8 +3187,9 @@
     else
     else
     else
+    else
+    else
     let _d1000000 = call bulkRun cwd marked _t2  ; Δ{_t2}
-    let _d1000000 = call confirm _t3 rows  ; Δ{_t3}
     let _d1000000 = call doUserCmdTty cwd sel marked prog hidden rows raw _t3  ; Δ{_t3}
     let _d1000000 = call drawPreview _t0 _t1 _t2 mx mime poff hidden  ; Δ{_t0} · makes String
     let _d1000000 = call dup c  ; Δ{c} · makes String
@@ -3107,6 +3209,7 @@
     let _d1000000 = call frameInfoWin _t4 _t10 _t11  ; Δ{_t11 _t4} · makes String
     let _d1000000 = call gotoTo cwd sel marked prog hidden rows _t2  ; Δ{_t2}
     let _d1000000 = call gotoTo cwd sel marked prog hidden rows _t3  ; Δ{_t3}
+    let _d1000000 = call paint _t1 "▌"  ; Δ{_t1} · makes String
     let _d1000000 = call paint _t2 _t3  ; Δ{_t2 _t3} · makes String
     let _d1000000 = call paint _t2 _t3  ; Δ{_t2 _t3} · makes String
     let _d1000000 = call paint _t2 _t3  ; Δ{_t2 _t3} · makes String
@@ -3119,7 +3222,7 @@
     let _d1000000 = call runItem cwd sel marked prog hidden rows cols raw _t4  ; Δ{_t4}
     let _d1000000 = call seqNext km acc _t1  ; Δ{_t1} · makes String
     let _d1000000 = call seqResolve km _t3  ; Δ{_t3 km} · makes String
-    let _d1000000 = call sizedCell _t3 listW prev  ; Δ{_t3} · makes String
+    let _d1000000 = call sizedCell _t2 _t3 prev  ; Δ{_t2} · makes String
     let _d1000000 = call stepCanon cwd sel marked prog hidden rows cols raw poff _t2  ; Δ{_t2}
     let _d1000000 = call toLower _t6  ; Δ{_t6} · makes String
     let _d1000000 = call trim _t9  ; Δ{_t9} · makes String
@@ -3144,8 +3247,8 @@
     let _d1000001 = call buildInfo "" "" "" "" _t12  ; Δ{_t12} · makes String
     let _d1000001 = call warmLoop _t5 _t8  ; Δ{_t5 _t8} · makes String
     let _d1000001 = rtcall axion_strcat " " label  ; Δ{label} · makes String
+    let _d1000001 = rtcall axion_strcat _t4 _t7  ; Δ{_t4 _t7} · makes String
     let _d1000001 = rtcall axion_strcat _t4 _t9  ; Δ{_t4 _t9} · makes String
-    let _d1000001 = rtcall axion_strcat mark _t8  ; Δ{_t8} · makes String
     let _d1000001 = rtcall axion_system _t18  ; Δ{_t18}
     let _d1000001 = rtcall axion_system _t4  ; Δ{_t4}
     let _dd0 = loadraw _p+0  ; Δ{}
@@ -3158,6 +3261,7 @@
     let _rcl2000000 = call dup key  ; Δ{} · makes String
     let _rcl2000001 = call step cwd sel marked prog hidden rows cols raw key  ; Δ{}
     let _t0 = + lw 1  ; Δ{}
+    let _t0 = call markCount paths  ; Δ{}
     let _t0 = call selPathOf cwd raw sel  ; Δ{} · makes String
     let _t0 = rtcall axion_strcat "/" b  ; Δ{} · makes String
     let _t1 = * rel 4  ; Δ{}
@@ -3171,6 +3275,7 @@
     let _t1 = < sel mx  ; Δ{}
     let _t1 = == c 9  ; Δ{}
     let _t1 = call <=$Int c 90  ; Δ{}
+    let _t1 = call barSgr prog  ; Δ{} · makes String
     let _t1 = call baseName path  ; Δ{} · makes String
     let _t1 = call captureMetaCmd cwd start winNames  ; Δ{} · makes String
     let _t1 = call classifyBody cwd hidden  ; Δ{} · makes String
@@ -3188,6 +3293,7 @@
     let _t1 = call previewOn cols  ; Δ{}
     let _t1 = call selPathOf cwd raw i  ; Δ{} · makes String
     let _t1 = call stPermType  ; Δ{} · makes String
+    let _t1 = call workMsg "trash" _t0 rows  ; Δ{} · makes String
     let _t1 = rtcall axion_read_key 0  ; Δ{} · makes String
     let _t1 = rtcall axion_str_at i p  ; Δ{}
     let _t1 = rtcall axion_str_at i s  ; Δ{}
@@ -3198,6 +3304,7 @@
     let _t1 = rtcall axion_str_at i s  ; Δ{}
     let _t1 = rtcall axion_str_at i s  ; Δ{}
     let _t1 = rtcall axion_str_at j s  ; Δ{}
+    let _t1 = rtcall axion_str_cmp k "\r"  ; Δ{}
     let _t1 = rtcall axion_str_join "\n" xs  ; Δ{} · makes String
     let _t1 = rtcall axion_str_join "\n" xs  ; Δ{} · makes String
     let _t1 = rtcall axion_str_len item  ; Δ{}
@@ -3236,6 +3343,7 @@
     let _t2 = - _t1 2  ; Δ{}
     let _t2 = - idx 1  ; Δ{}
     let _t2 = - j i  ; Δ{}
+    let _t2 = == _t1 0  ; Δ{}
     let _t2 = == _t1 27  ; Δ{}
     let _t2 = == _t1 39  ; Δ{}
     let _t2 = == _t1 47  ; Δ{}
@@ -3264,7 +3372,6 @@
     let _t2 = call markCount marked  ; Δ{}
     let _t2 = call markSetCmd letter cwd  ; Δ{} · makes String
     let _t2 = call paneW cols  ; Δ{_t0}
-    let _t2 = call pasteConfirmed cwd marked prog rows  ; Δ{}
     let _t2 = call pathMissing dest  ; Δ{}
     let _t2 = call permGo p 0  ; Δ{p} · makes String
     let _t2 = call selPathOf cwd raw sel  ; Δ{} · makes String
@@ -3276,9 +3383,11 @@
     let _t2 = call stPermType  ; Δ{label} · makes String
     let _t2 = call stTabSgr  ; Δ{tb} · makes String
     let _t2 = call trashDir 0  ; Δ{} · makes String
+    let _t2 = call trashRows cwd sel paths rows raw cols  ; Δ{} · makes String
     let _t2 = call videoExts  ; Δ{} · makes List$String
     let _t2 = call videoExts  ; Δ{} · makes List$String
     let _t2 = call videoExts  ; Δ{} · makes List$String
+    let _t2 = putStr _t1  ; Δ{_t1}
     let _t2 = rtcall axion_resized 0  ; Δ{}
     let _t2 = rtcall axion_str_at 0 k  ; Δ{k}
     let _t2 = rtcall axion_str_at 0 k  ; Δ{k}
@@ -3297,11 +3406,13 @@
     let _t2 = rtcall axion_str_cmp b "B"  ; Δ{}
     let _t2 = rtcall axion_str_cmp k "Y"  ; Δ{}
     let _t2 = rtcall axion_str_cmp prog "mv"  ; Δ{}
+    let _t2 = rtcall axion_str_cmp prog "mv"  ; Δ{}
     let _t2 = rtcall axion_str_cmp s "-t"  ; Δ{}
     let _t2 = rtcall axion_str_cmp ty "l"  ; Δ{}
     let _t2 = rtcall axion_str_cmp ty "l"  ; Δ{}
     let _t2 = rtcall axion_str_len e  ; Δ{e v}
     let _t2 = rtcall axion_str_len line  ; Δ{}
+    let _t2 = rtcall axion_str_len prog  ; Δ{}
     let _t2 = rtcall axion_str_len s  ; Δ{}
     let _t2 = rtcall axion_str_len s  ; Δ{}
     let _t2 = rtcall axion_str_len s  ; Δ{}
@@ -3322,6 +3433,9 @@
     let _t3 = - _t2 i  ; Δ{}
     let _t3 = - _t2 i  ; Δ{}
     let _t3 = - _t2 k  ; Δ{}
+    let _t3 = - listW 1  ; Δ{_t2}
+    let _t3 = == _t2 0  ; Δ{}
+    let _t3 = == _t2 0  ; Δ{}
     let _t3 = == _t2 0  ; Δ{}
     let _t3 = == _t2 0  ; Δ{}
     let _t3 = == _t2 0  ; Δ{}
@@ -3364,9 +3478,9 @@
     let _t3 = call selPathOf cwd raw sel  ; Δ{_t2} · makes String
     let _t3 = call shQuote _t2  ; Δ{_t2} · makes String
     let _t3 = call stMetaSgr  ; Δ{} · makes String
-    let _t3 = call trashPrompt _t2  ; Δ{} · makes String
     let _t3 = call winPaths cwd sel raw  ; Δ{} · makes String
     let _t3 = call wordEnd s i n  ; Δ{}
+    let _t3 = putStr _t2  ; Δ{_t2}
     let _t3 = rtcall axion_chr _t2  ; Δ{} · makes String
     let _t3 = rtcall axion_str_at 0 key  ; Δ{fav}
     let _t3 = rtcall axion_str_at i cmd  ; Δ{}
@@ -3383,7 +3497,6 @@
     let _t3 = rtcall axion_strcat _t2 "H"  ; Δ{_t1 _t2} · makes String
     let _t3 = rtcall axion_strcat _t2 "m"  ; Δ{_t2 label} · makes String
     let _t3 = rtcall axion_strcat label _t2  ; Δ{_t2} · makes String
-    let _t3 = rtcall axion_strcat mark _t2  ; Δ{_t2} · makes String
     let _t3 = rtcall axion_strcat p "\n"  ; Δ{} · makes String
     let _t3 = rtcall axion_substr 2 _t2 item  ; Δ{} · makes String
     let _t3 = rtcall axion_substr i _t2 s  ; Δ{} · makes String
@@ -3402,7 +3515,6 @@
     let _t4 = == _t3 0  ; Δ{}
     let _t4 = == _t3 37  ; Δ{}
     let _t4 = call >=$Int _t3 49  ; Δ{fav}
-    let _t4 = call anyCollide cwd marked  ; Δ{}
     let _t4 = call classifyBody cwd hidden  ; Δ{} · makes String
     let _t4 = call csi _t3  ; Δ{_t3 label} · makes String
     let _t4 = call dropFirstLine c  ; Δ{c} · makes String
@@ -3505,7 +3617,6 @@
     let _t8 = rtcall axion_str_cmp _t7 q  ; Δ{_t7}
     let _t8 = rtcall axion_strcat "; L=\"$HOME/.cache/axfm/trashlog\"; mkdir -p \"$d\" \"${L%/*}\" && for src in " _t7  ; Δ{_t3 _t7} · makes String
     let _t8 = rtcall axion_strcat "L=" _t7  ; Δ{_t7} · makes String
-    let _t8 = rtcall axion_strcat _t4 _t7  ; Δ{_t4 _t7} · makes String
     let _t8 = rtcall axion_strcat _t6 _t7  ; Δ{_t6 _t7} · makes String
     let _t8 = rtcall axion_strcat _t7 "]"  ; Δ{_t4 _t7 label} · makes String
     let _t8 = rtcall axion_substr _t4 _t7 p  ; Δ{} · makes String
@@ -3544,7 +3655,6 @@
     ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
-    ret "*"  ; Δ{}
     ret "-t"  ; Δ{}
     ret "."  ; Δ{}
     ret "."  ; Δ{}
@@ -3554,6 +3664,7 @@
     ret "1;34"  ; Δ{}
     ret "1;35"  ; Δ{}
     ret "1;36"  ; Δ{}
+    ret "38;2;158;206;106"  ; Δ{}
     ret "\u{f07b}"  ; Δ{}
     ret "\u{f0c1}"  ; Δ{}
     ret "\u{f127}"  ; Δ{}
@@ -3574,10 +3685,12 @@
     ret - 0 1  ; Δ{}
     ret - 0 1  ; Δ{}
     ret - rows 3  ; Δ{}
+    ret 0  ; Δ{_t0 _t1 _t2 _t3 _t4}
     ret 0  ; Δ{fav}
     ret 0  ; Δ{k}
     ret 0  ; Δ{tys}
     ret 0  ; Δ{tys}
+    ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -3622,12 +3735,16 @@
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
+    ret 1  ; Δ{}
+    ret 1  ; Δ{}
     ret == _t2 0  ; Δ{}
     ret == _t2 27  ; Δ{k}
     ret == _t5 0  ; Δ{}
     ret == _t8 0  ; Δ{}
     ret == _t9 start  ; Δ{}
     ret == x y  ; Δ{}
+    ret > _t2 0  ; Δ{}
+    ret > total 0  ; Δ{_t0 _t1 _t2 _t3 _t4}
     ret > total 0  ; Δ{tys}
     ret > total 0  ; Δ{tys}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -3664,7 +3781,7 @@
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-    ret _d1000000  ; Δ{}
+    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
@@ -3714,6 +3831,7 @@
     ret call catOrBuiltinIcon icfg ext  ; Δ{} · makes String
     ret call clip plain listW  ; Δ{} · makes String
     ret call colorForExt ext  ; Δ{} · makes String
+    ret call confirm "overwrite existing file(s)? [y/N] " rows  ; Δ{}
     ret call consLine s i n _t1  ; Δ{} · makes List$String
     ret call consWord s i n _t3  ; Δ{} · makes List$String
     ret call dirColor lsc  ; Δ{} · makes String
@@ -3731,7 +3849,9 @@
     ret call dup dflt  ; Δ{} · makes String
     ret call dup dflt  ; Δ{} · makes String
     ret call dup line  ; Δ{} · makes String
+    ret call dup marked  ; Δ{} · makes String
     ret call dup old  ; Δ{} · makes String
+    ret call dup prog  ; Δ{_t1} · makes String
     ret call dup s  ; Δ{} · makes String
     ret call dup s  ; Δ{} · makes String
     ret call dup s  ; Δ{} · makes String
@@ -3751,6 +3871,7 @@
     ret call loop cwd _t4 marked prog hidden rows cols raw  ; Δ{}
     ret call loop cwd sel marked prog hidden rows cols raw  ; Δ{}
     ret call loop cwd sel marked prog hidden rows cols raw  ; Δ{}
+    ret call markToggle marked path  ; Δ{} · makes String
     ret call matchIndex xs acc 0 dflt  ; Δ{}
     ret call matchIndex$own0 xs acc 0 dflt  ; Δ{}
     ret call nextOrTop raw q from _t4  ; Δ{}
@@ -3761,10 +3882,11 @@
     ret call openText cwd sel marked prog hidden rows raw  ; Δ{}
     ret call paint "7" cell  ; Δ{} · makes String
     ret call paint col cell  ; Δ{} · makes String
-    ret call pasteIfYes cwd sel marked prog hidden rows _t2  ; Δ{}
     ret call prevOrBottom raw q from _t4  ; Δ{}
     ret call quit cwd  ; Δ{}
     ret call readIntGo s 0 0  ; Δ{} · makes Maybe$Int
+    ret call reloop cwd sel marked prog hidden rows  ; Δ{}
+    ret call reloop cwd sel marked prog hidden rows  ; Δ{}
     ret call reloop cwd sel marked prog hidden rows  ; Δ{}
     ret call reloop cwd sel marked prog hidden rows  ; Δ{}
     ret call reloop cwd sel marked prog hidden rows  ; Δ{}
@@ -3788,6 +3910,8 @@
     ret call wordsFrom s _t2 n  ; Δ{} · makes List$String
     ret call wordsStep s i n  ; Δ{} · makes List$String
     ret call workShow prog n rows  ; Δ{} · makes String
+    ret case _t2 of
+    ret case _t3 of
     ret cols  ; Δ{}
     ret comp  ; Δ{}
     ret con Cons _t2 _t5  ; Δ{_t2 _t5} · moves{_t2 _t5} · makes List$String
@@ -3841,6 +3965,7 @@
     ret if _t2 then
     ret if _t2 then
     ret if _t2 then
+    ret if _t2 then
     ret if _t3 then
     ret if _t3 then
     ret if _t3 then
@@ -3863,7 +3988,8 @@
     ret if _t3 then
     ret if _t3 then
     ret if _t3 then
-    ret if _t4 then
+    ret if _t3 then
+    ret if _t3 then
     ret if _t4 then
     ret if _t4 then
     ret if _t4 then
@@ -3887,6 +4013,7 @@
     ret n  ; Δ{}
     ret n  ; Δ{}
     ret p  ; Δ{}
+    ret rtcall axion_strcat "selected" ""  ; Δ{_t1} · makes String
     ret rtcall axion_strcat a b  ; Δ{} · makes String
     ret rtcall axion_strcat s ""  ; Δ{} · makes String
     ret rtcall axion_substr 0 _t2 s  ; Δ{} · makes String
@@ -3904,10 +4031,12 @@
     ret s  ; Δ{}
     ret v  ; Δ{v} · moves{v}
     ret v  ; Δ{v} · moves{v}
+  ; Δ{_t0 _t1 _t2 _t3 _t4}
   ; Δ{_t0}
   ; Δ{_t0}
   ; Δ{_t11}
   ; Δ{_t11}
+  ; Δ{_t1}
   ; Δ{_t27}
   ; Δ{_t2}
   ; Δ{_t3}
@@ -3991,6 +4120,27 @@
   ; Δ{ys}
   ; Δ{ys}
   ; Δ{ys}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -4636,6 +4786,8 @@
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
+  drop _t0 : String
+  drop _t0 : String
   drop _t1 : List$String
   drop _t1 : String
   drop _t1 : String
@@ -4744,6 +4896,7 @@
   drop _t1 : String
   drop _t1 : String
   drop _t1 : String
+  drop _t1 : String
   drop _t10 : String
   drop _t10 : String
   drop _t10 : String
@@ -4785,6 +4938,7 @@
   drop _t13 : String
   drop _t13 : String
   drop _t13 : String
+  drop _t14 : String
   drop _t14 : String
   drop _t14 : String
   drop _t14 : String
@@ -4946,7 +5100,6 @@
   drop _t3 : String
   drop _t3 : String
   drop _t3 : String
-  drop _t3 : String
   drop _t4 : String
   drop _t4 : String
   drop _t4 : String
@@ -5037,6 +5190,8 @@
   drop _t5 : String
   drop _t5 : String
   drop _t5 : String
+  drop _t5 : String
+  drop _t6 : String
   drop _t6 : String
   drop _t6 : String
   drop _t6 : String
@@ -5104,6 +5259,9 @@
   drop _t7 : String
   drop _t7 : String
   drop _t7 : String
+  drop _t7 : String
+  drop _t7 : String
+  drop _t8 : String
   drop _t8 : String
   drop _t8 : String
   drop _t8 : String
@@ -5344,6 +5502,14 @@
   else
   else
   else
+  else
+  else
+  else
+  else
+  else
+  else
+  else
+  else
   let _d1000000 = call </> cwd _t0  ; Δ{_t0} · makes String
   let _d1000000 = call </> cwd _t1  ; Δ{_t1} · makes String
   let _d1000000 = call absPath _t0  ; Δ{_t0} · makes String
@@ -5352,6 +5518,7 @@
   let _d1000000 = call colsOf _t0  ; Δ{_t0}
   let _d1000000 = call confirmYes _t0  ; Δ{_t0}
   let _d1000000 = call dirPrevGo$own2 _t0 _t1 _t3 1 px pw poff ph  ; Δ{_t0 _t1 _t3} · moves{_t3} · makes String
+  let _d1000000 = call enterOrYes _t0  ; Δ{_t0}
   let _d1000000 = call gotoDir cwd _t0 sel marked prog hidden rows  ; Δ{_t0}
   let _d1000000 = call gotoTo cwd sel marked prog hidden rows _t2  ; Δ{_t2}
   let _d1000000 = call gotoTo cwd sel marked prog hidden rows _t3  ; Δ{_t3}
@@ -5386,8 +5553,8 @@
   let _d1000000 = rtcall axion_read_file _t0  ; Δ{_t0} · makes String
   let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
   let _d1000000 = rtcall axion_strcat "  " _t3  ; Δ{_t3} · makes String
-  let _d1000000 = rtcall axion_strcat "  axfm — key bindings\n\n" _t13  ; Δ{_t13} · makes String
-  let _d1000000 = rtcall axion_strcat " [" _t4  ; Δ{_t4} · makes String
+  let _d1000000 = rtcall axion_strcat "  axfm — key bindings\n\n" _t14  ; Δ{_t14} · makes String
+  let _d1000000 = rtcall axion_strcat " [" _t7  ; Δ{_t7} · makes String
   let _d1000000 = rtcall axion_strcat " | tail -n +" _t4  ; Δ{_t4} · makes String
   let _d1000000 = rtcall axion_strcat "'" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "(" _t5  ; Δ{_t5} · makes String
@@ -5446,14 +5613,15 @@
   let _d1000000 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
+  let _d1000000 = rtcall axion_strcat _t0 _t8  ; Δ{_t0 _t8} · makes String
   let _d1000000 = rtcall axion_strcat _t1 _t12  ; Δ{_t1 _t12} · makes String
   let _d1000000 = rtcall axion_strcat _t1 _t15  ; Δ{_t1 _t15} · makes String
   let _d1000000 = rtcall axion_strcat _t1 _t3  ; Δ{_t1 _t3} · makes String
   let _d1000000 = rtcall axion_strcat _t1 _t3  ; Δ{_t1 _t3} · makes String
   let _d1000000 = rtcall axion_strcat _t2 _t10  ; Δ{_t10 _t2} · makes String
   let _d1000000 = rtcall axion_strcat _t2 _t7  ; Δ{_t2 _t7} · makes String
+  let _d1000000 = rtcall axion_strcat _t2 _t7  ; Δ{_t2 _t7} · makes String
   let _d1000000 = rtcall axion_strcat _t3 _t16  ; Δ{_t16 _t3} · makes String
-  let _d1000000 = rtcall axion_strcat _t6 "\n"  ; Δ{_t6} · makes String
   let _d1000000 = rtcall axion_strcat c _t2  ; Δ{_t2 c} · makes String
   let _d1000000 = rtcall axion_system _t0  ; Δ{_t0}
   let _d1000000 = rtcall axion_system _t0  ; Δ{_t0}
@@ -5521,6 +5689,7 @@
   let _t0 = call >=$Int i n  ; Δ{}
   let _t0 = call >=$Int i n  ; Δ{}
   let _t0 = call >=$Int j n  ; Δ{}
+  let _t0 = call anyCollide cwd marked  ; Δ{}
   let _t0 = call baseName path  ; Δ{} · makes String
   let _t0 = call baseNames marked  ; Δ{} · makes String
   let _t0 = call bnGoParts xs  ; Δ{} · makes List$String
@@ -5546,10 +5715,13 @@
   let _t0 = call confirmKey "jump to mark: " rows  ; Δ{} · makes String
   let _t0 = call confirmKey "set mark (letter): " rows  ; Δ{} · makes String
   let _t0 = call confirmKey prompt rows  ; Δ{} · makes String
+  let _t0 = call confirmKey prompt rows  ; Δ{} · makes String
+  let _t0 = call confirmYes k  ; Δ{}
   let _t0 = call countLines raw  ; Δ{}
   let _t0 = call csi "2J"  ; Δ{} · makes String
   let _t0 = call csi "?1049h"  ; Δ{} · makes String
   let _t0 = call csi "?25h"  ; Δ{} · makes String
+  let _t0 = call csi "H"  ; Δ{} · makes String
   let _t0 = call dirName s  ; Δ{} · makes String
   let _t0 = call dirPrevGoParts lsc icfg xs r px pw skip maxRow  ; Δ{} · makes List$String
   let _t0 = call dirPrevGoParts$own2 lsc icfg xs r px pw skip maxRow  ; Δ{} · makes List$String
@@ -5557,10 +5729,10 @@
   let _t0 = call drawLinesAnsiParts$own0 xs r px pw maxRow  ; Δ{} · makes List$String
   let _t0 = call drawLinesParts xs r px pw maxRow  ; Δ{} · makes List$String
   let _t0 = call drawLinesParts$own0 xs r px pw maxRow  ; Δ{} · makes List$String
-  let _t0 = call drawRowsParts lsc icfg win tys row sel marked cwd listW prev  ; Δ{} · makes List$String
-  let _t0 = call drawRowsParts$own2 lsc icfg win tys row sel marked cwd listW prev  ; Δ{} · makes List$String
-  let _t0 = call drawRowsParts$own2_3 lsc icfg win tys row sel marked cwd listW prev  ; Δ{} · makes List$String
-  let _t0 = call drawRowsParts$own3 lsc icfg win tys row sel marked cwd listW prev  ; Δ{} · makes List$String
+  let _t0 = call drawRowsParts lsc icfg win tys row sel marked prog cwd listW prev  ; Δ{} · makes List$String
+  let _t0 = call drawRowsParts$own2 lsc icfg win tys row sel marked prog cwd listW prev  ; Δ{} · makes List$String
+  let _t0 = call drawRowsParts$own2_3 lsc icfg win tys row sel marked prog cwd listW prev  ; Δ{} · makes List$String
+  let _t0 = call drawRowsParts$own3 lsc icfg win tys row sel marked prog cwd listW prev  ; Δ{} · makes List$String
   let _t0 = call entriesRaw cwd hidden  ; Δ{} · makes List$String
   let _t0 = call entriesRaw cwd hidden  ; Δ{} · makes List$String
   let _t0 = call entriesRaw cwd hidden  ; Δ{} · makes List$String
@@ -5645,6 +5817,7 @@
   let _t0 = call markCount marked  ; Δ{}
   let _t0 = call markCount marked  ; Δ{}
   let _t0 = call markCount marked  ; Δ{}
+  let _t0 = call markCount paths  ; Δ{}
   let _t0 = call markedHas m p  ; Δ{}
   let _t0 = call markedHas marked full  ; Δ{}
   let _t0 = call metaFile 0  ; Δ{} · makes String
@@ -5765,7 +5938,7 @@
   let _t0 = rtcall axion_str_cmp key ""  ; Δ{}
   let _t0 = rtcall axion_str_cmp key "j"  ; Δ{}
   let _t0 = rtcall axion_str_cmp nm "~"  ; Δ{}
-  let _t0 = rtcall axion_str_cmp prog "trash"  ; Δ{}
+  let _t0 = rtcall axion_str_cmp prog "cp -R"  ; Δ{}
   let _t0 = rtcall axion_str_cmp prog "trash"  ; Δ{}
   let _t0 = rtcall axion_str_cmp prog "trash"  ; Δ{}
   let _t0 = rtcall axion_str_cmp s "-S"  ; Δ{}
@@ -5813,6 +5986,7 @@
   let _t0 = rtcall axion_str_len p  ; Δ{}
   let _t0 = rtcall axion_str_len p  ; Δ{}
   let _t0 = rtcall axion_str_len p  ; Δ{}
+  let _t0 = rtcall axion_str_len prog  ; Δ{}
   let _t0 = rtcall axion_str_len q  ; Δ{}
   let _t0 = rtcall axion_str_len q  ; Δ{}
   let _t0 = rtcall axion_str_len q  ; Δ{}
@@ -5879,6 +6053,8 @@
   let _t1 = == _t0 0  ; Δ{nm ty}
   let _t1 = == _t0 0  ; Δ{p}
   let _t1 = == _t0 0  ; Δ{tb}
+  let _t1 = == _t0 0  ; Δ{}
+  let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
@@ -5987,6 +6163,7 @@
   let _t1 = call isTextPath _t0  ; Δ{_t0}
   let _t1 = call lastIndex 47 s 0 _t0  ; Δ{}
   let _t1 = call lastIndex 47 s 0 _t0  ; Δ{}
+  let _t1 = call lsColors 0  ; Δ{_t0} · makes String
   let _t1 = call markPath _t0  ; Δ{_t0} · makes String
   let _t1 = call markSet _t0 cwd  ; Δ{_t0}
   let _t1 = call matchFrom$own0 _t0 q 0 0  ; Δ{_t0} · moves{_t0}
@@ -6094,7 +6271,7 @@
   let _t1 = rtcall axion_strcat _t0 " 2>/dev/null | grep -q '^text/\\|^inode/x-empty'"  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_strcat _t0 " 2>/dev/null"  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_strcat _t0 " 2>/dev/null"  ; Δ{_t0} · makes String
-  let _t1 = rtcall axion_strcat _t0 " item(s)? [y/N] "  ; Δ{_t0} · makes String
+  let _t1 = rtcall axion_strcat _t0 " selected item(s)? [Y/n] "  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_strcat _t0 "/*"  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_strcat _t0 "/*"  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_strcat _t0 "/.cache/axfm"  ; Δ{_t0} · makes String
@@ -6128,7 +6305,7 @@
   let _t10 = con Cons "xml" _t9  ; Δ{_t9} · moves{_t9} · makes List$String
   let _t10 = putStr _t9  ; Δ{_t9}
   let _t10 = putStr _t9  ; Δ{_t9}
-  let _t10 = rtcall axion_strcat "  /  search (live)   ; / ,  next / prev match    o  cycle sort\n" _t9  ; Δ{_t9} · makes String
+  let _t10 = rtcall axion_strcat "  F  filter          :  go to dir       ~ home    -  previous dir\n" _t9  ; Δ{_t9} · makes String
   let _t10 = rtcall axion_strcat " ;; application/pdf) " _t9  ; Δ{_t0 _t1 _t9} · makes String
   let _t10 = rtcall axion_strcat "," _t9  ; Δ{_t6 _t9 rng} · makes String
   let _t10 = rtcall axion_strcat "; t=" _t9  ; Δ{_t0 _t9} · makes String
@@ -6143,7 +6320,7 @@
   let _t11 = call shQuote path  ; Δ{rng sed} · makes String
   let _t11 = call statusLine cwd total sel marked prog rows _t10  ; Δ{_t1 _t10 _t2 _t6 _t7 _t9} · makes String
   let _t11 = con Cons "scss" _t10  ; Δ{_t10} · moves{_t10} · makes List$String
-  let _t11 = rtcall axion_strcat "  J / K             scroll preview      .       toggle hidden\n" _t10  ; Δ{_t10} · makes String
+  let _t11 = rtcall axion_strcat "  /  search (live)   ; / ,  next / prev match    o  cycle sort\n" _t10  ; Δ{_t10} · makes String
   let _t11 = rtcall axion_strcat "; f=" _t10  ; Δ{_t0 _t10} · makes String
   let _t11 = rtcall axion_strcat "; ic=" _t10  ; Δ{_t1 _t10 _t3} · makes String
   let _t11 = rtcall axion_strcat "; printf '%s' " _t10  ; Δ{_t0 _t10 _t2 _t3 _t5} · makes String
@@ -6153,7 +6330,7 @@
   let _t11 = rtcall axion_strcat _t9 _t10  ; Δ{_t10 _t3 _t4 _t5 _t6 _t7 _t8 _t9} · makes String
   let _t12 = call shQuote sed  ; Δ{_t11 rng sed} · makes String
   let _t12 = con Cons "css" _t11  ; Δ{_t11} · moves{_t11} · makes List$String
-  let _t12 = rtcall axion_strcat "  l  Enter  (or ->) open               h  (or <-)  parent dir\n" _t11  ; Δ{_t11} · makes String
+  let _t12 = rtcall axion_strcat "  J / K             scroll preview      .       toggle hidden\n" _t11  ; Δ{_t11} · makes String
   let _t12 = rtcall axion_strcat "src=\"$th\"; " _t11  ; Δ{_t0 _t11} · makes String
   let _t12 = rtcall axion_strcat _t0 _t11  ; Δ{_t0 _t11} · makes String
   let _t12 = rtcall axion_strcat _t2 _t11  ; Δ{_t1 _t11 _t2} · makes String
@@ -6163,13 +6340,14 @@
   let _t12 = rtcall axion_strcat _t9 _t11  ; Δ{_t1 _t11 _t2 _t6 _t7 _t9} · makes String
   let _t13 = call shQuote path  ; Δ{_t11 _t12 rng} · makes String
   let _t13 = con Cons "html" _t12  ; Δ{_t12} · moves{_t12} · makes List$String
-  let _t13 = rtcall axion_strcat "  j k  (or arrows)  move cursor        g / G   top / bottom\n" _t12  ; Δ{_t12} · makes String
+  let _t13 = rtcall axion_strcat "  l  Enter  (or ->) open               h  (or <-)  parent dir\n" _t12  ; Δ{_t12} · makes String
   let _t13 = rtcall axion_strcat " " _t12  ; Δ{_t0 _t12 _t2 _t3} · makes String
   let _t13 = rtcall axion_strcat "; cf=" _t12  ; Δ{_t1 _t12} · makes String
   let _t13 = rtcall axion_strcat _t0 _t12  ; Δ{_t0 _t12} · makes String
   let _t13 = rtcall axion_strcat _t7 _t12  ; Δ{_t1 _t12 _t2 _t6 _t7} · makes String
   let _t13 = rtcall axion_strcat _t7 _t12  ; Δ{_t12 _t3 _t4 _t5 _t6 _t7} · makes String
   let _t14 = con Cons "json" _t13  ; Δ{_t13} · moves{_t13} · makes List$String
+  let _t14 = rtcall axion_strcat "  j k  (or arrows)  move cursor        g / G   top / bottom\n" _t13  ; Δ{_t13} · makes String
   let _t14 = rtcall axion_strcat _t1 _t13  ; Δ{_t1 _t13} · makes String
   let _t14 = rtcall axion_strcat _t13 " 2>/dev/null"  ; Δ{_t11 _t12 _t13 rng} · makes String
   let _t14 = rtcall axion_strcat _t3 _t13  ; Δ{_t0 _t13 _t2 _t3} · makes String
@@ -6234,11 +6412,12 @@
   let _t2 = call homeClear  ; Δ{_t1 tys} · makes String
   let _t2 = call homeClear  ; Δ{_t1 tys} · makes String
   let _t2 = call iconsFile 0  ; Δ{_t1} · makes String
+  let _t2 = call iconsOf 0  ; Δ{_t0 _t1} · makes String
   let _t2 = call keymapFile 0  ; Δ{_t1} · makes String
   let _t2 = call lines _t1  ; Δ{_t1} · makes List$String
   let _t2 = call lines _t1  ; Δ{_t1} · makes List$String
   let _t2 = call lines _t1  ; Δ{_t1} · makes List$String
-  let _t2 = call markChar marked _t1  ; Δ{_t1} · makes String
+  let _t2 = call markBar marked prog _t1  ; Δ{_t1} · makes String
   let _t2 = call okOr _t1 "no clipboard tool (install wl-clipboard, xclip, or xsel)" rows  ; Δ{}
   let _t2 = call okOr _t1 "set mark failed" rows  ; Δ{}
   let _t2 = call okOrErr _t1 "restore failed" rows  ; Δ{}
@@ -6291,8 +6470,9 @@
   let _t2 = rtcall axion_str_cmp _t1 cwd  ; Δ{_t1 mc}
   let _t2 = rtcall axion_str_len _t1  ; Δ{_t1}
   let _t2 = rtcall axion_str_len cc  ; Δ{cc}
+  let _t2 = rtcall axion_str_len prog  ; Δ{_t1}
   let _t2 = rtcall axion_strcat "  " _t1  ; Δ{_t0 _t1} · makes String
-  let _t2 = rtcall axion_strcat "  Y M S D  mark ALL for the same        p  paste    u  undo trash\n" _t1  ; Δ{_t1} · makes String
+  let _t2 = rtcall axion_strcat "  d  trash selection / entry   D  trash ALL (both ask Y/n)   u  undo trash\n" _t1  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_strcat " 2>/dev/null && pwd || printf %s " _t1  ; Δ{_t0 _t1} · makes String
   let _t2 = rtcall axion_strcat "; " _t1  ; Δ{_t0 _t1} · makes String
   let _t2 = rtcall axion_strcat "\n" _t1  ; Δ{_t1} · makes String
@@ -6315,7 +6495,6 @@
   let _t2 = rtcall axion_strcat _t1 "\\"  ; Δ{_t0 _t1} · makes String
   let _t2 = rtcall axion_strcat _t1 "cat \"$th\" >/dev/null 2>&1 ;; *) cat \"$src\" >/dev/null 2>&1 ;; esac"  ; Δ{_t0 _t1} · makes String
   let _t2 = rtcall axion_strcat paths _t1  ; Δ{_t1} · makes String
-  let _t2 = rtcall axion_strcat prog ")"  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_system _t1  ; Δ{_t1}
   let _t2 = rtcall axion_system _t1  ; Δ{_t1}
   let _t2 = rtcall axion_system _t1  ; Δ{_t1}
@@ -6336,6 +6515,7 @@
   let _t28 = con Cons "clj" _t27  ; Δ{_t27} · moves{_t27} · makes List$String
   let _t29 = con Cons "scala" _t28  ; Δ{_t28} · moves{_t28} · makes List$String
   let _t3 = + b 2  ; Δ{_t2}
+  let _t3 = == _t2 0  ; Δ{_t1}
   let _t3 = == _t2 0  ; Δ{c}
   let _t3 = == _t2 0  ; Δ{mc}
   let _t3 = == _t2 0  ; Δ{mc}
@@ -6382,6 +6562,7 @@
   let _t3 = call tabiFile 0  ; Δ{_t0 _t2} · makes String
   let _t3 = call tabiFile 0  ; Δ{_t0 _t2} · makes String
   let _t3 = call trimStart s 0  ; Δ{}
+  let _t3 = call windowLines raw start mx  ; Δ{_t0 _t1 _t2} · makes List$String
   let _t3 = con Cons "docx" _t2  ; Δ{_t2} · moves{_t2} · makes List$String
   let _t3 = con Cons "m4v" _t2  ; Δ{_t2} · moves{_t2} · makes List$String
   let _t3 = con Cons "opus" _t2  ; Δ{_t2} · moves{_t2} · makes List$String
@@ -6391,20 +6572,20 @@
   let _t3 = con Nil  ; Δ{_t1 _t2} · makes List$String
   let _t3 = if _t1 then
   let _t3 = if _t1 then
+  let _t3 = if _t1 then
   let _t3 = rtcall axion_read_file _t2  ; Δ{_t0 _t1 _t2} · makes String
   let _t3 = rtcall axion_readdir_listing cwd hidden _t2  ; Δ{_t2} · makes String
   let _t3 = rtcall axion_readdir_listing cwd hidden _t2  ; Δ{_t2} · makes String
   let _t3 = rtcall axion_run _t2  ; Δ{_t2} · makes String
   let _t3 = rtcall axion_run _t2  ; Δ{_t2} · makes String
   let _t3 = rtcall axion_run _t2  ; Δ{_t2} · makes String
-  let _t3 = rtcall axion_strcat "  y m s d  mark for cp / mv / ln / trash           c  clear marks\n" _t2  ; Δ{_t2} · makes String
+  let _t3 = rtcall axion_strcat "  y m s  mark for cp / mv / ln         Y M S  mark ALL for the same     p  paste\n" _t2  ; Δ{_t2} · makes String
   let _t3 = rtcall axion_strcat " " _t2  ; Δ{_t0 _t2} · makes String
   let _t3 = rtcall axion_strcat " * ${cw:-7} )); H=$(( " _t2  ; Δ{_t0 _t2} · makes String
   let _t3 = rtcall axion_strcat " | head -n " _t2  ; Δ{_t1 _t2} · makes String
   let _t3 = rtcall axion_strcat ":" _t2  ; Δ{_t1 _t2} · makes String
   let _t3 = rtcall axion_strcat "; for src in " _t2  ; Δ{_t0 _t2} · makes String
   let _t3 = rtcall axion_strcat "H'; " _t2  ; Δ{_t0 _t2} · makes String
-  let _t3 = rtcall axion_strcat "] (" _t2  ; Δ{_t1 _t2} · makes String
   let _t3 = rtcall axion_strcat "_Ga=d,d=A" _t2  ; Δ{_t0 _t2} · makes String
   let _t3 = rtcall axion_strcat "cat \"$th\" >/dev/null 2>&1 ;; application/pdf) " _t2  ; Δ{_t0 _t2} · makes String
   let _t3 = rtcall axion_strcat "if [ \"$k\" = 1 ] && command -v kitten >/dev/null 2>&1; then r=kitten; elif command -v img2sixel >/dev/null 2>&1; then r=img2sixel; fi; " _t2  ; Δ{_t2} · makes String
@@ -6449,6 +6630,7 @@
   let _t4 = call csi "K"  ; Δ{_t2 _t3} · makes String
   let _t4 = call enqueueItems _t1 _t3  ; Δ{_t0 _t1 _t3} · makes String
   let _t4 = call firstLine q  ; Δ{q} · makes String
+  let _t4 = call frameTys cwd start mx  ; Δ{_t0 _t1 _t2 _t3} · makes List$String
   let _t4 = call iconsFile 0  ; Δ{_t1 _t3} · makes String
   let _t4 = call iconsOf 0  ; Δ{_t1 _t2 _t3 tys} · makes String
   let _t4 = call iconsOf 0  ; Δ{_t1 _t2 _t3 tys} · makes String
@@ -6456,7 +6638,7 @@
   let _t4 = call okOr _t3 "bulk-rename: some renames failed" rows  ; Δ{}
   let _t4 = call pick _t3 ls  ; Δ{_t2} · makes String
   let _t4 = call progVerb prog  ; Δ{_t2 _t3} · makes String
-  let _t4 = call rowCell icfg ty raw _t2 _t3 listW prev  ; Δ{_t2 _t3} · makes String
+  let _t4 = call rowCell icfg ty raw _t3 listW prev  ; Δ{_t2 _t3} · makes String
   let _t4 = call shQuote _t3  ; Δ{_t0 _t2 _t3} · makes String
   let _t4 = call shQuote _t3  ; Δ{_t0 _t2 _t3} · makes String
   let _t4 = call shQuote _t3  ; Δ{_t3} · makes String
@@ -6476,9 +6658,10 @@
   let _t4 = if _t2 then
   let _t4 = if _t2 then
   let _t4 = if _t2 then
+  let _t4 = if _t3 then
   let _t4 = putStr _t3  ; Δ{_t3}
   let _t4 = rtcall axion_run _t3  ; Δ{_t3} · makes String
-  let _t4 = rtcall axion_strcat "  <N> j/k/G  repeat / go to line N (count prefix)\n" _t3  ; Δ{_t3} · makes String
+  let _t4 = rtcall axion_strcat "  space  select (then y m s, or d)    c  clear marks / selection\n" _t3  ; Δ{_t3} · makes String
   let _t4 = rtcall axion_strcat " || unzip -l " _t3  ; Δ{_t0 _t1 _t3} · makes String
   let _t4 = rtcall axion_strcat "/" _t3  ; Δ{_t1 _t3} · makes String
   let _t4 = rtcall axion_strcat ":" _t3  ; Δ{_t1 _t3} · makes String
@@ -6496,7 +6679,6 @@
   let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _t4 = rtcall axion_strcat _t1 _t3  ; Δ{_t0 _t1 _t3} · makes String
   let _t4 = rtcall axion_strcat _t1 _t3  ; Δ{_t0 _t1 _t3} · makes String
-  let _t4 = rtcall axion_strcat _t1 _t3  ; Δ{_t1 _t3} · makes String
   let _t4 = rtcall axion_strcat _t1 _t3  ; Δ{_t1 _t3} · makes String
   let _t4 = rtcall axion_strcat _t1 _t3  ; Δ{_t3} · makes String
   let _t4 = rtcall axion_strcat _t3 " -- \"$src\"; printf '\\033[?25l'"  ; Δ{_t0 _t1 _t2 _t3} · makes String
@@ -6520,10 +6702,11 @@
   let _t48 = con Cons "py" _t47  ; Δ{_t47} · moves{_t47} · makes List$String
   let _t49 = con Cons "rs" _t48  ; Δ{_t48} · moves{_t48} · makes List$String
   let _t5 = + poff 1  ; Δ{rng}
-  let _t5 = call entryColor lsc ty raw  ; Δ{_t4} · makes String
+  let _t5 = call entryColor lsc ty raw  ; Δ{_t2 _t4} · makes String
   let _t5 = call errRedir  ; Δ{_t4} · makes String
   let _t5 = call listCodes _t3  ; Δ{_t3 _t4} · makes String
   let _t5 = call listCodes _t3  ; Δ{_t3 _t4} · makes String
+  let _t5 = call listWidth cols  ; Δ{_t0 _t1 _t2 _t3 _t4}
   let _t5 = call okOr _t4 "mkdir failed" rows  ; Δ{}
   let _t5 = call okOr _t4 "mkfile failed" rows  ; Δ{}
   let _t5 = call paint "1;31" msg  ; Δ{_t2 _t3 _t4} · makes String
@@ -6544,7 +6727,7 @@
   let _t5 = con Cons "webp" _t4  ; Δ{_t4} · moves{_t4} · makes List$String
   let _t5 = putStr _t4  ; Δ{_t4}
   let _t5 = rtcall axion_run _t4  ; Δ{_t4} · makes String
-  let _t5 = rtcall axion_strcat "  t  new tab           T  close tab      ] / [  next / prev tab\n" _t4  ; Δ{_t4} · makes String
+  let _t5 = rtcall axion_strcat "  <N> j/k/G  repeat / go to line N (count prefix)\n" _t4  ; Δ{_t4} · makes String
   let _t5 = rtcall axion_strcat "/" acc  ; Δ{_t2 _t3 _t4} · makes String
   let _t5 = rtcall axion_strcat "; " _t4  ; Δ{_t0 _t4} · makes String
   let _t5 = rtcall axion_strcat "; " _t4  ; Δ{_t0 _t4} · makes String
@@ -6566,6 +6749,7 @@
   let _t5 = rtcall axion_strcat _t2 _t4  ; Δ{_t0 _t2 _t4} · makes String
   let _t5 = rtcall axion_strcat _t4 " ;; esac"  ; Δ{_t0 _t1 _t2 _t3 _t4} · makes String
   let _t5 = rtcall axion_strcat _t4 ") | while IFS= read -r n; do p=\"$d/${n%/}\"; if [ -L \"$p\" ]; then { [ -e \"$p\" ] && printf 'l\\n' || printf 'b\\n'; }; elif [ -d \"$p\" ]; then printf 'd\\n'; elif [ -x \"$p\" ]; then printf 'x\\n'; else printf 'f\\n'; fi; done; } > \"$tmp\" 2>/dev/null; mv \"$tmp\" \"$t\""  ; Δ{_t0 _t2 _t3 _t4} · makes String
+  let _t5 = rtcall axion_strcat _t4 ")"  ; Δ{_t1} · makes String
   let _t5 = rtcall axion_strcat _t4 prompt  ; Δ{_t2 _t3 _t4} · makes String
   let _t5 = rtcall axion_strcat mtime _t4  ; Δ{_t4} · makes String
   let _t5 = rtcall axion_strcat prompt acc  ; Δ{_t2 _t3 _t4} · makes String
@@ -6577,11 +6761,12 @@
   let _t52 = con Cons "cpp" _t51  ; Δ{_t51} · moves{_t51} · makes List$String
   let _t53 = con Cons "h" _t52  ; Δ{_t52} · moves{_t52} · makes List$String
   let _t6 = + b 3  ; Δ{_t2 _t5}
-  let _t6 = call colorCell _t4 i sel _t5  ; Δ{_t4 _t5} · makes String
+  let _t6 = call colorCell _t4 i sel _t5  ; Δ{_t2 _t4 _t5} · makes String
   let _t6 = call configFile 0  ; Δ{_t1 _t3 _t5} · makes String
-  let _t6 = call drawRows$own2_3 _t3 _t4 _t5 tys start sel marked cwd lw prev  ; Δ{_t1 _t2 _t3 _t4 _t5 tys} · moves{_t5 tys} · makes String
-  let _t6 = call drawRows$own2_3 _t3 _t4 _t5 tys start sel marked cwd lw prev  ; Δ{_t1 _t2 _t3 _t4 _t5 tys} · moves{_t5 tys} · makes String
+  let _t6 = call drawRows$own2_3 _t3 _t4 _t5 tys start sel marked prog cwd lw prev  ; Δ{_t1 _t2 _t3 _t4 _t5 tys} · moves{_t5 tys} · makes String
+  let _t6 = call drawRows$own2_3 _t3 _t4 _t5 tys start sel marked prog cwd lw prev  ; Δ{_t1 _t2 _t3 _t4 _t5 tys} · moves{_t5 tys} · makes String
   let _t6 = call okOr _t5 "rename failed" rows  ; Δ{}
+  let _t6 = call previewOn cols  ; Δ{_t0 _t1 _t2 _t3 _t4}
   let _t6 = call shQuote winNames  ; Δ{_t0 _t2 _t3 _t5} · makes String
   let _t6 = call stMetaC info  ; Δ{_t3 _t4 _t5} · makes String
   let _t6 = con Cons "avi" _t5  ; Δ{_t5} · moves{_t5} · makes List$String
@@ -6590,7 +6775,7 @@
   let _t6 = con Cons "epub" _t5  ; Δ{_t5} · moves{_t5} · makes List$String
   let _t6 = con Cons "flac" _t5  ; Δ{_t5} · moves{_t5} · makes List$String
   let _t6 = con Cons "xz" _t5  ; Δ{_t5} · moves{_t5} · makes List$String
-  let _t6 = rtcall axion_strcat "  b  set bookmark      B  jump to bookmark        1-9  favourites\n" _t5  ; Δ{_t5} · makes String
+  let _t6 = rtcall axion_strcat "  t  new tab           T  close tab      ] / [  next / prev tab\n" _t5  ; Δ{_t5} · makes String
   let _t6 = rtcall axion_strcat " && f=" _t5  ; Δ{_t0 _t5} · makes String
   let _t6 = rtcall axion_strcat " ;; *) " _t5  ; Δ{_t0 _t1 _t2 _t3 _t5} · makes String
   let _t6 = rtcall axion_strcat " || tar -tf " _t5  ; Δ{_t0 _t5} · makes String
@@ -6601,6 +6786,7 @@
   let _t6 = rtcall axion_strcat "\n" _t5  ; Δ{_t3 _t4 _t5} · makes String
   let _t6 = rtcall axion_strcat "\n" _t5  ; Δ{_t3 _t4 _t5} · makes String
   let _t6 = rtcall axion_strcat "\n" _t5  ; Δ{_t5} · makes String
+  let _t6 = rtcall axion_strcat "] (" _t5  ; Δ{_t1 _t5} · makes String
   let _t6 = rtcall axion_strcat "if [ ! -s \"$f\" ]; then printf '%s\\n' \"$P\" > \"$f\"; printf 0 > \"$i\"; else " _t5  ; Δ{_t0 _t2 _t4 _t5} · makes String
   let _t6 = rtcall axion_strcat _t0 _t5  ; Δ{_t0 _t5} · makes String
   let _t6 = rtcall axion_strcat _t0 _t5  ; Δ{_t0 _t5} · makes String
@@ -6631,7 +6817,8 @@
   let _t7 = con Cons "gz" _t6  ; Δ{_t6} · moves{_t6} · makes List$String
   let _t7 = con Cons "ini" _t6  ; Δ{_t6} · moves{_t6} · makes List$String
   let _t7 = con Cons "mov" _t6  ; Δ{_t6} · moves{_t6} · makes List$String
-  let _t7 = rtcall axion_strcat "  x  attributes      X  toggle +x       i  size (du)\n" _t6  ; Δ{_t6} · makes String
+  let _t7 = if _t6 then
+  let _t7 = rtcall axion_strcat "  b  set bookmark      B  jump to bookmark        1-9  favourites\n" _t6  ; Δ{_t6} · makes String
   let _t7 = rtcall axion_strcat " " _t6  ; Δ{_t2 _t3 _t4 _t6} · makes String
   let _t7 = rtcall axion_strcat " && f=" _t6  ; Δ{_t0 _t6} · makes String
   let _t7 = rtcall axion_strcat "; P=" _t6  ; Δ{_t0 _t6} · makes String
@@ -6644,6 +6831,7 @@
   let _t7 = rtcall axion_strcat _t0 _t6  ; Δ{_t0 _t6} · makes String
   let _t7 = rtcall axion_strcat _t0 _t6  ; Δ{_t0 _t6} · makes String
   let _t7 = rtcall axion_strcat _t1 _t6  ; Δ{_t0 _t1 _t6} · makes String
+  let _t7 = rtcall axion_strcat _t1 _t6  ; Δ{_t1 _t6} · makes String
   let _t7 = rtcall axion_strcat _t2 _t6  ; Δ{_t2 _t6} · makes String
   let _t7 = rtcall axion_strcat _t2 _t6  ; Δ{_t6} · makes String
   let _t7 = rtcall axion_strcat _t3 _t6  ; Δ{_t0 _t1 _t2 _t3 _t6} · makes String
@@ -6654,9 +6842,11 @@
   let _t7 = rtcall axion_strcat _t3 _t6  ; Δ{_t2 _t3 _t6} · makes String
   let _t7 = rtcall axion_strcat _t4 _t6  ; Δ{_t2 _t3 _t4 _t6} · makes String
   let _t7 = rtcall axion_strcat _t4 _t6  ; Δ{_t2 _t3 _t4 _t6} · makes String
+  let _t7 = rtcall axion_strcat _t6 "\n"  ; Δ{_t2 _t6} · makes String
   let _t7 = rtcall axion_strcat cwd _t6  ; Δ{_t3 _t4 _t6} · makes String
   let _t7 = rtcall axion_strcat cwd _t6  ; Δ{_t3 _t4 _t6} · makes String
   let _t7 = rtcall axion_strcat size _t6  ; Δ{_t6} · makes String
+  let _t8 = call drawRows$own2_3 _t1 _t2 _t3 _t4 start sel paths "trash" cwd _t5 _t7  ; Δ{_t0 _t1 _t2 _t3 _t4} · moves{_t3 _t4} · makes String
   let _t8 = call frameInfo cwd sel  ; Δ{_t1 _t2 _t6 _t7} · makes String
   let _t8 = call infoMime info  ; Δ{_t1 _t2 _t6 _t7} · makes String
   let _t8 = call stLinkC info  ; Δ{_t3 _t4 _t5 _t6 _t7} · makes String
@@ -6667,7 +6857,7 @@
   let _t8 = con Cons "webm" _t7  ; Δ{_t7} · moves{_t7} · makes List$String
   let _t8 = if _t2 then
   let _t8 = putStr _t7  ; Δ{_t7}
-  let _t8 = rtcall axion_strcat "  n  mkdir           f  mkfile          r  rename   e  refresh\n" _t7  ; Δ{_t7} · makes String
+  let _t8 = rtcall axion_strcat "  x  attributes      X  toggle +x       i  size (du)\n" _t7  ; Δ{_t7} · makes String
   let _t8 = rtcall axion_strcat "; i=" _t7  ; Δ{_t1 _t7} · makes String
   let _t8 = rtcall axion_strcat "; i=" _t7  ; Δ{_t1 _t7} · makes String
   let _t8 = rtcall axion_strcat "; tmp=\"$t.$$\"; { printf '%s\\n' " _t7  ; Δ{_t0 _t2 _t7} · makes String
@@ -6700,7 +6890,7 @@
   let _t9 = con Cons "mkv" _t8  ; Δ{_t8} · moves{_t8} · makes List$String
   let _t9 = con Cons "tf" _t8  ; Δ{_t8} · moves{_t8} · makes List$String
   let _t9 = putStr _t8  ; Δ{_t8}
-  let _t9 = rtcall axion_strcat "  F  filter          :  go to dir       ~ home    -  previous dir\n" _t8  ; Δ{_t8} · makes String
+  let _t9 = rtcall axion_strcat "  n  mkdir           f  mkfile          r  rename   e  refresh\n" _t8  ; Δ{_t8} · makes String
   let _t9 = rtcall axion_strcat " | while IFS= read -r n; do [ -z \"$n\" ] && continue; f=\"$d/${n%/}\"; o=$(stat -c '%s|%y|%A' -- \"$f\" 2>/dev/null); " _t8  ; Δ{_t0 _t2 _t3 _t5 _t6 _t8} · makes String
   let _t9 = rtcall axion_strcat "; cg=" _t8  ; Δ{_t1 _t3 _t5 _t8} · makes String
   let _t9 = rtcall axion_strcat "; f=" _t8  ; Δ{_t0 _t8} · makes String
@@ -6753,6 +6943,7 @@
   let mx = call maxItems rows  ; Δ{}
   let mx = call maxItems rows  ; Δ{}
   let mx = call maxItems rows  ; Δ{}
+  let mx = call maxItems rows  ; Δ{}
   let n = call countLines raw  ; Δ{}
   let nm = call rdtName ln  ; Δ{ty} · makes String
   let nm = call rdtName ln  ; Δ{} · makes String
@@ -6767,7 +6958,9 @@
   let start = call viewStart sel _t0 mx  ; Δ{}
   let start = call viewStart sel total mx  ; Δ{}
   let start = call viewStart sel total mx  ; Δ{}
+  let start = call viewStart sel total mx  ; Δ{}
   let tb = call infoTabs info  ; Δ{} · makes String
+  let total = call countLines raw  ; Δ{}
   let total = call countLines raw  ; Δ{}
   let total = call countLines raw  ; Δ{}
   let ty = call rdtCode ln  ; Δ{} · makes String
@@ -6904,6 +7097,8 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
@@ -7149,6 +7344,9 @@
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then
+  ret if _t0 then
+  ret if _t0 then
+  ret if _t1 then
   ret if _t1 then
   ret if _t1 then
   ret if _t1 then
@@ -7249,6 +7447,7 @@
   ret if _t2 then
   ret if _t2 then
   ret if _t2 then
+  ret if _t3 then
   ret if _t3 then
   ret if _t3 then
   ret if _t3 then
@@ -7264,6 +7463,7 @@
   ret if prev then
   ret if prev then
   ret if prev then
+  ret if yes then
   ret if yes then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_str_join "" xs  ; Δ{} · makes String
@@ -7292,6 +7492,7 @@ axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$String _p  =
 axion_drop_Maybe$Int _p  =
+barSgr prog  =
 baseAfter s k  =
 baseName s  =
 baseNames m  =
@@ -7342,6 +7543,7 @@ colorsFile d  =
 colsOf sz  =
 configFile d  =
 confirm prompt rows  =
+confirmDefYes prompt rows  =
 confirmKey prompt rows  =
 confirmYes k  =
 consLine s i n j  =
@@ -7388,6 +7590,7 @@ doTabGo cwd sel marked prog hidden rows key  =
 doTabNew cwd sel marked prog hidden rows  =
 doTabNext cwd sel marked prog hidden rows  =
 doTabPrev cwd sel marked prog hidden rows  =
+doTrash cwd sel marked prog hidden rows cols raw paths prompt  =
 doUserCmd cwd sel marked prog hidden rows cols raw cmd  =
 doUserCmdTty cwd sel marked prog hidden rows raw cmd  =
 docExts  =
@@ -7400,14 +7603,14 @@ drawLinesAnsiParts$own0 xs r px pw maxRow  =
 drawLinesParts xs r px pw maxRow  =
 drawLinesParts$own0 xs r px pw maxRow  =
 drawPreview path px pw ph mime poff hidden  =
-drawRows lsc icfg win tys row sel marked cwd listW prev  =
-drawRows$own2 lsc icfg win tys row sel marked cwd listW prev  =
-drawRows$own2_3 lsc icfg win tys row sel marked cwd listW prev  =
-drawRows$own3 lsc icfg win tys row sel marked cwd listW prev  =
-drawRowsParts lsc icfg win tys row sel marked cwd listW prev  =
-drawRowsParts$own2 lsc icfg win tys row sel marked cwd listW prev  =
-drawRowsParts$own2_3 lsc icfg win tys row sel marked cwd listW prev  =
-drawRowsParts$own3 lsc icfg win tys row sel marked cwd listW prev  =
+drawRows lsc icfg win tys row sel marked prog cwd listW prev  =
+drawRows$own2 lsc icfg win tys row sel marked prog cwd listW prev  =
+drawRows$own2_3 lsc icfg win tys row sel marked prog cwd listW prev  =
+drawRows$own3 lsc icfg win tys row sel marked prog cwd listW prev  =
+drawRowsParts lsc icfg win tys row sel marked prog cwd listW prev  =
+drawRowsParts$own2 lsc icfg win tys row sel marked prog cwd listW prev  =
+drawRowsParts$own2_3 lsc icfg win tys row sel marked prog cwd listW prev  =
+drawRowsParts$own3 lsc icfg win tys row sel marked prog cwd listW prev  =
 drawSep col mx  =
 dropFirstLine s  =
 dropLast s  =
@@ -7419,6 +7622,7 @@ elemBy$String x xs  =
 elemBy$String$own1 x xs  =
 endSearch cwd marked prog hidden rows cols raw acc msel  =
 enqueueItems new old  =
+enterOrYes k  =
 entriesRaw cwd hidden  =
 entryColor lsc ty raw  =
 entryIcon icfg ty raw  =
@@ -7535,8 +7739,9 @@ lscScan s pat i n plen  =
 lscTake s j n  =
 lscVal lsc key  =
 main  =
-markChar marked full  =
+markBar marked prog full  =
 markCount m  =
+markFor marked prog path  =
 markInfo marked prog  =
 markPath letter  =
 markSet letter cwd  =
@@ -7643,8 +7848,8 @@ resizeCheck cwd sel marked prog hidden rows cols raw poff  =
 resolveSeq km acc  =
 restoreCmd d  =
 rootIfEmpty d  =
-rowCell icfg ty raw mark name listW prev  =
-rowFor lsc icfg raw ty i sel marked cwd listW prev  =
+rowCell icfg ty raw name listW prev  =
+rowFor lsc icfg raw ty i sel marked prog cwd listW prev  =
 runBuiltin cwd sel marked prog hidden rows cols raw k  =
 runItem cwd sel marked prog hidden rows cols raw item  =
 runPaste cwd marked prog  =
@@ -7747,7 +7952,9 @@ toLower s  =
 toLowerGo s i n  =
 topMatch raw q from  =
 trashDir d  =
+trashIfYes cwd sel marked prog hidden rows paths yes  =
 trashPrompt n  =
+trashRows cwd sel paths rows raw cols  =
 trim s  =
 trimEnd s j  =
 trimStart s i  =

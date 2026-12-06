@@ -87,13 +87,45 @@ for be in "${backends[@]}"; do
   ok "$be" "$first" "apple.txt" "list is case-insensitive (apple before Zebra, like yazi)"
   ok "$be" "$(cat "$REC" 2>/dev/null)" "$first" "file open targets the displayed cursor entry"
 
-  # d + p + y: mark sel 0 (sub) for trash, paste, CONFIRM the y/N prompt → moved to sandboxed trash
-  seed "$S"; run "$be" "$S" 'dpyq'
-  ok "$be" "$([ ! -e "$S/sub" ] && [ -e "$S/.local/share/axfm/trash/sub" ] && echo Y)" "Y" "trash (d, p, y)"
+  # d + y: send the entry under the cursor (sel 0 = sub) to trash, CONFIRM the Y/n prompt → moved
+  # to the sandboxed trash
+  seed "$S"; run "$be" "$S" 'dyq'
+  ok "$be" "$([ ! -e "$S/sub" ] && [ -e "$S/.local/share/axfm/trash/sub" ] && echo Y)" "Y" "send to trash (d, y)"
 
-  # trash confirm DECLINED: answering anything but y/Y keeps the file (n = No)
-  seed "$S"; run "$be" "$S" 'dpnq'
-  ok "$be" "$([ -e "$S/sub" ] && echo Y)" "Y" "trash cancelled (d, p, n)"
+  # Enter takes the default, Yes
+  seed "$S"; run "$be" "$S" 'd\nq'
+  ok "$be" "$([ ! -e "$S/sub" ] && [ -e "$S/.local/share/axfm/trash/sub" ] && echo Y)" "Y" "send to trash (d, Enter = default Yes)"
+
+  # trash confirm DECLINED: n (or Esc, or any other key) keeps the file
+  seed "$S"; run "$be" "$S" 'dnq'
+  ok "$be" "$([ -e "$S/sub" ] && echo Y)" "Y" "send to trash cancelled (d, n)"
+  seed "$S"; run "$be" "$S" 'd\x1bq'
+  ok "$be" "$([ -e "$S/sub" ] && echo Y)" "Y" "send to trash cancelled (d, Esc)"
+
+  # space selects and moves down: select sub and a.txt, then d trashes the SELECTION (not the
+  # entry under the cursor, b.txt)
+  seed "$S"; run "$be" "$S" '  dyq'
+  ok "$be" "$([ ! -e "$S/sub" ] && [ ! -e "$S/a.txt" ] && [ -e "$S/b.txt" ] && echo Y)" "Y" "space selection sent to trash (space space d y)"
+
+  # mark bars (yazi-style, in place of `*`): a coloured ▌ in the first column of a marked entry —
+  # cyan selected (space), green copy (y), orange move (m), red the entries a [Y/n] trash prompt
+  # is about (d, then n keeps them)
+  for kc in ' |125;207;255|selected' 'y|158;206;106|copy' 'm|255;158;100|move' 'dn|247;118;142|trash prompt'; do
+    k=${kc%%|*}; rest=${kc#*|}; rgb=${rest%%|*}; what=${rest#*|}
+    seed "$S"; bout="$(printf '%sq' "$k" | HOME="$S" "$AXIONC" $([ "$be" = llvm ] && echo --release || echo --backend "$be") "$FFF" -- "$S" 2>/dev/null)"
+    ok "$be" "$(printf '%s' "$bout" | grep -qaF "$(printf '\033[38;2;%sm▌' "$rgb")" && echo Y)" "Y" "mark bar: $what"
+  done
+
+  # D: send every entry of the directory to trash (y), or keep them all (n)
+  seed "$S"; run "$be" "$S" 'Dyq'
+  ok "$be" "$([ -z "$(ls -A "$S" | grep -v '^\.')" ] && [ -e "$S/.local/share/axfm/trash/b.txt" ] && echo Y)" "Y" "send all to trash (D, y)"
+  seed "$S"; run "$be" "$S" 'Dnq'
+  ok "$be" "$([ -e "$S/sub" ] && [ -e "$S/a.txt" ] && [ -e "$S/b.txt" ] && echo Y)" "Y" "send all to trash cancelled (D, n)"
+
+  # space selection + y: select a.txt and b.txt, y chooses copy FOR THE SELECTION (does not toggle the
+  # entry under the cursor), then into sub and paste both
+  seed "$S"; run "$be" "$S" 'j  yglpq'
+  ok "$be" "$([ -e "$S/sub/a.txt" ] && [ -e "$S/sub/b.txt" ] && [ -e "$S/a.txt" ] && echo Y)" "Y" "space selection copied (space space y, p)"
 
 
   # y + p: yank a.txt (j to it, y), descend into sub (k to sub, l), paste the copy
@@ -145,9 +177,9 @@ for be in "${backends[@]}"; do
   iout="$(printf '/zmark\nq' | HOME="$S" "$AXIONC" $beflag "$FFF" -- "$S" 2>/dev/null)"
   ok "$be" "$(printf '%s' "$iout" | grep -qaF 'ZPREVIEW' && echo Y)" "Y" "incremental search jumps to match"
 
-  # u undo-trash: trash a.txt (g top=sub, j=a.txt, d mark, p paste, y confirm), then u restores it to
-  # its original path. One session: trash → listing drops a.txt → u → a.txt back, trash emptied.
-  seed "$S"; run "$be" "$S" 'gjdpyuq'
+  # u undo-trash: trash a.txt (g top=sub, j=a.txt, d trash, y confirm), then u restores it to its
+  # original path. One session: trash → listing drops a.txt → u → a.txt back, trash emptied.
+  seed "$S"; run "$be" "$S" 'gjdyuq'
   ok "$be" "$([ -e "$S/a.txt" ] && [ ! -e "$S/.local/share/axfm/trash/a.txt" ] && echo Y)" "Y" "trash undo (u restores)"
 
   # $LS_COLORS: dir uses di=, a *.png uses the ext rule. Cursor moved off the dir (j) so sub/ shows

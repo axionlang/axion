@@ -10,7 +10,11 @@
 --   o cycle sort (name/size/mtime) · F filter
 --   J/K scroll the preview (text/dir/archive)
 --   ! shell · n mkdir · f mkfile · r rename · x attributes(stat) · X chmod±x
---   y/m/s/d mark (cp/mv/ln/trash) · Y/M/S/D mark all · c clear marks · p paste (trash asks y/N)
+--   space select (and move down) · y/m/s mark (cp/mv/ln; with a selection: for the selection)
+--   a marked entry shows a coloured bar (cyan selected · green copy · orange move · purple link;
+--   red on the entries a trash prompt is about)
+--   Y/M/S mark all · c clear marks · p paste · d send to trash (the selection, else the entry under
+--   the cursor) · D send all to trash (both ask Y/n: Enter trashes)
 --   u undo-trash (restore last trashed) · R bulk-rename · P copy path to clipboard · ? help · q quit
 --
 -- Live preview: a split pane (right half) previews the SELECTED entry as the cursor moves —
@@ -189,6 +193,12 @@ markToggle m p =
 neStr :: String -> String -> Bool
 neStr a b = not (a == b)
 
+-- y/m/s: with entries selected by space and no operation chosen yet, choose it for them; otherwise
+-- toggle the entry under the cursor for that operation (fff's marking).
+markFor :: String -> String -> String -> String
+markFor marked prog path =
+  if strLen prog == 0 && markCount marked > 0 then dup marked else markToggle marked path
+
 -- Count of marked paths.
 markCount :: String -> Int
 markCount m = length (filter nonEmpty (lines m))
@@ -216,25 +226,35 @@ viewStart sel total mx =
 -- `win` is ALREADY the visible window (lines [start, start+mx) from `windowLines`), aligned with `tys`;
 -- `row` is the entry index of win's head (= start), used only for the cursor-highlight (`row == sel`).
 -- No skip-walk over the whole list — O(window). `lsc` = $LS_COLORS, read once per frame and threaded in.
-drawRows :: String -> String -> List String -> List String -> Int -> Int -> String -> String -> Int -> Bool -> String
-drawRows lsc icfg win tys row sel marked cwd listW prev = strConcat (drawRowsParts lsc icfg win tys row sel marked cwd listW prev)
+drawRows :: String -> String -> List String -> List String -> Int -> Int -> String -> String -> String -> Int -> Bool -> String
+drawRows lsc icfg win tys row sel marked prog cwd listW prev = strConcat (drawRowsParts lsc icfg win tys row sel marked prog cwd listW prev)
 -- the pieces, joined once by `drawRows` (growing a String with `++` copies it at every step)
-drawRowsParts :: String -> String -> List String -> List String -> Int -> Int -> String -> String -> Int -> Bool -> List String
-drawRowsParts lsc icfg win tys row sel marked cwd listW prev = case win of
+drawRowsParts :: String -> String -> List String -> List String -> Int -> Int -> String -> String -> String -> Int -> Bool -> List String
+drawRowsParts lsc icfg win tys row sel marked prog cwd listW prev = case win of
   Nil -> Nil
   Cons y ys -> case tys of
-    Nil -> Cons (rowFor lsc icfg y (fallbackTy y) row sel marked cwd listW prev)
-                      (drawRowsParts lsc icfg ys Nil (row + 1) sel marked cwd listW prev)
-    Cons ty tyss -> Cons (rowFor lsc icfg y ty row sel marked cwd listW prev)
-                      (drawRowsParts lsc icfg ys tyss (row + 1) sel marked cwd listW prev)
+    Nil -> Cons (rowFor lsc icfg y (fallbackTy y) row sel marked prog cwd listW prev)
+                      (drawRowsParts lsc icfg ys Nil (row + 1) sel marked prog cwd listW prev)
+    Cons ty tyss -> Cons (rowFor lsc icfg y ty row sel marked prog cwd listW prev)
+                      (drawRowsParts lsc icfg ys tyss (row + 1) sel marked prog cwd listW prev)
 -- When the background type classifier hasn't landed yet (no cached types), colour by what the listing
 -- already tells us for free: a trailing `/` (from `ls -p`) ⇒ a directory, everything else a plain file.
 fallbackTy :: String -> String
 fallbackTy y = if hasSuffix "/" y then "d" else "f"
 
--- "*" if `full` is marked, else " " (a literal — never a let-bound conditional heap value).
-markChar :: String -> String -> String
-markChar marked full = if markedHas marked full then "*" else " "
+-- The first column of a row (yazi's marker): a coloured bar when `full` is marked — by what it is
+-- marked for — else a space. Literals and fresh strings only (never a let-bound conditional heap value).
+markBar :: String -> String -> String -> String
+markBar marked prog full = if markedHas marked full then paint (barSgr prog) "▌" else " "
+-- cyan selected (space) · green copy · orange move · purple link · red trash (shown while its
+-- [Y/n] prompt is up)
+barSgr :: String -> String
+barSgr prog =
+  if prog == "cp -R" then "38;2;158;206;106"
+  else if prog == "mv" then "38;2;255;158;100"
+  else if prog == "ln -s" then "38;2;187;154;247"
+  else if prog == "trash" then "38;2;247;118;142"
+  else "38;2;125;207;255"
 
 -- Clip to at most w cells (ASCII), right-pad with spaces to exactly w — a fixed-width cell. Sizing
 -- the PLAIN text before coloring keeps ANSI escapes out of the width count.
@@ -440,25 +460,27 @@ iconForExt e =
   else if elemBy e codeExts then ""      -- U+F1C9 file-code
   else ""                                -- U+F15B file
 
--- The sized cell for a row, with an optional leading file-type ICON. Layout is `[mark][…][name]`: the
--- mark column (`*`/space), then either a space (icons OFF) or `glyph + space` (icons ON) right before the
--- name, so the glyph sits snug against it. Icons OFF (`icfg` empty) → today's exact behavior
--- (`sizedCell (mark " " name) listW`). Icons ON → `mark ++ glyph ++ " " ++ name` with the name sized to
--- `listW - 3` (mark + glyph + space = the 3 reserved columns), so the row is still exactly `listW` VISIBLE
--- columns and the absolutely-positioned `│` separator stays aligned. The glyph (1 display column but a
+-- The sized cell for a row after its mark column (`markBar`, drawn by `rowFor` outside the cell's
+-- colour so the cursor's reverse video never hides it), with an optional leading file-type ICON:
+-- either a space (icons OFF) or `glyph + space` (icons ON) right before the name, so the glyph sits
+-- snug against it. Icons OFF (`icfg` empty) → `sizedCell (" " name) (listW - 1)`. Icons ON →
+-- `glyph ++ " " ++ name` with the name sized to `listW - 3` (mark + glyph + space = the 3 reserved
+-- columns), so mark + cell is still exactly `listW` VISIBLE columns and the absolutely-positioned `│`
+-- separator stays aligned. The glyph (1 display column but a
 -- multi-byte literal) NEVER enters `sizedCell`/`clip` (byte-based), so it can't be sliced mid-codepoint.
 -- The conditional is in tail position (a helper); a `let x = if … heap` would now be reclaimed as
 -- well (that early reclamation gotcha is long fixed).
-rowCell :: String -> String -> String -> String -> String -> Int -> Bool -> String
-rowCell icfg ty raw mark name listW prev =
-  if strLen icfg == 0 then sizedCell (mark ++ " " ++ name) listW prev
-  else mark ++ entryIcon icfg ty raw ++ " " ++ sizedCell name (listW - 3) prev
+rowCell :: String -> String -> String -> String -> Int -> Bool -> String
+rowCell icfg ty raw name listW prev =
+  if strLen icfg == 0 then sizedCell (" " ++ name) (listW - 1) prev
+  else entryIcon icfg ty raw ++ " " ++ sizedCell name (listW - 3) prev
 
 -- A list row is just its colored fixed-width cell + newline. The pane separator is NOT appended per
 -- row (that left gaps on rows with no entry) — it is drawn as one continuous line by `drawSep`.
-rowFor :: String -> String -> String -> String -> Int -> Int -> String -> String -> Int -> Bool -> String
-rowFor lsc icfg raw ty i sel marked cwd listW prev =
-  colorCell (rowCell icfg ty raw (markChar marked (cwd </> stripSlash raw)) (stripSlash raw) listW prev)
+rowFor :: String -> String -> String -> String -> Int -> Int -> String -> String -> String -> Int -> Bool -> String
+rowFor lsc icfg raw ty i sel marked prog cwd listW prev =
+  markBar marked prog (cwd </> stripSlash raw)
+  ++ colorCell (rowCell icfg ty raw (stripSlash raw) listW prev)
             i sel (entryColor lsc ty raw)
   ++ "\n"
 
@@ -482,7 +504,7 @@ posStr :: Int -> Int -> String
 posStr sel total = strAppend "(" (strAppend (showInt (sel + 1)) (strAppend "/" (strAppend (showInt total) ")")))
 markInfo :: String -> String -> String
 markInfo marked prog =
-  strAppend " [" (strAppend (showInt (markCount marked)) (strAppend "] (" (strAppend prog ")")))
+  strAppend " [" (strAppend (showInt (markCount marked)) (strAppend "] (" (strAppend (if strLen prog == 0 then "selected" else dup prog) ")")))
 metaShow :: String -> String
 metaShow info = strAppend "  " (strAppend (infoSize info) (strAppend "  " (infoMtime info)))
 
@@ -1041,7 +1063,7 @@ render cwd sel marked prog rows raw cols info poff hidden =
   let lw = listWidth cols in
   let prev = previewOn cols && total > 0 in
   imgClearSeq ++ homeClear
-    ++ drawRows (lsColors 0) (iconsOf 0) (windowLines raw start mx) tys start sel marked cwd lw prev
+    ++ drawRows (lsColors 0) (iconsOf 0) (windowLines raw start mx) tys start sel marked prog cwd lw prev
     ++ sepSeg lw mx prev
     ++ previewSeg cwd sel raw cols mx prev (infoMime info) poff hidden
     ++ statusLine cwd total sel marked prog rows (frameInfo cwd sel)
@@ -1060,7 +1082,7 @@ listFrame cwd sel marked prog rows raw cols poff =
   let lw = listWidth cols in
   let prev = previewOn cols && total > 0 in
   imgClearSeq ++ homeClear
-    ++ drawRows (lsColors 0) (iconsOf 0) (windowLines raw start mx) tys start sel marked cwd lw prev
+    ++ drawRows (lsColors 0) (iconsOf 0) (windowLines raw start mx) tys start sel marked prog cwd lw prev
     ++ sepSeg lw mx prev
     ++ statusLine cwd total sel marked prog rows (frameInfo cwd sel)
 
@@ -1206,6 +1228,12 @@ confirm :: String -> Int -> Bool
 confirm prompt rows = confirmYes (confirmKey prompt rows)
 confirmYes :: String -> Bool
 confirmYes k = (k == "y") || (k == "Y")
+-- A [Y/n] confirmation (sending to trash, which `u` undoes): Enter or y/Y is a Yes; n, Esc, any
+-- other key and the end of input are a No.
+confirmDefYes :: String -> Int -> Bool
+confirmDefYes prompt rows = enterOrYes (confirmKey prompt rows)
+enterOrYes :: String -> Bool
+enterOrYes k = confirmYes k || k == "\r" || k == "\n"
 confirmKey :: String -> Int -> String
 confirmKey prompt rows = do
   putStr (strAppend (csi (strAppend (showInt rows) ";1H"))
@@ -1394,9 +1422,12 @@ actionKey a =
   else if a == "doRename" then "r" else if a == "doAttr" then "x"
   else if a == "doChmod" then "X" else if a == "doBulk" then "R"
   else if a == "markCopy" then "y" else if a == "markMove" then "m"
-  else if a == "markLink" then "s" else if a == "markTrash" then "d"
+  else if a == "markLink" then "s" else if a == "sendToTrash" then "d"
   else if a == "markAllCopy" then "Y" else if a == "markAllMove" then "M"
-  else if a == "markAllLink" then "S" else if a == "markAllTrash" then "D"
+  else if a == "markAllLink" then "S" else if a == "sendAllToTrash" then "D"
+  else if a == "toggleSelect" then " "
+  -- the names these had before d and D trashed at once (a config written for them still works)
+  else if a == "markTrash" then "d" else if a == "markAllTrash" then "D"
   else if a == "clearMarks" then "c" else if a == "doPaste" then "p"
   else if a == "doShell" then "!" else if a == "doSort" then "o"
   else if a == "doFilter" then "F" else if a == "doRestore" then "u"
@@ -1667,14 +1698,21 @@ step cwd sel marked prog hidden rows cols raw key = case key of
   "r" -> doRename cwd sel marked prog hidden rows raw
   "x" -> doAttr cwd sel marked prog hidden rows raw
   "X" -> doChmod cwd sel marked prog hidden rows raw
-  "y" -> loop cwd sel (markToggle marked (selPathOf cwd raw sel)) "cp -R" hidden rows cols raw
-  "m" -> loop cwd sel (markToggle marked (selPathOf cwd raw sel)) "mv" hidden rows cols raw
-  "s" -> loop cwd sel (markToggle marked (selPathOf cwd raw sel)) "ln -s" hidden rows cols raw
-  "d" -> loop cwd sel (markToggle marked (selPathOf cwd raw sel)) "trash" hidden rows cols raw
+  " " -> if countLines raw == 0 then loop cwd sel marked prog hidden rows cols raw
+         else loop cwd (clampSel (sel + 1) (countLines raw)) (markToggle marked (selPathOf cwd raw sel)) prog hidden rows cols raw
+  "y" -> loop cwd sel (markFor marked prog (selPathOf cwd raw sel)) "cp -R" hidden rows cols raw
+  "m" -> loop cwd sel (markFor marked prog (selPathOf cwd raw sel)) "mv" hidden rows cols raw
+  "s" -> loop cwd sel (markFor marked prog (selPathOf cwd raw sel)) "ln -s" hidden rows cols raw
+  "d" -> if countLines raw == 0 then loop cwd sel marked prog hidden rows cols raw
+         else if markCount marked > 0
+           then doTrash cwd sel marked prog hidden rows cols raw (dup marked) (trashPrompt (markCount marked))
+           else doTrash cwd sel marked prog hidden rows cols raw (strAppend (selPathOf cwd raw sel) "\n")
+                  (strAppend "trash " (strAppend (stripSlash (lineAt raw sel)) "? [Y/n] "))
   "Y" -> loop cwd sel (allPathsOf cwd raw) "cp -R" hidden rows cols raw
   "M" -> loop cwd sel (allPathsOf cwd raw) "mv" hidden rows cols raw
   "S" -> loop cwd sel (allPathsOf cwd raw) "ln -s" hidden rows cols raw
-  "D" -> loop cwd sel (allPathsOf cwd raw) "trash" hidden rows cols raw
+  "D" -> doTrash cwd sel marked prog hidden rows cols raw (allPathsOf cwd raw)
+           (strAppend "trash ALL " (strAppend (showInt (countLines raw)) " item(s) in this directory? [Y/n] "))
   "c" -> loop cwd sel "" "" hidden rows cols raw
   "p" -> doPaste cwd sel marked prog hidden rows
   "R" -> doBulk cwd sel marked prog hidden rows
@@ -2131,22 +2169,23 @@ doChmod cwd sel marked prog hidden rows raw = do
 isExecPath :: String -> Bool
 isExecPath p = runStatus (strAppend "test -x " (shQuote p)) == 0
 
--- `p` paste: run the pending program over every marked path into cwd (trash = move to trash dir).
--- TRASH is irreversible, so it asks y/N first (covers the D-then-p "trash the whole dir" mistake);
--- a No keeps the marks + redraws. cp/mv/ln are non-destructive (and -i guards overwrites) → no
--- prompt. The y/N answer is threaded as a Bool param (not an effect inside the `if` condition).
+-- `p` paste: run the pending program (cp/mv/ln) over every marked path into cwd. Entries selected
+-- with space and no operation chosen have nothing to paste: a hint says how to choose one. The y/N
+-- answer is threaded as a Bool param (not an effect inside the `if` condition).
 doPaste :: String -> Int -> String -> String -> Int -> Int -> IO ()
 doPaste cwd sel marked prog hidden rows =
   if markCount marked == 0
   then doPasteRun cwd sel marked prog hidden rows
+  else if strLen prog == 0 then do
+    flashInfo "choose an operation for the selection: y copy · m move · s link" rows
+    reloop cwd sel marked prog hidden rows
   else pasteIfYes cwd sel marked prog hidden rows (pasteConfirmed cwd marked prog rows)
--- Whether to proceed with the paste: trash always asks (irreversible); cp/mv ask ONLY when a marked
--- name would OVERWRITE an existing entry in cwd (the -i flags were dropped — they prompt invisibly
--- in the TUI); ln and a collision-free cp/mv proceed silently. Returns a Bool threaded into pasteIfYes.
+-- Whether to proceed with the paste: cp/mv ask ONLY when a marked name would OVERWRITE an existing
+-- entry in cwd (the -i flags were dropped — they prompt invisibly in the TUI); ln and a
+-- collision-free cp/mv proceed silently. Returns a Bool threaded into pasteIfYes.
 pasteConfirmed :: String -> String -> String -> Int -> Bool
 pasteConfirmed cwd marked prog rows =
-  if prog == "trash" then confirm (trashPrompt (markCount marked)) rows
-  else if anyCollide cwd marked then confirm "overwrite existing file(s)? [y/N] " rows
+  if anyCollide cwd marked then confirm "overwrite existing file(s)? [y/N] " rows
   else True
 -- Does any marked entry's basename already exist in cwd? (one fork — a shell loop; exit 0 on the
 -- first collision). cp -R / mv would clobber it, so pasteConfirmed asks first.
@@ -2166,7 +2205,35 @@ doPasteRun cwd sel marked prog hidden rows = do
   okOrErr code "paste failed" rows
   reloop cwd (clampSel sel (nEntries cwd hidden + markCount marked)) "" "" hidden rows
 trashPrompt :: Int -> String
-trashPrompt n = strAppend "trash " (strAppend (showInt n) " item(s)? [y/N] ")
+trashPrompt n = strAppend "trash " (strAppend (showInt n) " selected item(s)? [Y/n] ")
+
+-- `d` send to trash (the entries selected with space, else the one under the cursor) and `D` send
+-- all to trash (every entry of the directory): `paths` (newline-joined) after a [Y/n] `prompt`
+-- (Enter is a Yes). A Yes
+-- trashes them and clears the selection; a No keeps everything as it was. `u` restores the last one.
+doTrash :: String -> Int -> String -> String -> Int -> Int -> Int -> String -> String -> String -> IO ()
+doTrash cwd sel marked prog hidden rows cols raw paths prompt =
+  if markCount paths == 0 then reloop cwd sel marked prog hidden rows
+  else do
+    putStr (trashRows cwd sel paths rows raw cols)
+    trashIfYes cwd sel marked prog hidden rows paths (confirmDefYes prompt rows)
+-- The list rows redrawn in place (no screen clear, so the preview pane stays) with red bars on the
+-- entries about to be trashed, for the [Y/n] prompt below them.
+trashRows :: String -> Int -> String -> Int -> String -> Int -> String
+trashRows cwd sel paths rows raw cols =
+  let total = countLines raw in
+  let mx = maxItems rows in
+  let start = viewStart sel total mx in
+  csi "H" ++ drawRows (lsColors 0) (iconsOf 0) (windowLines raw start mx) (frameTys cwd start mx) start sel
+                      paths "trash" cwd (listWidth cols) (previewOn cols && total > 0)
+trashIfYes :: String -> Int -> String -> String -> Int -> Int -> String -> Bool -> IO ()
+trashIfYes cwd sel marked prog hidden rows paths yes =
+  if yes then do
+    putStr (workMsg "trash" (markCount paths) rows)
+    code <- runPaste cwd paths "trash"
+    okOrErr code "trash failed" rows
+    reloop cwd (clampSel sel (nEntries cwd hidden)) "" "" hidden rows
+  else reloop cwd sel marked prog hidden rows
 -- trash = move each marked path into the trash dir with a COLLISION-SAFE name: if `$d/<base>`
 -- exists, try `<base>.1`, `.2`, … so trashing two files of the same name never silently overwrites
 -- (the old `mv -f` did). No `-f`; each source keeps a distinct, recoverable name.
@@ -2357,8 +2424,9 @@ helpText =
   ++ "  b  set bookmark      B  jump to bookmark        1-9  favourites\n"
   ++ "  t  new tab           T  close tab      ] / [  next / prev tab\n"
   ++ "  <N> j/k/G  repeat / go to line N (count prefix)\n"
-  ++ "  y m s d  mark for cp / mv / ln / trash           c  clear marks\n"
-  ++ "  Y M S D  mark ALL for the same        p  paste    u  undo trash\n"
+  ++ "  space  select (then y m s, or d)    c  clear marks / selection\n"
+  ++ "  y m s  mark for cp / mv / ln         Y M S  mark ALL for the same     p  paste\n"
+  ++ "  d  trash selection / entry   D  trash ALL (both ask Y/n)   u  undo trash\n"
   ++ "  P  copy path        R  bulk-rename     !  shell    q  quit\n\n"
   ++ "  keys are remappable in ~/.config/axfm/config.lua\n\n"
   ++ "  press any key to close"
