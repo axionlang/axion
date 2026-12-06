@@ -222,14 +222,14 @@ LUA
   fi
 
   # zoom / pan / rotate: alt++ twice, r, alt+→ (drawn rotated, zoomed and moved for a while), then
-  # alt+backspace = fit: zoom and pan reset, the rotation kept
-  printf '200 key:M-+\n250 key:M-+\n300 key:r\n350 key:M-<Right>\n1200 key:M-<BS>\n1500 quit\n' > "$WORK/s6"
+  # alt+backspace = fit: zoom and pan reset, the rotation kept; P turns focus_pause on
+  printf '200 key:M-+\n250 key:M-+\n300 key:r\n350 key:M-<Right>\n400 key:P\n1200 key:M-<BS>\n1500 quit\n' > "$WORK/s6"
   local out6
   out6=$(cd "$WORK" && env -u LD_LIBRARY_PATH LD_LIBRARY_PATH="$libs" HOME="$WORK/home" SDL_VIDEODRIVER=dummy \
     SDL_AUDIODRIVER=dummy timeout 60 ./axmpv --script s6 a.mkv 2> s6.err | tail -1)
   if grep -qE "ERROR: (Address|Leak)Sanitizer" "$WORK/s6.err"; then
     echo "✗ player: zoom/pan/rotate: sanitizer report:"; grep -E "ERROR|SUMMARY" "$WORK/s6.err" | head -5; fail=1
-  elif echo "$out6" | grep -q "zoom=100 pan=0,0 rot=90"; then
+  elif echo "$out6" | grep -q "zoom=100 pan=0,0 rot=90 focuspause=1"; then
     echo "✓ player: zoom/pan/rotate: $out6"
   else
     echo "✗ player: zoom/pan/rotate: unexpected status '$out6'"; head -5 "$WORK/s6.err"; fail=1

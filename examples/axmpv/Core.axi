@@ -75,14 +75,15 @@ data Player = Player
   , loopA :: Int, loopB :: Int, subOn :: Bool, subDelay :: Int, osdOn :: Bool, osdPing :: Bool
   , infoOn :: Bool, fullscreen :: Bool, idx :: Int, nfiles :: Int, effect :: Int, seekTo :: Int
   , keys :: String, loopFile :: Bool, zoom :: Int, panX :: Int, panY :: Int, rot :: Int
-  , zoomStep :: Int, panStep :: Int }
+  , zoomStep :: Int, panStep :: Int, focusPause :: Bool, autoPaused :: Bool }
 
 newPlayer :: Int -> Player
 newPlayer n = Player
   { pos = 0, dur = 0, vol = 100, muted = False, paused = False, speed = 100
   , loopA = 0 - 1, loopB = 0 - 1, subOn = True, subDelay = 0, osdOn = False, osdPing = False
   , infoOn = False, fullscreen = False, idx = 0, nfiles = n, effect = 0, seekTo = 0, keys = "", loopFile = False
-  , zoom = 100, panX = 0, panY = 0, rot = 0, zoomStep = 10, panStep = 5 }
+  , zoom = 100, panX = 0, panY = 0, rot = 0, zoomStep = 10, panStep = 5, focusPause = False
+  , autoPaused = False }
 
 -- the effect has been performed
 settled :: Player -> Player
@@ -94,8 +95,20 @@ ping p = p { osdPing = True }
 seekBy :: Int -> Player -> Player
 seekBy d p = ping (p { effect = effSeek, seekTo = clamp 0 (imax 0 (dur p - 1)) (pos p + d) })
 
+-- A pause or resume by hand: the window's focus no longer decides (see focusLost).
 togglePause :: Player -> Player
-togglePause p = ping (p { paused = not (paused p) })
+togglePause p = ping (p { paused = not (paused p), autoPaused = False })
+
+-- focus_pause: the window lost focus while playing → pause, remembering that it was not by hand
+-- (autoPaused); it got focus back → resume, but only a pause made that way: one made by hand stays.
+focusLost :: Player -> Player
+focusLost p = if focusPause p && not (paused p) then ping (p { paused = True, autoPaused = True }) else p
+
+focusGained :: Player -> Player
+focusGained p = if autoPaused p then ping (p { paused = False, autoPaused = False }) else p
+
+toggleFocusPause :: Player -> Player
+toggleFocusPause p = ping (p { focusPause = not (focusPause p), autoPaused = False })
 
 volumeBy :: Int -> Player -> Player
 volumeBy d p = ping (p { vol = clamp 0 130 (vol p + d), muted = False })
@@ -150,6 +163,7 @@ actions =
   , Action "screenshot" (\p -> ping (p { effect = effShot }))
   , Action "ab_loop" abLoop
   , Action "loop_file" (\p -> ping (p { loopFile = not (loopFile p) }))
+  , Action "focus_pause" toggleFocusPause
   , Action "zoom_in" (\p -> ping (p { zoom = clamp 10 1600 (imax (zoom p + 1) (zoom p * (100 + zoomStep p) / 100)) }))
   , Action "zoom_out" (\p -> ping (p { zoom = clamp 10 1600 (zoom p * 100 / (100 + zoomStep p)) }))
   , Action "fit" (\p -> ping (p { zoom = 100, panX = 0, panY = 0 }))
@@ -265,6 +279,7 @@ defaultAction t =
   else if t == "s" then "screenshot"
   else if t == "l" then "ab_loop"
   else if t == "L" then "loop_file"
+  else if t == "P" then "focus_pause"
   else if t == "M-<Left>" then "pan_left"
   else if t == "M-<Right>" then "pan_right"
   else if t == "M-<Up>" then "pan_up"
@@ -355,7 +370,8 @@ keymapCmd cfg km =
   ++ "[ -n \"$o\" ] && printf '\\001%s\\t%s\\n' \"$o\" \"$v\" >> \"$km\" ;; esac; done; true"
 
 -- The player as the config's options set it up: volume, speed (percent), fullscreen, subtitles,
--- OSD, loop (the whole file; "yes"/"no"), zoom_step (percent per zoom press), pan_step (percent of
+-- OSD, loop (the whole file; "yes"/"no"), focus_pause ("yes"/"no": pause while the window is not
+-- focused), zoom_step (percent per zoom press), pan_step (percent of
 -- the window per pan press).
 configured :: String -> Player -> Player
 configured km p =
@@ -365,6 +381,7 @@ configured km p =
     , subOn = optionOr km "subtitles" "yes" == "yes"
     , osdOn = optionOr km "osd" "no" == "yes"
     , loopFile = optionOr km "loop" "no" == "yes"
+    , focusPause = optionOr km "focus_pause" "no" == "yes"
     , zoomStep = clamp 1 100 (intOr 10 (optionOr km "zoom_step" "10"))
     , panStep = clamp 1 50 (intOr 5 (optionOr km "pan_step" "5")) }
 
@@ -592,6 +609,7 @@ statusLine p shown dropped shots =
   ++ " sub=" ++ (if subOn p then "1" else "0") ++ " subdelay=" ++ showInt (subDelay p)
   ++ " loop=" ++ (if loopFile p then "1" else "0")
   ++ " zoom=" ++ showInt (zoom p) ++ " pan=" ++ showInt (panX p) ++ "," ++ showInt (panY p) ++ " rot=" ++ showInt (rot p)
+  ++ " focuspause=" ++ (if focusPause p then "1" else "0")
 
 -- ─── audio stream ────────────────────────────────────────────────────────────────────────────────
 -- The PCM the player queues: signed 16-bit little-endian, stereo, 48 kHz → 192 bytes per ms.
@@ -655,6 +673,7 @@ osdStatus p =
   ++ "   " ++ tempo (speed p) ++ "x"
   ++ (if loopB p >= 0 then "   A-B" else if loopA p >= 0 then "   A-" else "")
   ++ (if loopFile p then "   loop" else "")
+  ++ (if focusPause p then "   focus-pause" else "")
   ++ (if zoom p /= 100 then "   zoom " ++ showInt (zoom p) ++ "%" else "")
   ++ (if panX p /= 0 || panY p /= 0 then "   pan" else "")
   ++ (if rot p /= 0 then "   rot " ++ showInt (rot p) else "")

@@ -144,6 +144,10 @@ main = do
   putStrLn (showP (loopCheck ((newPlayer 1) { loopA = 1000, loopB = 2000, pos = 1500 })) ++ " | " ++ showP (loopCheck ((newPlayer 1) { loopA = 1000, loopB = 2000, pos = 2000 })))
   putStrLn (defaultAction "L" ++ " " ++ defaultAction "l" ++ " " ++ showB (loopFile (runAction "loop_file" (newPlayer 1))) ++ showB (loopFile (runAction "loop_file" (runAction "loop_file" (newPlayer 1)))) ++ " " ++ showB (loopFile (configured "\x01loop\tyes" (newPlayer 1))) ++ showB (loopFile (configured "" (newPlayer 1))))
   putStrLn (osdStatus ((newPlayer 1) { loopFile = True }))
+  -- focus_pause: off → focus changes do nothing; on → pause on loss, resume on gain; a pause by
+  -- hand stays through a focus change; a hand resume while auto-paused is not undone later
+  let fp = runAction "focus_pause" (newPlayer 1)
+  putStrLn (defaultAction "P" ++ " " ++ showB (paused (focusLost (newPlayer 1))) ++ " " ++ showB (focusPause fp) ++ showB (paused (focusLost fp)) ++ showB (paused (focusGained (focusLost fp))) ++ " " ++ showB (paused (focusGained (focusLost (runAction "pause" fp)))) ++ " " ++ showB (paused (focusLost (runAction "pause" (focusLost fp)))) ++ showB (paused (focusGained (runAction "pause" (focusLost fp)))) ++ " " ++ showB (focusPause (configured "\x01focus_pause\tyes" (newPlayer 1))) ++ " " ++ osdStatus fp)
   let zp = runAction "pan_right" (runAction "zoom_in" (runAction "zoom_in" (newPlayer 1)))
   putStrLn (showRect (viewRect (newPlayer 1) 320 240 800 600) ++ " " ++ showRect (viewRect zp 320 240 800 600) ++ " " ++ showRect (viewRect (runAction "rotate" (newPlayer 1)) 320 240 800 600) ++ " " ++ showRect (viewRect (runAction "fit" zp) 320 240 800 600))
   putStrLn (showInt (zoom (runAction "zoom_out" (newPlayer 1))) ++ " " ++ showInt (rot (runAction "rotate_ccw" (newPlayer 1))) ++ " " ++ defaultAction "M-<Left>" ++ " " ++ defaultAction "M-+" ++ " " ++ defaultAction "M-<BS>" ++ " " ++ defaultAction "r" ++ " " ++ defaultAction "R")

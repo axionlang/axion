@@ -10,6 +10,7 @@
 --   9/0      volume -/+        m    mute              [ ]  speed ×0.9 / ×1.1   backspace  1×
 --   f        fullscreen        o    OSD always on     i    info
 --   s        screenshot        l    A-B loop (A, B, clear)               L  loop the whole file
+--   P        pause while the window is not focused, on/off (option `focus_pause`)
 --   alt+arrows  pan            alt++ / alt+-  zoom    alt+backspace  fit (reset zoom + pan)
 --               (steps: options `zoom_step`, default ×1.10 per press, and `pan_step`, 5% of the window)
 --   r / R       rotate 90° clockwise / anti-clockwise
@@ -103,7 +104,7 @@ foreign "libc.so.6" writeStr = "write" :: I32 -> String -> Int -> Int
 foreign "libc.so.6" closeFd = "close" :: I32 -> I32
 
 foreign struct SDL_Rect { x :: I32, y :: I32, w :: I32, h :: I32 }
-foreign enum SdlEvent { SDL_QUIT = 256, SDL_KEYDOWN = 768 }
+foreign enum SdlEvent { SDL_QUIT = 256, SDL_WINDOWEVENT = 512, SDL_KEYDOWN = 768 }
 
 -- SDL_PIXELFORMAT_ARGB8888 (= BGRA bytes in memory, ffmpeg's `bgra`), SDL_TEXTUREACCESS_STREAMING
 pixelFormat :: Int
@@ -387,7 +388,9 @@ putRects b rs i = case rs of
     pokeU32 b i (rx r) + pokeU32 b (i + 4) (ry r) + pokeU32 b (i + 8) (rw r) + pokeU32 b (i + 12) (rh r)
       + putRects b rest (i + 16)
 
--- Wait up to `ms` for an event: a key runs its action, quit quits; anything else (a resize) redraws.
+-- Wait up to `ms` for an event: a key runs its action, quit quits, the window losing or getting back
+-- the focus may pause or resume (focus_pause; SDL_WindowEvent's `event` byte at 12:
+-- SDL_WINDOWEVENT_FOCUS_GAINED 12, FOCUS_LOST 13); anything else (a resize) redraws.
 waitInput :: Handle Win %1 -> Handle Ren %1 -> Handle Aud %1 -> Handle Tex %1 -> Handle Dec %1 -> Handle Dec %1 -> Buffer Int -> Array String -> Array Cue -> Probe -> Player -> Vid -> List Step -> Int -> IO ()
 waitInput win ren aud tex vd ad buf fs subs pr p v steps ms = do
   let ev = newBuffer 64
@@ -401,6 +404,14 @@ waitInput win ren aud tex vd ad buf fs subs pr p v steps ms = do
         if peekU8 ev 13 /= 0 && releasedSince (peekU32 ev 16)
           then loop win ren aud tex vd ad buf fs subs pr p v steps    -- a stale auto-repeat
           else onKey win ren aud tex vd ad buf fs subs pr p v steps (keyToken (peekU32 ev 20) (peekU16 ev 24))
+      SDL_WINDOWEVENT ->
+        if peekU8 ev 12 == 13 && focusPause p
+          then act win ren aud tex vd ad buf fs subs pr (focusLost p) v steps
+        else if peekU8 ev 12 == 12 && autoPaused p
+          then act win ren aud tex vd ad buf fs subs pr (focusGained p) v steps
+        else do
+          present ren tex fs subs pr p v
+          loop win ren aud tex vd ad buf fs subs pr p v steps
       _ -> do
         present ren tex fs subs pr p v
         loop win ren aud tex vd ad buf fs subs pr p v steps

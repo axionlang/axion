@@ -16,6 +16,7 @@
 --   volume_up  volume_down  mute  speed_up  speed_down  speed_reset
 --   fullscreen  osd  info  screenshot  sub_toggle  sub_delay_up  sub_delay_down
 --   ab_loop  loop_file                                  loops: a section (A-B) / the whole file
+--   focus_pause                                        pause while the window is not focused (on/off)
 --   zoom_in  zoom_out  fit  pan_left  pan_right  pan_up  pan_down  rotate  rotate_ccw
 --   playlist_next  playlist_prev  quit
 -- or `!command`, run by the shell with `%s` = the current file (quoted) and `%t` = the position
@@ -26,6 +27,7 @@
 --   9 /  0 *   volume -/+     m  mute         [ ]  speed ×0.9/×1.1      <BS>  speed 1×
 --   f  fullscreen   o <Tab>  OSD always on   i  info      s  screenshot
 --   l  A-B loop (set A, set B, clear)        L  loop the whole file
+--   P  pause while the window is not focused, on/off
 --   v  subtitles on/off       z x  subtitle delay -/+100 ms
 --   M-<Left> M-<Right> M-<Up> M-<Down>  pan     M-+ M-=  zoom in   M--  zoom out
 --   M-<BS>  fit (reset zoom + pan, keep the rotation)                r R  rotate 90° / back
@@ -35,6 +37,8 @@
 --   volume      0–130 (percent)                    speed       25–400 (percent)
 --   fullscreen  "yes"/"no"                         subtitles   "yes"/"no" (shown at start)
 --   osd         "yes"/"no" (status always shown)   loop        "yes"/"no" (loop each file, like L)
+--   focus_pause "yes"/"no": pause when the window loses focus, resume when it gets it back (a pause
+--               made by hand stays); P turns it on and off
 --   zoom_step   1–100: percent each zoom press grows/shrinks the picture (default 10: ×1.10)
 --   pan_step    1–50: percent of the window each pan press moves it (default 5)
 
@@ -43,6 +47,7 @@ local config = {
   { option = "volume", value = "80" },
   { option = "subtitles", value = "yes" },
   { option = "loop", value = "no" },                       -- "yes": every file starts over at its end
+  { option = "focus_pause", value = "no" },                -- "yes": pause while not focused (P toggles)
   { option = "zoom_step", value = "10" },                  -- zoom: ×1.10 per press
   { option = "pan_step", value = "5" },                    -- pan: 5% of the window per press
 
