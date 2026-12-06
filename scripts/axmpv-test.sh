@@ -251,6 +251,26 @@ print(max((abs(x) for x in struct.unpack("<%dh" % (len(d)//2), d)), default=0))'
   else
     echo "✗ player: audio after a seek: silent at the end (peak ${tail7:-?}): '$out7'"; head -5 "$WORK/s7.err"; fail=1
   fi
+
+  # exact seeks: a 12 s clip with keyframes only at 0 s and 10 s; paused at ~0.2 s, a seek 5 s
+  # forward must land at ~5.2 s (the frame on screen then, decoded forward from the keyframe at 0),
+  # not on the keyframe at 10 s; paused, the clock stays where the seek put it
+  $ff ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc=duration=12:size=160x120:rate=25 \
+    -f lavfi -i sine=frequency=440:duration=12 -c:v mpeg4 -q:v 5 -g 250 -c:a aac -shortest "$WORK/c.mkv" \
+    || { echo "✗ could not generate test media"; fail=1; return; }
+  printf '200 pause\n400 seek_forward\n1400 quit\n' > "$WORK/s8"
+  local out8 p8
+  out8=$(cd "$WORK" && env -u LD_LIBRARY_PATH LD_LIBRARY_PATH="$libs" HOME="$WORK/home" SDL_VIDEODRIVER=dummy \
+    SDL_AUDIODRIVER=dummy timeout 60 ./axmpv --script s8 c.mkv 2> s8.err | tail -1)
+  p8=$(echo "$out8" | sed -n 's/.* pos=\([0-9]*\).*/\1/p')
+  if grep -qE "ERROR: (Address|Leak)Sanitizer" "$WORK/s8.err"; then
+    echo "✗ player: exact seek: sanitizer report:"; grep -E "ERROR|SUMMARY" "$WORK/s8.err" | head -5; fail=1
+  elif [ -n "$p8" ] && [ "$p8" -ge 5000 ] && [ "$p8" -le 6000 ]; then
+    echo "✓ player: exact seek: $out8"
+  else
+    echo "✗ player: exact seek: unexpected status '$out8' (a keyframe seek lands at 10000)"
+    head -5 "$WORK/s8.err"; fail=1
+  fi
 }
 run_player
 

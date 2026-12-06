@@ -1,8 +1,9 @@
 -- Av — axmpv's decoder: FFmpeg's libavformat/libavcodec/libswscale/libavfilter called through the
 -- FFI, one demuxer + decoder kept open per stream for the whole file (mpv's model), in place of an
--- ffmpeg process per seek. A seek is a keyframe seek in the open demuxer plus a decoder flush —
--- tens of milliseconds, where respawning ffmpeg cost ~150 ms of start-up (a few hundred shared
--- libraries) plus decoding from the previous keyframe up to the exact target.
+-- ffmpeg process per seek. A seek is exact: a seek in the open demuxer to the keyframe at or before
+-- the target, a decoder flush, then decoding forward to the target (`decodeTo`; audio: `nextAudio`
+-- drops what comes before it, to the sample) — tens of milliseconds, where respawning ffmpeg cost
+-- ~150 ms of start-up (a few hundred shared libraries) on top of the same decoding.
 --
 -- A DECODER is a `Handle Dec`: a small C block (av_mallocz) holding the pointers of the objects it
 -- owns, so `handleAddr d + slot` is the address of the pointer — exactly what libav's
@@ -17,6 +18,8 @@
 --         80 abuffer ctx (audio)  88 abuffersink ctx    96 AVFrame* (filtered audio)
 --        104 1 = opened           112 const AVCodec*    120 stream frame rate num   128 … den
 --        136 duration (ms)        144 kind (0 video, 1 audio)                152 FFmpeg release
+--        160 1 = audio seek pending (`nextAudio`)   168 its target (ms)   176 its speed (%)
+--        184 bytes of filtered audio still to skip before the target
 --
 -- STRUCT FIELDS are read at their offsets in the FFmpeg release the loaded libraries belong to,
 -- 6 to 9 (libavformat/libavcodec 60 to 63; the fields axmpv reads move between releases: `ccOff`,
@@ -121,7 +124,7 @@ fmtDurOff r = if r == 6 then 72 else 104
 -- file cannot be read or has no such stream; the handle must still be closed.
 openDec :: String -> Int -> Handle Dec
 openDec f kind = do
-  d <- avMallocz 160
+  d <- avMallocz 192
   rel <- ffRelease 0
   setSlot d 152 rel
   setSlot d 144 kind
@@ -256,18 +259,25 @@ toBgra d buf w h = do
   pokeU32 strides 12 0
   borrow ptrs as pp in borrow strides as sp in swsScale sws fr (fr + 64) 0 fh pp sp
 
--- Jump to the keyframe at or after `ms` (`fwd` = 1), or at or before it: the decoder is flushed,
--- the next frame decoded is the keyframe (mpv's relative seeks do the same). A forward seek past
--- the last keyframe falls back to the one before.
-seekDec :: Handle Dec -> Int -> Int -> Int
-seekDec d ms fwd =
+-- Jump to the keyframe at or before `ms`: the decoder is flushed and the next frame decoded is
+-- that keyframe; `decodeTo` (video) and `nextAudio` (audio) then go on to `ms` itself.
+seekDec :: Handle Dec -> Int -> Int
+seekDec d ms =
   if opened d == 0 then 0 - 1 else do
   ts <- ms * slot d 56 / (1000 * slot d 48) + slot d 64
-  r <- if fwd == 1 then avSeekFile (slot d 0) (slot d 40) ts ts int64Max 0 else 0 - 1
-  r2 <- if r >= 0 then r else avSeekFile (slot d 0) (slot d 40) (0 - int64Max) ts ts 0
+  r <- avSeekFile (slot d 0) (slot d 40) (0 - int64Max) ts ts 0
   avFlushBuffers (slot d 8)
   setSlot d 72 0
-  r2
+  r
+
+-- After `seekDec d ms`: decode up to the frame on screen at `ms` (the last one that starts at or
+-- before it, a frame lasting `fms`) into slot 16 — 1, or 0 when the stream ends first. The frames
+-- before it are decoded (the codec needs them) but not scaled or shown.
+decodeTo :: Handle Dec -> Int -> Int -> Int
+decodeTo d ms fms =
+  if nextFrame d == 0 then 0
+  else let t = framePtsMs d in
+  if t < 0 || t + fms > ms then 1 else decodeTo d ms fms
 
 -- ─── audio ───────────────────────────────────────────────────────────────────────────────────────
 -- The audio filter graph: the decoder's frames in, `atempo` for the speed (%), 48 kHz s16 stereo
@@ -307,11 +317,13 @@ audioChunk d buf =
   let r = avSinkGetSamples (slot d 88) ofr 1024 in
   if r >= 0 then do
     n <- imin (peekAddrI32 ofr 112 * 4) 4096
-    memcpy (bufPtrN buf 4096) (peekAddrU64 ofr 0) n
+    skip <- imin n (slot d 184)                           -- after a seek: the samples before its target
+    setSlot d 184 (slot d 184 - skip)
+    memcpy (bufPtrN buf 4096) (peekAddrU64 ofr 0 + skip) (n - skip)
     avFrameUnref ofr
-    n
+    if skip > 0 && skip == n then audioChunk d buf else n - skip
   else if r == eagain then
-    (if nextFrame d == 1 then do
+    (if nextAudio d == 1 then do
        avSrcAddFrame (slot d 80) (slot d 16)
        audioChunk d buf
      else if slot d 72 == 2 then 0
@@ -321,9 +333,34 @@ audioChunk d buf =
        audioChunk d buf)
   else 0
 
--- Seek the audio to `ms` (the keyframe the video landed on) and restart the filter graph at speed
--- `spd`.
+-- The next decoded audio frame into slot 16 (1, or 0 at the end). After `seekAudio` it is the first
+-- frame that reaches the target: earlier frames are dropped, and the part of this one before the
+-- target is skipped at the output (slot 184, in bytes of 48 kHz s16 stereo after `atempo`, which
+-- divides the time by the speed).
+nextAudio :: Handle Dec -> Int
+nextAudio d =
+  if nextFrame d == 0 then 0
+  else if slot d 160 == 0 then 1
+  else do
+    t <- framePtsMs d
+    rate <- peekAddrI32 (slot d 8) (ccOff (slot d 152) "sample_rate")
+    len <- peekAddrI32 (slot d 16) 112 * 1000 / imax 1 rate
+    if t >= 0 && t + len <= slot d 168 then nextAudio d
+    else do
+      setSlot d 160 0
+      setSlot d 184 (if t < 0 then 0 else imax 0 (slot d 168 - t) * 48 * 100 / slot d 176 * 4)
+      1
+
+-- Seek the audio to `ms` exactly (where the video is) and restart the filter graph at speed `spd`.
+-- The demuxer seeks 250 ms early and `nextAudio` decodes up to `ms`: Matroska returns no packet
+-- before the time asked for (so the first frame would start after it), and a decoder's first frame
+-- after a flush is not exact (AAC overlaps each frame with the one before; Opus asks for 80 ms of
+-- pre-roll).
 seekAudio :: Handle Dec -> Int -> Int -> Int
 seekAudio d ms spd = do
-  seekDec d ms 0
+  seekDec d (imax 0 (ms - 250))
+  setSlot d 160 1
+  setSlot d 168 ms
+  setSlot d 176 spd
+  setSlot d 184 0
   audioGraph d spd

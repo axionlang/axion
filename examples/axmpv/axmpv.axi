@@ -22,9 +22,10 @@
 -- letterboxed (a frame that is already late is decoded but not converted). Axión does the timing: the clock
 -- advances with the wall time × speed; a frame is shown once the clock reaches its time, a frame
 -- that is already late when read is dropped, and between frames the loop waits for input with
--- `SDL_WaitEventTimeout` until the next one is due. A seek is a keyframe seek in the open demuxer
--- (forward: the keyframe at or after the target, mpv's relative seek) and a decoder flush — tens of
--- milliseconds; the audio then follows to the time of the keyframe the video landed on.
+-- `SDL_WaitEventTimeout` until the next one is due. A seek is exact: the demuxer seeks to the
+-- keyframe at or before the target, and the decoder decodes forward (without converting) to the
+-- frame on screen at the target — tens of milliseconds; the audio then seeks to the same time,
+-- to the sample. The A-B loop jumps back through the same path, so it starts at A.
 --
 -- The window, renderer, texture and both decoders are LINEAR handles (§18): every path through the
 -- loop destroys or hands on each exactly once — a leaked texture or an unclosed decoder is a compile
@@ -303,17 +304,19 @@ tick win ren aud tex vd ad buf fs subs pr p v steps =
     else frameStep win ren aud tex vd ad buf fs subs pr p v steps
 
 -- Decode frame `vk`; show it, or drop it when the clock has already passed the next frame's time.
--- End of stream → the next file. The FIRST frame after an open or a seek sets the position (a
--- seek lands on a keyframe, not on the time asked for); after a seek the audio follows it there.
+-- End of stream → the next file. The FIRST frame after an open sets the position; after a seek
+-- it is the frame on screen at the time asked for (`Av.decodeTo`), and the audio follows there.
 -- The time it took to arrive is not playback time: the clock restarts then, so it is never late.
 frameStep :: Handle Win %1 -> Handle Ren %1 -> Handle Aud %1 -> Handle Tex %1 -> Handle Dec %1 -> Handle Dec %1 -> Buffer Int -> Array String -> Array Cue -> Probe -> Player -> Vid -> List Step -> IO ()
 frameStep win ren aud tex vd ad buf fs subs pr p0 v0 steps = do
   let n = frameBytes v0
-  let got = nextFrame vd
   let first = vk v0 == 0
+  let got = if first && vsync v0 == 1 then decodeTo vd (vbase v0) (frameMs pr 1) else nextFrame vd
   let at = if first && got == 1 then imax 0 (framePtsMs vd) else vbase v0
-  let synced = if first && got == 1 && vsync v0 == 1 then (do sdlClearQueued aud ; seekAudio ad at (speed p0)) else 0
-  let p = if first then p0 { pos = at } else p0
+  -- after a seek the clock is the time asked for (the frame shown started at or before it)
+  let to = if first && vsync v0 == 1 then imax at (vbase v0) else at
+  let synced = if first && got == 1 && vsync v0 == 1 then (do sdlClearQueued aud ; seekAudio ad to (speed p0)) else 0
+  let p = if first then p0 { pos = to } else p0
   let v = if first then v0 { vlast = sdlGetTicks 0, vbase = at, vsync = 0
                            , vaeof = (if vsync v0 == 1 then (if synced == 1 then 0 else 1) else vaeof v0) } else v0
   -- end of the file with `L` (loop-file) on: back to the start through the seek path; a file
@@ -447,7 +450,7 @@ perform win ren aud tex vd ad buf fs subs pr p v steps e f =
     closeFile aud tex vd ad
     finish win ren aud (settled p) (vshown v) (vdropped v) (vshots v)
   else if e == effSeek then do
-    seekDec vd (seekTo p) (if seekTo p > pos p then 1 else 0)
+    seekDec vd (seekTo p)
     sdlClearQueued aud
     loop win ren aud tex vd ad buf fs subs pr (settled (p { pos = seekTo p }))
       (v { vk = 0, vbase = seekTo p, vsync = 1 }) steps
