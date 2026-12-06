@@ -11,11 +11,9 @@
 #      already slows down from contention).
 #
 # Interpretation: work-stealing raises (2); it only matters once a workload can
-# SUSTAIN channel-op rates near that ceiling. Today none can — the session subset
-# has no recursion (so no channel loops) and the generator's resume-region
-# duplication is O(N^2) in the suspension count (a 60-worker fan-in already blows
-# up to >1M lines of IR), so any expressible program does only a few hundred
-# channel ops in microseconds. See docs/session-scaling.md.
+# SUSTAIN channel-op rates near that ceiling. See docs/session-scaling.md (the
+# step functions are now linear in the suspension count: a 320-worker fan-in is
+# 18k lines of IR, where 60 workers used to make >1M).
 #
 # Run:  AXION_CLANG=<clang> ./scripts/session-scaling.sh
 set -uo pipefail

@@ -48,7 +48,8 @@ To be capped by the mutex a program must **sustain** channel-op rates near
 1. **No recursion in session bodies** (server loops are out of the native subset),
    so a task does a *fixed, small* number of channel ops — there is no long-running
    channel loop.
-2. **The generator's resume-region duplication is O(N²)** in the suspension count.
+2. **The generator's resume-region duplication was O(N²)** in the suspension count
+   (fixed 2026-12-06, see "Update" below).
    A fan-in of N workers needs N `recv`s in `main`, and each resume region
    re-emits the continuation from its suspension onward. Measured IR blow-up:
 
@@ -76,3 +77,23 @@ ceiling; then the numbers above say exactly how much work-stealing would buy
 (roughly: turn the 1→2-thread *slowdown* into a speedup, and lift the ~10 M ops/s
 cap). Until then the single global mutex is correct, ThreadSanitizer-clean
 (`scripts/tsan.sh`), and not on any expressible critical path.
+
+## Update (2026-12-06): the step functions are linear in the suspension count
+
+Prerequisite 2 is done. A resume region now holds only the code from its suspension to the next
+one: reaching another suspension saves the locals bound since the region began and calls the
+task's step function, which dispatches to that suspension's region (`SessGen::jump` in core.rs; a
+loop still goes back through the scheduler). A region loads only the locals it reads. The same
+fan-in (fib 20 per worker):
+
+| workers (N) | LLVM IR lines before | after | `--release` build |
+|------------:|---------------------:|------:|------------------:|
+| 20 | 52,962 | 1,427 | 0.28 s |
+| 40 | 367,832 | 2,527 | 0.34 s |
+| 160 | — | 9,127 | 0.68 s |
+| 320 | — | 17,927 | 1.45 s |
+
+`tests/run.rs::session_step_code_is_linear_in_suspensions` bounds the IR of the 64-worker
+fixture `session_run_fanin64.axi`. Found along the way: a task binding a name still in scope
+(`(x, w4) <- recv …` after `(x, v4) <- …`) never compiled natively; step functions are now
+alpha-renamed like every other function (`session_run_shadow.axi`).

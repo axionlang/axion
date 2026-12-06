@@ -4889,6 +4889,43 @@ fn collect_bound_vars(e: &Expr, out: &mut Vec<String>) {
     }
 }
 
+/// Does some binding in `e` reuse a name already in `scope` on its path (`d <- send d 1`)? Then
+/// a slot can hold an older value of the name than the one in scope, and a suspension must save
+/// every live local (see `SessGen::kept`). Names bound in different branches are not shadowing.
+fn sess_shadows(e: &Expr, scope: &mut Vec<String>) -> bool {
+    let base = scope.len();
+    let found = if let Expr::If(_, t, el, _) = e {
+        sess_shadows(t, scope) || sess_shadows(el, scope)
+    } else if let Some((x, _, body)) = sess_let(e) {
+        if scope.iter().any(|v| v == x) {
+            true
+        } else {
+            scope.push(x.to_string());
+            sess_shadows(body, scope)
+        }
+    } else if let Expr::Case(_, arms, _) = e {
+        arms.iter().any(|(pat, body)| {
+            let mut pv = Vec::new();
+            pat_vars(pat, &mut pv);
+            let at = scope.len();
+            let hit = pv.iter().any(|v| scope.contains(v)) || has_dup(&pv) || {
+                scope.extend(pv);
+                sess_shadows(body, scope)
+            };
+            scope.truncate(at);
+            hit
+        })
+    } else {
+        false
+    };
+    scope.truncate(base);
+    found
+}
+
+fn has_dup(vs: &[String]) -> bool {
+    vs.iter().enumerate().any(|(i, v)| vs[..i].contains(v))
+}
+
 /// Collects the suspension points (`recv` value, `offer` label) in DFS order,
 /// each with the variables live in scope just before it (params + earlier binds).
 fn collect_suspensions<'a>(
@@ -4989,6 +5026,18 @@ struct SessGen<'a> {
     fns: &'a HashSet<String>,       // top-level functions callable in value position
     susp: HashMap<Span, i32>,       // suspension `Case` span → index (resume = index+1)
     susp_live: Vec<Vec<String>>,    // live vars in scope at each suspension
+    /// the suspension the region being generated starts at (`None`: region 0, the fresh entry).
+    /// Any other suspension reached is not generated inline but jumped to (`jump`), so each
+    /// region holds only the code up to the next suspension: linear, not quadratic, in their count.
+    entry: Option<i32>,
+    /// locals already in their slots on entry to the current region (loaded from them there),
+    /// which a save need not store again: locals are immutable and each name has its own slot.
+    /// Empty when the task shadows a name (`sess_shadows`), as a slot may then be stale.
+    kept: HashSet<String>,
+    /// the task's parameters (in their slots on a fresh entry)
+    params: Vec<String>,
+    /// `kept` is used: the task shadows no name (and `AXION_SESS_SAVE_ALL` is not set)
+    slots_fresh: bool,
     tmp: u32,
     /// Heap reclamation inside the task (`None` = untracked, the parMap workers).
     own: Option<SessOwn<'a>>,
@@ -5941,7 +5990,11 @@ impl SessGen<'_> {
             .as_ref()
             .map(|o| o.moved.clone())
             .unwrap_or_default();
-        for v in live.iter().filter(|v| !moved.contains(*v)) {
+        let todo: Vec<String> = live
+            .into_iter()
+            .filter(|v| !moved.contains(v) && !self.kept.contains(v))
+            .collect();
+        for v in &todo {
             let s = self.lay.slot[v];
             binds.push(self.store(s, Atom::Var(v.clone())));
         }
@@ -5952,6 +6005,36 @@ impl SessGen<'_> {
             Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
             NO_SPAN,
         )
+    }
+
+    /// Reaching suspension `idx` from another region: save its live locals and set the resume
+    /// tag as `block` does, then call this task's step function at once, which dispatches to the
+    /// region of `idx` (it loads the locals back and tries the operation). That region holds the
+    /// code from `idx` on, generated once; inlining it here instead (the fast path when the value
+    /// is already there) re-emitted every later region inside every earlier one, and the live
+    /// locals saved at each suspension grow with the code before it: a fan-in of N workers made
+    /// O(N³) IR (40 workers: 367k lines). The call is not a loop (a loop goes back through the
+    /// scheduler, `gen_tail`), so the stack holds at most one frame per suspension of the body.
+    fn jump(&mut self, idx: i32) -> Term {
+        self.note_susp(idx);
+        let mut saved = self.block(idx);
+        // replace block's `return 0` (parked) with `return step(sched, state)` (run on)
+        fn retarget(t: &mut Term, call: Rhs) {
+            match t {
+                Term::Let(_, _, _, body) => retarget(body, call),
+                Term::Ret(r, _) => *r = call,
+                _ => unreachable!("block is a let chain ending in a return"),
+            }
+        }
+        retarget(
+            &mut saved,
+            Rhs::Op(Op::CallDirect(
+                self.lay.step.clone(),
+                vec![Self::sched_atom(), Self::state_atom()],
+                None,
+            )),
+        );
+        saved
     }
 
     /// Lowers one session continuation expression (a `Case` chain, an `if` branch, or a tail).
@@ -6095,6 +6178,9 @@ impl SessGen<'_> {
         payload: Option<Span>,
     ) -> Term {
         let idx = self.susp[&span];
+        if self.entry != Some(idx) {
+            return self.jump(idx);
+        }
         self.note_susp(idx);
         let mut binds = Vec::new();
         let ep = self.val(ep_expr, &mut binds);
@@ -6179,6 +6265,9 @@ impl SessGen<'_> {
         span: Span,
     ) -> Term {
         let idx = self.susp[&span];
+        if self.entry != Some(idx) {
+            return self.jump(idx);
+        }
         self.note_susp(idx);
         let mut binds = Vec::new();
         let fd = self.val(args[0], &mut binds);
@@ -6278,6 +6367,9 @@ impl SessGen<'_> {
     /// `case offer ep of { L1 d -> B1 ; … }` — a label suspension + dispatch.
     fn gen_offer(&mut self, ep_expr: &Expr, arms: &[(Pat, Expr)], span: Span) -> Term {
         let idx = self.susp[&span];
+        if self.entry != Some(idx) {
+            return self.jump(idx);
+        }
         self.note_susp(idx);
         let mut binds = Vec::new();
         let ep = self.val(ep_expr, &mut binds);
@@ -6562,6 +6654,13 @@ impl SessGen<'_> {
         self.susp_live = susps.iter().map(|(_, l)| l.clone()).collect();
 
         let nsusp = susps.len();
+        let mut pscope = Vec::new();
+        for p in pats {
+            pat_vars(p, &mut pscope);
+        }
+        let shadows = has_dup(&pscope) || sess_shadows(body, &mut pscope.clone());
+        self.slots_fresh = !shadows && std::env::var_os("AXION_SESS_SAVE_ALL").is_none();
+        self.params = pscope;
         // the task owns its heap parameters (its spawner moved them in), unless demoted
         let mut ps = Vec::new();
         for p in pats {
@@ -6637,6 +6736,16 @@ impl SessGen<'_> {
     /// The region for a resume value: `0` = fresh entry at the body root;
     /// `k>=1` = re-enter suspension #(k-1), loading its live-in locals.
     fn region(&mut self, rv: usize, susps: &[(&Expr, Vec<String>)], body: &Expr) -> Term {
+        self.entry = rv.checked_sub(1).map(|i| i as i32);
+        // what is in the slots on entry: the parameters (fresh entry) or the suspension's live-in
+        // locals (loaded below); nothing assumed when the task shadows a name
+        self.kept = if !self.slots_fresh {
+            HashSet::new()
+        } else if rv == 0 {
+            self.params.iter().cloned().collect()
+        } else {
+            susps[rv - 1].1.iter().cloned().collect()
+        };
         if rv == 0 {
             return self.gen_cont(body);
         }
@@ -6653,14 +6762,20 @@ impl SessGen<'_> {
             o.moved = moved;
             o.pending.clear();
         }
+        let cont = self.gen_cont(case_e);
+        // load only the locals this region mentions: the region ends at the next suspension, so
+        // most of a long task's locals are not read in it (and stay in their slots); loading all
+        // of them in every region made the step function quadratic in the suspension count
+        let mut uses = HashMap::new();
+        count_var_uses(&cont, &mut uses);
         let mut binds = Vec::new();
-        for v in &live {
+        for v in live.iter().filter(|v| uses.contains_key(*v)) {
             binds.push((
                 v.clone(),
                 Rhs::Op(Op::LoadRaw(Self::state_atom(), self.lay.slot[v])),
             ));
         }
-        wrap(binds, self.gen_cont(case_e), NO_SPAN)
+        wrap(binds, cont, NO_SPAN)
     }
 }
 
@@ -6744,6 +6859,10 @@ fn session_fns(
             fns: native_fns,
             susp: HashMap::new(),
             susp_live: Vec::new(),
+            entry: None,
+            kept: HashSet::new(),
+            params: Vec::new(),
+            slots_fresh: false,
             tmp: 0,
             own: Some(SessOwn {
                 funcs: &funcs,
@@ -6985,6 +7104,10 @@ fn parmap_worker_steps(
             fns: native_fns,
             susp: HashMap::new(),
             susp_live: Vec::new(),
+            entry: None,
+            kept: HashSet::new(),
+            params: Vec::new(),
+            slots_fresh: false,
             tmp: 0,
             own: Some(SessOwn {
                 funcs: &funcs,
@@ -9033,6 +9156,14 @@ pub fn lower_with(
         &borrow_args,
         &frees,
     );
+    // a name bound again while still in scope (`(x, w4) <- recv w3` after `(x, v4) <- …`, or a
+    // shadowed `let`) defined one Core variable twice on a path, which neither backend accepts
+    // ("does not dominate all uses"): alpha-rename as for every other function (slots are byte
+    // offsets by then, so a renamed binder still saves into its name's slot)
+    let mut sess = sess;
+    for f in &mut sess {
+        uniquify_fn(f);
+    }
     result.extend(sess);
     // destructors for the parametric `data` instances only session tasks free (`List$String`)
     {

@@ -4907,6 +4907,8 @@ fn session_richer_shapes_run_natively() {
         ("session_run_choice3.axi", "2\n"),
         ("session_run_fib.axi", "6765\n"),
         ("session_run_parfib.axi", "300100\n"),
+        ("session_run_fanin64.axi", "3520\n"),
+        ("session_run_shadow.axi", "34\n"),
     ] {
         let native = axionc()
             .args(["--backend", "cranelift", &fixture(fx)])
@@ -6647,6 +6649,8 @@ fn release_backend_compiles_and_runs_when_clang_present() {
         (fixture("session_run_fib.axi"), "6765\n"), // compute-heavy worker (value-position call)
         (fixture("session_run_parfib.axi"), "300100\n"), // four compute-heavy workers
         (fixture("session_run_server.axi"), "63\n"), // recursive session (server loop)
+        (fixture("session_run_fanin64.axi"), "3520\n"), // 64 workers, 64 recv suspensions
+        (fixture("session_run_shadow.axi"), "34\n"), // a name bound again across suspensions
     ];
     for (path, expected) in cases {
         let out = axionc().args(["--release", &path]).output().unwrap();
@@ -6719,6 +6723,8 @@ fn native_runtime_is_leak_free_under_lsan() {
         "session_run_fib",
         "session_run_parfib",
         "session_run_server",
+        "session_run_fanin64",
+        "session_run_shadow",
     ] {
         // lower to LLVM IR
         let ll = dir.join(format!("{name}.ll"));
@@ -9225,4 +9231,23 @@ fn functions_that_are_not_total_are_refused() {
         );
     }
     assert_eq!(text.matches("error[AX070").count(), 11, "{text}");
+}
+
+/// The native session generator is linear in a task's suspension count: each resume region holds
+/// only the code up to the next suspension (it re-emitted every later region inside every earlier
+/// one, and saved and loaded every local at each: a 40-worker fan-in made 367k lines of IR and 60
+/// workers did not compile). 64 workers now make ~3.8k lines; the bound leaves room for small
+/// changes, not for a return of the quadratic growth (~150k lines at 64).
+#[test]
+fn session_step_code_is_linear_in_suspensions() {
+    let ir = axionc()
+        .args(["--emit", "llvm", &fixture("session_run_fanin64.axi")])
+        .output()
+        .unwrap();
+    assert!(ir.status.success(), "--emit llvm failed");
+    let lines = String::from_utf8_lossy(&ir.stdout).lines().count();
+    assert!(
+        lines < 8000,
+        "64-worker fan-in: {lines} lines of LLVM IR (expected < 8000)"
+    );
 }
