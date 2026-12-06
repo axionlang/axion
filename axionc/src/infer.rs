@@ -742,6 +742,7 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
     }
     inf.data_cons
         .insert("Bool".into(), vec!["True".into(), "False".into()]);
+    inf.data_cons.insert("()".into(), vec!["()".into()]);
 
     // types of constructors and selectors from the `data` declarations. A
     // vars map SHARED per decl links the type parameters (`a` in
@@ -3160,6 +3161,8 @@ impl<'a> Infer<'a> {
         env.insert("True".into(), mono(bool()));
         env.insert("False".into(), mono(bool()));
         env.insert("otherwise".into(), mono(bool()));
+        // `()`, the unit value (what an effect with nothing to return gives)
+        env.insert("()".into(), mono(Ty::Con("()".to_string(), Vec::new())));
         // `+ - *` (Num) and `div`/`mod` (Integral) are built-in overloaded operators
         // (`a -> a -> a`), resolved per use over Int/Integer — see `discharge_obligations`.
         for op in ["+", "-", "*", "/", "div", "mod"] {

@@ -1549,6 +1549,7 @@ pub fn builtins() -> HashSet<String> {
         "fileClose",
         "bufLen",
         "otherwise",
+        "()",
         "True",
         "False",
         // Float conversions + math (§4)

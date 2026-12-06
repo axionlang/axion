@@ -820,6 +820,61 @@ fn ffi_float_args_and_results_run_natively() {
 }
 
 #[test]
+fn unit_is_a_value_and_a_pattern_on_every_executor() {
+    // `()` as an expression (the branch of an `if`/`case` where a `void` effect does not happen)
+    // and as a pattern (`case`, a clause head, a lambda): same answers on all three executors
+    let fx = fixture("unit_value.axi");
+    for backend in ["interp", "cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend, &fx])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "42\n5\n6\nunit ok\n",
+            "{backend}: unit values"
+        );
+    }
+    // `()` is no number, and a `()` pattern matches only a `()`
+    let dir = std::env::temp_dir().join(format!("axion_unit_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    for (name, src, want) in [
+        (
+            "unit_arith.axi",
+            "main :: IO ()\nmain = putStrLn (showInt (() + 1))\n",
+            "Int vs ()",
+        ),
+        (
+            "unit_pat.axi",
+            "f :: Int -> Int\nf () = 1\n\nmain :: IO ()\nmain = putStrLn (showInt (f 3))\n",
+            "() vs Int",
+        ),
+    ] {
+        let p = dir.join(name);
+        std::fs::write(&p, src).unwrap();
+        let out = axionc()
+            .args(["--check", p.to_str().unwrap()])
+            .output()
+            .unwrap();
+        let msg = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(!out.status.success(), "{name}: accepted");
+        assert!(
+            msg.contains("AX0200") && msg.contains(want),
+            "{name}: {msg}"
+        );
+    }
+}
+
+#[test]
 fn ffi_narrow_ints_and_void_results_cross_the_c_abi() {
     // §18: a C `int` result leaves the upper half of the 64-bit register undefined, so a result
     // declared `I32` is sign-extended (`ntohl 255` read as an int is -16777216, not 4278190080),

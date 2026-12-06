@@ -2710,7 +2710,7 @@ impl Lower<'_> {
             Expr::App(_, _, _) => self.app(e, buf),
             Expr::Con(name, span) => match name.as_str() {
                 "True" => Op::Atom(Atom::Int(1)),
-                "False" => Op::Atom(Atom::Int(0)),
+                "False" | "()" => Op::Atom(Atom::Int(0)),
                 // nullary constructor (e.g. `Nothing`)
                 _ => Op::MakeCon {
                     con: name.clone(),
@@ -3851,6 +3851,8 @@ fn lower_pat(p: &Pat) -> CPat {
         Pat::Tuple(ps, _) => CPat::Tuple(ps.iter().map(lower_pat).collect()),
         // a Bool is the integer 1 or 0 natively, not a tagged constructor: a `True` pattern
         // lowered as a constructor matched any value (the first arm always won)
+        // `()` has one value: the pattern always matches
+        Pat::Con(n, ps, _) if n == "()" && ps.is_empty() => CPat::Wild,
         Pat::Con(n, ps, _) => match bool_lit(n, ps) {
             Some(b) => CPat::Int(b),
             None => CPat::Con(n.clone(), ps.iter().map(lower_pat).collect()),
@@ -3945,6 +3947,8 @@ pub fn spine(e: &Expr) -> (&Expr, Vec<&Expr>) {
 fn pat_irrefutable(p: &Pat, single_con: &HashSet<String>) -> bool {
     match p {
         Pat::Var(_, _) | Pat::Wild(_) => true,
+        // `()` has one value
+        Pat::Con(c, subs, _) if c == "()" && subs.is_empty() => true,
         Pat::Tuple(subs, _) => subs.iter().all(|q| pat_irrefutable(q, single_con)),
         Pat::Con(c, subs, _) => {
             single_con.contains(c) && subs.iter().all(|q| pat_irrefutable(q, single_con))
@@ -5574,7 +5578,7 @@ impl SessGen<'_> {
             // a static literal: never freed (the String drop skips literals), copied when sent
             Expr::Str(s, _) => Atom::Str(s.clone()),
             Expr::Con(c, _) if c == "True" => Atom::Int(1),
-            Expr::Con(c, _) if c == "False" => Atom::Int(0),
+            Expr::Con(c, _) if c == "False" || c == "()" => Atom::Int(0),
             // a value-position `if` (`a && b` desugars to one): each branch computes its value; a
             // branch that makes a heap temporary would own it on one path only — unsupported
             Expr::If(c, t, el, _) => {

@@ -2041,6 +2041,7 @@ const TOTAL_BUILTINS: &[&str] = &[
     "True",
     "False",
     "otherwise",
+    "()",
     "nullPtr",
     "+",
     "-",

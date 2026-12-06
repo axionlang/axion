@@ -275,6 +275,8 @@ impl Cons {
             }
             all.insert("Bool".into(), vec![("True".into(), 0), ("False".into(), 0)]);
         }
+        of.insert("()".into(), "()".into());
+        all.insert("()".into(), vec![("()".into(), 0)]);
         Cons { of, all }
     }
 }

@@ -1204,6 +1204,11 @@ impl<'a> Parser<'a> {
         }
         let (s, _) = self.span_here();
         self.pos += 1;
+        // `()`: the unit pattern
+        if self.eat(&Tok::RParen) {
+            let end = self.span_here().0;
+            return Ok(vec![Pat::Con("()".into(), Vec::new(), (s, end))]);
+        }
         let mut ps = vec![self.parse_or_pat()?];
         while self.eat(&Tok::Comma) {
             ps.push(self.parse_or_pat()?);
@@ -1769,6 +1774,11 @@ impl<'a> Parser<'a> {
                         Box::new(body),
                         sp,
                     ));
+                }
+                // `()`: the unit value
+                if self.eat(&Tok::RParen) {
+                    let end = self.span_here().0;
+                    return Ok(Expr::Con("()".into(), (s, end)));
                 }
                 let mut es = vec![self.parse_expr()?];
                 while self.eat(&Tok::Comma) {

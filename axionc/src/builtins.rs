@@ -293,6 +293,7 @@ pub const SURFACE: &[(&str, &str)] = &[
     ("True", "immediate 1"),
     ("False", "immediate 0"),
     ("otherwise", "immediate 1"),
+    ("()", "immediate 0"),
     ("nullPtr", "immediate 0"),
     // operators: scalar primitives (Op::Prim / Op::PrimF), no heap
     ("+", "Op::Prim"),

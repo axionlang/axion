@@ -660,43 +660,90 @@ fn eval_step(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
         Expr::Con(name, _) => match name.as_str() {
             "True" => Ok(Value::Bool(true)),
             "False" => Ok(Value::Bool(false)),
+            "()" => Ok(Value::Unit),
             // `data` constructor (nullary already builds the record; else a Ctor)
             _ => resolve_var(prog, env, name),
         },
         Expr::Var(name, _) => resolve_var(prog, env, name),
+        Expr::App(..) => eval_app(prog, env, e),
+        Expr::BinOp(..) => eval_binop_expr(prog, env, e),
+        Expr::If(c, t, el, _) => match eval(prog, env, c)? {
+            Value::Bool(true) => eval(prog, env, t),
+            Value::Bool(false) => eval(prog, env, el),
+            other => Err(format!(
+                "'if' condition should be Bool, was {}",
+                type_name(&other)
+            )),
+        },
+        Expr::Tuple(..) => eval_tuple(prog, env, e),
+        Expr::Let(..) => eval_let(prog, env, e),
+        Expr::Case(..) => eval_case(prog, env, e),
+        Expr::RecordCon(..) => eval_record_con(prog, env, e),
+        Expr::RecordUpd(..) => eval_record_upd(prog, env, e),
+        // a lambda becomes a one-clause closure, capturing the current
+        // env — reusing all the function-application machinery.
+        Expr::Lam(..) => eval_lam(env, e),
+    }
+}
+
+/// The applications that are not calls: `bound`, `parMap`, `connect` and `pipe3` run a scheduler.
+/// Out of `eval_app`, whose frame every call of a deep recursion has.
+#[inline(never)]
+fn eval_special_form(prog: &Program, env: &Env, e: &Expr) -> Option<Result<Value, RunError>> {
+    // `bound <body>` (§9/§11): opens the nursery and runs the scheduler
+    // cooperative session scheduler instead of normal evaluation.
+    if let (Some("bound"), args) = app_head(e) {
+        if let Some(body) = args.last() {
+            return Some(run_session(prog, body, env));
+        }
+    }
+    // `parMap w xs` (§9): structured fork-join with its own nursery. Runs the
+    // scheduler over one worker task per input and drains the replies into a list.
+    if let (Some("parMap"), args) = app_head(e) {
+        if args.len() == 2 {
+            return Some(run_par_map(prog, env, args[0], args[1]));
+        }
+    }
+    // `connect prod cons` (§9): worker↔worker — a producer and consumer on the two ends of
+    // ONE channel (peer-to-peer, not via a parent); returns the consumer's result.
+    if let (Some("connect"), args) = app_head(e) {
+        if args.len() == 2 {
+            return Some(run_connect(prog, env, args[0], args[1]));
+        }
+    }
+    // `pipe3 s1 s2 s3` (§9): worker↔worker CHAIN — producer→relay→consumer over two channels
+    // (data flows worker→worker→worker, not via a parent); returns the consumer's result.
+    if let (Some("pipe3"), args) = app_head(e) {
+        if args.len() == 3 {
+            return Some(run_pipe3(prog, env, args[0], args[1], args[2]));
+        }
+    }
+    None
+}
+
+/// `eval_step` for `App`, out of line: its locals would otherwise be in every evaluation's frame,
+/// and a deep recursion has one per level.
+#[inline(never)]
+fn eval_app(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
+    match e {
         Expr::App(f, x, _) => {
-            // `bound <body>` (§9/§11): opens the nursery and runs the scheduler
-            // cooperative session scheduler instead of normal evaluation.
-            if let (Some("bound"), args) = app_head(e) {
-                if let Some(body) = args.last() {
-                    return run_session(prog, body, env);
-                }
-            }
-            // `parMap w xs` (§9): structured fork-join with its own nursery. Runs the
-            // scheduler over one worker task per input and drains the replies into a list.
-            if let (Some("parMap"), args) = app_head(e) {
-                if args.len() == 2 {
-                    return run_par_map(prog, env, args[0], args[1]);
-                }
-            }
-            // `connect prod cons` (§9): worker↔worker — a producer and consumer on the two ends of
-            // ONE channel (peer-to-peer, not via a parent); returns the consumer's result.
-            if let (Some("connect"), args) = app_head(e) {
-                if args.len() == 2 {
-                    return run_connect(prog, env, args[0], args[1]);
-                }
-            }
-            // `pipe3 s1 s2 s3` (§9): worker↔worker CHAIN — producer→relay→consumer over two channels
-            // (data flows worker→worker→worker, not via a parent); returns the consumer's result.
-            if let (Some("pipe3"), args) = app_head(e) {
-                if args.len() == 3 {
-                    return run_pipe3(prog, env, args[0], args[1], args[2]);
-                }
+            // the combinators that run a scheduler instead of an application
+            if let Some(r) = eval_special_form(prog, env, e) {
+                return r;
             }
             let callee = eval(prog, env, f)?;
             let arg = eval(prog, env, x)?;
             apply(prog, callee, arg)
         }
+        _ => unreachable!("eval_app on another expression"),
+    }
+}
+
+/// `eval_step` for `BinOp`, out of line: its locals would otherwise be in every evaluation's frame,
+/// and a deep recursion has one per level.
+#[inline(never)]
+fn eval_binop_expr(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
+    match e {
         Expr::BinOp(op, l, r, _) => {
             let a = eval(prog, env, l)?;
             let b = eval(prog, env, r)?;
@@ -732,14 +779,15 @@ fn eval_step(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
                 }
             }
         }
-        Expr::If(c, t, el, _) => match eval(prog, env, c)? {
-            Value::Bool(true) => eval(prog, env, t),
-            Value::Bool(false) => eval(prog, env, el),
-            other => Err(format!(
-                "'if' condition should be Bool, was {}",
-                type_name(&other)
-            )),
-        },
+        _ => unreachable!("eval_binop_expr on another expression"),
+    }
+}
+
+/// `eval_step` for `Tuple`, out of line: its locals would otherwise be in every evaluation's frame,
+/// and a deep recursion has one per level.
+#[inline(never)]
+fn eval_tuple(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
+    match e {
         Expr::Tuple(es, _) => {
             let mut vals = Vec::with_capacity(es.len());
             for e in es {
@@ -747,6 +795,15 @@ fn eval_step(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
             }
             Ok(Value::Tuple(vals))
         }
+        _ => unreachable!("eval_tuple on another expression"),
+    }
+}
+
+/// `eval_step` for `Let`, out of line: its locals would otherwise be in every evaluation's frame,
+/// and a deep recursion has one per level.
+#[inline(never)]
+fn eval_let(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
+    match e {
         Expr::Let(binds, body, _) => {
             let child = child_env(env);
             // Function bindings (arity > 0) are recursive closures capturing `child`, so they can
@@ -777,6 +834,15 @@ fn eval_step(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
             }
             eval(prog, &child, body)
         }
+        _ => unreachable!("eval_let on another expression"),
+    }
+}
+
+/// `eval_step` for `Case`, out of line: its locals would otherwise be in every evaluation's frame,
+/// and a deep recursion has one per level.
+#[inline(never)]
+fn eval_case(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
+    match e {
         Expr::Case(scrut, arms, _) => {
             // A `do` desugars to `case action of _ -> rest`: evaluating the scrutinee
             // performs its effects (stdout emitted to the sink in order) BEFORE the arm.
@@ -789,6 +855,15 @@ fn eval_step(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
             }
             Err("no 'case' arm matched".to_string())
         }
+        _ => unreachable!("eval_case on another expression"),
+    }
+}
+
+/// `eval_step` for `RecordCon`, out of line: its locals would otherwise be in every evaluation's frame,
+/// and a deep recursion has one per level.
+#[inline(never)]
+fn eval_record_con(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
+    match e {
         Expr::RecordCon(con, fields, _) => {
             let mut vals = Vec::with_capacity(fields.len());
             for (name, e) in fields {
@@ -799,6 +874,15 @@ fn eval_step(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
                 fields: vals.into(),
             })
         }
+        _ => unreachable!("eval_record_con on another expression"),
+    }
+}
+
+/// `eval_step` for `RecordUpd`, out of line: its locals would otherwise be in every evaluation's frame,
+/// and a deep recursion has one per level.
+#[inline(never)]
+fn eval_record_upd(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
+    match e {
         Expr::RecordUpd(base, updates, _) => {
             let base = eval(prog, env, base)?;
             let Value::Record { con, fields } = base else {
@@ -821,8 +905,15 @@ fn eval_step(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
                 fields: fields_mut.into(),
             })
         }
-        // a lambda becomes a one-clause closure, capturing the current
-        // env — reusing all the function-application machinery.
+        _ => unreachable!("eval_record_upd on another expression"),
+    }
+}
+
+/// `eval_step` for `Lam`, out of line: its locals would otherwise be in every evaluation's frame,
+/// and a deep recursion has one per level.
+#[inline(never)]
+fn eval_lam(env: &Env, e: &Expr) -> Result<Value, RunError> {
+    match e {
         Expr::Lam(pats, body, sp) => Ok(Value::Closure {
             def: Rc::new(Func {
                 name: "<lambda>".to_string(),
@@ -839,6 +930,7 @@ fn eval_step(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
             env: env.clone(),
             args: Vec::new(),
         }),
+        _ => unreachable!("eval_lam on another expression"),
     }
 }
 
@@ -1354,6 +1446,17 @@ fn apply(prog: &Program, callee: Value, arg: Value) -> Result<Value, RunError> {
                 Ok(Value::Closure { def, env, args })
             }
         }
+        // anything else a value can be applied as, out of line: a deep recursion has an `apply`
+        // frame per level, and only a closure call recurses
+        other => apply_other(prog, other, arg),
+    }
+}
+
+/// `apply` for a callee that is not a closure: a built-in, constructor, selector, C function or
+/// class method.
+#[inline(never)]
+fn apply_other(prog: &Program, callee: Value, arg: Value) -> Result<Value, RunError> {
+    match callee {
         Value::Builtin { name, mut args } => {
             args.push(arg);
             if name == "parFor" && args.len() == 2 {
@@ -1783,6 +1886,8 @@ fn eval_body(prog: &Program, env: &Env, body: &Body) -> Result<Value, RunError> 
 
 /// Inserts local functions (`where`/`let`) into the env, capturing that same env
 /// (for recursion and mutual recursion).
+// out of line: `run_func`, which calls it, has a frame per level of a deep recursion
+#[inline(never)]
 fn bind_funcs(funcs: &[Func], env: &Env) {
     for f in funcs {
         env.vars.borrow_mut().insert(
@@ -1796,6 +1901,8 @@ fn bind_funcs(funcs: &[Func], env: &Env) {
     }
 }
 
+// out of line: `run_func`, which calls it, has a frame per level of a deep recursion
+#[inline(never)]
 fn match_pats(pats: &[Pat], args: &[Value], env: &Env) -> bool {
     if pats.len() > args.len() {
         return false;
@@ -1820,6 +1927,7 @@ fn match_pat(pat: &Pat, v: &Value, env: &Env) -> bool {
             _ => false,
         },
         Pat::Con(name, subpats, _) => match v {
+            Value::Unit => name == "()",
             Value::Bool(b) => (name == "True" && *b) || (name == "False" && !*b),
             // constructor: matches if the name matches and binds sub-patterns to fields
             Value::Record { con, fields } => {

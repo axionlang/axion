@@ -290,6 +290,8 @@ fn pat_outline(p: &Pat) -> Outline {
         Pat::Wild(_) => (WILD_PAT, vec![]),
         Pat::Var(_, _) => (VAR_PAT, vec![]),
         Pat::Int(_, _) | Pat::Str(_, _) => (LIT_PAT, vec![]),
+        // `()` is a childless tuple in the tree
+        Pat::Con(c, ps, _) if c == "()" && ps.is_empty() => (TUPLE_PAT, vec![]),
         Pat::Con(_, ps, _) => (CON_PAT, ps.iter().map(pat_outline).collect()),
         Pat::Tuple(ps, _) => (TUPLE_PAT, ps.iter().map(pat_outline).collect()),
     };
@@ -303,6 +305,8 @@ fn pat_outline(p: &Pat) -> Outline {
 fn expr_outline(e: &Expr) -> Outline {
     let (kind, children) = match e {
         Expr::Int(..) | Expr::Float(..) | Expr::Str(..) => (LITERAL_EXPR, vec![]),
+        // `()` is a childless tuple in the tree
+        Expr::Con(c, _) if c == "()" => (TUPLE_EXPR, vec![]),
         Expr::Var(..) | Expr::Con(..) => (NAME_EXPR, vec![]),
         Expr::App(f, a, _) => (APP_EXPR, vec![expr_outline(f), expr_outline(a)]),
         Expr::BinOp(_, l, r, _) => (BINOP_EXPR, vec![expr_outline(l), expr_outline(r)]),
@@ -1184,6 +1188,13 @@ impl ExprParser<'_> {
                     self.b.finish_node();
                     return;
                 }
+                // `()` is the unit value: a tuple of nothing in the tree
+                if matches!(self.cur(), Some(Tok::RParen)) {
+                    self.bump(); // ')'
+                    self.b.start_node_at(cp, TUPLE_EXPR.into());
+                    self.b.finish_node();
+                    return;
+                }
                 // `( e )` is transparent; `( e , e , … )` is a tuple.
                 self.expr();
                 let mut tuple = false;
@@ -1326,6 +1337,13 @@ impl ExprParser<'_> {
             Some(Tok::LParen) => {
                 let cp = self.b.checkpoint();
                 self.bump(); // '('
+                             // `()`: the unit pattern, a tuple of nothing in the tree
+                if matches!(self.cur(), Some(Tok::RParen)) {
+                    self.bump();
+                    self.b.start_node_at(cp, TUPLE_PAT.into());
+                    self.b.finish_node();
+                    return;
+                }
                 self.or_pat();
                 while matches!(self.cur(), Some(Tok::Comma)) {
                     self.bump();
@@ -2212,8 +2230,15 @@ fn lower_expr(node: &SyntaxNode) -> Option<Expr> {
             Some(Expr::Lam(pats, Box::new(body?), sp))
         }
         TUPLE_EXPR => {
-            let es: Option<Vec<Expr>> = node.children().map(|c| lower_expr(&c)).collect();
-            Some(Expr::Tuple(es?, sp))
+            let es: Vec<Expr> = node
+                .children()
+                .map(|c| lower_expr(&c))
+                .collect::<Option<_>>()?;
+            // `()`: the unit value, a nullary constructor like `True`
+            if es.is_empty() {
+                return Some(Expr::Con("()".into(), sp));
+            }
+            Some(Expr::Tuple(es, sp))
         }
         LIST_EXPR => {
             let elems: Vec<Expr> = node
@@ -2427,7 +2452,14 @@ fn lower_pat_alts(node: &SyntaxNode) -> Option<Vec<Pat>> {
                 .children()
                 .map(|c| lower_pat_alts(&c))
                 .collect::<Option<_>>()?;
-            if ps.len() == 1 {
+            if ps.is_empty() {
+                // `()`: the unit pattern
+                Some(vec![Pat::Con(
+                    "()".into(),
+                    Vec::new(),
+                    span_to_next_token(node),
+                )])
+            } else if ps.len() == 1 {
                 ps.pop()
             } else {
                 let sp = span_to_next_token(node);
