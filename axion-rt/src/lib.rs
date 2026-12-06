@@ -1443,6 +1443,13 @@ fn my_worker(sp: i64) -> Option<usize> {
     (p == sp).then_some(i)
 }
 
+/// Tasks a worker's own queue must hold before it wakes a sleeping worker to help. A worker that
+/// readies one task (a send, a ready socket) runs it itself right after its step; waking another
+/// worker for every such task, with more workers than work, made each request a sleep and a
+/// wake-up (a futex call and a thread switch each): an echo server at 8 workers cost 9.5 µs of
+/// CPU per request, 2.6 at 1. A backlog that grows brings in help.
+const WAKE_BACKLOG: usize = 2;
+
 /// Wake one sleeping worker if any sleeps. The fence pairs with the one in `park`: either the
 /// sleeper sees the work just queued, or this sees the sleeper's `idle` and signals it (under the
 /// sleep lock, so the signal cannot fall between its last check and its wait).
@@ -1470,8 +1477,14 @@ fn make_ready(s: &Sched, sp: i64, t: usize, next: bool) {
                 Some(t)
             };
             if let Some(u) = spill {
-                lock(&locals[w]).push_back(u);
-                wake_one(s);
+                let backlog = {
+                    let mut q = lock(&locals[w]);
+                    q.push_back(u);
+                    q.len()
+                };
+                if backlog >= WAKE_BACKLOG {
+                    wake_one(s);
+                }
             }
         }
         _ => {
@@ -1570,7 +1583,8 @@ pub unsafe extern "C" fn axion_sess_spawn(sched_p: i64, step: i64, state: i64) {
 }
 
 /// Poll socket readiness for up to `timeout_ms` (0: just look) on worker `w`: the first ready task
-/// runs next on this worker, the others go on its queue for idle workers to steal.
+/// runs next on this worker, the others go on its queue (a sleeping worker is woken to steal them
+/// only if they make a backlog, `WAKE_BACKLOG`).
 fn poll_io(s: &Sched, w: usize, timeout_ms: i32, buf: &mut Vec<u64>) {
     buf.clear();
     let woke = s.poller.wait(buf, timeout_ms);
@@ -1582,7 +1596,6 @@ fn poll_io(s: &Sched, w: usize, timeout_ms: i32, buf: &mut Vec<u64>) {
     }
     s.n_parked.fetch_sub(buf.len(), AtOrd::SeqCst);
     let Some(locals) = s.locals.get() else { return };
-    let mut rest = 0;
     for d in buf.iter() {
         let t = (d & 0xffff_ffff) as usize;
         let spill = NEXT.with(|n| {
@@ -1595,10 +1608,9 @@ fn poll_io(s: &Sched, w: usize, timeout_ms: i32, buf: &mut Vec<u64>) {
         });
         if let Some(u) = spill {
             lock(&locals[w]).push_back(u);
-            rest += 1;
         }
     }
-    for _ in 0..rest {
+    if lock(&locals[w]).len() >= WAKE_BACKLOG {
         wake_one(s);
     }
 }

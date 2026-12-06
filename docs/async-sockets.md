@@ -218,3 +218,24 @@ One worker now costs what a single-threaded C epoll server does (2.4 µs); 2 wor
 echoes/s at 256 connections. httpd, whose cost is mostly the kernel's per-connection work (a new
 TCP connection per request), gains less (8 workers: 78 → 68 µs per request). An echo server
 sharing 8 workers with 8 tasks that compute without pause serves 20 k echoes/s (before: none).
+
+**Measured and rejected (2026-12-06): spinning before sleep.** A worker out of tasks looked for one
+for 10–100 µs before polling or sleeping (at most half the workers at once), and a queued task woke
+nobody while one spun. It did not pay: echo at 2 workers unchanged (4.3–4.6 vs 4.5 µs per
+request), at 8 workers worse (12.8–15.5 vs 9.8 µs, p99 185 → 299 µs), httpd at 8 workers 72 →
+111 µs per request; only the channel benchmark gained (8 threads +8%). A bug in that experiment
+(wake-ups lost, so most workers slept until their 50 ms timeout) showed where the cost is: with
+only a few workers doing the work, echo at 8 workers cost 2.7 µs per request at a similar rate.
+The waste is waking more workers than the work needs, not the sleep itself.
+
+**Kept: wake a worker only for a backlog.** Counting a worker's events at 8 workers and 16
+connections showed, per echo request, 0.85 looks for a task that found none, 0.37 sleeps, 0.34
+wake-ups by another worker and 0.47 blocking polls (one worker: almost none — it takes a whole
+batch of ready sockets from one poll and runs it). Every task a worker readied (a send, a ready
+socket beyond the first) woke a sleeping worker, which ran one request and slept again. Now a
+worker wakes another only when its own queue holds `WAKE_BACKLOG` (2) tasks; a single readied task
+it runs itself after its step. At 8 workers: echo 9.55 → 6.69 µs of CPU per request (+9%
+throughput), httpd 74 → 57 µs (+8%); 2 workers, the busy server, the compute benchmark (4 threads
+3.6×) and the channel benchmark (8 threads 8.12 M vs 8.11 M rounds/s over 5 runs) unchanged. (A
+first try — wake none while a woken worker is still searching, as Go does — changed nothing: the
+wake-ups came from every readied task, not from several at once.)
