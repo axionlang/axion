@@ -21,7 +21,8 @@
 --   directories as an `ls`, text as `head`, binaries as a `file` description. IMAGES render as real
 --   pixels via the terminal graphics protocol (`kitten icat`, else `img2sixel`); VIDEOS render an
 --   extracted frame (ffmpegthumbnailer, else ffmpeg) the same way. Rendered sixels + video thumbnails
---   are cached under ~/.cache/axfm so a revisit is instant. With no graphics tool a textual header +
+--   are cached under ~/.cache/axfm so a revisit is instant; a decode runs in the background and the
+--   picture appears when it is ready, so keys never wait for one. With no graphics tool a textual header +
 --   hint is shown instead. The pane drops to a full-width list on a narrow terminal.
 -- Usage: source scripts/axfm-wrapper.sh from your shell rc (nushell: axfm-wrapper.nu) and run `axfm
 --   [DIR]`. The wrapper gives
@@ -898,95 +899,124 @@ onTty d = capLine 0 == "1"
 pickRenderer :: Int -> String
 pickRenderer d = capLine 1
 
+-- libsixel: home to the pane origin, then emit sixels for $src FIT to the pane box in REAL pixels —
+-- pwc x phc CELLS times the terminal's actual cell size read from ~/.cache/axfm/cell (written once at
+-- startup by `\e[14t`; falls back to 7x14 if absent). CACHED under ~/.cache/axfm/sixel by (src md5,
+-- box px) + mtime, so decoding happens once and every revisit `cat`s the blob (~3ms).
+-- The pieces, all on the shell var $src, are shared VERBATIM by the foreground and the background
+-- prefetch, so the key / box px / mtime logic can never drift between warming a neighbour and later
+-- reading it:
+--   sixelKey   sets W/H (box px) and k=~/.cache/axfm/sixel/<md5(src)>_${W}x${H}.six;
+--   sixelFresh is true when $k exists and is not older than $src;
+--   sixelMake  decodes into a PID-unique temp then an atomic `mv`.
+-- sixelMake first shrinks a picture over 1 MB to the box with ImageMagick (`-define jpeg:size` lets
+-- the JPEG decoder skip most of a 4K photo: 0.39 s → 0.13 s; on a small file ImageMagick's own ~0.1 s
+-- start costs more than it saves), so img2sixel encodes only the box and needs no size probe; `-thumbnail WxH` keeps the aspect inside the box, so a portrait photo cannot overflow
+-- downward and scroll the list. Without ImageMagick (or if it fails on the file), the old path: pick
+-- the BINDING dimension from the image's own WxH (`identify -ping`, else `file`'s LARGEST NxN) and
+-- let img2sixel scale. `-S` renders an animated GIF as ONE frame (every frame pinned the CPU);
+-- `-d none` disables dithering (like yazi): longer RLE runs → a smaller `.six` for the terminal.
+sixelKey :: Int -> Int -> String
+sixelKey pwc phc =
+  "cw=7; ch=14; [ -r \"$HOME/.cache/axfm/cell\" ] && read cw ch < \"$HOME/.cache/axfm/cell\"; W=$(( "
+  ++ showInt pwc ++ " * ${cw:-7} )); H=$(( " ++ showInt phc
+  ++ " * ${ch:-14} )); k=\"$HOME/.cache/axfm/sixel/$(printf %s \"$src\"|md5sum|cut -c1-32)_${W}x${H}.six\"; mkdir -p \"${k%/*}\"; "
+sixelFresh :: String
+sixelFresh = "{ [ -f \"$k\" ] && ! [ \"$src\" -nt \"$k\" ]; }"
+sixelMake :: String
+sixelMake =
+  "{ [ \"$(stat -Lc %s -- \"$src\" 2>/dev/null || echo 0)\" -gt 1000000 ] && command -v magick >/dev/null 2>&1 && magick -define jpeg:size=$((W*2))x$((H*2)) \"$src[0]\" -auto-orient -thumbnail \"${W}x${H}\" -define png:compression-level=1 \"png:$k.$$.png\" 2>/dev/null && img2sixel -S -d none \"$k.$$.png\" >\"$k.$$.t\" 2>/dev/null && mv \"$k.$$.t\" \"$k\"; } || { "
+  ++ "dim=$(identify -ping -format '%wx%h' \"$src\"[0] 2>/dev/null); [ -n \"$dim\" ] || dim=$(file -bL -- \"$src\" 2>/dev/null|grep -oE '[0-9]+ ?x ?[0-9]+'|tr -d ' '|sort -t x -k1,1n|tail -1); iw=${dim%x*}; ih=${dim#*x}; if [ -n \"$dim\" ] && [ \"$((iw*H))\" -ge \"$((ih*W))\" ]; then f=\"-w $W\"; else f=\"-h $H\"; fi; [ -n \"$dim\" ] || f=\"-w $W\"; img2sixel -S -d none $f -- \"$src\" >\"$k.$$.t\" 2>/dev/null && mv \"$k.$$.t\" \"$k\"; }; rm -f \"$k.$$.png\" \"$k.$$.t\""
+-- Decode $src into the cache unless it is already there (the prefetch's whole job for an image).
+sixelDecode :: Int -> Int -> String
+sixelDecode pwc phc = sixelKey pwc phc ++ sixelFresh ++ " || { " ++ sixelMake ++ "; }"
+sixelShow :: Int -> String
+sixelShow px = "printf '\\033[1;" ++ showInt px ++ "H'; cat \"$k\" 2>/dev/null; printf '\\033[?25l'"
+
 -- The renderers operate on a shell var $src (already set to the file to display), so IMAGE and VIDEO
 -- (whose $src is an extracted thumbnail) share one render path. `kitten icat --place` keeps kitty from
 -- scrolling / moving the cursor (pw x ph cells at 0-based @col x row), then re-hide the cursor.
 kittenRenderSrc :: Int -> Int -> Int -> Int -> String
 kittenRenderSrc pw ph px py =
-  strAppend "kitten icat --clear --stdin=no --scale-up --place="
-    (strAppend (showInt pw) (strAppend "x" (strAppend (showInt ph)
-      (strAppend "@" (strAppend (showInt px) (strAppend "x" (strAppend (showInt py)
-        " -- \"$src\"; printf '\\033[?25l'")))))))
--- libsixel: home to the pane origin, then emit sixels for $src FIT to the pane box in REAL pixels —
--- pwc x phc CELLS times the terminal's actual cell size read from ~/.cache/axfm/cell (written once at
--- startup by `\e[14t`; falls back to 7x14 if absent). img2sixel preserves aspect from a SINGLE
--- dimension, so we pick the BINDING one from the image's own WxH (via `identify`, else `file`'s
--- LARGEST NxN — real JPEGs print a bogus `density 1x1` before the true size, so take max-width not
--- first): a portrait photo binds on HEIGHT so it can't overflow downward and scroll the list (the
--- bug), a wide one binds on width. CACHED under ~/.cache/axfm/sixel by (src md5, box px) + mtime, so
--- decoding happens once (~200ms) and every revisit `cat`s the ~60K (~3ms); dim/cell probes run only
--- on a cache miss. Box in real px = exact pane rows, so height never exceeds the pane → no scroll.
--- The cache-key + miss-decode core, assuming $src is already set. Emits the cell-size read, the
--- W/H box-px math, k=~/.cache/axfm/sixel/<md5(src)>_${W}x${H}.six, and (only on a miss / stale
--- mtime) the img2sixel decode into a PID-unique temp then an atomic `mv`. No `cat`, no cursor
--- move — shared VERBATIM by the foreground sixelRenderSrc and the background prefetch so the key
--- / box px / mtime logic can never drift between warming a neighbour and later reading it.
--- `-S`/--static renders an animated GIF as a SINGLE frame: without it img2sixel decodes EVERY frame
--- (a 60-frame GIF pinned the CPU and froze the preview — and the background prefetch would too).
--- `-d none` disables dithering (like yazi): fewer colour transitions → longer RLE runs → a SMALLER
--- `.six` blob, so foot re-parses less on every emit (quality stays fine at 256 colours).
-sixelDecode :: Int -> Int -> String
-sixelDecode pwc phc =
-  strAppend "cw=7; ch=14; [ -r \"$HOME/.cache/axfm/cell\" ] && read cw ch < \"$HOME/.cache/axfm/cell\"; W=$(( " (strAppend (showInt pwc)
-   (strAppend " * ${cw:-7} )); H=$(( " (strAppend (showInt phc)
-   " * ${ch:-14} )); k=\"$HOME/.cache/axfm/sixel/$(printf %s \"$src\"|md5sum|cut -c1-32)_${W}x${H}.six\"; mkdir -p \"${k%/*}\"; if [ ! -f \"$k\" ] || [ \"$src\" -nt \"$k\" ]; then dim=$(identify -format '%wx%h' \"$src\"[0] 2>/dev/null); [ -n \"$dim\" ] || dim=$(file -bL -- \"$src\" 2>/dev/null|grep -oE '[0-9]+ ?x ?[0-9]+'|tr -d ' '|sort -t x -k1,1n|tail -1); iw=${dim%x*}; ih=${dim#*x}; if [ -n \"$dim\" ] && [ \"$((iw*H))\" -ge \"$((ih*W))\" ]; then f=\"-w $W\"; else f=\"-h $H\"; fi; [ -n \"$dim\" ] || f=\"-w $W\"; img2sixel -S -d none $f -- \"$src\" >\"$k.$$.t\" 2>/dev/null && mv \"$k.$$.t\" \"$k\"; fi"
-     )))
-sixelRenderSrc :: Int -> Int -> Int -> String
-sixelRenderSrc px pwc phc =
-  strAppend "printf '\\033[1;" (strAppend (showInt px)
-   (strAppend "H'; " (strAppend (sixelDecode pwc phc)
-   "; cat \"$k\" 2>/dev/null; printf '\\033[?25l'")))
--- Render whatever $src points at via the renderer pickRenderer chose (guarded by hasImgTool).
-renderSrc :: Int -> Int -> String
-renderSrc cols rows =
-  if pickRenderer 0 == "kitten"
-  then kittenRenderSrc (paneW cols) (maxItems rows) (paneX cols - 1) 0
-  else sixelRenderSrc (paneX cols) (paneW cols) (maxItems rows)
+  "kitten icat --clear --stdin=no --scale-up --place=" ++ showInt pw ++ "x" ++ showInt ph ++ "@"
+  ++ showInt px ++ "x" ++ showInt py ++ " -- \"$src\"; printf '\\033[?25l'"
+kittenShow :: Int -> Int -> String
+kittenShow cols rows = kittenRenderSrc (paneW cols) (maxItems rows) (paneX cols - 1) 0
 
--- IMAGE: $src is the file itself.
-icatCmd :: String -> Int -> Int -> String
-icatCmd path cols rows =
-  strAppend "src=" (strAppend (shQuote path) (strAppend "; " (renderSrc cols rows)))
--- Extract a VIDEO frame (seek 1s) for the file in $src into a cached thumbnail PNG — ffmpegthumbnailer,
--- else ffmpeg — keyed by md5($src) + mtime-invalidated, leaving the thumb path in $th. Operates on the
--- shell var $src (NOT a baked path) so it is shared VERBATIM by the foreground render AND the background
--- prefetch — identical md5($src) key, so a prewarmed thumb is a true foreground cache hit. The extract
--- writes a PID-unique temp then an ATOMIC `mv`, so a concurrent foreground+prefetch extract of the same
--- video can't corrupt the PNG. No extractor → $th stays missing and the overlay silently draws nothing.
+-- VIDEO and PDF thumbnails, keyed by md5($src) + mtime-invalidated, path in $th (thumbPath), made
+-- into a PID-unique temp then an ATOMIC `mv` so a concurrent foreground + prefetch extract of the
+-- same file can't corrupt it. No extractor → $th stays missing and the overlay draws nothing.
+-- A video frame is taken 10 s in (at 1 s many videos are still black; a clip shorter than that gives
+-- no frame there, so then at 0 s — a fixed time, as an `ffprobe` for the length costs another
+-- ~0.17 s of library loading), from the keyframe there (`-skip_frame nokey`: nothing is decoded but
+-- that one frame — 4K AV1 1.15 s → 0.4 s), shrunk to fit 960x960. ffmpegthumbnailer, when
+-- installed, is used first (10% in).
+-- `-nostdin`: ffmpeg otherwise reads the terminal and would eat the keys typed meanwhile.
+thumbPath :: String -> String
+thumbPath ext =
+  "th=\"$HOME/.cache/axfm/thumb/$(printf %s \"$src\"|md5sum|cut -c1-32)." ++ ext ++ "\"; mkdir -p \"${th%/*}\"; "
+thumbFresh :: String
+thumbFresh = "{ [ -f \"$th\" ] && [ \"$th\" -nt \"$src\" ]; }"
+videoThumbMake :: String
+videoThumbMake =
+  "{ ffmpegthumbnailer -i \"$src\" -o \"$th.$$.jpg\" -s 960 -t 10% 2>/dev/null || { " ++ ffFrame "10"
+  ++ "; [ -s \"$th.$$.jpg\" ] || " ++ ffFrame "0" ++ "; }; mv \"$th.$$.jpg\" \"$th\" 2>/dev/null; }"
+ffFrame :: String -> String
+ffFrame ss =
+  "ffmpeg -nostdin -v quiet -y -skip_frame nokey -ss " ++ ss ++ " -an -sn -dn -i \"$src\" -frames:v 1 -vf 'scale=960:960:force_original_aspect_ratio=decrease' -q:v 3 \"$th.$$.jpg\""
+pdfThumbMake :: String
+pdfThumbMake =
+  "{ pdftoppm -png -f 1 -l 1 -r 96 -singlefile \"$src\" \"${th%.png}.$$\" 2>/dev/null; mv \"${th%.png}.$$.png\" \"$th\" 2>/dev/null; }"
+-- Extract unless fresh, leaving the thumb path in $th (the prefetch's first half for a video/pdf).
 videoThumbVar :: String
-videoThumbVar =
-  "th=\"$HOME/.cache/axfm/thumb/$(printf %s \"$src\"|md5sum|cut -c1-32).png\"; mkdir -p \"${th%/*}\"; { [ -f \"$th\" ] && [ \"$th\" -nt \"$src\" ]; } || { ffmpegthumbnailer -i \"$src\" -o \"$th.$$.png\" -s 512 2>/dev/null || ffmpeg -y -ss 1 -i \"$src\" -frames:v 1 -vf scale=512:-1 \"$th.$$.png\" 2>/dev/null; mv \"$th.$$.png\" \"$th\" 2>/dev/null; }; "
--- Like videoThumbVar but renders PDF page 1 via pdftoppm (`-singlefile BASE` → BASE.png), same $src /
--- $th / atomic-mv contract.
+videoThumbVar = thumbPath "jpg" ++ thumbFresh ++ " || " ++ videoThumbMake ++ "; "
 pdfThumbVar :: String
-pdfThumbVar =
-  "th=\"$HOME/.cache/axfm/thumb/$(printf %s \"$src\"|md5sum|cut -c1-32).png\"; mkdir -p \"${th%/*}\"; { [ -f \"$th\" ] && [ \"$th\" -nt \"$src\" ]; } || { pdftoppm -png -f 1 -l 1 -r 96 -singlefile \"$src\" \"${th%.png}.$$\" 2>/dev/null; mv \"${th%.png}.$$.png\" \"$th\" 2>/dev/null; }; "
--- VIDEO / PDF foreground: set $src to the file, extract its thumbnail (prewarmed by the prefetch in the
--- common case → a `[ -f $th ]` skip), repoint $src at the thumb, render like an image.
-videoCmd :: String -> Int -> Int -> String
-videoCmd path cols rows =
-  strAppend "src=" (strAppend (shQuote path) (strAppend "; " (strAppend videoThumbVar
-    (strAppend "src=\"$th\"; " (renderSrc cols rows)))))
-pdfCmd :: String -> Int -> Int -> String
-pdfCmd path cols rows =
-  strAppend "src=" (strAppend (shQuote path) (strAppend "; " (strAppend pdfThumbVar
-    (strAppend "src=\"$th\"; " (renderSrc cols rows)))))
+pdfThumbVar = thumbPath "png" ++ thumbFresh ++ " || " ++ pdfThumbMake ++ "; "
 
--- Render the selected IMAGE as pixels into the pane — the only IO the preview adds (pixels can't be
--- part of the pure `render` string). A noop on a pipe, with the pane off, no selection, a non-image
--- selection, or no graphics tool. Spawns once per frame, like the per-frame `ls` (minor flicker).
-previewImage :: String -> Int -> Int -> String -> Int -> String -> Int
-previewImage cwd sel rows raw cols mime =
+-- The foreground pixel command for `path`, the selection, of kind `mime`. It never waits for a
+-- decode: when everything is cached it draws the pixels and exits 0; otherwise it exits 3
+-- ("pending"), and with `spawn` = 1 it first starts the decode in a DETACHED job (`&`, stdin/out/err
+-- on /dev/null, so it can neither eat keys nor write into the screen). Only this foreground command
+-- ever writes pixels, so a decode that finishes after the cursor moved draws nothing; the loop
+-- re-runs this with spawn = 0 until it draws (`pixWait`). 4 for a file with no pixel preview.
+pixCmd :: Int -> String -> Int -> Int -> String -> String
+pixCmd spawn path cols rows mime =
+  if hasPrefix "image/" mime then imageCmd spawn path cols rows
+  else if hasPrefix "video/" mime then thumbCmd spawn path cols rows (thumbPath "jpg") videoThumbVar
+  else if hasPrefix "application/pdf" mime then thumbCmd spawn path cols rows (thumbPath "png") pdfThumbVar
+  else "exit 4"
+-- Start `job` detached when spawning, then report pending.
+pending :: Int -> String -> String
+pending spawn job =
+  if spawn == 1 then "( " ++ job ++ " ) </dev/null >/dev/null 2>&1 & exit 3" else "exit 3"
+-- IMAGE: kitty decodes by itself (its icat is the display); sixel needs the cached blob.
+imageCmd :: Int -> String -> Int -> Int -> String
+imageCmd spawn path cols rows =
+  if pickRenderer 0 == "kitten"
+  then "src=" ++ shQuote path ++ "; " ++ kittenShow cols rows
+  else "src=" ++ shQuote path ++ "; " ++ sixelKey (paneW cols) (maxItems rows)
+    ++ "if " ++ sixelFresh ++ "; then " ++ sixelShow (paneX cols) ++ "; else "
+    ++ pending spawn sixelMake ++ "; fi"
+-- VIDEO / PDF: the thumbnail in $th (made by `make`, which skips a fresh one), then for sixel the
+-- blob of that thumbnail. `v` keeps the file itself for the freshness test of the thumbnail.
+thumbCmd :: Int -> String -> Int -> Int -> String -> String -> String
+thumbCmd spawn path cols rows tpath make =
+  if pickRenderer 0 == "kitten"
+  then "src=" ++ shQuote path ++ "; " ++ tpath ++ "if " ++ thumbFresh ++ "; then src=\"$th\"; "
+    ++ kittenShow cols rows ++ "; else " ++ pending spawn make ++ "; fi"
+  else "v=" ++ shQuote path ++ "; src=\"$v\"; " ++ tpath ++ "ok=0; " ++ thumbFresh ++ " && ok=1; src=\"$th\"; "
+    ++ sixelKey (paneW cols) (maxItems rows) ++ "if [ \"$ok\" = 1 ] && " ++ sixelFresh ++ "; then "
+    ++ sixelShow (paneX cols) ++ "; else "
+    ++ pending spawn ("src=\"$v\"; " ++ make ++ "src=\"$th\"; " ++ sixelDecode (paneW cols) (maxItems rows))
+    ++ "; fi"
+
+-- Draw the selection's pixels into the pane — the only IO the preview adds (pixels can't be part of
+-- the pure `render` string). 0 when drawn or nothing to draw, 3 while a decode is pending (see
+-- pixCmd). Nothing on a pipe, with the pane off, no selection or no graphics tool.
+previewImage :: Int -> String -> Int -> Int -> String -> Int -> String -> Int
+previewImage spawn cwd sel rows raw cols mime =
   if (onTty 0) && (previewOn cols) && (countLines raw > 0) && (hasImgTool 0)
-  then previewPix (selPathOf cwd raw sel) cols rows mime
-  else 0
--- Dispatch on mime: images render directly, videos via an extracted frame; anything else is a noop
--- (the pane keeps its textual preview). A tail `if` per branch (no consumed heap conditional).
-previewPix :: String -> Int -> Int -> String -> Int
-previewPix path cols rows mime =
-  if hasPrefix "image/" mime then runStatus (icatCmd path cols rows)
-  else if hasPrefix "video/" mime then runStatus (videoCmd path cols rows)
-  else if hasPrefix "application/pdf" mime then runStatus (pdfCmd path cols rows)
+  then runStatus (pixCmd spawn (selPathOf cwd raw sel) cols rows mime)
   else 0
 
 ------------------------------------------------------------------- preview prefetch (Yazi-like)
@@ -1000,12 +1030,13 @@ windowGo :: String -> String -> Int -> Int -> List String
 windowGo cwd raw i hi =
   if i > hi then Nil
   else Cons (shQuote (selPathOf cwd raw i)) (Cons " " (windowGo cwd raw (i + 1) hi))
--- The window [sel-2 .. sel+4] clamped to the listing (always includes sel, so the list is never
--- empty; the already-cached sel is a free `[ -f "$k" ]` skip).
+-- The window around the cursor clamped to the listing: the 4 entries below it first (moving down is
+-- the common case), then the 2 above. Not the selection itself: the foreground decodes that one
+-- (previewImage), and decoding it here too would only make both slower. May be empty.
 winPaths :: String -> Int -> String -> String
 winPaths cwd sel raw =
   let n = countLines raw in
-  windowPaths cwd raw (clampSel (sel - 2) n) (clampSel (sel + 4) n)
+  windowPaths cwd raw (sel + 1) (clampSel (sel + 4) n) ++ windowPaths cwd raw (clampSel (sel - 2) n) (sel - 1)
 
 -- ONE detached background job for the whole window: a trailing `&` so runStatus returns at once
 -- and the loop never blocks. A non-interactive shell does not SIGHUP its background jobs, so it
@@ -1619,9 +1650,32 @@ settledFull cwd sel marked prog hidden rows cols raw poff = do
   settleMeta cwd sel rows raw
   info <- selInfo (selPathOf cwd raw sel)
   putStr (render cwd sel marked prog rows raw cols info poff hidden)
-  previewImage cwd sel rows raw cols (infoMime info)
+  pixThen cwd sel marked prog hidden rows cols raw poff (infoMime info)
+    (previewImage 1 cwd sel rows raw cols (infoMime info))
+-- After the full frame: `st` is previewImage's answer (its decode, if any, already started), then the
+-- background prefetch of the neighbours, then the key wait — `pixWait` while the pixels are pending.
+pixThen :: String -> Int -> String -> String -> Int -> Int -> Int -> String -> Int -> String -> Int -> IO ()
+pixThen cwd sel marked prog hidden rows cols raw poff mime st = do
   prefetch cwd sel rows raw cols
-  pollKey cwd sel marked prog hidden rows cols raw poff
+  pixWaitOr cwd sel marked prog hidden rows cols raw poff mime st 0
+-- Pending pixels (3): wait for a key in 30 ms slices, looking for the decoded picture after each, and
+-- draw it as soon as it is there (yazi-like: the list never waits for a decode). A key dispatches at
+-- once, as usual — the decode goes on in the background and warms the cache for a later visit.
+-- Gives up drawing after 300 slices (~9 s, a stuck decoder) and falls back to the plain wait.
+pixWaitOr :: String -> Int -> String -> String -> Int -> Int -> Int -> String -> Int -> String -> Int -> Int -> IO ()
+pixWaitOr cwd sel marked prog hidden rows cols raw poff mime st n =
+  if st == 3 && n < 300
+  then pixWaitKey cwd sel marked prog hidden rows cols raw poff mime n (readMainKeyTO 30)
+  else pollKey cwd sel marked prog hidden rows cols raw poff
+-- No key: a closed terminal quits and a resize redraws, as in resizeCheck (`resized` clears its flag,
+-- so it is acted on here); otherwise look again.
+pixWaitKey :: String -> Int -> String -> String -> Int -> Int -> Int -> String -> Int -> String -> Int -> String -> IO ()
+pixWaitKey cwd sel marked prog hidden rows cols raw poff mime n key =
+  if strLen key > 0 then stepAt cwd sel marked prog hidden rows cols raw poff key
+  else if stdinClosed 0 == 1 then quit cwd
+  else if resized 0 == 1 then reloop cwd (clampSel sel (countLines raw)) marked prog hidden (termRows 0)
+  else pixWaitOr cwd sel marked prog hidden rows cols raw poff mime
+    (previewImage 0 cwd sel rows raw cols mime) (n + 1)
 -- Off a tty (headless gates): the full frame (no image — gated off), then the blocking read so EOF quits.
 fullWait :: String -> Int -> String -> String -> Int -> Int -> Int -> String -> Int -> IO ()
 fullWait cwd sel marked prog hidden rows cols raw poff = do
