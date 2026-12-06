@@ -200,3 +200,70 @@ fn native_cranelift_keepalive_echo_server() {
         h.join().unwrap();
     }
 }
+
+/// Sockets are served while every worker computes: tasks that loop on a computation keep each
+/// worker's own queue busy, and the server must still answer. Socket readiness used to reach the
+/// workers through the shared queue, which a worker with a non-empty queue never looked at, so
+/// this server answered nothing; now a busy worker looks for ready sockets itself, by time, and
+/// checks the shared queue every few tasks.
+#[test]
+fn echo_server_answers_while_tasks_compute() {
+    let port = free_port();
+    let src = format!(
+        "fib :: Int -> Int\n\
+         fib n = if n < 2 then n else fib (n - 1) + fib (n - 2)\n\
+         burn :: Int -> IO ()\n\
+         burn n = do\n\
+        \x20 let x = fib 22\n\
+        \x20 burn (n + x - x)\n\
+         handler :: Sock %1 -> IO ()\n\
+         handler s = do\n\
+        \x20 msg <- netRecv s\n\
+        \x20 if strLen msg == 0\n\
+        \x20   then netClose s\n\
+        \x20   else do\n\
+        \x20     _ <- netSend s msg\n\
+        \x20     handler s\n\
+         serve :: Listener %1 -> IO ()\n\
+         serve l = do\n\
+        \x20 s <- netAccept l\n\
+        \x20 _ <- spawn (handler s)\n\
+        \x20 serve l\n\
+         main :: Int\n\
+         main = bound $ do\n\
+        \x20 l <- netListen {port}\n\
+        \x20 _ <- spawn (serve l)\n\
+        \x20 _ <- spawn (burn 1)\n\
+        \x20 _ <- spawn (burn 2)\n\
+        \x20 _ <- spawn (burn 3)\n\
+        \x20 _ <- spawn (burn 4)\n\
+        \x20 0\n"
+    );
+    let path = std::env::temp_dir().join(format!("axion_busy_{}_{port}.axi", std::process::id()));
+    std::fs::write(&path, src).unwrap();
+    for threads in ["1", "2"] {
+        let child = axionc()
+            .args(["--backend", "cranelift"])
+            .arg(&path)
+            .env("AXION_SESS_THREADS", threads)
+            .spawn()
+            .unwrap();
+        let _guard = Kill(child);
+        let mut s = connect_retry(port);
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        for i in 0..20 {
+            let m = format!("busy-{threads}-{i}");
+            s.write_all(m.as_bytes()).unwrap();
+            let mut buf = [0u8; 64];
+            let r = s
+                .read(&mut buf)
+                .unwrap_or_else(|e| panic!("{threads} worker(s): no echo {i} ({e})"));
+            assert_eq!(&buf[..r], m.as_bytes(), "{threads} worker(s): echo {i}");
+        }
+        drop(s);
+        drop(_guard);
+        // the next run binds the same port
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let _ = std::fs::remove_file(&path);
+}

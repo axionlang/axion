@@ -1022,7 +1022,10 @@ pub unsafe extern "C" fn axion_fold_bytes(f: i64, init: i64, buf: i64) -> i64 {
 // - each WORKER has its own run queue plus a `NEXT` slot: a task readied by a send on a worker runs
 //   next on that worker (a client and its server stay on one thread instead of waking each other
 //   across threads, as in Go and Tokio); an idle worker steals from the others' queues; tasks
-//   readied off the pool (the main thread, an epoll shard) go through a shared `inject` queue;
+//   readied off the pool (the main thread) go through a shared `inject` queue;
+// - socket readiness has no thread of its own: a worker out of tasks while sockets wait polls for
+//   it (one at a time), and busy workers look every `IO_EVERY`, so a ready socket's task runs
+//   on the thread that saw it (no hand-off through another thread);
 // - counters are atomics; idle workers sleep on one condvar, signalled only when one is asleep.
 // A blocked receiver is recorded as its endpoint's waiter under the channel's lock, after checking
 // the queue again there, so a message sent while its step was still running is never missed.
@@ -1093,17 +1096,17 @@ impl<T: Default> Table<T> {
     }
 }
 
-/// One readiness SHARD (async sockets, tail-latency work): a persistent OS readiness poller (see
-/// `poller`: epoll on Linux, kqueue on the BSDs/macOS) plus a shutdown wakeup. Socket fds are hashed
-/// to a shard by `fd % K`, and each shard has a dedicated thread blocked in `Poller::wait` — so
-/// readiness is detected CONCURRENTLY with the compute workers (no "poll only when idle"
-/// starvation) and in O(ready) rather than O(parked).
+/// The scheduler's readiness poller (see `poller`: epoll on Linux, kqueue on the BSDs/macOS) plus
+/// a wake-up. Polled by the workers themselves (`poll_io`): one out of tasks waits in it, busy ones
+/// look every `IO_EVERY`, so readiness is seen even while every worker computes, in O(ready).
 type Shard = poller::Poller;
 
 /// Portable one-shot readiness poller. Contract (identical on every backend):
-/// - `add(fd, want_write, data)` registers interest; when the fd becomes ready, `wait` yields
-///   `data` ONCE and the fd is removed from the set (re-added when the task next parks).
-/// - `wake()` makes a blocked `wait` return with `shutdown = true` (written only on shutdown).
+/// - `add(fd, want_write, data)` arms interest; when the fd becomes ready, `wait` yields `data`
+///   ONCE and the interest is disarmed (armed again when the task next parks: on Linux the fd
+///   stays registered and is re-armed with one `epoll_ctl`, instead of being added and removed
+///   at every wait).
+/// - `wake()` makes a `wait` in progress (or the next one) return at once with `woken = true`.
 /// - `wait` returns `None` on error (EINTR etc.), else `Some(shutdown)` after appending the ready
 ///   `data` values to `out`.
 mod poller {
@@ -1123,7 +1126,7 @@ mod poller {
             // registered with data `SHUTDOWN` so `wake` breaks `epoll_wait` immediately.
             unsafe {
                 let epfd = libc::epoll_create1(libc::EPOLL_CLOEXEC);
-                let evfd = libc::eventfd(0, libc::EFD_CLOEXEC);
+                let evfd = libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK);
                 let mut ev = libc::epoll_event {
                     events: libc::EPOLLIN as u32,
                     u64: SHUTDOWN,
@@ -1134,42 +1137,47 @@ mod poller {
         }
         pub fn add(&self, fd: i32, want_write: bool, data: u64) {
             let mut ev = libc::epoll_event {
-                events: if want_write {
+                events: (if want_write {
                     libc::EPOLLOUT
                 } else {
                     libc::EPOLLIN
-                } as u32,
+                } | libc::EPOLLONESHOT) as u32,
                 u64: data,
             };
-            // SAFETY: `ev` is a valid epoll_event for the duration of the call.
-            unsafe { libc::epoll_ctl(self.epfd, libc::EPOLL_CTL_ADD, fd, &mut ev) };
+            // SAFETY: `ev` is a valid epoll_event for the duration of each call. Re-arm a
+            // registered fd; a new one (or a closed fd's number reused) is not registered yet.
+            unsafe {
+                if libc::epoll_ctl(self.epfd, libc::EPOLL_CTL_MOD, fd, &mut ev) < 0 {
+                    libc::epoll_ctl(self.epfd, libc::EPOLL_CTL_ADD, fd, &mut ev);
+                }
+            }
         }
-        pub fn wait(&self, out: &mut Vec<u64>) -> Option<bool> {
+        /// Waits up to `timeout_ms` (-1: no limit) for ready fds, appending their data to `out`.
+        pub fn wait(&self, out: &mut Vec<u64>, timeout_ms: i32) -> Option<bool> {
             // SAFETY: `evs` is a valid buffer of 64 epoll_events.
             let mut evs: [libc::epoll_event; 64] = unsafe { std::mem::zeroed() };
-            let n = unsafe { libc::epoll_wait(self.epfd, evs.as_mut_ptr(), 64, -1) };
+            let n = unsafe { libc::epoll_wait(self.epfd, evs.as_mut_ptr(), 64, timeout_ms) };
             if n < 0 {
                 return None;
             }
-            let mut shutdown = false;
+            let mut woken = false;
             // index access on purpose: `epoll_event` is `#[repr(packed)]`, so the `u64` field must
             // be read by value out of the array element (an iterator ref would be unaligned).
             #[allow(clippy::needless_range_loop)]
             for idx in 0..n as usize {
                 let data = evs[idx].u64; // copy out of the packed epoll_event
                 if data == SHUTDOWN {
-                    shutdown = true;
+                    // drain the eventfd, so the next wait blocks again
+                    let mut v: u64 = 0;
+                    // SAFETY: reads 8 bytes into a valid u64 from our own eventfd.
+                    unsafe { libc::read(self.evfd, std::ptr::addr_of_mut!(v).cast(), 8) };
+                    woken = true;
                     continue;
                 }
-                // Level-triggered → remove on wake (one-shot contract); re-added on next park.
-                let fd = (data >> 32) as i32;
-                // SAFETY: EPOLL_CTL_DEL ignores the event pointer.
-                unsafe {
-                    libc::epoll_ctl(self.epfd, libc::EPOLL_CTL_DEL, fd, std::ptr::null_mut())
-                };
+                // EPOLLONESHOT disarmed the fd; it is re-armed when its task next parks
                 out.push(data);
             }
-            Some(shutdown)
+            Some(woken)
         }
         pub fn wake(&self) {
             let one: u64 = 1;
@@ -1263,19 +1271,21 @@ mod poller {
                 data,
             );
         }
-        pub fn wait(&self, out: &mut Vec<u64>) -> Option<bool> {
+        /// Waits up to `timeout_ms` (-1: no limit) for ready fds, appending their data to `out`.
+        pub fn wait(&self, out: &mut Vec<u64>, timeout_ms: i32) -> Option<bool> {
             // SAFETY: `evs` is a valid buffer of 64 kevents; a null timeout blocks indefinitely.
             let mut evs: [libc::kevent; 64] = unsafe { std::mem::zeroed() };
-            let n = unsafe {
-                libc::kevent(
-                    self.kq,
-                    std::ptr::null(),
-                    0,
-                    evs.as_mut_ptr(),
-                    64,
-                    std::ptr::null(),
-                )
+            let ts = libc::timespec {
+                tv_sec: (timeout_ms.max(0) / 1000) as _,
+                tv_nsec: ((timeout_ms.max(0) % 1000) as i64 * 1_000_000) as _,
             };
+            let tsp: *const libc::timespec = if timeout_ms < 0 {
+                std::ptr::null()
+            } else {
+                &ts
+            };
+            let n =
+                unsafe { libc::kevent(self.kq, std::ptr::null(), 0, evs.as_mut_ptr(), 64, tsp) };
             if n < 0 {
                 return None;
             }
@@ -1324,7 +1334,7 @@ struct Sched {
     /// table must not grow with every connection it has ever had)
     free_ids: Mutex<Vec<usize>>,
     /// tasks spawned and not finished: the nursery is done when it reaches 0
-    /// ready tasks made ready off the pool's workers (main thread, epoll shards)
+    /// ready tasks made ready off the pool's workers (the main thread)
     inject: Mutex<VecDeque<usize>>,
     n_inject: AtomicUsize,
     /// one run queue per worker (set when the pool starts)
@@ -1334,32 +1344,25 @@ struct Sched {
     sleep: Mutex<()>,
     cv: std::sync::Condvar,
     idle: AtomicUsize,
-    n_parked: AtomicUsize, // tasks waiting on socket readiness (registered with an epoll shard)
+    n_parked: AtomicUsize, // tasks waiting on socket readiness (armed in `poller`)
     live: AtomicUsize,
     budget: AtomicI64,
     done: AtomicBool,
     result: AtomicI64,
     par: AtomicBool, // parMap / servers: finish when ALL tasks are done (no single root)
     allocs: Mutex<Vec<i64>>, // state blocks of tasks spawned off the pool, freed at run end
-    shards: Vec<Shard>, // epoll readiness shards (see `Shard`); `fd % shards.len()` picks one
+    /// socket readiness. No thread of its own: a worker that runs out of tasks while sockets
+    /// wait polls it (one at a time, `polling`), so a ready socket's task runs on the thread that
+    /// saw it; a busy worker polls it without waiting once `IO_EVERY` has passed since its last look
+    poller: Shard,
+    polling: AtomicBool,
+    /// a wake-up of the poller is pending (at most one `poller.wake` per poll)
+    nudged: AtomicBool,
 }
 
-/// Number of epoll readiness shards (dedicated I/O threads). `AXION_NET_SHARDS` overrides; otherwise
-/// scales with cores (`cores/2`, clamped to [1,4]) — measured to give the best tail latency at high
-/// connection fan-out (where readiness+wakeup work spread across shards keeps the p99 down) without
-/// oversubscribing small machines. The shard threads mostly block in `epoll_wait`, so idle cost is
-/// negligible (e.g. a `parMap` with no sockets just parks them until shutdown).
-fn sess_nshards() -> usize {
-    if let Ok(env) = std::env::var("AXION_NET_SHARDS") {
-        if let Ok(n) = env.parse::<usize>() {
-            if n >= 1 {
-                return n;
-            }
-        }
-    }
-    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
-    (cores / 2).clamp(1, 4)
-}
+/// How long a busy worker goes without looking at socket readiness while sockets wait (by time, not
+/// steps: a step may be a long computation). The clock is read only while some socket waits.
+const IO_EVERY: std::time::Duration = std::time::Duration::from_micros(500);
 
 // A step runs on a worker thread. When it decides to park on a socket fd it stashes (fd,
 // want_write) in PARK_FD; when it finds a channel empty it notes the endpoint in WAIT_EP; the worker
@@ -1374,11 +1377,18 @@ thread_local! {
     static NEXT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     /// run-next turns taken in a row (see `find_task`)
     static NEXT_RUN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// tasks this worker has taken (see `INJECT_EVERY`)
+    static TAKEN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Run-next turns a worker takes in a row before its queue goes first: two tasks messaging each
 /// other hand the slot back and forth, and must not starve the queue (Go and Tokio cap it too).
 const NEXT_LIMIT: u32 = 32;
+
+/// Every this many tasks a worker takes, it looks at the shared queue first: a worker whose own
+/// queue never empties (a task that loops) would otherwise never reach the tasks readied off the
+/// pool (Go checks its global queue every 61 rounds too).
+const INJECT_EVERY: u32 = 61;
 
 // panic=abort in this crate ⇒ a mutex can never be poisoned; recover the guard regardless.
 #[inline]
@@ -1392,9 +1402,7 @@ unsafe fn sched<'a>(p: i64) -> &'a Sched {
 
 #[no_mangle]
 pub extern "C" fn axion_sess_new() -> i64 {
-    // One epoll instance + eventfd per readiness shard; the eventfd is registered so a shutdown
-    // signal wakes the shard's `epoll_wait` immediately (no timeout polling → no shutdown latency).
-    let shards: Vec<Shard> = (0..sess_nshards()).map(|_| Shard::new()).collect();
+    // One epoll instance + eventfd (registered, so `wake` breaks a worker's `epoll_wait` at once).
     let s = Box::new(Sched {
         chans: Table::new(),
         nchans: AtomicUsize::new(0),
@@ -1415,7 +1423,9 @@ pub extern "C" fn axion_sess_new() -> i64 {
         result: AtomicI64::new(0),
         par: AtomicBool::new(false),
         allocs: Mutex::new(Vec::new()),
-        shards,
+        poller: Shard::new(),
+        polling: AtomicBool::new(false),
+        nudged: AtomicBool::new(false),
     });
     Box::into_raw(s) as i64
 }
@@ -1441,6 +1451,9 @@ fn wake_one(s: &Sched) {
     if s.idle.load(AtOrd::SeqCst) > 0 {
         let _g = lock(&s.sleep);
         s.cv.notify_one();
+    } else if s.polling.load(AtOrd::SeqCst) && !s.nudged.swap(true, AtOrd::SeqCst) {
+        // no worker asleep, but one waits for sockets: let it come back for the queued task
+        s.poller.wake();
     }
 }
 
@@ -1556,61 +1569,48 @@ pub unsafe extern "C" fn axion_sess_spawn(sched_p: i64, step: i64, state: i64) {
     make_ready(s, sched_p, i, false);
 }
 
-/// One epoll readiness shard's dedicated I/O thread: block in `epoll_wait`, and for each ready fd
-/// remove it from the set (level-triggered → remove on wake, re-added when the task next parks) and
-/// re-ready its task, then wake a compute worker. The eventfd (data `EPOLL_SHUTDOWN`) breaks the
-/// loop at shutdown. Runs CONCURRENTLY with the workers, so socket readiness is never starved by
-/// busy workers — the tail-latency fix vs the old "poll only when running==0" poller.
-unsafe fn epoll_worker(sched_p: i64, shard: usize) {
-    let s = sched(sched_p);
-    let poller = &s.shards[shard];
-    let mut datas: Vec<u64> = Vec::new();
-    loop {
-        // Collect the whole ready batch (the poller drops each fd from its set — one-shot,
-        // re-added on next park) and queue the tasks with one lock of the shared queue.
-        datas.clear();
-        let Some(shutdown) = poller.wait(&mut datas) else {
-            if s.done.load(AtOrd::SeqCst) {
-                return;
+/// Poll socket readiness for up to `timeout_ms` (0: just look) on worker `w`: the first ready task
+/// runs next on this worker, the others go on its queue for idle workers to steal.
+fn poll_io(s: &Sched, w: usize, timeout_ms: i32, buf: &mut Vec<u64>) {
+    buf.clear();
+    let woke = s.poller.wait(buf, timeout_ms);
+    if woke == Some(true) {
+        s.nudged.store(false, AtOrd::SeqCst);
+    }
+    if buf.is_empty() {
+        return;
+    }
+    s.n_parked.fetch_sub(buf.len(), AtOrd::SeqCst);
+    let Some(locals) = s.locals.get() else { return };
+    let mut rest = 0;
+    for d in buf.iter() {
+        let t = (d & 0xffff_ffff) as usize;
+        let spill = NEXT.with(|n| {
+            if n.get().is_none() {
+                n.set(Some(t));
+                None
+            } else {
+                Some(t)
             }
-            continue; // EINTR etc.
-        };
-        if !datas.is_empty() {
-            {
-                let mut q = lock(&s.inject);
-                for d in &datas {
-                    q.push_back((d & 0xffff_ffff) as usize);
-                }
-            }
-            s.n_parked.fetch_sub(datas.len(), AtOrd::SeqCst);
-            s.n_inject.fetch_add(datas.len(), AtOrd::SeqCst);
-            // one sleeping worker per readied task: waking them all made every batch wake every
-            // idle worker, most of which found nothing and slept again
-            fence(AtOrd::SeqCst);
-            let idle = s.idle.load(AtOrd::SeqCst);
-            if idle > 0 {
-                let _g = lock(&s.sleep);
-                for _ in 0..datas.len().min(idle) {
-                    s.cv.notify_one();
-                }
-            }
+        });
+        if let Some(u) = spill {
+            lock(&locals[w]).push_back(u);
+            rest += 1;
         }
-        if shutdown {
-            return;
-        }
+    }
+    for _ in 0..rest {
+        wake_one(s);
     }
 }
 
-/// Wake every idle worker AND every epoll shard I/O thread — used when `done` is set so all pool
-/// threads observe it and exit promptly (the eventfd write wakes an `epoll_wait` immediately).
+/// Wake every idle worker and a polling one — used when `done` is set so all pool threads observe
+/// it and exit promptly (the eventfd write breaks an `epoll_wait` at once).
 unsafe fn wake_all(s: &Sched) {
     {
         let _g = lock(&s.sleep);
         s.cv.notify_all();
     }
-    for sh in &s.shards {
-        sh.wake();
-    }
+    s.poller.wake();
 }
 
 /// The next task for worker `w`: its run-next slot, its own queue, the shared queue, then one
@@ -1618,6 +1618,19 @@ unsafe fn wake_all(s: &Sched) {
 /// slot's task goes to the back of the queue, and the queue's first task runs.
 fn find_task(s: &Sched, w: usize) -> Option<usize> {
     let locals = s.locals.get()?;
+    let taken = TAKEN.with(|c| {
+        c.set(c.get().wrapping_add(1));
+        c.get()
+    });
+    if taken.is_multiple_of(INJECT_EVERY) && s.n_inject.load(AtOrd::SeqCst) > 0 {
+        if let Some(t) = lock(&s.inject).pop_front() {
+            s.n_inject.fetch_sub(1, AtOrd::SeqCst);
+            if let Some(u) = NEXT.with(|n| n.take()) {
+                lock(&locals[w]).push_front(u);
+            }
+            return Some(t);
+        }
+    }
     if let Some(t) = NEXT.with(|n| n.take()) {
         let turns = NEXT_RUN.with(|c| c.get());
         if turns < NEXT_LIMIT {
@@ -1690,12 +1703,32 @@ unsafe fn sess_worker(sched_p: i64, w: usize) {
         .get()
         .expect("run queues are set before the workers start");
     let mut steps: i64 = 0;
+    let mut last_io = std::time::Instant::now();
+    let mut io_buf: Vec<u64> = Vec::new();
     loop {
         if s.done.load(AtOrd::SeqCst) {
             break;
         }
+        // a busy worker looks for ready sockets now and then, so compute cannot starve them
+        if s.n_parked.load(AtOrd::Relaxed) > 0 && last_io.elapsed() >= IO_EVERY {
+            last_io = std::time::Instant::now();
+            if !s.polling.swap(true, AtOrd::SeqCst) {
+                poll_io(s, w, 0, &mut io_buf);
+                s.polling.store(false, AtOrd::SeqCst);
+            }
+        }
         let Some(i) = find_task(s, w) else {
-            park(s);
+            // out of tasks: wait for sockets if some wait and no other worker does, else sleep
+            // (the 50 ms limit lets the poller notice `done` and the deadlock check run)
+            if s.n_parked.load(AtOrd::SeqCst) > 0 && !s.polling.swap(true, AtOrd::SeqCst) {
+                if !has_work(s) {
+                    poll_io(s, w, 50, &mut io_buf);
+                    last_io = std::time::Instant::now();
+                }
+                s.polling.store(false, AtOrd::SeqCst);
+            } else {
+                park(s);
+            }
             continue;
         };
         // the step budget (a runaway safety net), charged in batches to keep its counter cold
@@ -1738,11 +1771,10 @@ unsafe fn sess_worker(sched_p: i64, w: usize) {
             // the task looped (a recursive tail call): run it again, after the queued ones
             lock(&locals[w]).push_back(i);
         } else if let Some((fd, want_write)) = park_fd {
-            // Blocked on a socket: register the fd with its epoll shard (fd % K), whose I/O thread
-            // re-readies the task when the fd becomes ready.
+            // Blocked on a socket: arm the fd; a polling worker readies the task when it is ready.
             s.n_parked.fetch_add(1, AtOrd::SeqCst);
-            let shard = (fd as usize) % s.shards.len();
-            s.shards[shard].add(fd, want_write, pack_fd_task(fd, i));
+            // (a worker already in `epoll_wait` sees it: epoll reports fds armed during a wait)
+            s.poller.add(fd, want_write, pack_fd_task(fd, i));
         } else if let Some(ep) = wait_ep {
             // Blocked receiving on `ep`: become its waiter, unless a message arrived while the
             // step ran (checked under the channel's lock, which every send to it takes) — then
@@ -1779,9 +1811,8 @@ fn sess_nthreads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
 }
 
-/// Run the pool until `done`, then join: one dedicated epoll I/O thread per readiness shard
-/// (concurrent with compute) plus `nthreads` compute workers. On `done` a worker calls `wake_all`,
-/// whose eventfd writes wake the epoll threads so every thread exits promptly.
+/// Run the pool until `done`, then join: `nthreads` workers, which also poll socket readiness. On
+/// `done` a worker calls `wake_all`, which wakes the sleeping workers and a polling one.
 unsafe fn run_pool(sched_p: i64) {
     let s = sched(sched_p);
     let n = sess_nthreads();
@@ -1789,14 +1820,7 @@ unsafe fn run_pool(sched_p: i64) {
         .locals
         .set((0..n).map(|_| Mutex::new(VecDeque::new())).collect());
     s.nworkers.store(n, AtOrd::SeqCst);
-    let nshards = s.shards.len();
     let mut handles = Vec::new();
-    for shard in 0..nshards {
-        let p = sched_p;
-        handles.push(std::thread::spawn(move || unsafe {
-            epoll_worker(p, shard)
-        }));
-    }
     for w in 0..n {
         let p = sched_p; // i64 is Send; each thread derefs it.
                          // a worker runs task code, which may recurse: a stack as large as the pool's, so its
@@ -1815,13 +1839,11 @@ unsafe fn run_pool(sched_p: i64) {
     }
 }
 
-/// Free the task-state blocks and epoll shard fds, then the Sched box (its tables and queues free
+/// Free the task-state blocks and the poller's fds, then the Sched box (its tables and queues free
 /// themselves).
 unsafe fn sess_free(sched_p: i64) -> i64 {
     let boxed = Box::from_raw(sched_p as *mut Sched);
-    for sh in &boxed.shards {
-        sh.close();
-    }
+    boxed.poller.close();
     for &a in lock(&boxed.allocs).iter() {
         libc::free(a as *mut libc::c_void);
     }

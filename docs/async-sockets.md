@@ -117,7 +117,7 @@ idle timeout; an eventfd would solve a non-problem):
   newly-ready task is picked up immediately. Standard `Mutex`+`Condvar` (TSan-clean); no lost wakeups
   (state is lock-guarded and `wait_timeout` is atomic), and the timeout means a missed notify degrades
   to a brief re-check, never a hang. Verified by a keep-alive multi-round-trip test (`net_server.rs`).
-- **epoll + sharded readiness (tail-latency fix).** The single `poll()`-when-`running==0` poller
+- **epoll + sharded readiness (tail-latency fix; replaced 2026-12-06 by workers polling, see the end).** The single `poll()`-when-`running==0` poller
   starved under sustained load (workers are always busy → ready fds pile up → ≈5 ms p99 at N=200).
   Replaced with a **persistent `epoll` sharded across K dedicated I/O threads** (K = `cores/2`, cap 4;
   `AXION_NET_SHARDS`), each blocked in `epoll_wait` **concurrently with the compute workers**, re-arming
@@ -184,3 +184,37 @@ client sharing it:
   The next step is to let workers poll for readiness themselves when they run out of work (as Go
   and Tokio do), so a ready socket's task runs on the thread that saw it, and to keep a fd
   registered while its task lives instead of adding and removing it at every wait.
+
+## Workers poll for readiness (2026-12-06)
+
+The readiness threads are gone (and `AXION_NET_SHARDS` with them). Every socket wait used to be a
+hand-off: the task armed its fd with a shard thread, which woke in `epoll_wait`, removed the fd,
+queued the task on the shared queue and woke a sleeping worker. Now:
+
+- **A worker out of tasks while sockets wait polls itself** (one at a time; up to 50 ms, so it
+  notices the end of the run): the first ready task runs next on that worker, the others go on its
+  queue for idle workers to steal (each wakes one). A poller is nudged (eventfd) when work is
+  queued and no other worker sleeps.
+- **Busy workers look without waiting every 0.5 ms** while some socket waits (by time, not steps:
+  a step may be a long computation), so sockets are served while every worker computes — what the
+  shard threads were for.
+- **An fd stays registered** and is re-armed with `EPOLLONESHOT` + `EPOLL_CTL_MOD` (one call per
+  wait instead of an add and a remove).
+- **Fixed, found here:** a worker looked at the shared queue only when its own was empty, so a task
+  that loops kept a worker from ever reaching tasks readied off the pool — with socket readiness
+  going through that queue, an echo server whose other tasks computed answered **nothing**. Now a
+  worker takes from the shared queue first every 61 tasks (as Go does);
+  `net_server.rs::echo_server_answers_while_tasks_compute` runs that server on 1 and 2 workers.
+
+Echo server, CPU per request (`scripts/net-load.sh`, 16 connections):
+
+| workers | shard threads | workers poll | p99 before → after |
+|--------:|--------------:|-------------:|-------------------:|
+| 1 | 6.6 µs | 2.5 µs | 0.55 → 0.16 ms |
+| 2 | 7.6 µs | 4.1 µs | 0.35 → 0.10 ms |
+| 8 | 14.8 µs | 9.6 µs | 0.87 → 0.18 ms |
+
+One worker now costs what a single-threaded C epoll server does (2.4 µs); 2 workers serve 355 k
+echoes/s at 256 connections. httpd, whose cost is mostly the kernel's per-connection work (a new
+TCP connection per request), gains less (8 workers: 78 → 68 µs per request). An echo server
+sharing 8 workers with 8 tasks that compute without pause serves 20 k echoes/s (before: none).
