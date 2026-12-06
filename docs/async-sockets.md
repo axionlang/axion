@@ -155,3 +155,32 @@ idle timeout; an eventfd would solve a non-problem):
 - **Scope honesty:** this is the largest single feature of the arc — it touches the type system,
   checker, `SessGen`, the scheduler, and the net ops. It is a multi-session campaign; Stages 0–1 (all
   runtime) are the lowest-risk, highest-signal start.
+
+## Load test (2026-12-06)
+
+`scripts/net-load.sh` builds the echo server and httpd with `--release` and drives them with
+`bench/netload.c`, a closed-loop epoll client (each connection keeps one request in flight; echo
+reuses its connections, httpd gets a new one per request). It prints requests/s, p99 latency and
+the server's CPU per request (user and kernel, from `/proc`). On a 4-core / 8-thread machine, the
+client sharing it:
+
+- **Correct under load:** no errors up to 4 096 concurrent echo connections; no descriptor left
+  open after hundreds of thousands of httpd connections.
+- **Fixed: a server grew with every connection it had served** (~600 bytes each, 60 MB per
+  100 000 httpd requests): a task's state block was freed only when the nursery ended, which a
+  server's never does. A task spawned by a running task now frees its state block and returns its
+  slot to a free list when it finishes; tasks spawned off the pool (the root, parMap's, connect's,
+  pipe3's) keep theirs, as their results are read after the run. httpd now stays at ~3.5 MB.
+- **Fixed: zeroing buffers that `read`/`recv` then fill:** `netRecv` zeroed 4 KiB per call and
+  `fileRead` a whole 64 KiB chunk (httpd zeroed 128 KiB per request); neither can be read past
+  what was received (a Buffer's accesses are checked against its length). httpd's user CPU per
+  request at one worker: 6.9 → 4.4 µs.
+- **Throughput** matches a single-threaded C epoll echo server (~250 k req/s, where the client
+  is the limit), but **the CPU per request does not, and grows with the worker count**: echo
+  ~7.6 µs at 2 workers and ~14.8 µs at 8 against the C server's 2.4 µs, mostly kernel time; httpd
+  is fastest at 2 workers (44 k req/s) and at 8 serves fewer requests with 2.3× the CPU. The cost
+  is the hand-off for every socket wait: the task parks its fd with an epoll shard thread, which
+  wakes, queues the task, and wakes a sleeping worker — two thread switches and several syscalls.
+  The next step is to let workers poll for readiness themselves when they run out of work (as Go
+  and Tokio do), so a ready socket's task runs on the thread that saw it, and to keep a fd
+  registered while its task lives instead of adding and removing it at every wait.

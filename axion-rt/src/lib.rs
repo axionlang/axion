@@ -1064,6 +1064,10 @@ impl Default for Chan {
 struct TaskSlot {
     step: AtomicI64,
     state: AtomicI64,
+    /// spawned by a running task: its state block is freed and its slot reused when it finishes
+    /// (the others — the root, and the tasks parMap/connect/pipe3 set up — are read after the
+    /// run and freed with the scheduler)
+    owned: AtomicBool,
 }
 
 /// An append-only table with stable addresses and lock-free reads: segment `k` holds
@@ -1315,7 +1319,11 @@ struct Sched {
     chans: Table<Chan>,
     nchans: AtomicUsize, // channels made so far
     tasks: Table<TaskSlot>,
-    ntasks: AtomicUsize, // tasks spawned so far
+    ntasks: AtomicUsize, // task slots made so far
+    /// slots of finished tasks, for the next spawns (a server spawns a task per connection: its
+    /// table must not grow with every connection it has ever had)
+    free_ids: Mutex<Vec<usize>>,
+    /// tasks spawned and not finished: the nursery is done when it reaches 0
     /// ready tasks made ready off the pool's workers (main thread, epoll shards)
     inject: Mutex<VecDeque<usize>>,
     n_inject: AtomicUsize,
@@ -1327,12 +1335,12 @@ struct Sched {
     cv: std::sync::Condvar,
     idle: AtomicUsize,
     n_parked: AtomicUsize, // tasks waiting on socket readiness (registered with an epoll shard)
-    ncompleted: AtomicUsize,
+    live: AtomicUsize,
     budget: AtomicI64,
     done: AtomicBool,
     result: AtomicI64,
     par: AtomicBool, // parMap / servers: finish when ALL tasks are done (no single root)
-    allocs: Mutex<Vec<i64>>, // task-state blocks, freed in bulk at run end
+    allocs: Mutex<Vec<i64>>, // state blocks of tasks spawned off the pool, freed at run end
     shards: Vec<Shard>, // epoll readiness shards (see `Shard`); `fd % shards.len()` picks one
 }
 
@@ -1392,6 +1400,7 @@ pub extern "C" fn axion_sess_new() -> i64 {
         nchans: AtomicUsize::new(0),
         tasks: Table::new(),
         ntasks: AtomicUsize::new(0),
+        free_ids: Mutex::new(Vec::new()),
         inject: Mutex::new(VecDeque::new()),
         n_inject: AtomicUsize::new(0),
         locals: OnceLock::new(),
@@ -1400,7 +1409,7 @@ pub extern "C" fn axion_sess_new() -> i64 {
         cv: std::sync::Condvar::new(),
         idle: AtomicUsize::new(0),
         n_parked: AtomicUsize::new(0),
-        ncompleted: AtomicUsize::new(0),
+        live: AtomicUsize::new(0),
         budget: AtomicI64::new(2_000_000_000),
         done: AtomicBool::new(false),
         result: AtomicI64::new(0),
@@ -1515,24 +1524,35 @@ pub extern "C" fn axion_sess_park_fd(_sched_p: i64, fd: i64, want_write: i64) {
     PARK_FD.with(|p| p.set(Some((fd as i32, want_write != 0))));
 }
 
-/// A zeroed task-state block owned by the scheduler (freed in bulk at run end).
+/// A zeroed task-state block, handed to `axion_sess_spawn` (which decides when it is freed).
 #[no_mangle]
-pub unsafe extern "C" fn axion_sess_alloc(sched_p: i64, nbytes: i64) -> i64 {
+pub unsafe extern "C" fn axion_sess_alloc(_sched_p: i64, nbytes: i64) -> i64 {
     let p = libc::calloc(1, if nbytes < 8 { 8 } else { nbytes } as usize) as i64;
     if p == 0 {
         oom();
     }
-    lock(&sched(sched_p).allocs).push(p);
     p
 }
 
+/// Start a task. One spawned by a running task (on a worker) gets a recycled slot if one is free,
+/// and its state block is freed when it finishes; one spawned off the pool keeps its block until
+/// the scheduler is freed, as its result may be read after the run.
 #[no_mangle]
 pub unsafe extern "C" fn axion_sess_spawn(sched_p: i64, step: i64, state: i64) {
     let s = sched(sched_p);
-    let i = s.ntasks.fetch_add(1, AtOrd::SeqCst);
+    let owned = my_worker(sched_p).is_some();
+    let i = if owned {
+        lock(&s.free_ids).pop()
+    } else {
+        lock(&s.allocs).push(state);
+        None
+    }
+    .unwrap_or_else(|| s.ntasks.fetch_add(1, AtOrd::SeqCst));
+    s.live.fetch_add(1, AtOrd::SeqCst);
     let t = s.tasks.get(i);
     t.step.store(step, AtOrd::Relaxed);
     t.state.store(state, AtOrd::Relaxed);
+    t.owned.store(owned, AtOrd::Relaxed);
     make_ready(s, sched_p, i, false);
 }
 
@@ -1564,10 +1584,15 @@ unsafe fn epoll_worker(sched_p: i64, shard: usize) {
             }
             s.n_parked.fetch_sub(datas.len(), AtOrd::SeqCst);
             s.n_inject.fetch_add(datas.len(), AtOrd::SeqCst);
+            // one sleeping worker per readied task: waking them all made every batch wake every
+            // idle worker, most of which found nothing and slept again
             fence(AtOrd::SeqCst);
-            if s.idle.load(AtOrd::SeqCst) > 0 {
+            let idle = s.idle.load(AtOrd::SeqCst);
+            if idle > 0 {
                 let _g = lock(&s.sleep);
-                s.cv.notify_all();
+                for _ in 0..datas.len().min(idle) {
+                    s.cv.notify_one();
+                }
             }
         }
         if shutdown {
@@ -1695,12 +1720,16 @@ unsafe fn sess_worker(sched_p: i64, w: usize) {
             // EVERY task has finished: a child still running when the root returns completes its
             // protocol (session typing guarantees it can) and frees what it holds, instead of being
             // abandoned with its queued messages. parMap (`par`) has no root. A task's children
-            // are counted when spawned, during its steps, so the last completion sees them all.
+            // are counted when spawned, during its steps, so the count reaches 0 only at the last.
+            // (The root, slot 0, is spawned off the pool, so its slot is never reused.)
             if !s.par.load(AtOrd::Relaxed) && i == 0 {
                 s.result.store(*(st as *const i64), AtOrd::SeqCst);
             }
-            let c = s.ncompleted.fetch_add(1, AtOrd::SeqCst) + 1;
-            if c == s.ntasks.load(AtOrd::SeqCst) {
+            if t.owned.load(AtOrd::Relaxed) {
+                libc::free(st as *mut libc::c_void);
+                lock(&s.free_ids).push(i);
+            }
+            if s.live.fetch_sub(1, AtOrd::SeqCst) == 1 {
                 s.done.store(true, AtOrd::SeqCst);
                 wake_all(s);
                 break;
@@ -2614,10 +2643,15 @@ pub unsafe extern "C" fn ax_net_send_buf(fd: i64, buf: i64, off: i64, len: i64) 
 /// (stop) from "not ready yet" (park).
 #[no_mangle]
 pub unsafe extern "C" fn ax_net_recv(fd: i64) -> i64 {
-    let mut buf = [0u8; 4096];
-    let n = libc::recv(fd as libc::c_int, buf.as_mut_ptr().cast(), buf.len() - 1, 0);
+    // not zeroed: `recv` writes the first `n` bytes and only those are read (zeroing 4 KiB per
+    // call was most of a request's instructions in the echo server)
+    let mut buf = std::mem::MaybeUninit::<[u8; 4096]>::uninit();
+    let n = libc::recv(fd as libc::c_int, buf.as_mut_ptr().cast(), 4095, 0);
     if n > 0 {
-        alloc_str(&buf[..n as usize])
+        alloc_str(std::slice::from_raw_parts(
+            buf.as_ptr().cast::<u8>(),
+            n as usize,
+        ))
     } else if n < 0 && errno_is_wouldblock() {
         AX_NET_WOULDBLOCK
     } else {
@@ -3282,7 +3316,14 @@ pub unsafe extern "C" fn axion_file_size(f: i64) -> i64 {
 /// read, so an empty buffer means end of file (or an error, or a file that failed to open).
 #[no_mangle]
 pub unsafe extern "C" fn axion_file_read(f: i64, n: i64) -> i64 {
-    let buf = axion_buf_new(n.max(0));
+    // not zeroed: the length is set to the bytes `read` wrote, and every access to a Buffer is
+    // checked against its length, so the rest cannot be reached (zeroing a 64 KiB chunk to read a
+    // small file was most of httpd's own work per request)
+    let bytes = n.max(0) as usize;
+    let buf = libc::malloc(8 + bytes) as i64;
+    if buf == 0 {
+        oom();
+    }
     if f < 0 || n <= 0 {
         *(buf as *mut i64) = 0;
         return buf;
