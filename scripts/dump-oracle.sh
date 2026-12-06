@@ -9,6 +9,7 @@
 #
 #   ./scripts/dump-oracle.sh             # compare vs the stored snapshot
 #   ./scripts/dump-oracle.sh --snapshot  # (re)store the snapshot (changed fixtures must verify)
+#   ./scripts/dump-oracle.sh [--snapshot] FILE...   # only these files (e.g. one changed example)
 #
 # Uses the SAME binary for the snapshot and the check; the snapshot records the
 # current behavior, so store it at a known-good state, then every change must
@@ -33,7 +34,13 @@ fi
 [ -x "$AXIONC" ] || { echo "axionc not found at $AXIONC"; exit 2; }
 mkdir -p "$SNAP"
 
-inputs() { ls axionc/tests/fixtures/*.axi examples/*.axi 2>/dev/null; }
+snapshot=0
+[ "${1:-}" = "--snapshot" ] && { snapshot=1; shift; }
+ONLY=("$@")
+inputs() {
+  if [ "${#ONLY[@]}" -gt 0 ]; then printf '%s\n' "${ONLY[@]}"
+  else ls axionc/tests/fixtures/*.axi examples/*.axi 2>/dev/null; fi
+}
 
 # A fixture whose Core changed is only recorded if the drop-balance verifier still accepts it:
 # re-snapshotting must never bless a double free (it once did: the oracle stayed green over three
@@ -88,7 +95,7 @@ snap_one() {
 }
 export -f verify_refuses check_one snap_one
 
-if [ "${1:-}" = "--snapshot" ]; then
+if [ "$snapshot" -eq 1 ]; then
   results=$(inputs | xargs -n1 -P "$JOBS" bash -c 'snap_one "$1"' _)
   changed=$(grep -c "^CHANGED: " <<< "$results")
   refused=$(grep -c "^REFUSED: " <<< "$results")
