@@ -52,6 +52,12 @@ while BORROWED variants must be AX0910-rejected — and any variant the verifier
 and double-frees, which the ASan leg catches as corruption. Failing programs are saved to
 fuzz-fail/ for a deterministic repro (the seed + index reproduce any run).
 
+`gen_sched` (`--only sched`, a step of its own in the nightly job) stresses the M:N session
+scheduler: fan-out/fan-in, looping client/server pairs, nested-spawn pipelines and servers that
+branch inside their loop, each with an exact expected result, run on every backend with 1, 2 and 8
+scheduler threads and once under ASan/LSan; a wrong value is a lost or misdelivered message, a
+timeout a lost wakeup or a starved task.
+
 Run:  AXION_CLANG=clang ./scripts/fuzz.py [--count N] [--seed S] [--keep-going] [--only NAME]
 """
 import os, re, sys, random, subprocess, tempfile, pathlib, argparse, platform
@@ -3772,6 +3778,165 @@ def _safe_by_construction(prog):
             or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
             or "fuzz:userborrow" in prog)
 
+# ─── scheduler stress: session programs with an exact expected result ─────────────────────────
+# `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than
+# ownership: fan-out/fan-in of up to 40 workers with sends and receives in random orders, looping
+# client/server pairs over a recursive Select/Offer protocol, pipelines of nested spawns, and
+# servers that branch on the request inside their loop. The generator computes the exact result;
+# `check_sched` runs every program on the interpreter, cranelift and --release with 1, 2 and 8
+# scheduler threads (each must print exactly that), then once more under ASan/LSan. A lost or
+# misdelivered message prints a wrong value; a lost wakeup or a starved task trips the timeout.
+SCHED_MOD = 1000003
+
+def _sched_op(rng):
+    """A random Int -> Int step, as Axion source over `x` and as a Python function (results are
+    kept below SCHED_MOD, so nothing overflows)."""
+    a, b = rng.randint(1, 97), rng.randint(0, 997)
+    k = rng.choice(["lin", "sq", "xor"])
+    if k == "lin":
+        return f"mod (x * {a} + {b}) {SCHED_MOD}", lambda x: (x * a + b) % SCHED_MOD
+    if k == "sq":
+        return f"mod (x * x + {b}) {SCHED_MOD}", lambda x: (x * x + b) % SCHED_MOD
+    return f"mod (xor x {b} + {a}) {SCHED_MOD}", lambda x: ((x ^ b) + a) % SCHED_MOD
+
+def _sched_fanin(rng):
+    k = rng.randint(1, 40)
+    src, f = _sched_op(rng)
+    xs = [rng.randint(0, 5000) for _ in range(k)]
+    out = ["worker :: Ep (Recv Int (Send Int End)) %1 -> IO ()",
+           "worker d = do", "  (x, d2) <- recv d", f"  d3 <- send d2 ({src})", "  close d3", "",
+           "main :: Int", "main = bound $ do"]
+    out += [f"  w{i} <- spawn worker" for i in range(k)]
+    for i in rng.sample(range(k), k):
+        out.append(f"  s{i} <- send w{i} {xs[i]}")
+    for i in rng.sample(range(k), k):
+        out.append(f"  (r{i}, e{i}) <- recv s{i}")
+    for i in rng.sample(range(k), k):
+        out.append(f"  close e{i}")
+    out.append("  " + " + ".join(f"{i + 1} * r{i}" for i in range(k)))
+    return "\n".join(out) + "\n", sum((i + 1) * f(xs[i]) for i in range(k))
+
+SCHED_LOOP = '''data Cmd = More (Ep End) | Closed (Ep End)
+
+server :: Ep (Rec (Offer (More (Recv Int (Send Int Loop))) (Closed End))) %1 -> IO ()
+server d = case offer d of
+  More d2 -> do
+    (x, d3) <- recv d2
+{reply}
+  Closed d2 -> close d2
+
+drive :: Ep (Rec (Select (More (Send Int (Recv Int Loop))) (Closed End))) %1 -> Int -> Int -> Ep (Send Int End) %1 -> IO ()
+drive c m acc back =
+  if m == 0
+  then do
+    c2 <- select Closed c
+    close c2
+    b2 <- send back acc
+    close b2
+  else do
+    c2 <- select More c
+    c3 <- send c2 m
+    (r, c4) <- recv c3
+    drive c4 (m - 1) (mod (acc * 31 + r) {mod}) back
+
+client :: Ep (Recv Int (Send Int End)) %1 -> IO ()
+client d = do
+  (m, d2) <- recv d
+  s <- spawn server
+  drive s m 0 d2
+'''
+
+def _sched_loops(rng, branching):
+    src1, f1 = _sched_op(rng)
+    if branching:
+        # the server branches on the request inside its loop (both branches continue the protocol)
+        src2, f2 = _sched_op(rng)
+        p = rng.randint(2, 5)
+        reply = (f"    if mod x {p} == 0\n"
+                 f"      then do\n        d4 <- send d3 ({src1})\n        server d4\n"
+                 f"      else do\n        d4 <- send d3 ({src2})\n        server d4")
+        f = lambda x: f1(x) if x % p == 0 else f2(x)
+    else:
+        reply = f"    d4 <- send d3 ({src1})\n    server d4"
+        f = f1
+    k = rng.randint(1, 12)
+    ms = [rng.choice([0, 1, rng.randint(2, 300)]) for _ in range(k)]
+    def drive(m):
+        acc = 0
+        while m > 0:
+            acc = (acc * 31 + f(m)) % SCHED_MOD
+            m -= 1
+        return acc
+    out = [SCHED_LOOP.replace("{reply}", reply).replace("{mod}", str(SCHED_MOD)),
+           "main :: Int", "main = bound $ do"]
+    out += [f"  c{i} <- spawn client" for i in range(k)]
+    for i in rng.sample(range(k), k):
+        out.append(f"  s{i} <- send c{i} {ms[i]}")
+    for i in rng.sample(range(k), k):
+        out.append(f"  (r{i}, e{i}) <- recv s{i}")
+    for i in range(k):
+        out.append(f"  close e{i}")
+    out.append("  " + " + ".join(f"{i + 1} * r{i}" for i in range(k)))
+    return "\n".join(out) + "\n", sum((i + 1) * drive(ms[i]) for i in range(k))
+
+def _sched_pipeline(rng):
+    depth = rng.randint(1, 10)
+    ops = [(_sched_op(rng), _sched_op(rng)) for _ in range(depth)]
+    out = []
+    for d in range(depth):
+        (down, fd), (up, fu) = ops[d]
+        out += [f"stage{d} :: Ep (Recv Int (Send Int End)) %1 -> IO ()", f"stage{d} p = do",
+                "  (x, p2) <- recv p"]
+        if d + 1 < depth:
+            out += [f"  c <- spawn stage{d + 1}", f"  c2 <- send c ({down})", "  (y, c3) <- recv c2",
+                    "  close c3", "  let x = y"]
+        else:
+            out += [f"  let x = {down}"]
+        out += [f"  p3 <- send p2 ({up})", "  close p3", ""]
+    x0 = rng.randint(0, 5000)
+    out += ["main :: Int", "main = bound $ do", "  c <- spawn stage0", f"  c2 <- send c {x0}",
+            "  (r, c3) <- recv c2", "  close c3", "  r"]
+    def run_stage(d, x):
+        (_, fd), (_, fu) = ops[d]
+        x = fd(x)
+        if d + 1 < depth:
+            x = run_stage(d + 1, x)
+        return fu(x)
+    return "\n".join(out) + "\n", run_stage(0, x0)
+
+def gen_sched(rng):
+    r = rng.random()
+    if r < 0.3:
+        body, want = _sched_fanin(rng)
+    elif r < 0.55:
+        body, want = _sched_loops(rng, branching=False)
+    elif r < 0.8:
+        body, want = _sched_loops(rng, branching=True)
+    else:
+        body, want = _sched_pipeline(rng)
+    return f"-- fuzz:sched expect:{want}\n" + body
+
+SCHED_THREADS = ("1", "2", "8")
+
+def check_sched(prog, src, work):
+    want = re.search(r"expect:(-?\d+)", prog).group(1)
+    runs = [("interp", [], None)]
+    for t in SCHED_THREADS:
+        runs += [(f"cranelift/{t}", ["--backend", "cranelift"], t), (f"release/{t}", ["--release"], t)]
+    for name, flags, threads in runs:
+        env = {"AXION_SESS_THREADS": threads} if threads else None
+        rc, o, e = run([AXIONC, *flags, str(src)], env=env)
+        if rc == HANG_RC:
+            return ("hang", f"{name}: no result in {HANG_SECS}s (a lost wakeup or a starved task)")
+        if rc != 0 or o.strip() != want:
+            return ("divergence", f"{name}: expected {want}, got rc={rc} {o.strip()!r}\n{e[-600:]}")
+    # memory safety of the scheduler's frees (task states, recycled slots) under 8 threads
+    os.environ["AXION_SESS_THREADS"] = "8"
+    try:
+        return asan_run(src, work, want)
+    finally:
+        del os.environ["AXION_SESS_THREADS"]
+
 def run(args, want_bin=None, timeout=HANG_SECS, env=None):
     try:
         p = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
@@ -3830,6 +3995,8 @@ def asan_run(src, work, oracle_out):
 def check(prog, work):
     src = work / "p.axi"
     src.write_text(prog)
+    if "fuzz:sched" in prog:
+        return check_sched(prog, src, work)
     if "fuzz:exact" in prog:
         return check_exact(prog, src, work)
     if "fuzz:contracts" in prog:

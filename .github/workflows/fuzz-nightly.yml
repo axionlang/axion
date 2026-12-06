@@ -50,6 +50,16 @@ jobs:
           # verifier refuses (AX0910) is a regression; it is saved next to the failing programs
           python3 scripts/fuzz.py --count "$COUNT" --seed "$seed" --keep-going \
             --max-refusals 0 --save-refusals fuzz-fail/refusals
+      - name: Fuzz the session scheduler (1, 2 and 8 threads)
+        if: always()
+        env:
+          AXIONC: axionc/target/release/axionc
+          AXION_CLANG: clang
+        run: |
+          seed=$(( ${{ github.run_number }} * 16 + ${{ matrix.shard }} ))
+          # session programs with an exact expected result, on every backend and thread count:
+          # a lost or misdelivered message, a lost wakeup or a starved task is a failure
+          python3 scripts/fuzz.py --only sched --count 200 --seed "$seed" --keep-going
       - name: Upload failing programs
         if: failure()
         uses: actions/upload-artifact@v4
