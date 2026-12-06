@@ -339,3 +339,17 @@ removes even that cost for shallow recursion. The alternatives (giant stack,
 segmented native stacks, `ucontext`) each fail one of {clean failure, backend
 uniformity, no-stack-maps} — the heap continuation stack is the one that meets all
 three.
+
+## Closures over functions that capture nothing (2026-12-06)
+
+Recursion through a closure (`down n = … apply (F down) (n - 1)`) took ~78 bytes per level with
+`--release` (10 million levels: 784 MB) and ~120 with cranelift: ~46 bytes of stack for three
+small frames, and a closure cell made at every level for `down`, which captures nothing, alive until
+its call returned. Such a closure is now one constant cell per function in the program's data
+(`{0, fn_ptr, 0, 0}`, the value past a zero size-header, as a string literal), on both backends;
+`axion_free`, `axion_closure_drop` and `axion_closure_copy` leave a zero-header block alone (a
+closure that borrows its captures is freed with a plain `axion_free`). 10 million levels: 784 MB /
+0.77 s → 315 MB / 0.26 s (`--release`); cranelift at 2 million: 265 → 171 MB. It also saves an
+allocation and a free wherever a named function is passed as a value (`map inc`, `pick b`).
+Fixture `closure_static.axi` (`run.rs::closures_capturing_nothing_are_not_allocated`: 200 030 →
+100 020 allocations, all freed).

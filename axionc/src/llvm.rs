@@ -329,6 +329,18 @@ pub fn emit_ir(module: &ast::Module, fns: Vec<CoreFn>) -> Result<String, String>
         out.push_str("@.true = private unnamed_addr constant [5 x i8] c\"true\\00\"\n");
         out.push_str("@.false = private unnamed_addr constant [6 x i8] c\"false\\00\"\n");
     }
+    // a closure over a function that captures nothing is one constant cell per function, with a
+    // ZERO size-header as a string literal has, so `axion_closure_drop` / `_copy` leave it alone
+    // (making a cell at every `F down` or `map f` was an allocation and a free each time)
+    let mut static_clos: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for f in &fns {
+        collect_static_closures(&f.body, &mut static_clos);
+    }
+    for func in &static_clos {
+        out.push_str(&format!(
+            "@\"axclo${func}\" = private unnamed_addr constant [4 x i64] [i64 0, i64 ptrtoint (ptr @\"ax_{func}\" to i64), i64 0, i64 0], align 8\n"
+        ));
+    }
     // string globals
     let mut sorted: Vec<(&String, &usize)> = strings.iter().collect();
     sorted.sort_by_key(|(_, i)| **i);
@@ -537,6 +549,33 @@ pub fn build_and_run(
 }
 
 // --- string interning ---
+
+/// The lambdas made into closures with no captures anywhere in `t` (see the static cells).
+fn collect_static_closures(t: &Term, out: &mut std::collections::BTreeSet<String>) {
+    fn rhs(r: &Rhs, out: &mut std::collections::BTreeSet<String>) {
+        match r {
+            Rhs::Op(Op::MakeClosure { func, captures, .. }) if captures.is_empty() => {
+                out.insert(func.clone());
+            }
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                collect_static_closures(a, out);
+                collect_static_closures(b, out);
+            }
+            Rhs::Case(_, arms) => arms
+                .iter()
+                .for_each(|(_, b)| collect_static_closures(b, out)),
+        }
+    }
+    match t {
+        Term::Let(_, r, _, body) => {
+            rhs(r, out);
+            collect_static_closures(body, out);
+        }
+        Term::Drop(_, _, _, _, body) => collect_static_closures(body, out),
+        Term::Ret(r, _) => rhs(r, out),
+    }
+}
 
 fn collect_strings(t: &Term, out: &mut HashMap<String, usize>) {
     let mut atom = |a: &Atom, out: &mut HashMap<String, usize>| {
@@ -1734,7 +1773,13 @@ impl Emit<'_> {
             Op::MakeClosure { func, captures, .. } => {
                 // `{fn_ptr, dtor, copier, captures…}`: `dtor`/`copier` are the closure's generated
                 // destructor and copier when it owns its heap captures (`axion_drop_clo$<lambda>`,
-                // `axion_copy_clo$<lambda>`), else 0.
+                // `axion_copy_clo$<lambda>`), else 0. One with no captures is the function's
+                // constant cell (see `collect_static_closures`), past its zero header.
+                if captures.is_empty() {
+                    return Ok(format!(
+                        "ptrtoint (ptr getelementptr inbounds ([4 x i64], ptr @\"axclo${func}\", i32 0, i32 1) to i64)"
+                    ));
+                }
                 let caps = self.atoms(captures)?;
                 let env = self.alloc(3 + caps.len());
                 self.store(&env, 0, &format!("ptrtoint (ptr @\"ax_{func}\" to i64)"));

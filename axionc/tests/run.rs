@@ -9299,3 +9299,37 @@ fn session_errors_inside_branches_are_reported() {
         assert_eq!(String::from_utf8_lossy(&ok.stdout), "ok\n", "{flags:?}");
     }
 }
+
+/// A closure over a function that captures nothing is a constant cell in the program's data, not a
+/// heap cell made at every use: the fixture's 100 000 levels of `apply (F down)` used to allocate a
+/// closure and an `F` box at each level (200 030 allocations); now only the boxes (100 020), all
+/// freed, and every executor prints the same.
+#[test]
+fn closures_capturing_nothing_are_not_allocated() {
+    let fx = fixture("closure_static.axi");
+    let want = "9\n42\n12\n6\n10\n42\n42\n100000\n";
+    for flags in [&[][..], &["--release"]] {
+        let out = axionc().args(flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{flags:?}");
+    }
+    let out = axionc()
+        .args(["--backend", "cranelift"])
+        .arg(&fx)
+        .env("AXION_HEAP_STATS", "1")
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), want);
+    let err = String::from_utf8_lossy(&out.stderr);
+    let nums: Vec<u64> = err
+        .split_whitespace()
+        .filter_map(|w| w.parse().ok())
+        .collect();
+    let (allocs, frees) = (nums[0], nums[1]);
+    assert_eq!(allocs, frees, "every allocation freed: {err}");
+    assert!(allocs < 110_000, "a closure cell per level again? {err}");
+}

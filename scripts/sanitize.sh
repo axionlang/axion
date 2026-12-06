@@ -104,6 +104,7 @@ NATIVE=(
   axionc/tests/fixtures/closure_data_elem.axi
   axionc/tests/fixtures/closure_acc_return.axi
   axionc/tests/fixtures/closure_mono_hof.axi
+  axionc/tests/fixtures/closure_static.axi
   axionc/tests/fixtures/closure_foldl.axi
   axionc/tests/fixtures/closure_record_elem.axi
   axionc/tests/fixtures/closure_nested_list.axi

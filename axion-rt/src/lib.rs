@@ -91,17 +91,26 @@ pub unsafe extern "C" fn axion_free(ptr: i64) {
     if ptr & 1 != 0 {
         return;
     }
-    libc::free((ptr as *mut u8).sub(8) as *mut libc::c_void);
+    let base = (ptr as *mut u8).sub(8);
+    // a constant block in the program's data (a closure over a function that captures nothing,
+    // like a string literal) has a zero size-header: never freed. A heap block's header is its
+    // size, at least 9. (A closure that borrows its captures is freed with this, not with
+    // `axion_closure_drop`, so the check belongs here.)
+    if *(base as *const i64) == 0 {
+        return;
+    }
+    libc::free(base as *mut libc::c_void);
     stat_inc!(HEAP_FREES);
 }
 
 /// Frees a closure cell `{fn_ptr, dtor, copier, captures…}`. A closure that OWNS heap captures
 /// (one that escapes the scope it was made in) carries a generated destructor in its second word,
 /// which frees those captures and then the cell; any other closure only borrows its captures, so
-/// the cell alone is freed.
+/// the cell alone is freed. A closure over a function that captures nothing is a constant cell in
+/// the program's data, with a zero size-header (as a string literal has): nothing to free.
 #[no_mangle]
 pub unsafe extern "C" fn axion_closure_drop(clo: i64) {
-    if clo == 0 || clo & 1 != 0 {
+    if clo == 0 || clo & 1 != 0 || *((clo - 8) as *const i64) == 0 {
         return;
     }
     let dtor = *((clo + 8) as *const i64);
@@ -118,7 +127,8 @@ pub unsafe extern "C" fn axion_closure_drop(clo: i64) {
 /// owned capture; any other closure only borrows its captures, so a copy of the cell suffices.
 #[no_mangle]
 pub unsafe extern "C" fn axion_closure_copy(clo: i64) -> i64 {
-    if clo == 0 || clo & 1 != 0 {
+    // a constant cell (zero size-header) is never written or freed: the copy can be itself
+    if clo == 0 || clo & 1 != 0 || *((clo - 8) as *const i64) == 0 {
         return clo;
     }
     let copier = *((clo + 16) as *const i64);

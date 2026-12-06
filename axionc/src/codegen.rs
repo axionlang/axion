@@ -802,6 +802,32 @@ impl Fx<'_, '_> {
         Ok(id)
     }
 
+    /// The constant closure cell of a lambda that captures nothing: `{0, fn_ptr, 0, 0}`, a ZERO
+    /// size-header (as a string literal has, so `axion_closure_drop` / `_copy` leave it alone) and
+    /// the cell. One per lambda, kept in `strings` under a key no string literal can have (NUL).
+    fn static_closure(&mut self, func: &str, lam_id: FuncId) -> Result<DataId, String> {
+        let key = format!("\0clo${func}");
+        if let Some(id) = self.strings.get(&key) {
+            return Ok(*id);
+        }
+        let name = format!("clo{}", self.str_counter);
+        *self.str_counter += 1;
+        let id = self
+            .module
+            .declare_data(&name, Linkage::Local, false, false)
+            .map_err(|e| e.to_string())?;
+        let mut desc = DataDescription::new();
+        desc.define(vec![0u8; 32].into_boxed_slice());
+        desc.set_align(8);
+        let fref = self.module.declare_func_in_data(lam_id, &mut desc);
+        desc.write_function_addr(8, fref);
+        self.module
+            .define_data(id, &desc)
+            .map_err(|e| e.to_string())?;
+        self.strings.insert(key, id);
+        Ok(id)
+    }
+
     /// Creates a fresh `Variable` already defined with `val`.
     fn fresh_var(&mut self, val: Value) -> Variable {
         let v = Variable::new(self.next as usize);
@@ -1304,7 +1330,17 @@ impl Fx<'_, '_> {
                     .get(func)
                     .ok_or_else(|| format!("lambda '{func}' not declared"))?;
                 // `{fn_ptr, dtor, copier, captures…}`: `dtor`/`copier` are the closure's generated
-                // destructor and copier when it owns its heap captures, else 0.
+                // destructor and copier when it owns its heap captures, else 0. One with no
+                // captures is the function's constant cell (`static_closure`), past its header.
+                // (an owning closure with nothing captured has a destructor that only frees the
+                // cell: a constant cell is never freed, so it needs none)
+                if captures.is_empty() {
+                    let data = self.static_closure(func, lam_id)?;
+                    let gv = self.module.declare_data_in_func(data, self.builder.func);
+                    let base = self.builder.ins().global_value(types::I64, gv);
+                    let eight = self.builder.ins().iconst(types::I64, 8);
+                    return Ok(self.builder.ins().iadd(base, eight));
+                }
                 let env = self.alloc(3 + captures.len());
                 let fref = self.module.declare_func_in_func(lam_id, self.builder.func);
                 let faddr = self.builder.ins().func_addr(types::I64, fref);
