@@ -1029,7 +1029,11 @@ type SessStep = extern "C" fn(i64, i64) -> i64;
 
 struct SessEp {
     q: VecDeque<i64>,
+    /// the task blocked receiving on this endpoint (`NO_WAITER`: none). An endpoint is linear, so
+    /// at most one task can wait on it; a send to its peer readies just that task.
+    waiter: usize,
 }
+const NO_WAITER: usize = usize::MAX;
 struct SessTask {
     step: SessStep,
     state: i64,
@@ -1043,7 +1047,12 @@ struct Inner {
     peer: Vec<usize>,
     tasks: Vec<SessTask>,
     ready: VecDeque<usize>,
+    /// channel-blocked tasks whose endpoint is not known: any send readies them all
     blocked: Vec<usize>,
+    /// channel-blocked tasks recorded as an endpoint's `waiter`
+    n_waiting: usize,
+    /// workers asleep on `cv`: a wakeup is signalled only when one is (each `notify` is a syscall)
+    idle: usize,
     n_parked: usize, // tasks currently waiting on socket readiness (registered with an epoll shard)
     running: i64,
     gen: u64,
@@ -1308,6 +1317,9 @@ fn sess_nshards() -> usize {
 // consumes it right after `step` returns (see `sess_worker`). Thread-local ⇒ no cross-worker race.
 thread_local! {
     static PARK_FD: std::cell::Cell<Option<(i32, bool)>> = const { std::cell::Cell::new(None) };
+    /// the endpoint the current step found empty last (`axion_sess_pending`), i.e. the one it
+    /// blocks on when it returns 0
+    static WAIT_EP: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
 
 // panic=abort in this crate ⇒ a mutex can never be poisoned; recover the guard regardless.
@@ -1332,6 +1344,8 @@ pub extern "C" fn axion_sess_new() -> i64 {
             tasks: Vec::new(),
             ready: VecDeque::new(),
             blocked: Vec::new(),
+            n_waiting: 0,
+            idle: 0,
             n_parked: 0,
             running: 0,
             gen: 0,
@@ -1350,7 +1364,10 @@ pub extern "C" fn axion_sess_new() -> i64 {
 
 fn new_ep(inner: &mut Inner) -> usize {
     let id = inner.eps.len();
-    inner.eps.push(SessEp { q: VecDeque::new() });
+    inner.eps.push(SessEp {
+        q: VecDeque::new(),
+        waiter: NO_WAITER,
+    });
     inner.peer.push(0);
     id
 }
@@ -1371,19 +1388,37 @@ pub unsafe extern "C" fn axion_sess_send(sched_p: i64, ep: i64, v: i64) {
     let peer = g.peer[ep as usize];
     g.eps[peer].q.push_back(v);
     g.gen += 1;
-    // wake every parked task (any send may unblock a receiver).
-    let woken = std::mem::take(&mut g.blocked);
-    for i in woken {
-        g.ready.push_back(i);
+    // ready the task waiting on the receiving endpoint, and any task blocked on an unknown one;
+    // waking every blocked task here made each message run every parked task again
+    let mut woke = 0;
+    let w = std::mem::replace(&mut g.eps[peer].waiter, NO_WAITER);
+    if w != NO_WAITER {
+        g.n_waiting -= 1;
+        g.ready.push_back(w);
+        woke += 1;
     }
+    let others = std::mem::take(&mut g.blocked);
+    woke += others.len();
+    g.ready.extend(others);
+    let wake = woke > 0 && g.idle > 0;
     drop(g);
-    sched(sched_p).cv.notify_all(); // a task became runnable → wake an idle worker
+    if wake && woke == 1 {
+        sched(sched_p).cv.notify_one(); // a task became runnable → wake an idle worker
+    } else if wake {
+        sched(sched_p).cv.notify_all();
+    }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn axion_sess_pending(sched_p: i64, ep: i64) -> i64 {
     let g = lock(sched(sched_p));
-    i64::from(!g.eps[ep as usize].q.is_empty())
+    let has = !g.eps[ep as usize].q.is_empty();
+    if !has {
+        // the step blocks on `ep` next (a `recv`/`offer` with nothing queued returns 0 at once):
+        // the worker records it as the endpoint's waiter (see `sess_worker`)
+        WAIT_EP.with(|w| w.set(Some(ep as usize)));
+    }
+    i64::from(has)
 }
 
 #[no_mangle]
@@ -1423,8 +1458,11 @@ pub unsafe extern "C" fn axion_sess_spawn(sched_p: i64, step: i64, state: i64) {
         state,
     });
     g.ready.push_back(i);
+    let wake = g.idle > 0;
     drop(g);
-    sched(sched_p).cv.notify_all(); // a new task is runnable → wake an idle worker
+    if wake {
+        sched(sched_p).cv.notify_one(); // a new task is runnable → wake an idle worker
+    }
 }
 
 /// One epoll readiness shard's dedicated I/O thread: block in `epoll_wait`, and for each ready fd
@@ -1486,7 +1524,7 @@ unsafe fn sess_worker(sched_p: i64) {
                 // Real deadlock ONLY when channel-blocked tasks remain with nothing running AND no
                 // task waiting on a socket: those sends will never come (types forbid this). A
                 // socket-parked task can still be woken by an epoll shard, so it is not a deadlock.
-                if g.running == 0 && !g.blocked.is_empty() && g.n_parked == 0 {
+                if g.running == 0 && (!g.blocked.is_empty() || g.n_waiting > 0) && g.n_parked == 0 {
                     drop(g);
                     eprintln!("session scheduler: no progress (deadlock)");
                     std::process::exit(1);
@@ -1495,9 +1533,11 @@ unsafe fn sess_worker(sched_p: i64) {
                 // readied — by another worker finishing, or by an epoll shard thread re-readying a
                 // socket-parked task and notifying. NOT a busy-sleep. The 50 ms timeout is a
                 // safety-net: a missed notify degrades to a brief re-check, never a hang.
-                let (guard, _) =
+                g.idle += 1;
+                let (mut guard, _) =
                     s.cv.wait_timeout(g, std::time::Duration::from_millis(50))
                         .unwrap_or_else(|e| e.into_inner());
+                guard.idle -= 1;
                 drop(guard);
                 continue;
             }
@@ -1512,8 +1552,10 @@ unsafe fn sess_worker(sched_p: i64) {
             (i, t.step, t.state, g.gen)
         };
 
+        WAIT_EP.with(|w| w.set(None));
         let fin = step(sched_p, st); // runs WITHOUT the lock (parallel)
         let park = PARK_FD.with(|p| p.take()); // consume any fd-park the step registered
+        let wait_ep = WAIT_EP.with(|w| w.take());
 
         let mut g = lock(s);
         g.running -= 1;
@@ -1542,14 +1584,21 @@ unsafe fn sess_worker(sched_p: i64) {
             let shard = (fd as usize) % s.shards.len();
             s.shards[shard].add(fd, want_write, pack_fd_task(fd, i));
             g.n_parked += 1;
+        } else if let Some(ep) = wait_ep {
+            // blocked receiving on `ep`: no send reached it during the step (`gen` unchanged), so
+            // the next send to it readies this task
+            g.eps[ep].waiter = i;
+            g.n_waiting += 1;
         } else {
             g.blocked.push(i);
         }
         let done_now = g.done;
+        // this worker takes the next ready task itself; wake another only for a second one
+        let wake = readied && g.idle > 0 && g.ready.len() > 1;
         drop(g);
         if done_now {
             wake_all(s);
-        } else if readied {
+        } else if wake {
             s.cv.notify_all();
         }
     }

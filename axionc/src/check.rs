@@ -1260,15 +1260,20 @@ enum OpResult {
 }
 
 fn check_sessions(module: &Module, diags: &mut Diagnostics) {
-    // session functions → their endpoint parameter's session type, for closing a
-    // recursive tail call (`server d'` continues the protocol; §6, server loops).
-    let sess_fns: HashMap<String, SessTy> = module
+    // session functions → each endpoint parameter's position and session type, for closing a
+    // tail call (`server d'` continues the protocol; §6, server loops). A task may hold several
+    // endpoints (a client of one task that reports to another): each is checked at its position.
+    let sess_fns: HashMap<String, Vec<(usize, SessTy)>> = module
         .funcs
         .iter()
         .filter_map(|f| {
             let ptys = f.sig.as_ref()?.param_types();
-            let s = ptys.iter().find_map(|t| endpoint_session(t))?;
-            Some((f.name.clone(), s))
+            let eps: Vec<(usize, SessTy)> = ptys
+                .iter()
+                .enumerate()
+                .filter_map(|(i, t)| endpoint_session(t).map(|s| (i, s)))
+                .collect();
+            (!eps.is_empty()).then(|| (f.name.clone(), eps))
         })
         .collect();
     for f in &module.funcs {
@@ -1328,7 +1333,7 @@ fn walk_sess(
     env: &mut HashMap<String, SessTy>,
     tracked: &mut bool,
     span: Span,
-    sess_fns: &HashMap<String, SessTy>,
+    sess_fns: &HashMap<String, Vec<(usize, SessTy)>>,
     diags: &mut Diagnostics,
 ) {
     // `case offer c of { L1 p1 -> N1 ; … }` (&): the external choice. Checks
@@ -1366,12 +1371,32 @@ fn walk_sess(
         // leaf: a session op (`close c`), or a recursive tail call `f d'` that
         // continues the protocol (§6, server loops).
         other => {
-            if let Some((fname, chan)) = sess_tail_call(other) {
-                if let (Some(param_ty), Some(cur)) = (sess_fns.get(&fname), env.get(&chan)) {
-                    if sess_eq(cur, param_ty) {
-                        env.remove(&chan); // the recursion consumes it (loops)
-                        return;
-                    }
+            if let Some((fname, chan)) = sess_tail_call(other, sess_fns, env) {
+                if let (Some(eps), Some(cur)) = (sess_fns.get(&fname), env.get(&chan)) {
+                    // every endpoint argument must be at its parameter's state; the call consumes
+                    // them all (a loop or a hand-off carries them on)
+                    let (_, args) = app_spine(other);
+                    let at = |i: usize| match args.get(i) {
+                        Some(Expr::Var(v, _)) => Some(v.clone()),
+                        _ => None,
+                    };
+                    // (an argument this walk does not track, e.g. an endpoint made by `spawn`
+                    // in this task, is not checked here, as it was not before)
+                    let bad = eps.iter().find(|(i, ty)| match at(*i) {
+                        Some(v) => env.get(&v).is_some_and(|c| !sess_eq(c, ty)),
+                        None => false,
+                    });
+                    let chan = match bad {
+                        None => {
+                            for (i, _) in eps {
+                                if let Some(v) = at(*i) {
+                                    env.remove(&v);
+                                }
+                            }
+                            return;
+                        }
+                        Some((i, _)) => at(*i).unwrap_or(chan),
+                    };
                     let got = cur.clone();
                     env.remove(&chan);
                     diags.push(
@@ -1402,12 +1427,20 @@ fn walk_sess(
 /// preceding args are accumulator state threaded across the loop (`server (acc+n) d`).
 /// Whether it truly continues the protocol is decided by the caller (`f` must be a
 /// session fn and `d`'s session state must match `f`'s endpoint param).
-fn sess_tail_call(e: &Expr) -> Option<(String, String)> {
+/// A tail call to a session function with a tracked endpoint among its arguments: the function
+/// and that endpoint (the first such argument).
+fn sess_tail_call(
+    e: &Expr,
+    sess_fns: &HashMap<String, Vec<(usize, SessTy)>>,
+    env: &HashMap<String, SessTy>,
+) -> Option<(String, String)> {
     let (head, args) = app_spine(e);
-    match (head, args.split_last()) {
-        (Some(f), Some((Expr::Var(d, _), _rest))) => Some((f.to_string(), d.clone())),
+    let f = head?;
+    sess_fns.get(f)?;
+    args.iter().find_map(|a| match a {
+        Expr::Var(d, _) if env.contains_key(d) => Some((f.to_string(), d.clone())),
         _ => None,
-    }
+    })
 }
 
 /// If `scrut` is `offer c`, returns the name of the endpoint `c`.
@@ -1429,7 +1462,7 @@ fn check_offer_case(
     arms: &[(Pat, Expr)],
     env: &mut HashMap<String, SessTy>,
     span: Span,
-    sess_fns: &HashMap<String, SessTy>,
+    sess_fns: &HashMap<String, Vec<(usize, SessTy)>>,
     diags: &mut Diagnostics,
 ) {
     let branches = match env.remove(chan).map(unfold) {

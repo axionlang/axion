@@ -4909,6 +4909,7 @@ fn session_richer_shapes_run_natively() {
         ("session_run_parfib.axi", "300100\n"),
         ("session_run_fanin64.axi", "3520\n"),
         ("session_run_shadow.axi", "34\n"),
+        ("session_run_twoep_loop.axi", "1003000\n"),
     ] {
         let native = axionc()
             .args(["--backend", "cranelift", &fixture(fx)])
@@ -4982,6 +4983,16 @@ fn recursive_session_wrong_state_is_rejected_ax0300() {
     );
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("AX0300"), "expected AX0300, output: {text}");
+    // a task holding two endpoints: each tail-call argument is checked at its own position
+    let out = axionc()
+        .args(["--check", &fixture("session_twoep_mismatch.axi")])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !out.status.success() && text.contains("AX0300") && text.contains("'d3'"),
+        "the second endpoint at the wrong state should fail, output: {text}"
+    );
 }
 
 #[test]
@@ -6651,6 +6662,7 @@ fn release_backend_compiles_and_runs_when_clang_present() {
         (fixture("session_run_server.axi"), "63\n"), // recursive session (server loop)
         (fixture("session_run_fanin64.axi"), "3520\n"), // 64 workers, 64 recv suspensions
         (fixture("session_run_shadow.axi"), "34\n"), // a name bound again across suspensions
+        (fixture("session_run_twoep_loop.axi"), "1003000\n"), // a loop holding two endpoints
     ];
     for (path, expected) in cases {
         let out = axionc().args(["--release", &path]).output().unwrap();
@@ -6725,6 +6737,7 @@ fn native_runtime_is_leak_free_under_lsan() {
         "session_run_server",
         "session_run_fanin64",
         "session_run_shadow",
+        "session_run_twoep_loop",
     ] {
         // lower to LLVM IR
         let ll = dir.join(format!("{name}.ll"));

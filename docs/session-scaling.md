@@ -97,3 +97,38 @@ fan-in (fib 20 per worker):
 fixture `session_run_fanin64.axi`. Found along the way: a task binding a name still in scope
 (`(x, w4) <- recv …` after `(x, v4) <- …`) never compiled natively; step functions are now
 alpha-renamed like every other function (`session_run_shadow.axi`).
+
+## Measured (2026-12-06): a channel-bound workload, and what it says about work-stealing
+
+With fan-in fixed, a sustained channel workload can be written: `bench/sess_channels.axi`, 64
+client/server pairs, each client driving 20 000 request/response rounds with its own server (a
+recursive `Select`/`Offer` protocol; select + send + recv per round, no compute between). Writing
+it needed one checker fix: a tail call holding two endpoints (the server, and the one back to
+`main`) was compared against the wrong parameter (AX0300); each endpoint argument is now checked
+at its own position (`session_run_twoep_loop.axi`, `session_twoep_mismatch.axi`).
+
+**Two scheduler costs, fixed first** (axion-rt `axion_sess_send` / `sess_worker`):
+
+1. Every `send` readied *every* blocked task: the runtime did not know which endpoint a task
+   waited on, so each message re-ran every parked task, which found nothing and parked again.
+   Now `axion_sess_pending` notes the endpoint a step finds empty, a blocked task is recorded as
+   that endpoint's waiter, and a send readies only it (an unknown wait keeps the old path).
+2. Every readied task woke every idle worker (`notify_all`), a `futex` syscall per message even
+   with no worker asleep. Now a worker is woken only when one is idle, one per readied task.
+
+| threads | rounds/s before | after |
+|--------:|----------------:|------:|
+| 1 | 938 k | 3.64 M |
+| 2 | 660 k | 766 k |
+| 4 | 451 k | 570 k |
+| 8 | 363 k | 411 k |
+
+**Conclusion: work-stealing is now justified.** One thread is 4× faster than before, but a
+channel-bound program still gets *slower* with every thread added — 64 independent pairs on 8
+threads run at 11% of the 1-thread rate. The scheduler takes its single lock for every channel
+op, and a client and its server, readied through one global queue, keep waking each other on
+different threads. Since a program uses up to 8 threads by default, this is the speed it gets.
+The fix is per-worker run queues (a task readied by a send runs next on the sending worker's
+thread, as in Go and Tokio, with idle workers stealing) and per-endpoint state outside the
+global lock. The target: rounds/s at 8 threads at least the 1-thread rate on this benchmark,
+and compute-bound `sess_compute.axi` still scaling.
