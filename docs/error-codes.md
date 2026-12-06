@@ -69,7 +69,10 @@ but without `promote`), `AX0303` (cancellation exhaustiveness — every external
 choice `Offer`/`&` includes the `Closed` branch, T5/§7). The endpoint's linear
 `%1` ownership is covered by `AX00xx` (must-use/use-after-move), `AX0304` (the
 `case offer` handles all branches, incl. `Closed`) and `AX0305` (`spawn` only
-creates parent↔child edges — the closure captures no endpoints → tree topology).
+creates parent↔child edges — the closure captures no endpoints → tree topology). `AX0300` and `AX0301` are checked in every
+branch of an `if` or a `case` on data in the session spine (each branch continues from the
+states before it and must finish every endpoint), as in every `offer` arm; a session tail call
+is checked at each endpoint argument's own position, so a task may hold several endpoints.
 To implement: delegation (passing endpoints over channels between siblings, with
 acyclic pipelines) and the surface→ASC differential.
 

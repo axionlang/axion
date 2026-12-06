@@ -9264,3 +9264,38 @@ fn session_step_code_is_linear_in_suspensions() {
         "64-worker fan-in: {lines} lines of LLVM IR (expected < 8000)"
     );
 }
+
+/// The session checker follows every branch of an `if` or a `case` on data in the session spine
+/// (it stopped tracking at the first one, so a protocol error inside a branch, as in every server
+/// loop's body, was accepted): a wrong operation and a wrong recursion state are AX0300, an
+/// endpoint a branch leaves open is AX0301; branches that follow their protocols compile and run.
+#[test]
+fn session_errors_inside_branches_are_reported() {
+    let out = axionc()
+        .args(["--check", &fixture("session_branch_errors.axi")])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "the branch errors must be refused");
+    let text = String::from_utf8_lossy(&out.stdout);
+    for (code, line) in [("AX0300", ":13:"), ("AX0301", ":18:"), ("AX0300", ":29:")] {
+        assert!(
+            text.lines()
+                .zip(text.lines().skip(1))
+                .any(|(a, b)| a.contains(code) && b.contains(line)),
+            "expected {code} at line {line}, output: {text}"
+        );
+    }
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let ok = axionc()
+            .args(flags)
+            .arg(fixture("session_branch_ok.axi"))
+            .output()
+            .unwrap();
+        assert!(
+            ok.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&ok.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&ok.stdout), "ok\n", "{flags:?}");
+    }
+}

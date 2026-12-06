@@ -1366,8 +1366,21 @@ fn walk_sess(
             }
             walk_sess(body, env, tracked, span, sess_fns, diags);
         }
-        // real branching: not trackable in v1 → stop (conservative, no false+)
-        Expr::If(..) | Expr::Case(..) => *tracked = false,
+        // A branch in the session spine (`if c then … else …`, or a `case` on data): every
+        // branch continues from the endpoint states before it, must follow each protocol, and
+        // must finish every endpoint (close it, recurse, hand it off), as an `offer` arm must.
+        // It was not followed at all, so a protocol error inside a branch (every server loop's
+        // body is one) went unreported. A `case` whose scrutinee is itself a session operation
+        // is not a branch on data and stays untracked, as before.
+        Expr::If(cond, t, el, _) => {
+            classify_op(cond, env, diags);
+            check_branches(&[t.as_ref(), el.as_ref()], env, span, sess_fns, diags);
+        }
+        Expr::Case(scrut, arms, _) if is_data_branch(scrut) => {
+            let bodies: Vec<&Expr> = arms.iter().map(|(_, b)| b).collect();
+            check_branches(&bodies, env, span, sess_fns, diags);
+        }
+        Expr::Case(..) => *tracked = false,
         // leaf: a session op (`close c`), or a recursive tail call `f d'` that
         // continues the protocol (§6, server loops).
         other => {
@@ -1527,6 +1540,65 @@ fn check_offer_case(
             }
         }
     }
+}
+
+/// Is a multi-arm `case` on `scrut` a branch on data (not a session operation such as `recv`,
+/// whose 1-arm form is the `do` spine, or a socket op)?
+fn is_data_branch(scrut: &Expr) -> bool {
+    !matches!(
+        app_spine(scrut).0,
+        Some(
+            "recv"
+                | "send"
+                | "select"
+                | "offer"
+                | "close"
+                | "cancel"
+                | "spawn"
+                | "newChannel"
+                | "netRecv"
+                | "netSend"
+                | "netAccept"
+                | "netSendBuf"
+        )
+    )
+}
+
+/// Follows each branch of an `if`/`case` in the session spine from the endpoint states before
+/// it, and reports an endpoint a fully followed branch leaves unfinished (AX0301). The branches
+/// are the rest of the body, so nothing follows them: the states are used up here.
+fn check_branches(
+    bodies: &[&Expr],
+    env: &mut HashMap<String, SessTy>,
+    span: Span,
+    sess_fns: &HashMap<String, Vec<(usize, SessTy)>>,
+    diags: &mut Diagnostics,
+) {
+    for body in bodies {
+        let mut arm_env = env.clone();
+        let mut t = true;
+        walk_sess(body, &mut arm_env, &mut t, span, sess_fns, diags);
+        if t {
+            let mut left: Vec<&String> = arm_env.keys().collect();
+            left.sort();
+            for n in left {
+                diags.push(
+                    Diagnostic::error(
+                        "AX0301",
+                        format!(
+                            "endpoint '{n}' did not complete its session protocol in this branch (it must be \
+                             consumed up to `close`)"
+                        ),
+                    )
+                    .label(span.0, span.1, "incomplete protocol in a branch")
+                    .with_help(
+                        "every branch of an `if`/`case` must finish each endpoint: `close` it,                          pass it to the recursive call, or consume it with `offer`/`cancel`.",
+                    ),
+                );
+            }
+        }
+    }
+    env.clear();
 }
 
 /// The label (constructor) handled by an arm, or `None` if it is a catch-all (`_`/var).
