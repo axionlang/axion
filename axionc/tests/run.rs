@@ -3057,6 +3057,42 @@ fn do_blocks_order_effects_in_any_function() {
 }
 
 #[test]
+fn emit_effects_names_each_function_and_the_calls_that_give_it_effects() {
+    // `--emit effects`: each function of the file, `pure` or `effect` with the chain of calls
+    // down to the effectful built-in or C import, and where the first call is. A `where` is part
+    // of its function, mutual recursion ends at the primitive, a `foreign pure` is pure, and a
+    // function calling only the prelude's pure functions is pure.
+    let src = "foreign pure \"libc.so.6\" abs :: I32 -> I32\n\
+               double :: Int -> Int\ndouble x = abs x * 2\n\
+               loud :: Int -> Int\nloud x = helper x\n  where\n    helper y = do\n      ePutStrLn \"hi\"\n      y\n\
+               ping :: Int -> Int\nping n = if n == 0 then loud 0 else pong (n - 1)\n\
+               pong :: Int -> Int\npong n = ping n\n\
+               sumTo :: Int -> Int\nsumTo n = foldl (\\a b -> a + b) 0 [1, n]\n\
+               main :: IO ()\nmain = putStrLn (showInt (double (ping 3) + sumTo 4))\n";
+    let p = std::env::temp_dir().join(format!("axion_effects_{}.axi", std::process::id()));
+    std::fs::write(&p, src).unwrap();
+    let out = axionc()
+        .args(["--emit", "effects"])
+        .arg(&p)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&p);
+    let report = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(out.status.success(), "{report}");
+    let f = p.display();
+    let want = format!(
+        "double  pure\n\
+         loud    effect  ePutStrLn (built-in) at {f}:8:7\n\
+         ping    effect  loud -> ePutStrLn (built-in) at {f}:11:25\n\
+         pong    effect  ping -> loud -> ePutStrLn (built-in) at {f}:13:10\n\
+         sumTo   pure\n\
+         main    effect  putStrLn (built-in) at {f}:17:8\n\
+         6 functions: 4 with effects, 2 pure\n"
+    );
+    assert_eq!(report, want);
+}
+
+#[test]
 fn growing_a_string_one_step_at_a_time_is_warned() {
     // AX0921: `x ++ f rest` and `f (acc ++ x)` copy the text built so far at every step. Doubling
     // (`acc ++ acc`) and a list joined once with `strConcat` are not flagged; it is a warning, so

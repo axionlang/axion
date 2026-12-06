@@ -353,6 +353,18 @@ pub fn ownership_hover(path: &str, src: &str, offset: usize) -> Option<String> {
     Some(out)
 }
 
+/// The hover text for a function name at byte `offset`: whether calling it has effects, and the
+/// chain of calls down to the C function or built-in that has them (`--emit effects`).
+pub fn effect_hover(path: &str, src: &str, offset: usize) -> Option<String> {
+    let name = word_at(src, offset)?;
+    let line = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        crate::effect_hover(src, path, name)
+    }))
+    .ok()
+    .flatten()?;
+    Some(format!("**`{name}`**: {line}"))
+}
+
 /// Per-document state: the current text and its last analysis.
 #[derive(Debug, Default)]
 struct Doc {
@@ -533,15 +545,15 @@ impl LanguageServer for Backend {
         // no diagnostic here: the ownership story of the variable under the cursor
         let offset = Positions::new(&doc.text).byte(pos.line, pos.character);
         let path = uri_to_path(&uri);
-        Ok(
-            ownership_hover(&path, &doc.text, offset).map(|value| Hover {
+        Ok(ownership_hover(&path, &doc.text, offset)
+            .or_else(|| effect_hover(&path, &doc.text, offset))
+            .map(|value| Hover {
                 contents: HoverContents::Markup(MarkupContent {
                     kind: MarkupKind::Markdown,
                     value,
                 }),
                 range: None,
-            }),
-        )
+            }))
     }
 
     async fn code_action(&self, params: CodeActionParams) -> RpcResult<Option<CodeActionResponse>> {

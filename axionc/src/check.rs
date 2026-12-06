@@ -224,32 +224,60 @@ impl Effects {
             .filter(|f| !f.pure)
             .map(|f| f.name.clone())
             .collect();
-        let refs: Vec<(&str, HashSet<String>)> = module
-            .funcs
-            .iter()
-            .map(|f| {
-                let mut r = HashSet::new();
-                collect_func_refs(f, &mut r);
-                (f.name.as_str(), r)
-            })
-            .collect();
-        loop {
-            let mut grew = false;
-            for (name, r) in &refs {
-                if !names.contains(*name) && r.iter().any(|n| is_effectful(n) || names.contains(n))
-                {
-                    names.insert((*name).to_string());
-                    grew = true;
-                }
-            }
-            if !grew {
-                return Effects { names };
-            }
-        }
+        names.extend(effect_reasons(module).into_keys());
+        Effects { names }
     }
 
     pub fn contains(&self, name: &str) -> bool {
         is_effectful(name) || self.names.contains(name)
+    }
+}
+
+/// Why each effectful top-level function has effects: the first name in its body (clauses,
+/// guards, `where`s, in source order) that has effects, with that mention's offset. The analysis
+/// runs in rounds and a function's reason is always a name known to have effects a round
+/// earlier, so following the reasons from any function ends, without a cycle, at an effectful
+/// built-in ([`is_effectful`]) or a `foreign` import not declared `pure`. Its keys are exactly the
+/// effectful functions of [`Effects::of`] (the least fixpoint of "mentions something effectful").
+pub fn effect_reasons(module: &Module) -> HashMap<String, (String, usize)> {
+    let mut known: HashSet<String> = module
+        .foreigns
+        .iter()
+        .filter(|f| !f.pure)
+        .map(|f| f.name.clone())
+        .collect();
+    let refs: Vec<(&str, Vec<(String, usize)>)> = module
+        .funcs
+        .iter()
+        .map(|f| {
+            let mut r = Vec::new();
+            for_each_func_expr(f, &mut |e| {
+                if let Expr::Var(n, sp) = e {
+                    r.push((n.clone(), sp.0));
+                }
+            });
+            r.sort_by_key(|&(_, at)| at);
+            (f.name.as_str(), r)
+        })
+        .collect();
+    let mut reasons = HashMap::new();
+    loop {
+        let round: Vec<(&str, (String, usize))> = refs
+            .iter()
+            .filter(|(name, _)| !reasons.contains_key(*name) && !known.contains(*name))
+            .filter_map(|(name, r)| {
+                r.iter()
+                    .find(|(n, _)| n != name && (is_effectful(n) || known.contains(n)))
+                    .map(|(n, at)| (*name, (n.clone(), *at)))
+            })
+            .collect();
+        if round.is_empty() {
+            return reasons;
+        }
+        for (name, why) in round {
+            known.insert(name.to_string());
+            reasons.insert(name.to_string(), why);
+        }
     }
 }
 

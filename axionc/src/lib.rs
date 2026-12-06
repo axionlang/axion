@@ -31,6 +31,7 @@
 //!   axionc <file.axi>                compile and run
 //!   axionc --check <file.axi>        compile only (parse + typecheck)
 //!   axionc --emit json <file>        diagnostics as JSON
+//!   axionc --emit effects <file>     each function, pure or with effects (and through which calls)
 //!   axionc --explain AX0001          explain an error code
 
 // The AST model and some diagnostic utilities are deliberately ahead
@@ -60,6 +61,7 @@ mod verify;
 // the doc / must-use requirements that only apply now that it is public.
 #[allow(dead_code, missing_docs, clippy::return_self_not_must_use)]
 mod diag;
+mod effects_report;
 #[cfg(feature = "native")]
 mod ffi;
 mod ffi_audit;
@@ -129,6 +131,7 @@ enum Emit {
     TagLowerCheck,
     ArgModes,
     Ffi,
+    Effects,
     Clif,
     Llvm,
 }
@@ -297,11 +300,12 @@ pub fn run_cli() -> ExitCode {
                     Some("tag-lower-check") => emit = Emit::TagLowerCheck,
                     Some("arg-modes") => emit = Emit::ArgModes,
                     Some("ffi") => emit = Emit::Ffi,
+                    Some("effects") => emit = Emit::Effects,
                     Some("clif") => emit = Emit::Clif,
                     Some("llvm") => emit = Emit::Llvm,
                     _ => {
                         eprintln!(
-                            "--emit expects 'json', 'drops', 'inplace', 'arenas', 'core', 'delta', 'ownership', 'verify', 'ret-alias', 'extract-tags', 'arg-modes', 'ffi', 'clif' or 'llvm'"
+                            "--emit expects 'json', 'drops', 'inplace', 'arenas', 'core', 'delta', 'ownership', 'verify', 'ret-alias', 'extract-tags', 'arg-modes', 'ffi', 'effects', 'clif' or 'llvm'"
                         );
                         return ExitCode::from(2);
                     }
@@ -497,6 +501,25 @@ pub fn run_cli() -> ExitCode {
         print!(
             "{}",
             ffi_audit::report(&user, &foreigns, &path, |o| lines.pos(o))
+        );
+        return ExitCode::SUCCESS;
+    }
+
+    if emit == Emit::Effects {
+        // the user's own functions, as written and in source order; the analysis reads the
+        // analyzed module, so a call into an import or the prelude is followed to its primitive
+        let Some(user) = parse_source(&src, &mut Diagnostics::new()) else {
+            return ExitCode::FAILURE;
+        };
+        let funcs: Vec<(String, usize)> = user
+            .funcs
+            .iter()
+            .map(|f| (f.name.clone(), f.span.0))
+            .collect();
+        let effects = effects_report::Effects::of(&module);
+        print!(
+            "{}",
+            effects_report::report(&funcs, &effects, &path, |o| lines.pos(o))
         );
         return ExitCode::SUCCESS;
     }
@@ -1493,6 +1516,15 @@ pub fn compile_front(
         }
         None => (None, check::Analysis::default()),
     }
+}
+
+/// The editor's hover line for a function name: `pure`, or `effect: a -> b (C)` (see
+/// `--emit effects`). `None` when `name` is not a function, a `foreign` import or an effectful
+/// built-in, or the file does not parse.
+pub fn effect_hover(src: &str, path: &str, name: &str) -> Option<String> {
+    let mut diags = Diagnostics::default();
+    let (module, _) = compile_front(src, path, &mut diags);
+    effects_report::Effects::of(&module?).line(name)
 }
 
 /// The ownership report of `src` (`--emit ownership`; the editor's copy hints and variable

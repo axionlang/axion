@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use axionc::lsp::{
-    analyze, completions, definition, definition_at, folds, outline, ownership_hints,
+    analyze, completions, definition, definition_at, effect_hover, folds, outline, ownership_hints,
     ownership_hover, references_at, references_of, selection, signature_help,
 };
 use tower_lsp::lsp_types::{DiagnosticSeverity, NumberOrString};
@@ -439,6 +439,34 @@ fn ownership_copies_and_hover_story() {
     let k = src.find("usePair f k").unwrap() + "usePair f ".len();
     assert!(ownership_hover("closure_live_moves.axi", &src, k).is_none());
     assert!(ownership_hover("t.axi", "main = = =", 3).is_none());
+}
+
+#[test]
+fn hover_on_a_function_says_whether_it_has_effects() {
+    // the chain of calls down to the C function or built-in, as `--emit effects` gives it
+    let src = "foreign \"libc.so.6\" srand :: U32 -> ()\n\
+               seed :: Int -> Int\nseed s = do\n  srand s\n  s\n\
+               twice :: Int -> Int\ntwice s = seed s + seed s\n\
+               half :: Int -> Int\nhalf x = x / 2\n\
+               main :: IO ()\nmain = putStrLn (showInt (twice (half 4)))\n";
+    let at = |w: &str| src.rfind(w).unwrap() + 1;
+    let hover = |w: &str| effect_hover("t.axi", src, at(w));
+    assert_eq!(
+        hover("twice (").as_deref(),
+        Some("**`twice`**: effect: calls seed -> srand (C)")
+    );
+    assert_eq!(hover("half 4").as_deref(), Some("**`half`**: pure"));
+    assert_eq!(
+        hover("srand s").as_deref(),
+        Some("**`srand`**: effect (a C function)")
+    );
+    assert_eq!(
+        hover("putStrLn").as_deref(),
+        Some("**`putStrLn`**: effect (a built-in)")
+    );
+    // a variable is not a function; a broken buffer has no answer
+    assert!(hover("x / 2").is_none());
+    assert!(effect_hover("t.axi", "main = = =", 0).is_none());
 }
 
 #[test]

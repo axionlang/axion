@@ -158,7 +158,10 @@ To review the boundary, run `axionc --emit ffi file.axi`: every import with its 
 per-argument `own`/`borrow` and effect status, then every place the file mentions one, with the
 enclosing function and whether it is a full call, a partial application or passed as a value. The
 list is stable text, so its diff is what changed at the trust boundary. Reads and writes of raw C
-memory (`peekAddr*`/`pokeAddr*`) follow, one line per use.
+memory (`peekAddr*`/`pokeAddr*`) follow, one line per use. `axionc --emit effects file.axi` goes
+the other way: each function of the file, `pure` or `effect`, with the chain of calls that reaches
+an import not declared `foreign pure` or an effectful built-in (`seekAudio  effect  seekDec ->
+avSeekFile (C) at Av.axi:328:3`); the editor shows the same on hover.
 
 `examples/aximv.axi` is the worked example: a real SDL2 viewer that follows this contract (sized
 `bufPtrN` at every call, a `peek` read-back that anchors each scratch buffer past its FFI call, and

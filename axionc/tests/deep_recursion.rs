@@ -308,8 +308,10 @@ fn recursion_through_a_closure_continues_on_new_stack_segments() {
     let _turn = heavy();
     // `down` reaches itself only through the function kept in an `F`: a call through a closure is
     // an edge to every function a closure is made of (`core::stack_components`), so the cycle
-    // down -> apply -> lam -> down checks its stack like a cycle of direct calls. 2 000 000 deep is
-    // past a 64 MiB segment on both backends.
+    // down -> apply -> lam -> down checks its stack like a cycle of direct calls. 6 000 000 deep is
+    // about 190 MB of stack with `--release`: 2 000 000 (about 64 MB) stayed above the first
+    // 64 MiB boundary in about one run in 25, as where it falls depends on where the stack starts,
+    // and then finished without a segment even when none was allowed.
     let f = write(
         "closure_segments.axi",
         "data F = F (Int -> List Int)\n\n\
@@ -318,7 +320,7 @@ fn recursion_through_a_closure_continues_on_new_stack_segments() {
          down :: Int -> List Int\n\
          down n = if n == 0 then Nil else Cons n (apply (F down) (n - 1))\n\n\
          main :: IO ()\n\
-         main = putStrLn (showInt (length (down 2000000)))\n",
+         main = putStrLn (showInt (length (down 6000000)))\n",
     );
     for flags in [&["--backend", "cranelift"][..], &["--release"]] {
         let out = run(flags, &f);
@@ -329,7 +331,7 @@ fn recursion_through_a_closure_continues_on_new_stack_segments() {
         );
         assert_eq!(
             String::from_utf8_lossy(&out.stdout),
-            "2000000\n",
+            "6000000\n",
             "{flags:?}"
         );
         // it did leave its first stack: with no segment allowed, it stops cleanly

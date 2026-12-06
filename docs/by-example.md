@@ -510,6 +510,14 @@ function and at any type. A `let` whose name is never used and only orders an ef
 (`let u = srand s in rand`) works the same, but `axionc --check` suggests the `do` form
 (`AX0922`, a hint).
 
+To see which functions have effects, and why, ask the compiler:
+```sh
+$AX --emit effects axionc/tests/fixtures/do_effects.axi
+```
+Each function is `pure` or `effect`, with the chain of calls down to the C function or built-in
+that has the effect and where the first call is (`pick  effect  say -> ePutStrLn (built-in) at
+…/do_effects.axi:12:3`). In the editor, hovering a function name says the same.
+
 ---
 
 ## Where to go next
