@@ -4414,6 +4414,7 @@ fn eta_expand(module: &ast::Module) -> ast::Module {
         bounds_proven: module.bounds_proven.clone(),
         nowrap_ops: module.nowrap_ops.clone(),
         total: module.total.clone(),
+        pure: module.pure.clone(),
         contracts: module.contracts.clone(),
         lends: module.lends.clone(),
     }

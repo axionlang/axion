@@ -3057,6 +3057,103 @@ fn do_blocks_order_effects_in_any_function() {
 }
 
 #[test]
+fn a_local_named_like_a_called_function_is_a_different_variable() {
+    // `f x = (\\say -> say + 9) x + say x`: natively, the second `say` was taken for the
+    // lambda's (`variable 'say' not bound in the Core`); lambda, `case`, `let` and clause binders
+    let fx = fixture("local_shadows_global.axi");
+    for backend in ["interp", "cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend, &fx])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "20\n23\n90\n6\n32\n",
+            "{backend}"
+        );
+    }
+}
+
+#[test]
+fn pure_functions_reach_no_effect() {
+    // `{-# PURE f #-}` accepted: a function given as an argument, a `foreign pure` import, a
+    // parameter named like a built-in, a prelude function and an instance method
+    let fx = fixture("pure_functions.axi");
+    for backend in ["interp", "cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend, &fx])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "-42\n42\n14\n3\n41\n5\n",
+            "{backend}"
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "5\n5\n", "{backend}");
+    }
+    // refused (AX0704), each with the path to the effect: a C call, an effect in a `where`, a
+    // read of the world, an effectful instance, an effectful function passed in, a `Buffer`
+    // written in place; AX0705 for a name the file does not define; a pragma in a comment
+    // declares nothing
+    let src = "{-# PURE seeded chatty home size feeds fill nope #-}\n\
+               -- not a pragma: {-# PURE say #-}\n\
+               foreign \"libc.so.6\" rand :: I32\n\
+               data Box = Box Int\n\
+               class Describe a where\n  describe :: a -> Int\n\
+               instance Describe Box where\n  describe b = case b of\n    Box n -> do\n      ePutStrLn \"d\"\n      n\n\
+               twice :: (Int -> Int) -> Int -> Int\ntwice f x = f (f x)\n\
+               seeded :: Int -> Int\nseeded s = s + rand\n\
+               say :: Int -> Int\nsay n = do\n  ePutStrLn (showInt n)\n  n\n\
+               chatty :: Int -> Int\nchatty n = helper n\n  where\n    helper k = say k\n\
+               home :: Int -> String\nhome n = getEnv \"HOME\"\n\
+               size :: Box -> Int\nsize b = describe b\n\
+               feeds :: Int -> Int\nfeeds x = twice say x\n\
+               fill b = pokeU8 b 0 1\n\
+               main :: IO ()\nmain = putStrLn (showInt (seeded 0 + chatty 1 + size (Box 1) + feeds 1))\n";
+    let p = std::env::temp_dir().join(format!("axion_pure_{}.axi", std::process::id()));
+    std::fs::write(&p, src).unwrap();
+    let out = axionc().arg("--check").arg(&p).output().unwrap();
+    let _ = std::fs::remove_file(&p);
+    let shown = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(!out.status.success(), "{shown}");
+    for want in [
+        "error[AX0704]: `seeded` is declared pure but has an effect: seeded -> rand",
+        "error[AX0704]: `chatty` is declared pure but has an effect: chatty -> say -> ePutStrLn",
+        "error[AX0704]: `home` is declared pure but has an effect: home -> getEnv",
+        "error[AX0704]: `size` is declared pure but has an effect: size -> describe -> ePutStrLn",
+        "error[AX0704]: `feeds` is declared pure but has an effect: feeds -> say -> ePutStrLn",
+        "error[AX0704]: `fill` is declared pure but has an effect: fill -> pokeU8",
+        "error[AX0705]: `nope` in a PURE pragma is not a top-level function here",
+    ] {
+        assert!(shown.contains(want), "missing `{want}` in:\n{shown}");
+    }
+    assert_eq!(shown.matches("error[").count(), 7, "{shown}");
+    // `PURE module`: every function of the file, so here `main` too
+    let src = "{-# PURE module #-}\nhalf :: Int -> Int\nhalf x = x / 2\n\
+               main :: IO ()\nmain = putStrLn (showInt (half 4))\n";
+    let p = std::env::temp_dir().join(format!("axion_pure_mod_{}.axi", std::process::id()));
+    std::fs::write(&p, src).unwrap();
+    let out = axionc().arg("--check").arg(&p).output().unwrap();
+    let _ = std::fs::remove_file(&p);
+    let shown = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(
+        shown.contains("`main` is declared pure but has an effect: main -> putStrLn")
+            && shown.matches("error[").count() == 1,
+        "{shown}"
+    );
+}
+
+#[test]
 fn emit_effects_names_each_function_and_the_calls_that_give_it_effects() {
     // `--emit effects`: each function of the file, `pure` or `effect` with the chain of calls
     // down to the effectful built-in or C import, and where the first call is. A `where` is part

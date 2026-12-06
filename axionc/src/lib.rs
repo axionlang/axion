@@ -76,6 +76,7 @@ mod llvm;
 mod par;
 mod parser;
 mod pmap;
+mod pure;
 mod refine;
 mod simd;
 mod total;
@@ -1302,20 +1303,16 @@ pub fn run_cli() -> ExitCode {
 /// Every name in the source's `{-# TOTAL f g … #-}` pragmas (`total.rs`), each with the span of
 /// the name inside the pragma. The lexer skips pragmas, so they are read off the raw source.
 fn scan_total_pragmas(src: &str) -> Vec<(String, ast::Span)> {
+    scan_name_pragmas(src, "TOTAL")
+}
+
+/// The names of every `{-# <keyword> f g … #-}` pragma, each with its span in the source.
+fn scan_name_pragmas(src: &str, keyword: &str) -> Vec<(String, ast::Span)> {
     let mut out = Vec::new();
-    let mut at = 0;
-    while let Some(rel) = src.get(at..).and_then(|r| r.find("{-#")) {
-        let start = at + rel + 3;
-        let Some(end) = src
-            .get(start..)
-            .and_then(|r| r.find("#-}"))
-            .map(|e| start + e)
-        else {
-            break;
-        };
+    for (start, end) in pragma_bodies(src) {
         let inner = src.get(start..end).unwrap_or("");
         let mut words = inner.split_whitespace();
-        if words.next() == Some("TOTAL") {
+        if words.next() == Some(keyword) {
             let mut pos = start;
             for w in words {
                 let off = src
@@ -1326,7 +1323,55 @@ fn scan_total_pragmas(src: &str) -> Vec<(String, ast::Span)> {
                 pos = off + w.len();
             }
         }
-        at = end + 3;
+    }
+    out
+}
+
+/// The byte ranges between `{-#` and `#-}` of the source's pragmas: not one written in a `--`
+/// comment (a comment about `{-# PURE f #-}` declares nothing) or inside a string or character
+/// literal.
+fn pragma_bodies(src: &str) -> Vec<(usize, usize)> {
+    let b = src.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'-' if b.get(i + 1) == Some(&b'-') => {
+                // a comment, to the end of the line
+                i = src
+                    .get(i..)
+                    .and_then(|r| r.find('\n'))
+                    .map_or(b.len(), |n| i + n);
+            }
+            b'"' => {
+                i += 1;
+                while i < b.len() && b[i] != b'"' && b[i] != b'\n' {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+                i += 1;
+            }
+            // a character literal ('c', '\n', '"'); a `'` ending a name (x') is skipped alone
+            b'\'' if b.get(i + 1) == Some(&b'\\') => {
+                i = src
+                    .get(i + 2..)
+                    .and_then(|r| r.find('\''))
+                    .map_or(b.len(), |n| i + 2 + n + 1);
+            }
+            b'\'' if b.get(i + 2) == Some(&b'\'') => i += 3,
+            b'{' if b.get(i + 1) == Some(&b'-') && b.get(i + 2) == Some(&b'#') => {
+                let start = i + 3;
+                let Some(end) = src
+                    .get(start..)
+                    .and_then(|r| r.find("#-}"))
+                    .map(|e| start + e)
+                else {
+                    break;
+                };
+                out.push((start, end));
+                i = end + 3;
+            }
+            _ => i += 1,
+        }
     }
     out
 }
@@ -1573,6 +1618,7 @@ pub fn parse_source(src: &str, diags: &mut Diagnostics) -> Option<ast::Module> {
     if let Some(mut module) = cst::parse_module_full(src) {
         module.level_ceiling = scan_level_pragma(src, diags);
         module.total = scan_total_pragmas(src);
+        module.pure = scan_name_pragmas(src, "PURE");
         module.contracts = contracts::scan(src, diags);
         levels::check_levels(&module, diags);
         return Some(module);
@@ -1614,6 +1660,7 @@ pub fn parse_source(src: &str, diags: &mut Diagnostics) -> Option<ast::Module> {
     // the memoizable parse stage.
     module.level_ceiling = scan_level_pragma(src, diags);
     module.total = scan_total_pragmas(src);
+    module.pure = scan_name_pragmas(src, "PURE");
     module.contracts = contracts::scan(src, diags);
     levels::check_levels(&module, diags);
     Some(module)
@@ -2249,6 +2296,9 @@ pub fn prepare_for_check_with(
     // lowering passes captures by name). Before `let` lifting: the functions it lifts take
     // their captures as parameters of the same name, which hold the captured value.
     letlift::rename_capture_shadows(&mut module);
+    // A local named like a top-level function the same function calls gets a fresh name (the
+    // lowering resolves names per function, not per scope).
+    letlift::rename_global_shadows(&mut module);
     // Local functions in `let` → `where`-locals taking their captured variables, so the native
     // backends compile them (see `letlift`).
     letlift::lift_let_functions(&mut module);
@@ -2256,6 +2306,8 @@ pub fn prepare_for_check_with(
     // Totality (`{-# TOTAL f #-}`, `total.rs`): here, where the batch and the editor pipelines
     // share the module (before higher-order specialization, which only the batch one does).
     total::check(&module, diags);
+    // Purity (`{-# PURE f #-}`, `pure.rs`): no effect reachable by name.
+    pure::check(&module, diags);
     // Parallel loops (`parFor`, `par.rs`): a kernel must have no effects.
     par::check(&module, diags);
     phase_mark("totality + parFor checks");
@@ -9822,6 +9874,22 @@ pub fn explain_text(code: &str) -> Option<&'static str> {
         }
         "AX0703" => {
             "AX0703 — a name in `{-# TOTAL … #-}` is not a top-level function of this module."
+        }
+        "AX0704" => {
+            "AX0704 — a function declared `{-# PURE f #-}` has an effect: it calls, directly or\n\
+             through the functions it calls by name, an effect (output, a command, a file\n\
+             written, exit, a socket, raw C memory, a `foreign` import not declared\n\
+             `foreign pure`), a read of the world (`getEnv`, `readFile`, `getArgs`, `randHex`,\n\
+             ...), a channel, session or task, or a `Buffer` written in place. The message\n\
+             gives the path (`f -> g -> rand`). A class method reaches what any of its\n\
+             instances reaches. A function given as an argument (`map f xs`) is the caller's:\n\
+             a caller passing an effectful one has that effect. A local variable named like an\n\
+             effectful function (`send`, `close`) counts as a call to it: rename it. Do the\n\
+             effect in the caller and pass the result in. See docs/by-example.md section 18."
+        }
+        "AX0705" => {
+            "AX0705 — a name in `{-# PURE … #-}` is not a top-level function of this file.\n\
+             `{-# PURE module #-}` declares every function of the file pure."
         }
         "AX0603" => {
             "AX0603 — a malformed contract. Write\n\

@@ -37,6 +37,12 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# 0. Core.axi declares itself `PURE module`: an importer does not check an imported file's
+#    pragmas, so check it on its own (AX0704 if a function of it reaches an effect)
+"$AXIONC" --check "$DIR/Core.axi" > "$WORK/core.check" 2>&1 \
+  && echo "✓ Core.axi is pure" \
+  || { echo "✗ Core.axi:"; head -20 "$WORK/core.check"; fail=1; }
+
 # 1. differential
 "$AXIONC" "$DIR/CoreTest.axi" > "$WORK/interp.out" 2>&1 || { echo "✗ CoreTest: interpreter failed"; cat "$WORK/interp.out"; fail=1; }
 for b in "--backend cranelift" "--release"; do

@@ -2392,8 +2392,105 @@ def gen_total(rng):
     return (f"-- fuzz:total\n{{-# TOTAL {' '.join(names)} #-}}\n" + "\n".join(funs)
             + f"\nmain :: IO ()\nmain = do\n{body}\n")
 
+def gen_pure(rng):
+    """`{-# PURE f #-}` (axionc/src/pure.rs): a random call graph of `Int -> Int` functions built
+    from arithmetic, direct calls, calls through a higher-order `twice` (a function or a lambda
+    passed in), an effectful `say` (called or passed), names that shadow it (`let say`, `\\say ->`,
+    a `case` pattern), a `where` helper, and a class method whose one instance may have an
+    effect. The generator knows which functions reach an effect; a random subset is declared
+    PURE. The compiler must refuse exactly the declared ones that do (AX0704, nothing else), and
+    when it accepts, `main` calls only declared functions, so no executor may write to stderr."""
+    k = rng.randint(2, 5)
+    inst_eff = rng.random() < 0.25
+    impure = [False] * k
+    funs = []
+    for i in reversed(range(k)):
+        later = list(range(i + 1, k))
+        atoms, eff = [], False
+        for _ in range(rng.randint(1, 3)):
+            c = rng.randint(1, 9)
+            # effects are rarer than the rest, so that about half the programs are accepted
+            kinds = ["arith", "arith", "arith", "let_shadow", "lam_shadow", "case_shadow", "method",
+                     "method"] + (["say", "twice_say"] if rng.random() < 0.25 else [])
+            if later:
+                kinds += ["call", "call", "twice", "twice_lam"]
+            kind = rng.choice(kinds)
+            j = rng.choice(later) if later else None
+            if kind == "arith":
+                atoms.append(f"x * {c}")
+            elif kind == "say":
+                atoms.append("say x"); eff = True
+            elif kind == "twice_say":
+                atoms.append("twice say x"); eff = True
+            elif kind == "let_shadow":
+                atoms.append(f"(let say = x + {c} in say * 2)")
+            elif kind == "lam_shadow":
+                atoms.append(f"(\\say -> say + {c}) x")
+            elif kind == "case_shadow":
+                atoms.append(f"(case Q x of\n    Q say -> say + {c})")
+            elif kind == "method":
+                atoms.append("poke1 (Q x)"); eff = eff or inst_eff
+            elif kind == "call":
+                atoms.append(f"f{j} x"); eff = eff or impure[j]
+            elif kind == "twice":
+                atoms.append(f"twice f{j} x"); eff = eff or impure[j]
+            else:
+                atoms.append(f"twice (\\y -> f{j} y + {c}) x"); eff = eff or impure[j]
+        where = ""
+        if rng.random() < 0.3:
+            h_eff = rng.random() < 0.3
+            where = "\n  where\n    helper k = " + ("say k" if h_eff else "k + 1")
+            atoms.append("helper x")
+            eff = eff or h_eff
+        impure[i] = eff
+        funs.append(f"f{i} :: Int -> Int\nf{i} x = " + " + ".join(atoms) + where + "\n")
+    declared = sorted(rng.sample(range(k), rng.randint(1, k)))
+    expect = [f"f{i}" for i in declared if impure[i]]
+    inst = ("  poke1 q = case q of\n    Q n -> do\n      ePutStrLn \"q\"\n      n\n" if inst_eff
+            else "  poke1 q = case q of\n    Q n -> n + 1\n")
+    calls = "\n".join(f"  putStrLn (showInt (f{i} {rng.randint(0, 5)}))" for i in declared)
+    return (f"-- fuzz:pure\n-- expect-refused: {' '.join(expect) or '-'}\n"
+            f"{{-# PURE {' '.join(f'f{i}' for i in declared)} #-}}\n"
+            "data Q = Q Int\n\nclass Poke a where\n  poke1 :: a -> Int\n\n"
+            f"instance Poke Q where\n{inst}\n"
+            "say :: Int -> Int\nsay n = do\n  ePutStrLn (showInt n)\n  n\n\n"
+            "twice :: (Int -> Int) -> Int -> Int\ntwice f x = f (f x)\n\n"
+            + "\n".join(reversed(funs)) + f"\nmain :: IO ()\nmain = do\n{calls}\n")
+
+def check_pure(prog, src):
+    """The oracle of `gen_pure`: refused exactly as the generator computed; when accepted, the
+    declared functions run without an effect and agree on every backend."""
+    want = re.search(r"-- expect-refused: (.*)", prog).group(1).split()
+    want = [] if want == ["-"] else want
+    rc, o, e = run([AXIONC, "--check", str(src)])
+    if rc == HANG_RC:
+        return ("hang", f"--check exceeded {HANG_SECS}s")
+    got = sorted(re.findall(r"error\[AX0704\]: `(\w+)` is declared pure", o + e))
+    others = [c for c in re.findall(r"error\[(AX\d+)\]", o + e) if c != "AX0704"]
+    if got != sorted(want) or others:
+        return ("verdict", f"PURE: expected refusals {want}, got {got} (other errors {others}):\n"
+                           f"{(o + e)[-800:]}")
+    if want:
+        return ("reject", None)
+    first = None
+    for be in ([], ["--backend", "cranelift"], ["--release"]):
+        rc, o, e = run([AXIONC, *be, str(src)])
+        if rc == HANG_RC:
+            return ("hang", f"{be} exceeded {HANG_SECS}s")
+        if rc != 0 or e:
+            return ("divergence", f"{be or 'interp'}: a function declared pure had an effect or "
+                                  f"failed: rc={rc} stderr={e[-400:]!r}")
+        if first is None:
+            first = o
+        elif o != first:
+            return ("divergence", f"{be}: {o!r} vs interp {first!r}")
+    return ("ok", None)
+
 def gen(rng):
     r = rng.random()                    # distinct heap-resource surfaces
+    if r < 0.03:
+        return gen_pure(rng)            # PURE pragmas over a call graph with effects and shadows
+    r = (r - 0.03) / 0.97
     if r < 0.05:
         return gen_clauses(rng)         # clause heads: constructor/literal/Bool tests, fall-through
     r = (r - 0.05) / 0.95
@@ -3443,6 +3540,8 @@ def check(prog, work):
         return check_exact(prog, src, work)
     if "fuzz:contracts" in prog:
         return check_contracts(prog, src)
+    if "fuzz:pure" in prog:
+        return check_pure(prog, src)
     if "fuzz:capwrite" in prog:
         # a closure that writes an array it captured and runs again: the linear checker refuses
         # it on EVERY backend (the interpreter too — running it there would alias the array), so

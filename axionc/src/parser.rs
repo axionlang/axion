@@ -170,6 +170,7 @@ fn build_module(items: Vec<TopItem>) -> Module {
         bounds_proven: Vec::new(),
         nowrap_ops: Vec::new(),
         total: Vec::new(),
+        pure: Vec::new(),
         contracts: Vec::new(),
         lends: Default::default(),
     }

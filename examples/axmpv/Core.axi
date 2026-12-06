@@ -3,6 +3,7 @@
 -- The player (axmpv.axi) imports it for: time formatting, the stream facts, the player state and its
 -- actions, key tokens + mpv's default bindings, config keymap lookup, `.srt` subtitles, audio volume
 -- scaling and the OSD layout.
+{-# PURE module #-}
 
 -- ─── small helpers ───────────────────────────────────────────────────────────────────────────────
 dup :: String -> String
@@ -337,15 +338,6 @@ keyPending km pending tok =
   if strLen (lookupAction km acc) == 0 && isProperPrefix km acc then acc
   else if strLen pending > 0 && strLen (lookupAction km tok) == 0 && isProperPrefix km tok then dup tok
   else ""
-
-envOr :: String -> String -> String
-envOr name dflt = let v = getEnv name in if strLen v > 0 then v else dup dflt
-
-configFile :: Int -> String
-configFile d = envOr "HOME" "." ++ "/.config/axmpv/config.lua"
-
-keymapFile :: Int -> String
-keymapFile d = envOr "HOME" "." ++ "/.cache/axmpv/keymap"
 
 -- The config: ~/.config/axmpv/config.lua → the keymap file, once at start-up (one `sh`). Each
 -- `{ key = "K", action = "A" }` row becomes a `K<TAB>A` line and each `{ option = "O", value = "V" }`

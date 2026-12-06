@@ -240,34 +240,40 @@ impl Effects {
 /// built-in ([`is_effectful`]) or a `foreign` import not declared `pure`. Its keys are exactly the
 /// effectful functions of [`Effects::of`] (the least fixpoint of "mentions something effectful").
 pub fn effect_reasons(module: &Module) -> HashMap<String, (String, usize)> {
+    reasons_with(module, is_effectful)
+}
+
+/// [`effect_reasons`] with `primitive` as the built-ins that have the effect (`pure.rs` adds the
+/// capability reads, channels and in-place writes to [`is_effectful`]). A class method is a node
+/// too, with the bodies of all its instances: a call to `show` may run any `Show` instance.
+pub fn reasons_with(
+    module: &Module,
+    primitive: impl Fn(&str) -> bool,
+) -> HashMap<String, (String, usize)> {
     let mut known: HashSet<String> = module
         .foreigns
         .iter()
         .filter(|f| !f.pure)
         .map(|f| f.name.clone())
         .collect();
-    let refs: Vec<(&str, Vec<(String, usize)>)> = module
-        .funcs
-        .iter()
-        .map(|f| {
-            let mut r = Vec::new();
-            for_each_func_expr(f, &mut |e| {
-                if let Expr::Var(n, sp) = e {
-                    r.push((n.clone(), sp.0));
-                }
-            });
-            r.sort_by_key(|&(_, at)| at);
-            (f.name.as_str(), r)
-        })
-        .collect();
+    // every name each node mentions, with its offset, in source order
+    let mut nodes: HashMap<&str, Vec<(String, usize)>> = HashMap::new();
+    let methods = module.instances.iter().flat_map(|i| &i.methods);
+    for f in module.funcs.iter().chain(methods) {
+        let r = nodes.entry(f.name.as_str()).or_default();
+        global_refs(f, &mut Scope::default(), r);
+    }
+    for r in nodes.values_mut() {
+        r.sort_by_key(|&(_, at)| at);
+    }
     let mut reasons = HashMap::new();
     loop {
-        let round: Vec<(&str, (String, usize))> = refs
+        let round: Vec<(&str, (String, usize))> = nodes
             .iter()
-            .filter(|(name, _)| !reasons.contains_key(*name) && !known.contains(*name))
+            .filter(|(name, _)| !reasons.contains_key(**name) && !known.contains(**name))
             .filter_map(|(name, r)| {
                 r.iter()
-                    .find(|(n, _)| n != name && (is_effectful(n) || known.contains(n)))
+                    .find(|(n, _)| n != name && (primitive(n) || known.contains(n)))
                     .map(|(n, at)| (*name, (n.clone(), *at)))
             })
             .collect();
@@ -277,6 +283,177 @@ pub fn effect_reasons(module: &Module) -> HashMap<String, (String, usize)> {
         for (name, why) in round {
             known.insert(name.to_string());
             reasons.insert(name.to_string(), why);
+        }
+    }
+}
+
+/// The names bound where an expression is: a count per name, so entering and leaving a scope
+/// costs its own binders only (a long `do` block nests a `case` per statement).
+#[derive(Default)]
+struct Scope(HashMap<String, usize>);
+
+impl Scope {
+    fn bind(&mut self, names: impl IntoIterator<Item = String>) -> Vec<String> {
+        let names: Vec<String> = names.into_iter().collect();
+        for n in &names {
+            *self.0.entry(n.clone()).or_default() += 1;
+        }
+        names
+    }
+    fn unbind(&mut self, names: Vec<String>) {
+        for n in names {
+            if let Some(c) = self.0.get_mut(&n) {
+                *c -= 1;
+                if *c == 0 {
+                    self.0.remove(&n);
+                }
+            }
+        }
+    }
+    fn has(&self, n: &str) -> bool {
+        self.0.contains_key(n)
+    }
+}
+
+fn pats_vars<'a>(ps: impl IntoIterator<Item = &'a Pat>) -> Vec<String> {
+    let mut set = std::collections::BTreeSet::new();
+    for p in ps {
+        crate::ast::pat_vars(p, &mut set);
+    }
+    set.into_iter().collect()
+}
+
+/// The names `f` mentions that are not bound inside it (by a parameter, a pattern, a `let`, a
+/// lambda or a `where`), with their offsets: the top-level names it may call. A parameter
+/// called `close` is not the built-in `close`. The bodies of its `where`s and `let`-bound
+/// functions are part of it.
+pub fn func_global_refs(f: &Func, out: &mut Vec<(String, usize)>) {
+    global_refs(f, &mut Scope::default(), out);
+}
+
+/// Every name `f` binds anywhere: clause parameters, `let`, lambda and `case` binders, in its
+/// clauses, its `where`s and their parameters.
+pub fn binder_names(f: &Func, out: &mut std::collections::BTreeSet<String>) {
+    fn expr(e: &Expr, out: &mut std::collections::BTreeSet<String>) {
+        match e {
+            Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Var(..) | Expr::Con(..) => {}
+            Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => {
+                expr(a, out);
+                expr(b, out);
+            }
+            Expr::If(c, t, el, _) => {
+                expr(c, out);
+                expr(t, out);
+                expr(el, out);
+            }
+            Expr::Let(binds, body, _) => {
+                for b in binds {
+                    out.insert(b.name.clone());
+                    binder_names(b, out);
+                }
+                expr(body, out);
+            }
+            Expr::Case(sc, arms, _) => {
+                expr(sc, out);
+                for (p, a) in arms {
+                    crate::ast::pat_vars(p, out);
+                    expr(a, out);
+                }
+            }
+            Expr::Tuple(es, _) => es.iter().for_each(|x| expr(x, out)),
+            Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, x)| expr(x, out)),
+            Expr::RecordUpd(b, fs, _) => {
+                expr(b, out);
+                fs.iter().for_each(|(_, x)| expr(x, out));
+            }
+            Expr::Lam(ps, body, _) => {
+                ps.iter().for_each(|p| crate::ast::pat_vars(p, out));
+                expr(body, out);
+            }
+        }
+    }
+    for c in &f.clauses {
+        c.pats.iter().for_each(|p| crate::ast::pat_vars(p, out));
+        match &c.body {
+            Body::Plain(e) => expr(e, out),
+            Body::Guarded(arms) => {
+                for (g, r) in arms {
+                    expr(g, out);
+                    expr(r, out);
+                }
+            }
+        }
+        for w in &c.wher {
+            binder_names(w, out);
+        }
+    }
+}
+
+fn global_refs(f: &Func, scope: &mut Scope, out: &mut Vec<(String, usize)>) {
+    for c in &f.clauses {
+        let params = scope.bind(pats_vars(&c.pats));
+        let wheres = scope.bind(c.wher.iter().map(|w| w.name.clone()));
+        match &c.body {
+            Body::Plain(e) => expr_global_refs(e, scope, out),
+            Body::Guarded(arms) => {
+                for (g, r) in arms {
+                    expr_global_refs(g, scope, out);
+                    expr_global_refs(r, scope, out);
+                }
+            }
+        }
+        for w in &c.wher {
+            global_refs(w, scope, out);
+        }
+        scope.unbind(wheres);
+        scope.unbind(params);
+    }
+}
+
+fn expr_global_refs(e: &Expr, scope: &mut Scope, out: &mut Vec<(String, usize)>) {
+    match e {
+        Expr::Var(n, sp) => {
+            if !scope.has(n) {
+                out.push((n.clone(), sp.0));
+            }
+        }
+        Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) => {}
+        Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => {
+            expr_global_refs(a, scope, out);
+            expr_global_refs(b, scope, out);
+        }
+        Expr::If(c, t, el, _) => {
+            expr_global_refs(c, scope, out);
+            expr_global_refs(t, scope, out);
+            expr_global_refs(el, scope, out);
+        }
+        Expr::Let(binds, body, _) => {
+            // a `let` is recursive: its names are bound in its own right-hand sides too
+            let names = scope.bind(binds.iter().map(|b| b.name.clone()));
+            for b in binds {
+                global_refs(b, scope, out);
+            }
+            expr_global_refs(body, scope, out);
+            scope.unbind(names);
+        }
+        Expr::Case(sc, arms, _) => {
+            expr_global_refs(sc, scope, out);
+            for (p, a) in arms {
+                let vars = scope.bind(pats_vars([p]));
+                expr_global_refs(a, scope, out);
+                scope.unbind(vars);
+            }
+        }
+        Expr::Tuple(es, _) => es.iter().for_each(|x| expr_global_refs(x, scope, out)),
+        Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, x)| expr_global_refs(x, scope, out)),
+        Expr::RecordUpd(b, fs, _) => {
+            expr_global_refs(b, scope, out);
+            fs.iter().for_each(|(_, x)| expr_global_refs(x, scope, out));
+        }
+        Expr::Lam(ps, body, _) => {
+            let vars = scope.bind(pats_vars(ps));
+            expr_global_refs(body, scope, out);
+            scope.unbind(vars);
         }
     }
 }
@@ -3086,6 +3263,7 @@ pub fn builtin_consumes(name: &str, j: usize) -> bool {
                 bounds_proven: Vec::new(),
                 nowrap_ops: Vec::new(),
                 total: Vec::new(),
+                pure: Vec::new(),
                 contracts: Vec::new(),
                 lends: crate::ast::Lends::default(),
             };

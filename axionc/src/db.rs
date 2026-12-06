@@ -513,6 +513,7 @@ fn strip_bodies_and_spans(m: &ast::Module) -> ast::Module {
         bounds_proven: Vec::new(),
         nowrap_ops: Vec::new(),
         total: Vec::new(),
+        pure: Vec::new(),
         contracts: Vec::new(),
         lends: m.lends.clone(),
     }

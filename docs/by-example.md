@@ -518,6 +518,24 @@ Each function is `pure` or `effect`, with the chain of calls down to the C funct
 that has the effect and where the first call is (`pick  effect  say -> ePutStrLn (built-in) at
 …/do_effects.axi:12:3`). In the editor, hovering a function name says the same.
 
+To make purity a promise the compiler keeps, declare it, like `TOTAL`:
+```haskell
+{-# PURE area twice #-}      -- or {-# PURE module #-} for every function of the file
+
+area :: Int -> Int -> Int
+area w h = abs (w * h)       -- `abs` imported as `foreign pure`
+
+twice :: (Int -> Int) -> Int -> Int
+twice f x = f (f x)          -- what `f` does is the caller's business
+```
+A function declared pure that reaches an effect, a read of the world (`getEnv`, `readFile`,
+`getArgs`, `randHex`), a channel or task, or a `Buffer` written in place is refused with the path
+to it (`AX0704: chatty is declared pure but has an effect: chatty -> say -> ePutStrLn`). A
+function passed in is not checked inside the pure one: the caller mentions it, so a caller passing
+an effectful function has the effect, and is refused if it is declared pure. A class method
+reaches what any of its instances reaches. An imported file's pragmas are checked when that file
+is compiled (`axionc --check Core.axi`), not by its importers.
+
 ---
 
 ## Where to go next

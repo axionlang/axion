@@ -649,6 +649,9 @@ pub struct Module {
     pub nowrap_ops: Vec<(Span, String)>,
     /// Functions declared total by `{-# TOTAL f g #-}` (`total.rs`), with the pragma's span.
     pub total: Vec<(String, Span)>,
+    /// Functions declared pure by `{-# PURE f g #-}` (`pure.rs`), with the span of each name in
+    /// the pragma; `module` stands for every function of the file.
+    pub pure: Vec<(String, Span)>,
     /// `{-# CONTRACT f requires … ensures … #-}` pragmas (`contracts.rs`).
     pub contracts: Vec<Contract>,
     /// Which higher-order calls only lend an argument the generic function owns (consume

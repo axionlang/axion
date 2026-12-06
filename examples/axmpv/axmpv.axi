@@ -155,6 +155,17 @@ feedAudio aud ad pct budget =
                     + (borrow b as bp in sdlQueueAudio aud bp (got - mod got 4)) in
             feedAudio aud ad pct (budget - 1) + q * 0
 
+-- ─── files ─────────────────────────────────────────────────────────────────────────────────────
+-- (here, not in Core: they read the environment, and Core is declared pure)
+envOr :: String -> String -> String
+envOr name dflt = let v = getEnv name in if strLen v > 0 then v else dup dflt
+
+configFile :: Int -> String
+configFile d = envOr "HOME" "." ++ "/.config/axmpv/config.lua"
+
+keymapFile :: Int -> String
+keymapFile d = envOr "HOME" "." ++ "/.cache/axmpv/keymap"
+
 -- ─── arguments ───────────────────────────────────────────────────────────────────────────────────
 argCount :: Int -> Int
 argCount i = if strLen (getArg i) == 0 then i else argCount (i + 1)

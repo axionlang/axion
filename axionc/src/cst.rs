@@ -2942,6 +2942,7 @@ fn lower_module_in(cst: &SyntaxNode) -> Option<crate::ast::Module> {
         bounds_proven: Vec::new(),
         nowrap_ops: Vec::new(),
         total: Vec::new(),
+        pure: Vec::new(),
         contracts: Vec::new(),
         lends: Default::default(),
     };

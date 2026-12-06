@@ -7,7 +7,17 @@ results), `else`/`then` lined up under an `if` in a `do` block go on with it (Do
 by-example §18, ffi-trust-boundary checklist item 8. Step 3 done (2026-12-06): `--emit effects`
 (each function `pure` or `effect`, the chain of calls down to the C import or built-in, and where
 the first call is) and the editor's hover on a function name, both from
-`check::effect_reasons`, which `Effects::of` is now derived from. Steps 2 and 4 not started.
+`check::effect_reasons`, which `Effects::of` is now derived from. Step 4 done (2026-12-06):
+`{-# PURE f g #-}` and `{-# PURE module #-}` (`pure.rs`, AX0704/AX0705), closures settled as
+recommended (pure when the functions passed in are: the caller that passes one mentions it);
+besides `is_effectful`, a pure function may not read the world, use a channel, session or task,
+or write a `Buffer` in place; the analysis is now scope-aware (a parameter `close` is not the
+built-in) and follows class methods into their instances; a pragma written in a `--` comment
+declares nothing; Core.axi is `PURE module` (its three `getEnv` helpers moved to axmpv.axi) and
+the axmpv gate checks it; fuzz `gen_pure` (exact refusals, and no stderr from accepted programs
+on any executor) found a native miscompile, fixed: a local named like a top-level function that
+the same function also calls was taken for the local (`letlift::rename_global_shadows`). Step 2
+not started.
 
 ## What the libav work asked for, and what is actually missing
 

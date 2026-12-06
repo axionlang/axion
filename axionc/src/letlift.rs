@@ -589,6 +589,50 @@ pub fn rename_capture_shadows(module: &mut ast::Module) {
     }
 }
 
+/// Renames the local binders (parameters, `let`, lambda and `case` binders) of a function that
+/// also calls the top-level function of the same name: in `f x = (\\say -> say + 9) x + say x`
+/// the lowering would take the second `say` for the lambda's (an indirect call of a variable
+/// that is not bound there). A function that does not mix the two is left alone, so ordinary
+/// programs do not change. Only names change (spans stay).
+pub fn rename_global_shadows(module: &mut ast::Module) {
+    let globals: BTreeSet<String> = module
+        .funcs
+        .iter()
+        .map(|f| f.name.clone())
+        .chain(module.foreigns.iter().map(|f| f.name.clone()))
+        .collect();
+    let mut ctr = 0usize;
+    for f in &mut module.funcs {
+        let mut bound = BTreeSet::new();
+        crate::check::binder_names(f, &mut bound);
+        let mut used = Vec::new();
+        crate::check::func_global_refs(f, &mut used);
+        let captured: BTreeSet<String> = used
+            .into_iter()
+            .map(|(n, _)| n)
+            .filter(|n| globals.contains(n) && bound.contains(n))
+            .collect();
+        if captured.is_empty() {
+            continue;
+        }
+        let mut cx = Shadow {
+            captured: &captured,
+            ctr: &mut ctr,
+        };
+        let top = HashMap::new();
+        for clause in &mut f.clauses {
+            let r = cx.bind_pats(&mut clause.pats, &top);
+            rename_body(&mut clause.body, &r, &mut cx);
+            for w in &mut clause.wher {
+                for c in &mut w.clauses {
+                    let inner = cx.bind_pats(&mut c.pats, &r);
+                    rename_body(&mut c.body, &inner, &mut cx);
+                }
+            }
+        }
+    }
+}
+
 struct Shadow<'a> {
     captured: &'a BTreeSet<String>,
     ctr: &'a mut usize,
