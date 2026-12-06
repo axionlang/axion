@@ -2486,8 +2486,302 @@ def check_pure(prog, src):
             return ("divergence", f"{be}: {o!r} vs interp {first!r}")
     return ("ok", None)
 
+def _w64(v):
+    v &= (1 << 64) - 1
+    return v - (1 << 64) if v >= 1 << 63 else v
+
+class _Thunk:
+    """A `where` value: evaluated at its first use in a call, then kept (spec R22)."""
+    def __init__(self, ev):
+        self.ev, self.done, self.val = ev, False, None
+    def force(self, tr):
+        if not self.done:
+            self.val, self.done = self.ev(tr), True
+        return self.val
+
+def gen_effect_order(rng):
+    """Evaluation order (docs/spec.md §8, R21-R23) against a model of it. `say n` writes n to
+    stderr and returns it, so stderr is the trace of what the program evaluated and when. The
+    generator builds each expression together with a Python evaluator that follows the spec:
+    arguments and operands left to right, one branch of `if`/`case`, `let` before its body,
+    `&&` short-circuiting, record fields in the order written, a lambda's body at its call, a
+    partial application's arguments when it is made (once), a top-level value at each use, and a
+    `where` value at its first use and kept (shared values in every position, values with an
+    effect where their first use is plain). The trace and stdout must match the model on every
+    executor. About one program in six adds a `where` value with an effect used where its first
+    use depends on the path (AX0706): it must be refused, with nothing else."""
+    ctr = [0]
+    def lbl():
+        ctr[0] += 1
+        return ctr[0]
+    names = [0]
+    def fresh(p):
+        names[0] += 1
+        return f"{p}{names[0]}"
+
+    # an expression: (source, evaluator(env, trace) -> int). `env` maps a variable to its value,
+    # or to a _Thunk (a `where` value); `fx` are the `where` values with an effect that may still
+    # be mentioned once, `pure` those that may be mentioned anywhere.
+    def var(n):
+        def ev(env, tr):
+            v = env[n]
+            return v.force(tr) if isinstance(v, _Thunk) else v
+        return n, ev
+
+    def gen_e(d, vs, cx):
+        lam = cx["lam"]
+        opts = ["lit", "say", "say", "var"] + (["pure_w"] if cx["pure"] else []) \
+            + (["fx_w"] if cx["fx"] and not lam else [])
+        if d > 0:
+            opts += ["bin", "bin", "call", "if", "case_int", "case_bind", "con", "tuple", "rec",
+                     "let", "lam", "partial", "and", "top", "say_e"]
+            if cx["fns"]:
+                opts += ["fn", "fn"]
+        k = rng.choice(opts)
+        if k == "lit" or (k == "var" and not vs):
+            c = rng.randint(0, 9)
+            return str(c), lambda env, tr, c=c: c
+        if k == "var":
+            return var(rng.choice(vs))
+        if k == "pure_w":
+            return var(rng.choice(cx["pure"]))
+        if k == "fx_w":
+            n = cx["fx"].pop(rng.randrange(len(cx["fx"])))
+            return var(n)
+        if k == "say":
+            n = lbl()
+            def ev(env, tr, n=n):
+                tr.append(n)
+                return n
+            return f"say {n}", ev
+        if k == "top":
+            def ev(env, tr):
+                tr.append(1000)
+                return 1000
+            return "seven", ev
+        sub = lambda vs2=vs, cx2=cx: gen_e(d - 1, vs2, cx2)
+        if k == "say_e":
+            s, e = sub()
+            def ev(env, tr, e=e):
+                v = e(env, tr)
+                tr.append(v)
+                return v
+            return f"say ({s})", ev
+        if k == "bin":
+            (sa, a), (sb, b) = sub(), sub()
+            op = rng.choice(["+", "-", "+", "*"])
+            if op == "*":
+                c = rng.randint(2, 3)
+                return f"(({sa}) * {c} - ({sb}))", \
+                    lambda env, tr, a=a, b=b, c=c: _w64(_w64(a(env, tr) * c) - b(env, tr))
+            f = (lambda x, y: x + y) if op == "+" else (lambda x, y: x - y)
+            return f"(({sa}) {op} ({sb}))", \
+                lambda env, tr, a=a, b=b, f=f: _w64(f(a(env, tr), b(env, tr)))
+        if k == "call":
+            (sa, a), (sb, b), (sc, c) = sub(), sub(), sub()
+            def ev(env, tr, a=a, b=b, c=c):
+                x, y, z = a(env, tr), b(env, tr), c(env, tr)
+                return _w64(x + y * 2 - z)
+            return f"f3 ({sa}) ({sb}) ({sc})", ev
+        if k == "fn":
+            j = rng.choice(cx["fns"])
+            sa, a = sub()
+            fns = cx["fn_impl"]
+            return f"g{j} ({sa})", lambda env, tr, a=a, j=j: fns[j](a(env, tr), tr)
+        if k == "if":
+            (sc, c), (st, t), (sf, f) = sub(), sub(), sub()
+            m = rng.randint(0, 6)
+            def ev(env, tr, c=c, t=t, f=f, m=m):
+                return t(env, tr) if c(env, tr) > m else f(env, tr)
+            return f"(if ({sc}) > {m} then {st} else {sf})", ev
+        if k == "and":
+            (sa, a), (sb, b), (st, t), (sf, f) = sub(), sub(), sub(), sub()
+            op = rng.choice(["&&", "||"])
+            m1, m2 = rng.randint(0, 6), rng.randint(0, 6)
+            def ev(env, tr, a=a, b=b, t=t, f=f, op=op, m1=m1, m2=m2):
+                l = a(env, tr) > m1
+                cond = (l and b(env, tr) > m2) if op == "&&" else (l or b(env, tr) > m2)
+                return t(env, tr) if cond else f(env, tr)
+            return f"(if ({sa}) > {m1} {op} ({sb}) > {m2} then {st} else {sf})", ev
+        if k == "case_int":
+            (ss, s), (sa, a), (sb, b) = sub(), sub(), sub()
+            m = rng.randint(0, 9)
+            def ev(env, tr, s=s, a=a, b=b, m=m):
+                return a(env, tr) if s(env, tr) == m else b(env, tr)
+            return f"(case {ss} of {m} -> {sa} ; _ -> {sb})", ev
+        if k == "case_bind":
+            ss, s = sub()
+            v = fresh("v")
+            sb, b = gen_e(d - 1, vs + [v], cx)
+            def ev(env, tr, s=s, b=b, v=v):
+                return b({**env, v: s(env, tr)}, tr)
+            return f"(case {ss} of {v} -> {sb})", ev
+        if k == "con":
+            (sa, a), (sb, b) = sub(), sub()
+            return f"sub (P ({sa}) ({sb}))", \
+                lambda env, tr, a=a, b=b: _w64(a(env, tr) - b(env, tr))
+        if k == "tuple":
+            (sa, a), (sb, b) = sub(), sub()
+            v, w = fresh("v"), fresh("w")
+            sc, c = gen_e(d - 1, vs + [v, w], cx)
+            def ev(env, tr, a=a, b=b, c=c, v=v, w=w):
+                x = a(env, tr)
+                y = b(env, tr)
+                return c({**env, v: x, w: y}, tr)
+            return f"(case ({sa}, {sb}) of ({v}, {w}) -> {sc})", ev
+        if k == "rec":
+            (sa, a), (sb, b) = sub(), sub()
+            if rng.random() < 0.5:     # fields written in declaration order, or reversed
+                src = f"(rb (R {{ ra = {sa}, rb = {sb} }}) - ra (R {{ ra = 0, rb = 0 }}))"
+            else:
+                src = f"(rb (R {{ rb = {sb}, ra = {sa} }}) - ra (R {{ ra = 0, rb = 0 }}))"
+                a, b = b, a            # evaluated as written: the `rb` field first
+                def ev(env, tr, a=a, b=b):
+                    y = a(env, tr)
+                    b(env, tr)
+                    return y
+                return src, ev
+            def ev(env, tr, a=a, b=b):
+                a(env, tr)
+                return b(env, tr)
+            return src, ev
+        if k == "let":
+            sa, a = sub()
+            v = fresh("v")
+            sb, b = gen_e(d - 1, vs + [v], cx)
+            return f"(let {v} = {sa} in {sb})", \
+                lambda env, tr, a=a, b=b, v=v: b({**env, v: a(env, tr)}, tr)
+        if k == "lam":
+            sa, a = sub()
+            v = fresh("v")
+            sb, b = gen_e(d - 1, vs + [v], {**cx, "lam": True})
+            def ev(env, tr, a=a, b=b, v=v):
+                x = a(env, tr)
+                return b({**env, v: x}, tr)
+            return f"((\\{v} -> {sb}) ({sa}))", ev
+        if k == "partial":
+            (sa, a), (sb, b), (sc, c), (sd, dd), (se, e) = sub(), sub(), sub(), sub(), sub()
+            g = fresh("p")
+            def ev(env, tr, a=a, b=b, c=c, dd=dd, e=e):
+                x = a(env, tr)          # when the partial application is made, once
+                y, z = b(env, tr), c(env, tr)
+                r1 = _w64(x + y * 2 - z)
+                y, z = dd(env, tr), e(env, tr)
+                return _w64(r1 + _w64(x + y * 2 - z))
+            return f"(let {g} = f3 ({sa}) in {g} ({sb}) ({sc}) + {g} ({sd}) ({se}))", ev
+        raise AssertionError(k)
+
+    # helper functions g{i} x, calling only later ones (no recursion), with `where` values
+    k = rng.randint(1, 3)
+    impl = {}
+    funs = []
+    hazard = None
+    if rng.random() < 0.17:
+        hazard = rng.randrange(k)
+    for i in reversed(range(k)):
+        pure_ws, fx_ws, wsrc, wev = [], [], [], {}
+        for _ in range(rng.randint(0, 2)):
+            n = fresh("h")
+            if rng.random() < 0.5:     # pure: shared, mentioned anywhere
+                c1, c2 = rng.randint(1, 9), rng.randint(0, 9)
+                wsrc.append(f"{n} = x * {c1} + {c2}")
+                wev[n] = (lambda c1, c2: lambda env, tr: _w64(env["x"] * c1 + c2))(c1, c2)
+                pure_ws.append(n)
+            else:                      # with an effect: mentioned once, where it is plain
+                s = lbl()
+                wsrc.append(f"{n} = say (x + {s * 100})")
+                def ev(env, tr, s=s):
+                    v = _w64(env["x"] + s * 100)
+                    tr.append(v)
+                    return v
+                wev[n] = ev
+                fx_ws.append(n)
+        cx = {"lam": False, "pure": pure_ws, "fx": list(fx_ws), "fns": list(range(i + 1, k)),
+              "fn_impl": impl}
+        hz = ""
+        if hazard == i:
+            n = fresh("h")
+            s = lbl()
+            wsrc.append(f"{n} = say (x + {s * 100})")
+            wev[n] = lambda env, tr: 0
+            hz = rng.choice([
+                f"(if x > 0 then {n} else 0) + {n} + ",
+                f"((\\y -> y + {n}) 1) + ",
+                f"(case x of 0 -> {n} ; _ -> 1) + {n} + ",
+            ])
+        do_form = rng.random() < 0.35
+        if do_form:
+            (s1, e1), (s2, e2) = gen_e(2, ["x"], cx), gen_e(2, ["x"], cx)
+            v = fresh("v")
+            s3, e3 = gen_e(2, ["x", v], cx)
+            body = f"do\n    say ({s1})\n    {v} <- {s2}\n    {hz}{s3}"
+            def run_body(env, tr, e1=e1, e2=e2, e3=e3, v=v):
+                tr.append(e1(env, tr))
+                y = e2(env, tr)
+                return e3({**env, v: y}, tr)
+        else:
+            sb, eb = gen_e(3, ["x"], cx)
+            body = f"{hz}{sb}"
+            run_body = eb
+        # a value with an effect not mentioned by the body is never evaluated
+        where = ("\n  where\n" + "".join(f"    {w}\n" for w in wsrc)) if wsrc else "\n"
+        funs.append(f"g{i} :: Int -> Int\ng{i} x = {body}{where}")
+        def call(x, tr, wev=wev, run_body=run_body):
+            env = {"x": x}
+            for n, e in wev.items():
+                env[n] = _Thunk((lambda e: lambda tr: e(env, tr))(e))
+            return run_body(env, tr)
+        impl[i] = call
+    tr, outs = [], []
+    calls = []
+    for _ in range(rng.randint(1, 3)):
+        x = rng.randint(-2, 6)
+        calls.append(f"  putStrLn (showInt (g0 ({x})))")
+        if hazard is None:
+            outs.append(impl[0](x, tr))
+    expect = ("-- expect-refused: AX0706\n" if hazard is not None else
+              f"-- expect-stderr: {' '.join(map(str, tr))}\n"
+              f"-- expect-stdout: {' '.join(map(str, outs))}\n")
+    return ("-- fuzz:order\n" + expect +
+            "data P = P Int Int\n\ndata R = R { ra :: Int, rb :: Int }\n\n"
+            "say :: Int -> Int\nsay n = do\n  ePutStrLn (showInt n)\n  n\n\n"
+            "f3 :: Int -> Int -> Int -> Int\nf3 a b c = a + b * 2 - c\n\n"
+            "sub :: P -> Int\nsub p = case p of\n  P a b -> a - b\n\n"
+            "seven :: Int\nseven = say 1000\n\n"
+            + "\n".join(reversed(funs)) + "\nmain :: IO ()\nmain = do\n" + "\n".join(calls) + "\n")
+
+def check_order(prog, src):
+    """The oracle of `gen_effect_order`: the model's trace and results on every executor, or
+    AX0706 (and nothing else) for a `where` value whose first use depends on the path."""
+    if "-- expect-refused: AX0706" in prog:
+        rc, o, e = run([AXIONC, "--check", str(src)])
+        if rc == HANG_RC:
+            return ("hang", f"--check exceeded {HANG_SECS}s")
+        codes = re.findall(r"error\[(AX\d+)\]", o + e)
+        if not codes or set(codes) != {"AX0706"}:
+            return ("verdict", f"expected AX0706 only, got {codes}:\n{(o + e)[-800:]}")
+        return ("reject", None)
+    want_err = re.search(r"-- expect-stderr: (.*)", prog).group(1).split()
+    want_out = re.search(r"-- expect-stdout: (.*)", prog).group(1).split()
+    for be in ([], ["--backend", "cranelift"], ["--release"]):
+        rc, o, e = run([AXIONC, *be, str(src)])
+        if rc == HANG_RC:
+            return ("hang", f"{be or 'interp'} exceeded {HANG_SECS}s")
+        if rc != 0:
+            return ("divergence", f"{be or 'interp'}: rc={rc}\n{(o + e)[-800:]}")
+        got_err = [l for l in e.split("\n") if re.fullmatch(r"-?\d+", l)]
+        if got_err != want_err or o.split() != want_out:
+            return ("divergence", f"{be or 'interp'}: evaluation order differs from the model\n"
+                                  f"  trace  want {' '.join(want_err)}\n"
+                                  f"         got  {' '.join(got_err)}\n"
+                                  f"  stdout want {' '.join(want_out)} got {' '.join(o.split())}")
+    return ("ok", None)
+
 def gen(rng):
     r = rng.random()                    # distinct heap-resource surfaces
+    if r < 0.03:
+        return gen_effect_order(rng)    # evaluation order against a model (stderr as the trace)
+    r = (r - 0.03) / 0.97
     if r < 0.03:
         return gen_pure(rng)            # PURE pragmas over a call graph with effects and shadows
     r = (r - 0.03) / 0.97
@@ -3542,6 +3836,8 @@ def check(prog, work):
         return check_contracts(prog, src)
     if "fuzz:pure" in prog:
         return check_pure(prog, src)
+    if "fuzz:order" in prog:
+        return check_order(prog, src)
     if "fuzz:capwrite" in prog:
         # a closure that writes an array it captured and runs again: the linear checker refuses
         # it on EVERY backend (the interpreter too — running it there would alias the array), so

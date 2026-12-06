@@ -170,7 +170,7 @@ impl Diagnostic {
     }
 }
 
-/// The ownership rules of `docs/spec.md` each ownership error enforces, cited in its text and
+/// The rules of `docs/spec.md` each ownership (or evaluation-order) error enforces, cited in its text and
 /// LSP rendering. `spec_rules_are_pinned` (tests/run.rs) checks every rule named here exists.
 pub const SPEC_RULES: &[(&str, &str)] = &[
     ("AX0001", "R5"),
@@ -181,6 +181,7 @@ pub const SPEC_RULES: &[(&str, &str)] = &[
     ("AX0911", "R19"),
     ("AX0912", "R17"),
     ("AX0914", "R18"),
+    ("AX0706", "R22"),
 ];
 
 /// The `docs/spec.md` rule an error code enforces, if it is an ownership error.

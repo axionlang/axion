@@ -16,8 +16,28 @@ built-in) and follows class methods into their instances; a pragma written in a 
 declares nothing; Core.axi is `PURE module` (its three `getEnv` helpers moved to axmpv.axi) and
 the axmpv gate checks it; fuzz `gen_pure` (exact refusals, and no stderr from accepted programs
 on any executor) found a native miscompile, fixed: a local named like a top-level function that
-the same function also calls was taken for the local (`letlift::rename_global_shadows`). Step 2
-not started.
+the same function also calls was taken for the local (`letlift::rename_global_shadows`).
+
+**Step 2 done.** `docs/spec.md` §8 states the order (R21), `where` values (R22) and top-level
+values (R23); `gen_effect_order` in `scripts/fuzz.py` checks them against a model of the rules
+(the trace on stderr and the results), not only executor against executor. Checking first by hand
+found two places where native code did not follow the interpreter, both fixed by source rewrites
+that run before every executor (`evalorder.rs`):
+
+- a `where` value was evaluated at each mention natively (a function of the enclosing variables),
+  so its effect happened again and `h + h where h = f (n - 1)` went exponential (`doubling 40`:
+  0.27 s interpreted, over a minute natively). It is now bound at its first use on each path.
+  Where that cannot be exact (a use in a branch and again after it, in a guard and its result,
+  inside a lambda or a local function) a value with an effect is refused (AX0706); a pure one
+  only costs time there.
+- a partial application `f3 (say 1)` became a closure that evaluated `say 1` at each call, after
+  the other arguments. Its arguments with an effect, and those naming a top-level or `where`
+  value, are now evaluated when it is made.
+
+The generator then found the second rewrite missed arguments that are a `where` or top-level value
+(`f3 h`). Making the `where` values shared exposed that the checker did not see `case e of v -> …`
+as naming the whole value (`case xs of v -> T v v` was refused only by the native verifier); it
+now treats it like `let v = e` (AX0001 on every executor).
 
 ## What the libav work asked for, and what is actually missing
 

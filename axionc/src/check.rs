@@ -2342,7 +2342,19 @@ fn check_contraction(
                     })
                     .collect();
                 let mut added = Vec::new();
-                for (name, span) in pat_heap_binders(pat, sty.as_ref(), ctx, tys) {
+                let mut binders = pat_heap_binders(pat, sty.as_ref(), ctx, tys);
+                // `case e of v -> …` names the whole value, like `let v = e` (a `x <- e` in a
+                // `do`, a `where` value shared by `evalorder`)
+                if let Pat::Var(name, span) = pat {
+                    if let Some(t) = &sty {
+                        tys.insert(name.clone(), t.clone());
+                    }
+                    // (not when the body binds the name again: `a <- setArray a 0 1` in turn)
+                    if rhs_is_heap(scrut, heap, ctx, locals) && !binds_again(body, name) {
+                        binders.push((name.clone(), *span));
+                    }
+                }
+                for (name, span) in binders {
                     let n = analyze(body, &name, Mode::Consume, ctx).0;
                     if n > 1 {
                         push_contraction(&name, span, n, &[body], ctx, diags);
@@ -2661,6 +2673,45 @@ fn rhs_is_heap(rhs: &Expr, heap: &HashSet<String>, ctx: &Ctx, lh: &LocalHeap) ->
     }
 }
 
+/// `e` has a pattern, lambda or `let` that binds `name` again.
+fn binds_again(e: &Expr, name: &str) -> bool {
+    let pat_binds = |p: &Pat| {
+        let mut ns = HashSet::new();
+        pat_names(p, &mut ns);
+        ns.contains(name)
+    };
+    match e {
+        Expr::Var(..) | Expr::Con(..) | Expr::Int(..) | Expr::Float(..) | Expr::Str(..) => false,
+        Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => {
+            binds_again(a, name) || binds_again(b, name)
+        }
+        Expr::If(c, t, f, _) => {
+            binds_again(c, name) || binds_again(t, name) || binds_again(f, name)
+        }
+        Expr::Case(s, arms, _) => {
+            binds_again(s, name)
+                || arms
+                    .iter()
+                    .any(|(p, b)| pat_binds(p) || binds_again(b, name))
+        }
+        Expr::Let(fs, b, _) => {
+            fs.iter().any(|f| {
+                f.name == name
+                    || f.clauses.iter().any(|c| {
+                        c.pats.iter().any(pat_binds)
+                            || clause_exprs(c).iter().any(|x| binds_again(x, name))
+                    })
+            }) || binds_again(b, name)
+        }
+        Expr::Lam(ps, b, _) => ps.iter().any(pat_binds) || binds_again(b, name),
+        Expr::Tuple(es, _) => es.iter().any(|x| binds_again(x, name)),
+        Expr::RecordCon(_, fs, _) => fs.iter().any(|(_, x)| binds_again(x, name)),
+        Expr::RecordUpd(b, fs, _) => {
+            binds_again(b, name) || fs.iter().any(|(_, x)| binds_again(x, name))
+        }
+    }
+}
+
 fn push_contraction(
     name: &str,
     span: Span,
@@ -2675,14 +2726,15 @@ fn push_contraction(
 /// AX0001 for a heap value given away more than once, labelling each place it is given away
 /// (`scope` = the expressions it is used in) and naming the function or constructor that takes it.
 fn contraction_diag(name: &str, span: Span, n: usize, scope: &[&Expr], ctx: &Ctx) -> Diagnostic {
+    let shown = crate::core::source_name(name);
     let mut d = Diagnostic::error(
         "AX0001",
-        format!("heap value '{name}' consumed {n} times (contraction forbidden)"),
+        format!("heap value '{shown}' consumed {n} times (contraction forbidden)"),
     )
     .label(
         span.0,
         span.1,
-        format!("'{name}' is moved into an owned position more than once"),
+        format!("'{shown}' is moved into an owned position more than once"),
     );
     let mut sites = Vec::new();
     for e in scope {

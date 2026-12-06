@@ -3057,6 +3057,145 @@ fn do_blocks_order_effects_in_any_function() {
 }
 
 #[test]
+fn evaluation_follows_the_written_order_on_every_executor() {
+    // docs/spec.md §8: arguments, operands, constructor/tuple/record fields left to right; one
+    // branch; `let` before its body; a lambda's body at its call; a partial application's
+    // argument once, when it is made (natively it was evaluated again at each call, after the
+    // other arguments); a top-level value at each use; a `where` value at its first use and
+    // kept (natively it was evaluated at each mention, so `doubling 62` never finished)
+    let fx = fixture("eval_order.axi");
+    for backend in ["interp", "cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend, &fx])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "2\n-26\n14\n9\n11\n37\n29\n-1\n342\n21\n90\n122\n4611686018427387904\n",
+            "{backend}"
+        );
+        let trace: Vec<String> = String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        let want: Vec<String> = (1..=7)
+            .chain([7])
+            .chain(8..=26)
+            .chain([40, 41])
+            .map(|n| n.to_string())
+            .collect();
+        assert_eq!(trace, want, "{backend}: evaluation order");
+    }
+}
+
+#[test]
+fn a_where_value_with_an_effect_must_have_a_plain_first_use() {
+    // AX0706 (spec R22): where the first use depends on the path, the interpreter (which keeps
+    // the first value) and native code (which cannot keep it across a branch or into a lambda)
+    // would disagree; used once, or several times on one path, it is accepted
+    let defs = "say :: Int -> Int\nsay n = do\n  ePutStrLn (showInt n)\n  n\n\n";
+    let bad = [
+        (
+            "br x = (if x > 0 then h else 0) + h",
+            "in a branch and again after it",
+        ),
+        (
+            "lam x = foldl (\\a y -> a + y + h) 0 [1, 2]",
+            "inside a lambda",
+        ),
+        (
+            "loc x = g 1 + g 2\n  where\n    g y = y + h",
+            "inside a local function",
+        ),
+        (
+            "grd x\n  | h > 0 = h\n  | otherwise = 0",
+            "in a branch and again after it",
+        ),
+        (
+            "sib x = b + h\n  where\n    b = h + 1",
+            "by another `where` definition",
+        ),
+    ];
+    let dir = std::env::temp_dir();
+    for (i, (f, why)) in bad.iter().enumerate() {
+        let name = f.split(' ').next().unwrap();
+        let body = if f.contains("where") {
+            format!("{f}\n    h = say x\n")
+        } else {
+            format!("{f}\n  where\n    h = say x\n")
+        };
+        let src = format!(
+            "{defs}{name} :: Int -> Int\n{body}\nmain :: IO ()\nmain = putStrLn (showInt ({name} 1))\n"
+        );
+        let p = dir.join(format!("axion_where_eff_{}_{i}.axi", std::process::id()));
+        std::fs::write(&p, &src).unwrap();
+        let out = axionc().arg("--check").arg(&p).output().unwrap();
+        let _ = std::fs::remove_file(&p);
+        let shown = String::from_utf8_lossy(&out.stdout).to_string()
+            + &String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{src}");
+        assert_eq!(shown.matches("error[").count(), 1, "{src}\n{shown}");
+        assert!(
+            shown.contains("error[AX0706]") && shown.contains(why),
+            "{src}\n{shown}"
+        );
+    }
+    // accepted: once in a branch, twice on each of two paths; the same on every executor
+    let src = format!(
+        "{defs}once :: Int -> Int\nonce x = if x > 0 then h else 0\n  where\n    h = say x\n\n\
+         two :: Int -> Int\ntwo x = if x > 0 then h + h * 10 else h\n  where\n    h = say x\n\n\
+         main :: IO ()\nmain = putStrLn (showInt (once 1 + once 0 + two 2 + two 0))\n"
+    );
+    let p = dir.join(format!("axion_where_eff_ok_{}.axi", std::process::id()));
+    std::fs::write(&p, &src).unwrap();
+    for backend in ["interp", "cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend])
+            .arg(&p)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "23\n", "{backend}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            "1\n2\n0\n",
+            "{backend}"
+        );
+    }
+    let _ = std::fs::remove_file(&p);
+}
+
+#[test]
+fn a_case_binder_naming_a_heap_value_moves_it_once() {
+    // `case xs of v -> T v v` (and `v <- xs` in a `do`) names the whole value like `let v = xs`:
+    // giving it away twice is AX0001 on every executor; before, only the native verifier
+    // refused it (AX0910) and the interpreter ran it
+    let src = "data Box = Box Int\ndata V = Vn | Vc Box V\ndata T = T V V\n\n\
+               mkC :: V -> T\nmkC xs = case xs of\n  v -> T v v\n\n\
+               main :: IO ()\nmain = case mkC (Vc (Box 1) Vn) of\n  T _ _ -> putStrLn \"x\"\n";
+    let p = std::env::temp_dir().join(format!("axion_case_alias_{}.axi", std::process::id()));
+    std::fs::write(&p, src).unwrap();
+    let out = axionc().arg(&p).output().unwrap();
+    let _ = std::fs::remove_file(&p);
+    let err =
+        String::from_utf8_lossy(&out.stderr).to_string() + &String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{err}");
+    assert!(
+        err.contains("error[AX0001]: heap value 'v' consumed 2 times"),
+        "{err}"
+    );
+}
+
+#[test]
 fn a_local_named_like_a_called_function_is_a_different_variable() {
     // `f x = (\\say -> say + 9) x + say x`: natively, the second `say` was taken for the
     // lambda's (`variable 'say' not bound in the Core`); lambda, `case`, `let` and clause binders
@@ -8578,7 +8717,9 @@ fn spec_rules_are_pinned() {
         let (id, body) = part.split_once('"').unwrap();
         let body = body.split("<a id=").next().unwrap();
         assert!(body.contains("Pinned by:"), "{id} names no fixture");
+        // the fixtures are on the `Pinned by:` line (a section's introduction may follow it)
         let pinned = body.split("Pinned by:").nth(1).unwrap();
+        let pinned = pinned.lines().next().unwrap_or("");
         for name in pinned.split('`').skip(1).step_by(2) {
             assert!(
                 root.join("tests/fixtures").join(name).exists(),

@@ -43,6 +43,7 @@ as JSON and are explainable via `axion --explain AXnnnn`.
 | `AX0703` | Totality | A name in a `TOTAL` pragma is not a top-level function of the module | **enforced by `axionc`** |
 | `AX0704` | Purity | A function declared `{-# PURE f #-}` reaches an effect (output, a command, a file written, exit, a socket, raw C memory, a `foreign` import not declared `foreign pure`), a read of the world (`getEnv`, `readFile`, `getArgs`, `randHex`, …), a channel, session or task, or a `Buffer` written in place; the message gives the path (`f -> g -> rand`) | **enforced by `axionc`** |
 | `AX0705` | Purity | A name in a `PURE` pragma is not a top-level function of the file (`{-# PURE module #-}` names them all) | **enforced by `axionc`** |
+| `AX0706` | Evaluation order | A `where` value with an effect is used where its first use depends on the path: in a branch and again after it, in a guard and its result, inside a lambda or local function, or by another `where` definition and again ([spec R22](spec.md#r22)) | **enforced by `axionc`** |
 | `AX0800` | Parallel loops | A `parFor` kernel has an effect (I/O, exit, a channel/session/task operation, a `Buffer` or arena written in place), in its body or in a function it calls by name (see [`parallel.md`](parallel.md)) | **enforced by `axionc`** |
 | `AX0801` | Parallel loops | `parFor` used without both of its arguments (as a value, or partially applied): its kernel cannot be checked | **enforced by `axionc`** |
 | `AX0915` | Native build | A SIMD vector (`F64x4`, …) used where natively only a 64-bit slot fits: a tuple/record/constructor field, a closure capture, an argument or result of a function value, the result of `main` (see [`simd.md`](simd.md)). The interpreter runs the program | **enforced by `axionc`** (native builds) |
@@ -53,10 +54,10 @@ as JSON and are explainable via `axion --explain AXnnnn`.
 | `AX0922` | Style | A `let` whose name is never used, bound to an effect (`let u = avFrameUnref f in …`): the effect runs, the name only stands in for an order. Write the call as a statement of a `do` block (`x <- e` for a result you use); `_`-prefixed names are not reported (*hint*: `--check` and the editor only) | **enforced by `axionc`** |
 
 The ownership errors (`AX0001`, `AX0002`, `AX0004`, `AX0007`, and the native-build `AX0910`,
-`AX0911`, `AX0912`, `AX0914`) print the rule of [`spec.md`](spec.md) they enforce.
+`AX0911`, `AX0912`, `AX0914`) and `AX0706` print the rule of [`spec.md`](spec.md) they enforce.
 
 Next free per band — language: `AX0008`; front-end: `AX0102`; types: `AX0204`;
-channels/sessions: `AX0306`; typeclasses: `AX0406`; levels: `AX0501`; refinements and contracts: `AX0604`; totality and purity: `AX0706`; parallel loops: `AX0802`.
+channels/sessions: `AX0306`; typeclasses: `AX0406`; levels: `AX0501`; refinements and contracts: `AX0604`; totality, purity and evaluation order: `AX0707`; parallel loops: `AX0802`.
 
 **`AX03xx` channels and session types (Phase 3).** The §17 band for the session
 calculus (see [`docs/phase-3-calculus.md`](phase-3-calculus.md)). Enforced:

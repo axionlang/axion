@@ -505,8 +505,11 @@ $AX --release axionc/tests/fixtures/do_effects.axi
 ```
 Axión has no `IO a` to thread through a program: an effect is the value it produces, and effects
 run in the order the program is written (arguments left to right, then the call; a `let` before
-its body; a `do` line by line), on every executor. A `do` block is that order spelled out, in any
-function and at any type. A `let` whose name is never used and only orders an effect
+its body; a `do` line by line), on every executor; [`spec.md` §8](spec.md#r21) states the rules.
+A `do` block is that order spelled out, in any function and at any type. A `where` value is
+evaluated at its first use and kept; one with an effect may not be used where that first use
+depends on the path (`AX0706`), so use a `let` or `x <- …` for an effect that should happen once,
+at a chosen point. A `let` whose name is never used and only orders an effect
 (`let u = srand s in rand`) works the same, but `axionc --check` suggests the `do` form
 (`AX0922`, a hint).
 

@@ -62,6 +62,7 @@ mod verify;
 #[allow(dead_code, missing_docs, clippy::return_self_not_must_use)]
 mod diag;
 mod effects_report;
+mod evalorder;
 #[cfg(feature = "native")]
 mod ffi;
 mod ffi_audit;
@@ -2288,6 +2289,10 @@ pub fn prepare_for_check_with(
     // where it is stored), and `x` could not be used again.
     inline_tuple_accessors(&mut module);
     phase_mark("operator/string/tuple desugaring");
+    // Evaluation order (`docs/spec.md` §8, `evalorder`): a `where` value is evaluated once, at
+    // its first use, and a partial application evaluates its arguments when it is made. Before
+    // copyreuse, so a shared value a prelude call takes is copied like any variable used again.
+    evalorder::rewrite(&mut module, diags);
     // A reused argument of a prelude function that takes ownership (`reverse xs`, then `xs`
     // again) is given a copy (`copyreuse`): before consume inference, so the enclosing function
     // only reads that variable.
@@ -9883,13 +9888,22 @@ pub fn explain_text(code: &str) -> Option<&'static str> {
              ...), a channel, session or task, or a `Buffer` written in place. The message\n\
              gives the path (`f -> g -> rand`). A class method reaches what any of its\n\
              instances reaches. A function given as an argument (`map f xs`) is the caller's:\n\
-             a caller passing an effectful one has that effect. A local variable named like an\n\
-             effectful function (`send`, `close`) counts as a call to it: rename it. Do the\n\
-             effect in the caller and pass the result in. See docs/by-example.md section 18."
+             a caller passing an effectful one has that effect. Do the effect in the caller\n\
+             and pass the result in. See docs/by-example.md section 18."
         }
         "AX0705" => {
             "AX0705 — a name in `{-# PURE … #-}` is not a top-level function of this file.\n\
              `{-# PURE module #-}` declares every function of the file pure."
+        }
+        "AX0706" => {
+            "AX0706 — a `where` value (a `where` definition without parameters) has an effect\n\
+             and is used in a way that makes when it happens depend on the path taken: in a\n\
+             branch and again after it, in a guard and its result, inside a lambda or a local\n\
+             function, or by another `where` definition and again. A `where` value is\n\
+             evaluated at its first use and kept (docs/spec.md R22). Bind it with `let`, or\n\
+             `x <- …` in a `do`, where it is evaluated once at that point, or make it a\n\
+             function and call it at each place. Used once, or several times on one path, it\n\
+             is fine."
         }
         "AX0603" => {
             "AX0603 — a malformed contract. Write\n\

@@ -1,6 +1,7 @@
-# Ownership specification
+# Ownership and evaluation order specification
 
-This page states Axion's ownership rules as numbered, normative rules. [`ownership.md`](ownership.md)
+This page states Axion's ownership rules (§1–7) and its evaluation order (§8) as numbered,
+normative rules. [`ownership.md`](ownership.md)
 explains them with examples; this page is the reference. Each rule names the fixture under
 `axionc/tests/fixtures/` that pins it, and every ownership error prints the rule it enforces
 (`= rule: R5 (docs/spec.md#r5)`). A test (`spec_rules_are_pinned`) keeps the rule numbers, the
@@ -217,3 +218,50 @@ Pinned by: `cond_owned_temp.axi`, `borrowed_list_elem_consume.axi`
 outside the checks. `axionc --emit ffi` lists every import and call site.
 
 Pinned by: `ffi_handle.axi`
+
+## 8. Evaluation order
+
+Axión is strict, and an effect (output, a command, a file written, a C call not declared
+`foreign pure`) is the value it produces: there is no `IO a` to thread. What orders effects is
+the order of evaluation, the same on the interpreter, Cranelift and LLVM. `scripts/fuzz.py`
+(`gen_effect_order`) checks these rules on random programs against a model of them, with
+stderr as the trace.
+
+<a id="r21"></a>
+### R21. Effects happen in the order the program is written
+
+- A call evaluates its arguments left to right, then calls. An operator evaluates its left
+  operand, then its right one. Constructor fields, tuple components and record fields are
+  evaluated in the order they are written.
+- `if` evaluates its condition, then one branch; `case` its scrutinee, then one arm. The branch
+  or arm not taken is not evaluated. `a && b` and `a || b` evaluate `b` only when they need it.
+- `let` evaluates its values in order, then its body. A `do` block evaluates its statements
+  in order; its value is the last one.
+- A lambda's body is evaluated when the lambda is called, at each call.
+- A partial application evaluates its arguments when it is made: in
+  `let g = f3 (say 1) in g 2 3 + g 4 5`, `say 1` happens once, before either call.
+
+Pinned by: `eval_order.axi`, `do_effects.axi`
+
+<a id="r22"></a>
+### R22. A `where` value is evaluated at its first use, and kept
+
+A `where` definition without parameters is evaluated when the body first uses it, not before:
+a value that only one branch uses is evaluated only when that branch runs. Later uses in the
+same call of the function have the same value, without evaluating it again.
+
+When it has an effect, its first use must not depend on the path taken. Used in a branch and
+again after it, in a guard and in that guard's result, inside a lambda or a local function, or
+by another `where` definition and again, it is **AX0706**. Used once, or several times on one
+path, it is accepted. To have the effect happen once at a chosen point, bind it with `let` or
+`x <- …` in a `do`.
+
+Pinned by: `eval_order.axi`
+
+<a id="r23"></a>
+### R23. A top-level definition without parameters is evaluated at each use
+
+`seven = say 7` is evaluated each time it is mentioned, so `seven + seven` says 7 twice. To
+evaluate something once, bind it with `let` or as a `where` value (R22).
+
+Pinned by: `eval_order.axi`
