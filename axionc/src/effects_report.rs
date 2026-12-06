@@ -4,8 +4,7 @@
 
 use crate::ast::Module;
 use crate::check::{self, is_effectful};
-use std::collections::{HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
 /// The effects of one analyzed module (the program with its imports and the prelude).
 pub struct Effects {
     reasons: HashMap<String, (String, usize)>,

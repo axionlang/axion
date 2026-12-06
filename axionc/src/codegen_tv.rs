@@ -25,8 +25,7 @@
 //! they do not reclaim).
 
 use crate::core::{Lowered, Op, Term};
-use std::collections::HashMap;
-
+use crate::fxhash::HashMap;
 /// Skip only the hand-written-style `axion_copy_*` deep-copiers (they clone, they do not reclaim).
 /// The generated `axion_drop_*` destructors ARE checked (M3.5): their bodies free children at
 /// offsets via `Op`-level calls, and we validate that Core → IR lowering emits them faithfully.
@@ -57,7 +56,7 @@ fn op_free_token(op: &Op) -> Option<String> {
 fn classify(
     ty: Option<&str>,
     skip: &[usize],
-    drop_keys: &std::collections::HashSet<String>,
+    drop_keys: &crate::fxhash::HashSet<String>,
 ) -> String {
     match ty {
         Some("String") => "axion_str_drop".to_string(),
@@ -95,13 +94,13 @@ fn bump(bag: &mut Bag, k: String) {
 /// destructor's tail self-call (a list freeing its tail) is then the loop's next iteration,
 /// whose frees are the body's own, already counted; LLVM keeps it a call in the emitted IR.
 fn expected(lowered: &Lowered, self_tail_is_jump: bool) -> HashMap<String, Bag> {
-    let drop_keys: std::collections::HashSet<String> = lowered
+    let drop_keys: crate::fxhash::HashSet<String> = lowered
         .fns
         .iter()
         .filter_map(|f| f.name.strip_prefix("axion_drop_").map(String::from))
         .collect();
 
-    type Keys = std::collections::HashSet<String>;
+    type Keys = crate::fxhash::HashSet<String>;
     // `looped`: this function's name when its tail self-calls are jumps; `tail`: in tail position
     fn walk(
         t: &Term,
@@ -167,14 +166,14 @@ fn expected(lowered: &Lowered, self_tail_is_jump: bool) -> HashMap<String, Bag> 
         }
     }
 
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for f in &lowered.fns {
         if is_copier(&f.name) {
             continue;
         }
         let looped =
             (self_tail_is_jump && crate::core::has_tail_self_call(f)).then_some(f.name.as_str());
-        let mut bag = Bag::new();
+        let mut bag = Bag::default();
         walk(
             &f.body,
             &drop_keys,
@@ -226,7 +225,7 @@ fn call_token(line: &str) -> Option<String> {
 
 /// Observed reclamation multiset per user function, parsed from the emitted LLVM IR.
 fn observed(ir: &str) -> HashMap<String, Bag> {
-    let mut out: HashMap<String, Bag> = HashMap::new();
+    let mut out: HashMap<String, Bag> = HashMap::default();
     let mut cur: Option<String> = None;
     for line in ir.lines() {
         let trimmed = line.trim_start();
@@ -278,9 +277,9 @@ fn observed_clif(
     fn_names: &HashMap<u32, String>,
     reclaim_callees: &HashMap<u32, String>,
 ) -> HashMap<String, Bag> {
-    let mut out: HashMap<String, Bag> = HashMap::new();
+    let mut out: HashMap<String, Bag> = HashMap::default();
     let mut cur: Option<String> = None;
-    let mut local: HashMap<u32, String> = HashMap::new(); // fnK index → reclamation token
+    let mut local: HashMap<u32, String> = HashMap::default(); // fnK index → reclamation token
     for line in clif.lines() {
         let t = line.trim_start();
         if let Some(rest) = t.strip_prefix("function u0:") {
@@ -348,7 +347,7 @@ fn diff(exp: &HashMap<String, Bag>, obs: &HashMap<String, Bag>) -> Vec<TvFinding
     for (func, ebag) in exp.iter().chain(twins) {
         let obag = obs.get(func).cloned().unwrap_or_default();
         // union of kinds
-        let mut kinds: std::collections::HashSet<&String> = ebag.keys().collect();
+        let mut kinds: crate::fxhash::HashSet<&String> = ebag.keys().collect();
         for k in obag.keys() {
             kinds.insert(k);
         }
@@ -464,11 +463,11 @@ mod tests {
                 owned_drop_ty: vec![],
                 body,
             }],
-            borrow_args: HashMap::new(),
+            borrow_args: HashMap::default(),
             recinfo: RecordInfo::default(),
-            param_keys: HashMap::new(),
-            param_leaf: std::collections::HashMap::new(),
-            not_native: std::collections::HashMap::new(),
+            param_keys: HashMap::default(),
+            param_leaf: crate::fxhash::HashMap::default(),
+            not_native: crate::fxhash::HashMap::default(),
         }
     }
 
@@ -530,11 +529,11 @@ mod tests {
                 owned_drop_ty: vec![],
                 body,
             }],
-            borrow_args: HashMap::new(),
+            borrow_args: HashMap::default(),
             recinfo: RecordInfo::default(),
-            param_keys: HashMap::new(),
-            param_leaf: std::collections::HashMap::new(),
-            not_native: std::collections::HashMap::new(),
+            param_keys: HashMap::default(),
+            param_leaf: crate::fxhash::HashMap::default(),
+            not_native: crate::fxhash::HashMap::default(),
         };
         // destructor IR present → matches
         let ir_ok = "define i64 @\"ax_axion_drop_Foo\"(i64 %_p) {\nentry:\n  call void @axion_free(i64 %_p)\n  ret i64 0\n}\n";
@@ -564,8 +563,8 @@ mod tests {
     }
 
     fn clif_maps() -> (HashMap<u32, String>, HashMap<u32, String>) {
-        let fn_names = HashMap::from([(100u32, "myfn".to_string())]);
-        let reclaim = HashMap::from([(4u32, "axion_free".to_string())]);
+        let fn_names = HashMap::from_iter([(100u32, "myfn".to_string())]);
+        let reclaim = HashMap::from_iter([(4u32, "axion_free".to_string())]);
         (fn_names, reclaim)
     }
 
@@ -619,11 +618,11 @@ mod tests {
         });
         // CLIF: myfn (100) calls the destructor (index 7) once; destructor body (u0:7) is empty.
         let clif = "function u0:100(i64) -> i64 system_v {\n    sig0 = (i64) -> i64 system_v\n    fn0 = colocated u0:7 sig0\nblock0(v0: i64):\n    v1 = call fn0(v0)\n    v2 = iconst.i64 0\n    return v2\n}\nfunction u0:7(i64) -> i64 system_v {\nblock0(v0: i64):\n    return v0\n}\n";
-        let fnn = HashMap::from([
+        let fnn = HashMap::from_iter([
             (100u32, "myfn".to_string()),
             (7u32, "axion_drop_Foo".to_string()),
         ]);
-        let rc = HashMap::from([(7u32, "ax_axion_drop_Foo".to_string())]);
+        let rc = HashMap::from_iter([(7u32, "ax_axion_drop_Foo".to_string())]);
         assert!(
             check_clif(&lo, clif, &fnn, &rc).is_empty(),
             "the colocated destructor call must be observed as ax_axion_drop_Foo"

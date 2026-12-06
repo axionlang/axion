@@ -14,8 +14,7 @@
 //! - **quick fixes** — the machine-applicable [`crate::diag::Fix`] (e.g. the
 //!   AX0101 "did you mean" rename) as a one-click code action.
 
-use std::collections::HashMap;
-
+use crate::fxhash::HashMap;
 use tokio::sync::Mutex;
 use tower_lsp::jsonrpc::Result as RpcResult;
 use tower_lsp::lsp_types::{
@@ -225,7 +224,7 @@ pub fn ownership_hints(path: &str, src: &str) -> Vec<OwnershipHint> {
     let (analysis, user_funcs) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut diags = crate::diag::Diagnostics::default();
         let analysis = crate::compile_front(src, path, &mut diags).1;
-        let mut names = std::collections::HashSet::new();
+        let mut names = crate::fxhash::HashSet::default();
         if let Some(m) = crate::parse_source(src, &mut crate::diag::Diagnostics::default()) {
             names.extend(m.funcs.iter().map(|f| f.name.clone()));
         }
@@ -389,7 +388,7 @@ impl Backend {
     fn new(client: Client) -> Self {
         Backend {
             client,
-            docs: Mutex::new(HashMap::new()),
+            docs: Mutex::new(HashMap::default()),
             db: Mutex::new(AxionDb::default()),
             roots: Mutex::new(Vec::new()),
         }
@@ -571,7 +570,7 @@ impl LanguageServer for Backend {
             {
                 continue;
             }
-            let mut changes = HashMap::new();
+            let mut changes = std::collections::HashMap::new(); // the LSP types take the standard map
             changes.insert(
                 uri.clone(),
                 vec![TextEdit {
@@ -744,7 +743,8 @@ impl LanguageServer for Backend {
         if refs.is_empty() {
             return Ok(None);
         }
-        let mut changes: HashMap<Url, Vec<TextEdit>> = HashMap::new();
+        let mut changes: std::collections::HashMap<Url, Vec<TextEdit>> =
+            std::collections::HashMap::new();
         for (p, range) in refs {
             let file_uri = if p == path {
                 uri.clone()
@@ -847,7 +847,7 @@ fn build_workspace(
 
     // Walk the active file's import closure, reading disk for anything not already open.
     let mut stack = vec![path.to_string()];
-    let mut visited = std::collections::HashSet::new();
+    let mut visited = crate::fxhash::HashSet::default();
     while let Some(p) = stack.pop() {
         if !visited.insert(p.clone()) {
             continue;
@@ -914,7 +914,7 @@ fn scan_axi_dir(dir: &std::path::Path, ws: &mut Workspace) {
 /// All references (as LSP ranges) to the binding under the cursor at `offset`, within a
 /// single file. A thin wrapper over [`references_at`] with an empty workspace.
 pub fn references_of(src: &str, offset: usize, include_declaration: bool) -> Vec<Range> {
-    references_at("", src, offset, &Workspace::new(), include_declaration)
+    references_at("", src, offset, &Workspace::default(), include_declaration)
         .into_iter()
         .map(|(_, r)| r)
         .collect()
@@ -1315,9 +1315,9 @@ fn completion_item(label: impl Into<String>, kind: CompletionItemKind) -> Comple
 /// (locals and top-level shadow builtins/keywords).
 pub fn completions(src: &str, offset: usize) -> Vec<CompletionItem> {
     let mut items: Vec<CompletionItem> = Vec::new();
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen: crate::fxhash::HashSet<String> = crate::fxhash::HashSet::default();
     let add = |items: &mut Vec<CompletionItem>,
-               seen: &mut std::collections::HashSet<String>,
+               seen: &mut crate::fxhash::HashSet<String>,
                label: String,
                kind| {
         if seen.insert(label.clone()) {
@@ -1498,7 +1498,7 @@ fn collect_expr(e: &crate::ast::Expr, offset: usize, out: &mut Vec<String>) {
 /// otherwise the top-level declaration that introduces it (function, `data` type or
 /// constructor, `class` name or method, `foreign`) is returned.
 pub fn definition(src: &str, offset: usize) -> Option<Range> {
-    definition_at("", src, offset, &Workspace::new()).map(|(_, r)| r)
+    definition_at("", src, offset, &Workspace::default()).map(|(_, r)| r)
 }
 
 /// Parse `src` to a raw `ast::Module` (no prelude/imports) for scope resolution.
@@ -1758,7 +1758,7 @@ mod tests {
         std::fs::write(skip.join("c.axi"), "c = 3\n").unwrap();
         std::fs::write(dir.join("notes.txt"), "ignore me\n").unwrap();
 
-        let mut ws: Workspace = Workspace::new();
+        let mut ws: Workspace = Workspace::default();
         // An open buffer for a.axi with UNSAVED text must survive the scan.
         let a_path = dir.join("a.axi").to_str().unwrap().to_string();
         ws.insert(a_path.clone(), "a = 999\n".to_string());

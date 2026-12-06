@@ -15,9 +15,8 @@ use crate::ast::Span;
 use crate::core::{
     self, is_bool, is_float, is_int, result_type, Atom, CPat, CoreFn, Op, RecordInfo, Rhs, Term,
 };
-use std::collections::HashMap;
-use std::collections::HashSet;
-
+use crate::fxhash::HashMap;
+use crate::fxhash::HashSet;
 /// Size of an arena `Cell` (bytes), equal to the runtime.
 const CELL_SIZE: i64 = 16;
 
@@ -260,6 +259,13 @@ const TBAA_METADATA: &str = "\n!0 = !{!\"axion.array.tbaa\"}\n\
 /// `--fuse` flag through, so the emitted IR matches what the JIT runs.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_ir(module: &ast::Module, fns: Vec<CoreFn>) -> Result<String, String> {
+    crate::phase_mark("(before LLVM emission)");
+    let r = emit_ir_inner(module, fns);
+    crate::phase_mark("LLVM IR emission");
+    r
+}
+
+fn emit_ir_inner(module: &ast::Module, fns: Vec<CoreFn>) -> Result<String, String> {
     let sigs = crate::simd::analyze(&fns, "main").map_err(|(m, _)| format!("AX0915: {m}"))?;
     // the functions that check their stack, each with an unchecked twin (`core::with_stack_twins`)
     let (fns, stack_checked) = core::with_stack_twins(fns, |f| {
@@ -277,7 +283,7 @@ pub fn emit_ir(module: &ast::Module, fns: Vec<CoreFn>) -> Result<String, String>
     let main_bool = main_returns_bool(module, "main");
 
     // pre-pass: interns the string literals
-    let mut strings: HashMap<String, usize> = HashMap::new();
+    let mut strings: HashMap<String, usize> = HashMap::default();
     for f in &fns {
         collect_strings(&f.body, &mut strings);
     }
@@ -295,7 +301,7 @@ pub fn emit_ir(module: &ast::Module, fns: Vec<CoreFn>) -> Result<String, String>
     }
     // declarations of the FFI imports (§18): `declare <ret> @name(<arg tys>)`, where a `Float`
     // arg/result is `double` (FP register, SysV ABI) and everything else is `i64`.
-    let mut ffi: HashMap<String, FfiSig> = HashMap::new();
+    let mut ffi: HashMap<String, FfiSig> = HashMap::default();
     for f in &fns {
         collect_ffi(&f.body, &mut ffi);
     }
@@ -755,13 +761,13 @@ fn emit_fn(
         ssa: 0,
         blk: 0,
         cur_block: "entry".into(),
-        scope: HashMap::new(),
+        scope: HashMap::default(),
         records,
         strings,
         drop_keys,
         fn_arity,
         sigs,
-        vt: HashMap::new(),
+        vt: HashMap::default(),
         stk: None,
         pending: false,
         tail: true,

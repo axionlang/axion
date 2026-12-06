@@ -20,8 +20,7 @@
 
 use crate::ast::Span;
 use crate::core::{Atom, CPat, CoreFn, Op, Rhs, Term};
-use std::collections::{HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
 /// A vector type: its lane type and lane count.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct VTy {
@@ -373,7 +372,7 @@ pub fn mark_range_lanes(fns: &mut [CoreFn]) {
             Rhs::Case(_, arms) => arms.iter().for_each(|(_, b)| collect(b, out)),
         }
     }
-    let mut spans = HashSet::new();
+    let mut spans = HashSet::default();
     for f in fns.iter() {
         collect(&f.body, &mut spans);
     }
@@ -706,13 +705,13 @@ fn uses_vectors(t: &Term) -> bool {
 /// the span of the offending use.
 pub fn analyze(fns: &[CoreFn], entry: &str) -> Result<Sigs, (String, Span)> {
     if !fns.iter().any(|f| uses_vectors(&f.body)) {
-        return Ok(Sigs::new());
+        return Ok(Sigs::default());
     }
     let mut w = Walk {
         uf: Uf {
             parent: Vec::new(),
             kind: Vec::new(),
-            ids: HashMap::new(),
+            ids: HashMap::default(),
             err: None,
         },
         index: fns
@@ -726,7 +725,7 @@ pub fn analyze(fns: &[CoreFn], entry: &str) -> Result<Sigs, (String, Span)> {
     w.ret = (0..fns.len()).map(|_| w.uf.fresh()).collect();
     let none: Span = (0, 0);
     // functions reached through a pointer (closures, spawned tasks) use the uniform slot ABI
-    let mut indirect: HashSet<&str> = HashSet::new();
+    let mut indirect: HashSet<&str> = HashSet::default();
     for f in fns {
         if f.is_closure {
             indirect.insert(f.name.as_str());
@@ -784,7 +783,7 @@ pub fn analyze(fns: &[CoreFn], entry: &str) -> Result<Sigs, (String, Span)> {
     if let Some(e) = w.uf.err.take() {
         return Err(e);
     }
-    let mut kinds: HashMap<(usize, String), VTy> = HashMap::new();
+    let mut kinds: HashMap<(usize, String), VTy> = HashMap::default();
     let ids: Vec<((usize, String), usize)> =
         w.uf.ids.iter().map(|(k, v)| (k.clone(), *v)).collect();
     for (k, n) in ids {
@@ -793,7 +792,7 @@ pub fn analyze(fns: &[CoreFn], entry: &str) -> Result<Sigs, (String, Span)> {
             kinds.insert(k, t);
         }
     }
-    let mut sigs = Sigs::new();
+    let mut sigs = Sigs::default();
     for (i, f) in fns.iter().enumerate() {
         let r = w.uf.find(w.ret[i]);
         let ret = match w.uf.kind[r] {

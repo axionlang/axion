@@ -33,8 +33,8 @@
 
 use crate::ast::{Body, Expr, Func, Module, Pat, RefinePred, Refinement, Span, Type};
 use crate::diag::{Diagnostic, Diagnostics};
-use std::collections::{BTreeMap, HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
+use std::collections::BTreeMap;
 const MIN: i128 = i64::MIN as i128;
 const MAX: i128 = i64::MAX as i128;
 /// An array's length is below 2^61: allocating one whose size does not fit a `usize` is out of
@@ -304,7 +304,7 @@ fn refute(input: &[Lin]) -> Option<Cert> {
         .map(|(i, l)| push_norm(&mut arena, l.clone(), Origin::Hyp(i)))
         .collect();
     loop {
-        let mut seen: HashSet<Lin> = HashSet::new();
+        let mut seen: HashSet<Lin> = HashSet::default();
         let mut rows = Vec::new();
         for i in cur.drain(..) {
             match arena[i].0.as_const() {
@@ -383,7 +383,7 @@ fn build_cert(input: &[Lin], arena: &[(Lin, Origin)], target: usize) -> Cert {
             .collect(),
         k: l.c,
     };
-    let mut at: HashMap<usize, usize> = HashMap::new();
+    let mut at: HashMap<usize, usize> = HashMap::default();
     let mut steps = Vec::new();
     for (i, (_, o)) in arena.iter().enumerate() {
         if !need[i] {
@@ -957,7 +957,7 @@ impl Checker<'_> {
         args: &[&Expr],
         side: &mut Vec<Lin>,
     ) -> HashMap<String, PVal> {
-        let mut vals = HashMap::new();
+        let mut vals = HashMap::default();
         for (pos, name) in &rf.names {
             let (Some(arg), Some(ty)) = (args.get(*pos), ps.get(*pos)) else {
                 continue;
@@ -1584,7 +1584,7 @@ impl Checker<'_> {
         for c in &f.clauses {
             let mut cx = Cx::default();
             // each parameter position's value (named or not)
-            let mut pvals: HashMap<usize, PVal> = HashMap::new();
+            let mut pvals: HashMap<usize, PVal> = HashMap::default();
             for (i, ty) in ps.iter().enumerate() {
                 let pat = c.pats.get(i);
                 let label = match pat {
@@ -1615,7 +1615,7 @@ impl Checker<'_> {
                     cx.env.insert_if_absent(n, Bind::Other);
                 }
             }
-            let mut vals: HashMap<String, PVal> = HashMap::new();
+            let mut vals: HashMap<String, PVal> = HashMap::default();
             if let Some(rf) = rf {
                 for (pos, name) in &rf.names {
                     if let Some(v) = pvals.get(pos) {
@@ -1897,7 +1897,7 @@ fn well_formed(rf: &Refinement, p: &RefinePred, ps: &[Type], diags: &mut Diagnos
 
 /// `check`, also returning every proof's certificate when `collect`.
 pub fn check_with(module: &Module, diags: &mut Diagnostics, collect: bool) -> Outcome {
-    check_full(module, diags, collect, &HashSet::new())
+    check_full(module, diags, collect, &HashSet::default())
 }
 
 /// `check_with`, not assuming the contract `ensures` of the functions in `no_self` after their
@@ -1908,13 +1908,13 @@ pub fn check_full(
     collect: bool,
     no_self: &HashSet<String>,
 ) -> Outcome {
-    let mut sigs = HashMap::new();
+    let mut sigs = HashMap::default();
     for f in &module.funcs {
         if let Some(s) = &f.sig {
             sigs.insert(f.name.clone(), split_sig(s));
         }
     }
-    let mut refs: HashMap<String, &Refinement> = HashMap::new();
+    let mut refs: HashMap<String, &Refinement> = HashMap::default();
     for rf in &module.refinements {
         let Some((ps, _)) = sigs.get(&rf.func) else {
             continue;
@@ -1928,9 +1928,9 @@ pub fn check_full(
         sigs,
         atoms: Vec::new(),
         diags,
-        proven: HashSet::new(),
-        nowrap: HashSet::new(),
-        wraps: HashSet::new(),
+        proven: HashSet::default(),
+        nowrap: HashSet::default(),
+        wraps: HashSet::default(),
         under_arith: false,
         user: module.funcs.iter().map(|f| f.name.clone()).collect(),
         certs: std::cell::RefCell::new(collect.then(Vec::new)),
@@ -2413,7 +2413,7 @@ impl Checker<'_> {
             .unwrap_or_default();
         let arity = f.clauses.first().map_or(0, |c| c.pats.len());
         let first = f.clauses.first();
-        let mut used = HashSet::new();
+        let mut used = HashSet::default();
         mentioned(f, &mut used);
         let mut ints = Vec::new();
         let mut bounds = Vec::new();
@@ -2799,7 +2799,7 @@ impl Checker<'_> {
         let caller_vals = fr.vals.clone();
         let caller_ms = fr.measures.clone();
         // the length atoms of the from_node's String parameters
-        let mut flens: HashMap<usize, usize> = HashMap::new();
+        let mut flens: HashMap<usize, usize> = HashMap::default();
         for (i, v) in caller_vals.iter().enumerate() {
             if let FVal::Struct(id, _) = v {
                 let wanted = caller_ms.iter().any(|m| {
@@ -2819,8 +2819,8 @@ impl Checker<'_> {
             self.tot_top_measures(callee)
         };
         let mut side = Vec::new();
-        let mut aint: HashMap<usize, Option<Lin>> = HashMap::new();
-        let mut alen: HashMap<usize, Option<usize>> = HashMap::new();
+        let mut aint: HashMap<usize, Option<Lin>> = HashMap::default();
+        let mut alen: HashMap<usize, Option<usize>> = HashMap::default();
         let eval_caller = |m: &[(i128, MVal)], c: i128| -> Option<Lin> {
             let mut acc = Lin::konst(c);
             for (k, v) in m {
@@ -2977,7 +2977,7 @@ pub fn take_total_certs() -> Vec<Cert> {
 /// use of a function or built-in, every partial operation, and the size-change graph of every
 /// call inside a recursive group.
 pub fn total_walk(module: &Module, needed: &HashSet<String>, mut tw: TotWalk) -> TotWalk {
-    let mut sigs = HashMap::new();
+    let mut sigs = HashMap::default();
     for f in &module.funcs {
         if let Some(s) = &f.sig {
             sigs.insert(f.name.clone(), split_sig(s));
@@ -2996,7 +2996,7 @@ pub fn total_walk(module: &Module, needed: &HashSet<String>, mut tw: TotWalk) ->
         tw.pnames.insert(f.name.clone(), names);
     }
     let mut scratch = Diagnostics::default();
-    let mut refs: HashMap<String, &Refinement> = HashMap::new();
+    let mut refs: HashMap<String, &Refinement> = HashMap::default();
     for rf in &module.refinements {
         let Some((ps, _)) = sigs.get(&rf.func) else {
             continue;
@@ -3015,9 +3015,9 @@ pub fn total_walk(module: &Module, needed: &HashSet<String>, mut tw: TotWalk) ->
         sigs,
         atoms: Vec::new(),
         diags: &mut scratch,
-        proven: HashSet::new(),
-        nowrap: HashSet::new(),
-        wraps: HashSet::new(),
+        proven: HashSet::default(),
+        nowrap: HashSet::default(),
+        wraps: HashSet::default(),
         under_arith: false,
         user: module.funcs.iter().map(|f| f.name.clone()).collect(),
         certs: std::cell::RefCell::new(TOTAL_CERTS.with(|c| c.borrow().is_some()).then(Vec::new)),
@@ -3025,7 +3025,7 @@ pub fn total_walk(module: &Module, needed: &HashSet<String>, mut tw: TotWalk) ->
         cur_fn: String::new(),
         dynamic: crate::contracts::Dynamic::default(),
         obligations: Vec::new(),
-        no_self: HashSet::new(),
+        no_self: HashSet::default(),
     };
     for f in module.funcs.iter().filter(|f| needed.contains(&f.name)) {
         ck.check_func(f);

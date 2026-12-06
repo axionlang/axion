@@ -12,8 +12,9 @@
 //! holds (T3), and a panic cancels without orphans (T5).
 #![cfg(test)]
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
+use crate::fxhash::HashMap;
 // --- session types + duality (§2) ---
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -199,8 +200,8 @@ enum Msg {
 }
 
 struct Thread {
-    proc: Option<Proc>,                   // None = terminada
-    eps: std::collections::HashSet<EpId>, // live endpoints (to cancel on panic)
+    proc: Option<Proc>,                // None = terminada
+    eps: crate::fxhash::HashSet<EpId>, // live endpoints (to cancel on panic)
 }
 
 struct Config {
@@ -230,10 +231,10 @@ impl Config {
         Config {
             threads: vec![Thread {
                 proc: Some(root),
-                eps: std::collections::HashSet::new(),
+                eps: crate::fxhash::HashSet::default(),
             }],
-            buf: HashMap::new(),
-            peer: HashMap::new(),
+            buf: HashMap::default(),
+            peer: HashMap::default(),
         }
     }
 
@@ -288,7 +289,7 @@ impl Config {
                 self.threads[tid].eps.insert(my_ep);
                 self.threads.push(Thread {
                     proc: Some(*child),
-                    eps: std::collections::HashSet::from([child_ep]),
+                    eps: crate::fxhash::HashSet::from_iter([child_ep]),
                 });
                 self.threads[tid].proc = Some(*cont);
                 Step::Went
@@ -483,22 +484,22 @@ fn detector_catches_a_real_deadlock() {
     // Cyclic wait (the topology the `bound`/tree makes inexpressible, but which
     // we build by hand): A waits on ch1, B waits on ch2, neither sends first.
     // Proves T2/T4 is not vacuous — the deadlock detector fires.
-    use std::collections::HashSet;
+    use crate::fxhash::HashSet;
     let a = Proc::Recv(1, Box::new(Proc::Send(2, 0, Box::new(Proc::Done))));
     let b = Proc::Recv(4, Box::new(Proc::Send(3, 0, Box::new(Proc::Done))));
     let mut cfg = Config {
         threads: vec![
             Thread {
                 proc: Some(a),
-                eps: HashSet::from([1, 2]),
+                eps: HashSet::from_iter([1, 2]),
             },
             Thread {
                 proc: Some(b),
-                eps: HashSet::from([3, 4]),
+                eps: HashSet::from_iter([3, 4]),
             },
         ],
-        peer: HashMap::from([(1, 3), (3, 1), (2, 4), (4, 2)]),
-        buf: HashMap::from([
+        peer: HashMap::from_iter([(1, 3), (3, 1), (2, 4), (4, 2)]),
+        buf: HashMap::from_iter([
             (1, [].into()),
             (2, [].into()),
             (3, [].into()),
@@ -512,22 +513,22 @@ fn detector_catches_a_real_deadlock() {
 fn detector_catches_a_fidelity_violation() {
     // A sends a VALUE; B does `offer` (expects a LABEL). The pair does not follow the
     // dual protocol → violates Session Fidelity. Proves T3 is not vacuous.
-    use std::collections::HashSet;
+    use crate::fxhash::HashSet;
     let a = Proc::Send(1, 42, Box::new(Proc::Done));
     let b = Proc::Off(2, vec![Proc::Done]);
     let mut cfg = Config {
         threads: vec![
             Thread {
                 proc: Some(a),
-                eps: HashSet::from([1]),
+                eps: HashSet::from_iter([1]),
             },
             Thread {
                 proc: Some(b),
-                eps: HashSet::from([2]),
+                eps: HashSet::from_iter([2]),
             },
         ],
-        peer: HashMap::from([(1, 2), (2, 1)]),
-        buf: HashMap::from([(1, [].into()), (2, [].into())]),
+        peer: HashMap::from_iter([(1, 2), (2, 1)]),
+        buf: HashMap::from_iter([(1, [].into()), (2, [].into())]),
     };
     assert!(matches!(cfg.run(), RunResult::Fidelity(_)));
 }
@@ -647,8 +648,8 @@ fn is_terminal(gs: &Gs) -> bool {
 
 /// Exhaustively explores the product of the two CFSMs from the initial state.
 fn model_check(m0: &Session, n0: &Session) -> Check {
-    use std::collections::HashSet;
-    let mut seen: HashSet<Gs> = HashSet::new();
+    use crate::fxhash::HashSet;
+    let mut seen: HashSet<Gs> = HashSet::default();
     let mut stack: Vec<Gs> = vec![(m0.clone(), n0.clone(), vec![], vec![])];
     while let Some(gs) = stack.pop() {
         if !seen.insert(gs.clone()) {

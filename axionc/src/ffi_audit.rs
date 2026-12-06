@@ -8,8 +8,7 @@
 //! at the trust boundary.
 
 use crate::ast::{Body, Expr, Foreign, Func, Module, Pat, Span, Type};
-use std::collections::{HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
 /// One mention of a foreign import in user code.
 struct Site {
     func: String,
@@ -31,11 +30,11 @@ pub fn report(
     let by_name: HashMap<&str, &Foreign> = foreigns.iter().map(|f| (f.name.as_str(), f)).collect();
     let mut sites = Vec::new();
     for f in &user.funcs {
-        walk_func(f, &f.name, &by_name, &mut HashSet::new(), &mut sites);
+        walk_func(f, &f.name, &by_name, &mut HashSet::default(), &mut sites);
     }
     sites.sort_by_key(|s| s.span.0);
 
-    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let mut counts: HashMap<&str, usize> = HashMap::default();
     for s in &sites {
         *counts.entry(s.name.as_str()).or_default() += 1;
     }
@@ -105,7 +104,7 @@ pub fn report(
     let raw_by: HashMap<&str, &Foreign> = probes.iter().map(|f| (f.name.as_str(), f)).collect();
     let mut raw = Vec::new();
     for f in &user.funcs {
-        walk_func(f, &f.name, &raw_by, &mut HashSet::new(), &mut raw);
+        walk_func(f, &f.name, &raw_by, &mut HashSet::default(), &mut raw);
     }
     raw.sort_by_key(|s| s.span.0);
     if !raw.is_empty() {
@@ -144,10 +143,10 @@ pub fn mentions(user: &Module, name: &str) -> bool {
         pure: false,
         span: (0, 0),
     };
-    let by_name: HashMap<&str, &Foreign> = HashMap::from([(name, &probe)]);
+    let by_name: HashMap<&str, &Foreign> = HashMap::from_iter([(name, &probe)]);
     let mut sites = Vec::new();
     for f in &user.funcs {
-        walk_func(f, &f.name, &by_name, &mut HashSet::new(), &mut sites);
+        walk_func(f, &f.name, &by_name, &mut HashSet::default(), &mut sites);
     }
     !sites.is_empty()
 }

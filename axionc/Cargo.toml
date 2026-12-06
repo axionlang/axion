@@ -186,3 +186,7 @@ rc_buffer = "warn"
 # switching there; the playground keeps the fixed stack).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 stacker = "0.1.17"
+# The compiler's allocator (the binaries set it; programs it builds and their runtime keep the
+# system one): it makes every compile ~28% faster than glibc malloc (a native build of axfm
+# 409 → 293 ms), as the compiler allocates and frees many small strings and types.
+mimalloc = { version = "0.1", default-features = false }

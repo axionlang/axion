@@ -37,8 +37,7 @@
 
 use crate::ast::Span;
 use crate::core::{Atom, CoreFn, Op, Rhs, Term};
-use std::collections::{HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
 pub const GET_NOBC: &str = "axion_array_get_nobc";
 pub const SET_NOBC: &str = "axion_array_set_nobc";
 
@@ -115,7 +114,7 @@ fn pure_int_fn(f: &CoreFn) -> Option<Sym> {
     // a helper worth inlining is a few lines long; each `let` copies the expression built so far
     // (`let x2 = x1 + 1` holds all of `x1`), so a long chain cost quadratic time and memory
     const MAX_LETS: usize = 64;
-    let mut env: HashMap<String, Sym> = HashMap::new();
+    let mut env: HashMap<String, Sym> = HashMap::default();
     let mut t = &f.body;
     loop {
         match t {
@@ -123,10 +122,10 @@ fn pure_int_fn(f: &CoreFn) -> Option<Sym> {
                 if env.len() >= MAX_LETS {
                     return None;
                 }
-                env.insert(x.clone(), op_sym(op, &env, &HashMap::new(), 0)?);
+                env.insert(x.clone(), op_sym(op, &env, &HashMap::default(), 0)?);
                 t = b;
             }
-            Term::Ret(Rhs::Op(op), _) => return op_sym(op, &env, &HashMap::new(), 0),
+            Term::Ret(Rhs::Op(op), _) => return op_sym(op, &env, &HashMap::default(), 0),
             _ => return None,
         }
     }
@@ -242,8 +241,8 @@ fn analyze(
         return None;
     }
     // walk the straight-line else chain
-    let mut env: HashMap<String, Sym> = HashMap::new();
-    let mut arr_of: HashMap<String, String> = HashMap::new(); // var → array param it IS
+    let mut env: HashMap<String, Sym> = HashMap::default();
+    let mut arr_of: HashMap<String, String> = HashMap::default(); // var → array param it IS
     let mut accesses: Vec<(usize, String, Sym)> = Vec::new(); // (site, array param, index sym)
     let mut site = 0usize;
     let mut t = el.as_ref();
@@ -307,8 +306,8 @@ fn analyze(
         return None;
     }
     // per parameter: invariant, the counter, or an array threaded through setArray
-    let mut invariant: HashSet<String> = HashSet::new();
-    let mut arrays: HashSet<String> = HashSet::new();
+    let mut invariant: HashSet<String> = HashSet::default();
+    let mut arrays: HashSet<String> = HashSet::default();
     for (p, a) in f.params.iter().zip(rec_args) {
         match a {
             Atom::Var(v) if v == p => {
@@ -338,7 +337,7 @@ fn analyze(
         return None;
     }
     let mut guards: Vec<(String, Option<Sym>, Sym)> = Vec::new();
-    let mut elide: HashSet<usize> = HashSet::new();
+    let mut elide: HashSet<usize> = HashSet::default();
     for (site, arr, ix) in accesses {
         if !arrays.contains(&arr) {
             continue;
@@ -346,7 +345,7 @@ fn analyze(
         let Some((coef, off)) = split_j(&ix, j) else {
             continue;
         };
-        let mut vs = HashSet::new();
+        let mut vs = HashSet::default();
         off.vars(&mut vs);
         if let Some(c) = &coef {
             c.vars(&mut vs);
@@ -546,7 +545,7 @@ pub fn version_counting_loops(fns: &mut Vec<CoreFn>) {
             let le = em.prim(">", n1, j.clone());
             ok = em.prim("band", ok, le);
         }
-        let mut lens: HashMap<String, Atom> = HashMap::new();
+        let mut lens: HashMap<String, Atom> = HashMap::default();
         for (arr, coef, off) in &plan.guards {
             let len = match lens.get(arr) {
                 Some(l) => l.clone(),
@@ -634,7 +633,7 @@ fn length_preserving(fns: &[CoreFn]) -> HashMap<String, HashSet<usize>> {
             let keep: HashSet<usize> = cur
                 .into_iter()
                 .filter(|&i| {
-                    let mut alias = HashSet::from([f.params[i].clone()]);
+                    let mut alias = HashSet::from_iter([f.params[i].clone()]);
                     preserves(&f.body, &mut alias, &m)
                 })
                 .collect();
@@ -709,8 +708,7 @@ fn rhs_ret_key(r: &Rhs, f: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use crate::diag::Diagnostics;
-    use std::collections::HashSet;
-
+    use crate::fxhash::HashSet;
     /// The functions that got a check-free clone, for `src` lowered like the compiler does.
     fn versioned(src: &str) -> HashSet<String> {
         let mut diags = Diagnostics::default();
@@ -817,11 +815,11 @@ mod tests {
     /// wrapping arithmetic, as the backends compute it.
     fn eval_guard(
         t: &crate::core::Term,
-        env: &mut std::collections::HashMap<String, i64>,
+        env: &mut crate::fxhash::HashMap<String, i64>,
         len: i64,
     ) -> bool {
         use crate::core::{Atom, Op, Rhs, Term};
-        let at = |a: &Atom, env: &std::collections::HashMap<String, i64>| match a {
+        let at = |a: &Atom, env: &crate::fxhash::HashMap<String, i64>| match a {
             Atom::Int(n) => *n,
             Atom::Var(v) => env[v],
             _ => panic!("atom"),
@@ -907,7 +905,7 @@ mod tests {
                 };
                 let (c, s, j0, n) = (pick(), pick(), pick(), pick());
                 let len = rnd(41);
-                let mut env = std::collections::HashMap::from([
+                let mut env = crate::fxhash::HashMap::from_iter([
                     ("c".to_string(), c),
                     ("s".to_string(), s),
                     ("j".to_string(), j0),

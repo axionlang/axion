@@ -2826,7 +2826,7 @@ fn assemble_funcs(decls: impl Iterator<Item = SyntaxNode>) -> Option<Vec<Func>> 
 
 fn assemble_funcs_at(decls: impl Iterator<Item = SyntaxNode>, top: bool) -> Option<Vec<Func>> {
     let mut funcs: Vec<Func> = Vec::new();
-    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut index: crate::fxhash::HashMap<String, usize> = crate::fxhash::HashMap::default();
     for decl in decls {
         if decl.kind() == SIG && !top && has_refinement_syntax(&decl) {
             return None;

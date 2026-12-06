@@ -52,6 +52,7 @@ mod contracts;
 mod copyreuse;
 mod core;
 mod delta;
+pub mod fxhash;
 mod model_trace;
 pub mod ownership;
 mod strbuild;
@@ -489,7 +490,7 @@ pub fn run_cli() -> ExitCode {
         };
         // The prelude's own runtime imports are an implementation detail; list them only
         // when the user's code calls one directly.
-        let prelude: std::collections::HashSet<&str> = PRELUDE
+        let prelude: crate::fxhash::HashSet<&str> = PRELUDE
             .lines()
             .filter_map(|l| l.strip_prefix("foreign "))
             .filter_map(|l| l.trim_start_matches("pure ").split_whitespace().next())
@@ -528,7 +529,7 @@ pub fn run_cli() -> ExitCode {
 
     // spans of the `RecordUpd`s eligible for in-place mutation (Linear Elision, §2),
     // which the backends use to mutate the block instead of alloc+copy.
-    let inplace: std::collections::HashSet<(usize, usize)> =
+    let inplace: crate::fxhash::HashSet<(usize, usize)> =
         analysis.inplace.iter().map(|ip| ip.span).collect();
     // the program lowered to Core: lowering is deterministic, so a native build lowers once and
     // the entry checks, the verifier and the backend all read the same Core (`native_lowered`)
@@ -1459,7 +1460,7 @@ pub fn compile_diagnostics(src: &str, path: &str) -> Vec<Diagnostic> {
 #[cfg(feature = "native")]
 fn arg_modes_report(
     lowered: &core::Lowered,
-    caller_mults: &std::collections::HashMap<String, Vec<ast::Mult>>,
+    caller_mults: &crate::fxhash::HashMap<String, Vec<ast::Mult>>,
 ) -> String {
     use std::fmt::Write as _;
     let vmodes = verify::param_modes(
@@ -1582,7 +1583,7 @@ pub fn ownership_report(src: &str, path: &str) -> Option<ownership::Report> {
         return None;
     }
     let module = module?;
-    let inplace: std::collections::HashSet<(usize, usize)> =
+    let inplace: crate::fxhash::HashSet<(usize, usize)> =
         analysis.inplace.iter().map(|ip| ip.span).collect();
     let lowered = core::lower_with(
         &module,
@@ -1686,7 +1687,7 @@ fn contract_obligations(
 /// proven; those are checked at run time after calls from outside their function only, so a
 /// second pass re-checks without assuming them after the function's calls to itself.
 fn refine_with_contracts(module: &ast::Module, diags: &mut Diagnostics) -> refine::Outcome {
-    let none = std::collections::HashSet::new();
+    let none = crate::fxhash::HashSet::default();
     let mut first = Diagnostics::new();
     let out = refine::check_full(module, &mut first, false, &none);
     if out.dynamic.ensures.is_empty() {
@@ -1711,7 +1712,7 @@ pub fn analyze_module(
     // the user's own top-level functions — the DCE roots. Captured BEFORE the
     // prelude is injected, so everything the prelude/deriving/specialization adds is
     // kept only if reachable from user code.
-    let mut user_fns: std::collections::HashSet<String> =
+    let mut user_fns: crate::fxhash::HashSet<String> =
         module.funcs.iter().map(|f| f.name.clone()).collect();
     let own_fns = user_fns.clone();
     let (mut module, consume_exempt, caller_view) = prepare_for_check(module, path, diags);
@@ -1789,7 +1790,7 @@ pub fn analyze_module(
 /// at, and the signature restricts nothing. Every arrow is unrestricted, which is how the checker
 /// already treats an unsigned function's parameters. One whose type still has a variable (never
 /// used, or used only where nothing fixes it) stays unsigned and interpreted, as before.
-fn sign_unsigned_user_fns(module: &mut ast::Module, own: &std::collections::HashSet<String>) {
+fn sign_unsigned_user_fns(module: &mut ast::Module, own: &crate::fxhash::HashSet<String>) {
     if !module
         .funcs
         .iter()
@@ -1816,8 +1817,8 @@ fn sign_unsigned_user_fns(module: &mut ast::Module, own: &std::collections::Hash
 /// calls (`sortArrSwap`) are cloned in the next round. Only runs when a function reachable from
 /// the program has an `Array` of a type variable in its signature; its inference diagnostics
 /// are discarded (the main inference reports on the final module).
-fn specialize_array_elems(module: &mut ast::Module, roots: &std::collections::HashSet<String>) {
-    use std::collections::{HashMap, HashSet};
+fn specialize_array_elems(module: &mut ast::Module, roots: &crate::fxhash::HashSet<String>) {
+    use crate::fxhash::{HashMap, HashSet};
     if std::env::var_os("AXION_NO_SPECIALIZE").is_some() || !reaches_generic_array(module, roots) {
         return;
     }
@@ -1828,12 +1829,12 @@ fn specialize_array_elems(module: &mut ast::Module, roots: &std::collections::Ha
         .filter(|b| *b < diag::STRUCT_SPAN_BAND)
         .max()
         .unwrap_or(0);
-    let mut made: HashSet<String> = HashSet::new();
+    let mut made: HashSet<String> = HashSet::default();
     for _ in 0..16 {
         let mut scratch = Diagnostics::new();
         let reach = reachable_funcs(module, roots);
         let mono = infer::infer_reachable(module, &reach, &mut scratch);
-        let mut renames: HashMap<ast::Span, (String, String)> = HashMap::new();
+        let mut renames: HashMap<ast::Span, (String, String)> = HashMap::default();
         let mut new_funcs = Vec::new();
         for (sp, name, ty) in mono.array_spec_sites {
             let Some(src) = module.funcs.iter().find(|f| f.name == name) else {
@@ -1842,7 +1843,7 @@ fn specialize_array_elems(module: &mut ast::Module, roots: &std::collections::Ha
             let Some(sig) = &src.sig else {
                 continue;
             };
-            let mut subs: HashMap<String, ast::Type> = HashMap::new();
+            let mut subs: HashMap<String, ast::Type> = HashMap::default();
             if !match_type(sig, &ty, &mut subs) || subs.is_empty() {
                 continue;
             }
@@ -1866,13 +1867,13 @@ fn specialize_array_elems(module: &mut ast::Module, roots: &std::collections::Ha
         }
         module.funcs.extend(new_funcs);
         for f in &mut module.funcs {
-            rename_uses_in_func(f, &renames, &HashSet::new());
+            rename_uses_in_func(f, &renames, &HashSet::default());
         }
     }
 }
 
 /// Whether a function reachable from `roots` has an `Array` of a type variable in its signature.
-fn reaches_generic_array(module: &ast::Module, roots: &std::collections::HashSet<String>) -> bool {
+fn reaches_generic_array(module: &ast::Module, roots: &crate::fxhash::HashSet<String>) -> bool {
     fn generic_array(t: &ast::Type) -> bool {
         match t {
             ast::Type::App(f, a) => {
@@ -1896,11 +1897,11 @@ fn reaches_generic_array(module: &ast::Module, roots: &std::collections::HashSet
 /// The functions reachable from `roots` (by name, through every body's references).
 fn reachable_funcs(
     module: &ast::Module,
-    roots: &std::collections::HashSet<String>,
-) -> std::collections::HashSet<String> {
-    let by_name: std::collections::HashMap<&str, &ast::Func> =
+    roots: &crate::fxhash::HashSet<String>,
+) -> crate::fxhash::HashSet<String> {
+    let by_name: crate::fxhash::HashMap<&str, &ast::Func> =
         module.funcs.iter().map(|f| (f.name.as_str(), f)).collect();
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen: crate::fxhash::HashSet<String> = crate::fxhash::HashSet::default();
     let mut queue: Vec<String> = roots.iter().cloned().collect();
     while let Some(n) = queue.pop() {
         let Some(f) = by_name.get(n.as_str()) else {
@@ -1909,7 +1910,7 @@ fn reachable_funcs(
         if !seen.insert(n) {
             continue;
         }
-        let mut refs = std::collections::HashSet::new();
+        let mut refs = crate::fxhash::HashSet::default();
         collect_func_refs(f, &mut refs);
         queue.extend(refs);
     }
@@ -1920,13 +1921,13 @@ fn reachable_funcs(
 /// top-level function `name` (not to a local of that name).
 fn rename_uses_in_func(
     f: &mut ast::Func,
-    renames: &std::collections::HashMap<ast::Span, (String, String)>,
-    bound: &std::collections::HashSet<String>,
+    renames: &crate::fxhash::HashMap<ast::Span, (String, String)>,
+    bound: &crate::fxhash::HashSet<String>,
 ) {
     fn go(
         e: &mut ast::Expr,
-        renames: &std::collections::HashMap<ast::Span, (String, String)>,
-        bound: &mut std::collections::HashSet<String>,
+        renames: &crate::fxhash::HashMap<ast::Span, (String, String)>,
+        bound: &mut crate::fxhash::HashSet<String>,
     ) {
         if let ast::Expr::Var(n, sp) = e {
             if let Some((old, new)) = renames.get(sp) {
@@ -1965,8 +1966,8 @@ fn rename_uses_in_func(
 /// specialized) dispatches at run time to the instance of the argument's type, so every instance
 /// implementation of that method (`show$Int`, `show$List`, …) is kept as well: removing them made
 /// the interpreter fail with "no instance of method 'show' for type Int".
-fn dce_functions(module: &mut ast::Module, roots: &std::collections::HashSet<String>) {
-    use std::collections::HashSet;
+fn dce_functions(module: &mut ast::Module, roots: &crate::fxhash::HashSet<String>) {
+    use crate::fxhash::HashSet;
     let present: HashSet<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
     let methods: HashSet<&str> = module
         .classes
@@ -1974,7 +1975,7 @@ fn dce_functions(module: &mut ast::Module, roots: &std::collections::HashSet<Str
         .flat_map(|c| c.methods.iter().map(|(m, _)| m.as_str()))
         .collect();
     // method → its instance implementations (`m$Head`, one `$`)
-    let mut impls: std::collections::HashMap<&str, Vec<String>> = std::collections::HashMap::new();
+    let mut impls: crate::fxhash::HashMap<&str, Vec<String>> = crate::fxhash::HashMap::default();
     for f in &module.funcs {
         if let Some((m, head)) = f.name.split_once('$') {
             if methods.contains(m) && !head.is_empty() && !head.contains('$') {
@@ -1982,11 +1983,11 @@ fn dce_functions(module: &mut ast::Module, roots: &std::collections::HashSet<Str
             }
         }
     }
-    let refs_of: std::collections::HashMap<String, HashSet<String>> = module
+    let refs_of: crate::fxhash::HashMap<String, HashSet<String>> = module
         .funcs
         .iter()
         .map(|f| {
-            let mut s = HashSet::new();
+            let mut s = HashSet::default();
             collect_func_refs(f, &mut s);
             (f.name.clone(), s)
         })
@@ -2052,7 +2053,7 @@ fn dce_functions(module: &mut ast::Module, roots: &std::collections::HashSet<Str
 const PRUNABLE_PRELUDE_DATAS: [&str; 2] = ["Map", "Set"];
 
 fn prune_unused_prelude_datas(module: &mut ast::Module) {
-    use std::collections::HashSet;
+    use crate::fxhash::HashSet;
     fn type_names(t: &ast::Type, out: &mut HashSet<String>) {
         match t {
             ast::Type::Con(n) => {
@@ -2096,7 +2097,7 @@ fn prune_unused_prelude_datas(module: &mut ast::Module) {
             c.wher.iter().for_each(|w| func_names(w, out));
         }
     }
-    let mut used = HashSet::new();
+    let mut used = HashSet::default();
     module.funcs.iter().for_each(|f| func_names(f, &mut used));
     // a constructor in the code keeps its type; a kept type keeps the types of its fields
     let mut keep: HashSet<String> = module
@@ -2110,7 +2111,7 @@ fn prune_unused_prelude_datas(module: &mut ast::Module) {
         .map(|d| d.name.clone())
         .collect();
     loop {
-        let mut more = HashSet::new();
+        let mut more = HashSet::default();
         for d in module.datas.iter().filter(|d| keep.contains(&d.name)) {
             for c in &d.cons {
                 for fl in &c.fields {
@@ -2133,7 +2134,7 @@ fn prune_unused_prelude_datas(module: &mut ast::Module) {
 /// Collects the top-level function names a function's body references — walking
 /// its clauses, guards, `where`/`let` bindings, lambdas and `case` arms. `Var`s
 /// and the callee of an infix application (`++` lowers to `append`).
-fn collect_func_refs(f: &ast::Func, out: &mut std::collections::HashSet<String>) {
+fn collect_func_refs(f: &ast::Func, out: &mut crate::fxhash::HashSet<String>) {
     for c in &f.clauses {
         match &c.body {
             ast::Body::Plain(e) => collect_expr_refs(e, out),
@@ -2150,7 +2151,7 @@ fn collect_func_refs(f: &ast::Func, out: &mut std::collections::HashSet<String>)
     }
 }
 
-fn collect_expr_refs(e: &ast::Expr, out: &mut std::collections::HashSet<String>) {
+fn collect_expr_refs(e: &ast::Expr, out: &mut crate::fxhash::HashSet<String>) {
     use ast::Expr::{
         App, BinOp, Case, Con, Float, If, Int, Lam, Let, RecordCon, RecordUpd, Str, Tuple, Var,
     };
@@ -2206,8 +2207,8 @@ fn collect_expr_refs(e: &ast::Expr, out: &mut std::collections::HashSet<String>)
 /// generic HOF's, so the linearity verdict matches the engine's; see `make_hof_spec`).
 pub type PreparedModule = (
     ast::Module,
-    std::collections::HashSet<String>,
-    std::collections::HashMap<String, Vec<ast::Mult>>,
+    crate::fxhash::HashSet<String>,
+    crate::fxhash::HashMap<String, Vec<ast::Mult>>,
 );
 
 /// The stages that turn a freshly-parsed module into the one the checker sees:
@@ -2324,7 +2325,7 @@ pub fn prepare_for_check_with(
     // deep-drops a list whose elements the callee reused/returned → double-free (heap only).
     // the multiplicities the user WROTE, before inference adds `%1`s: a HOF clone starts from
     // these (see `make_hof_spec`), not from the generic HOF's inferred ones.
-    let written_mults: std::collections::HashMap<String, Vec<ast::Mult>> = module
+    let written_mults: crate::fxhash::HashMap<String, Vec<ast::Mult>> = module
         .funcs
         .iter()
         .filter_map(|f| Some((f.name.clone(), f.sig.as_ref()?.param_mults())))
@@ -2340,7 +2341,7 @@ pub fn prepare_for_check_with(
     // the closures' `%1` marks (a `%1`-consuming closure's direct call MOVES its arg, matching
     // the generic `callclo`'s Route-C move — sound to specialize). A SECOND consume pass then
     // marks the freshly-generated CLONES (ordinary direct-call functions).
-    let mut caller_view = std::collections::HashMap::new();
+    let mut caller_view = crate::fxhash::HashMap::default();
     if specialize {
         wrap_builtin_closure_args(&mut module);
         caller_view = specialize_hofs(&mut module, &written_mults);
@@ -2371,7 +2372,7 @@ fn materialize_specs(module: &mut ast::Module, specs: &[infer::SpecPlan]) {
     if specs.is_empty() {
         return;
     }
-    let by_name: std::collections::HashMap<&str, ast::Func> = module
+    let by_name: crate::fxhash::HashMap<&str, ast::Func> = module
         .funcs
         .iter()
         .map(|f| (f.name.as_str(), f.clone()))
@@ -2394,7 +2395,7 @@ fn materialize_specs(module: &mut ast::Module, specs: &[infer::SpecPlan]) {
             clone.sig = Some(sig);
         }
         // rewrites the internal uses (span → direct name) in the clone's body
-        let mut res: Resolutions = std::collections::HashMap::new();
+        let mut res: Resolutions = crate::fxhash::HashMap::default();
         for (span, name) in &plan.rewrites {
             res.insert((plan.name.clone(), *span), name.clone());
         }
@@ -2412,7 +2413,7 @@ fn materialize_specs(module: &mut ast::Module, specs: &[infer::SpecPlan]) {
 /// arguments leak (the closure cannot know whether the caller still owns them). The wrapper's
 /// spans are the built-in's occurrence span (a bare name, never an application span).
 fn wrap_builtin_closure_args(module: &mut ast::Module) {
-    use std::collections::{HashMap, HashSet};
+    use crate::fxhash::{HashMap, HashSet};
     let fn_names: HashSet<String> = module.funcs.iter().map(|f| f.name.clone()).collect();
     let arrows: HashMap<String, Vec<usize>> = module
         .funcs
@@ -2496,10 +2497,10 @@ fn wrap_builtin_closure_args(module: &mut ast::Module) {
             visit(sub, bd, arrows, sigs, wanted);
         });
     }
-    let mut wanted: HashMap<String, ast::Span> = HashMap::new();
+    let mut wanted: HashMap<String, ast::Span> = HashMap::default();
     for f in &mut module.funcs {
         for c in &mut f.clauses {
-            let mut bound = HashSet::new();
+            let mut bound = HashSet::default();
             c.pats.iter().for_each(|p| pat_bound(p, &mut bound));
             for w in &c.wher {
                 bound.insert(w.name.clone());
@@ -2564,11 +2565,11 @@ const MAX_HOF_CLONE_DEPTH: usize = 6;
 /// known closure spawns its demand).
 fn specialize_hofs(
     module: &mut ast::Module,
-    written_mults: &std::collections::HashMap<String, Vec<ast::Mult>>,
-) -> std::collections::HashMap<String, Vec<ast::Mult>> {
-    use std::collections::{HashMap, HashSet};
+    written_mults: &crate::fxhash::HashMap<String, Vec<ast::Mult>>,
+) -> crate::fxhash::HashMap<String, Vec<ast::Mult>> {
+    use crate::fxhash::{HashMap, HashSet};
     // clone → the multiplicities its CALLERS see (see `make_hof_spec`)
-    let mut caller_view: HashMap<String, Vec<ast::Mult>> = HashMap::new();
+    let mut caller_view: HashMap<String, Vec<ast::Mult>> = HashMap::default();
     let fn_names: HashSet<String> = module.funcs.iter().map(|f| f.name.clone()).collect();
     // HOF → the single arrow-param index (MVP: exactly one). ANY single-arrow HOF is admitted:
     // monomorphizing it (`filter$$p`, `takeWhile$$p`) makes the drop-insertion reclaim precisely
@@ -2670,9 +2671,15 @@ fn specialize_hofs(
     // element-type concretization both need the closure's type. Without it an unsigned/lambda
     // closure is conservatively rejected (no sig → unsafe) → the generic HOF → AX0912 over a
     // heap element type. Only fns whose principal type is fully CONCRETE are signed.
-    let mut demand_pairs: HashSet<(String, String)> = HashSet::new();
+    let mut demand_pairs: HashSet<(String, String)> = HashSet::default();
     for f in module.funcs.iter().filter(|f| !skip.contains(&f.name)) {
-        collect_func_demands(f, &hof_arrow, &fn_names, &HashSet::new(), &mut demand_pairs);
+        collect_func_demands(
+            f,
+            &hof_arrow,
+            &fn_names,
+            &HashSet::default(),
+            &mut demand_pairs,
+        );
     }
     let unsigned: HashSet<String> = module
         .funcs
@@ -2745,7 +2752,7 @@ fn specialize_hofs(
 
     // Fixpoint: collect demands from every body (incl. clones already added), generate the
     // missing clones, then rewrite every call site; repeat until no new clone is generated.
-    let mut generated: HashSet<(String, String)> = HashSet::new();
+    let mut generated: HashSet<(String, String)> = HashSet::default();
     // DETERMINISTIC per-call span-offset counter: a global one would give a clone different
     // spans on each run of `specialize_hofs`, so the salsa `processed_module` output would
     // differ across edits and invalidate every declaration (not just the edited one).
@@ -2759,9 +2766,9 @@ fn specialize_hofs(
     }));
     lends.fns.sort();
     loop {
-        let mut demands: HashSet<(String, String)> = HashSet::new();
+        let mut demands: HashSet<(String, String)> = HashSet::default();
         for f in module.funcs.iter().filter(|f| !skip.contains(&f.name)) {
-            collect_func_demands(f, &hof_arrow, &fn_names, &HashSet::new(), &mut demands);
+            collect_func_demands(f, &hof_arrow, &fn_names, &HashSet::default(), &mut demands);
         }
         demands.retain(|(_, clos)| !unsafe_clos.contains(clos));
         // A clone of a clone of … is made when a recursion wraps a closure it got in a lambda that
@@ -2842,7 +2849,7 @@ fn specialize_hofs(
         }
         // rewrite ALL call sites (generic bodies + clones) to the specialized names.
         for f in module.funcs.iter_mut().filter(|f| !skip.contains(&f.name)) {
-            rewrite_func_calls(f, &generated, &hof_arrow, &fn_names, &HashSet::new());
+            rewrite_func_calls(f, &generated, &hof_arrow, &fn_names, &HashSet::default());
         }
     }
     caller_view
@@ -2851,8 +2858,8 @@ fn specialize_hofs(
 /// Constrained functions (`Eq a => …`) that hand a closure using one of their class methods to
 /// another function: a lambda whose body uses a method of a constraint class (or, for the built-in
 /// `Eq`/`Ord`/`Num` classes, one of their operators), or a method passed by name (`delBy eq`).
-fn constrained_method_closures(module: &ast::Module) -> std::collections::HashSet<String> {
-    use std::collections::HashSet;
+fn constrained_method_closures(module: &ast::Module) -> crate::fxhash::HashSet<String> {
+    use crate::fxhash::HashSet;
     fn mentions(e: &ast::Expr, ms: &HashSet<String>) -> bool {
         let hit = match e {
             ast::Expr::Var(n, _) => ms.contains(n),
@@ -2874,12 +2881,12 @@ fn constrained_method_closures(module: &ast::Module) -> std::collections::HashSe
         for_each_subexpr(e, &mut |sub| found = found || closure_uses(sub, ms));
         found
     }
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     for f in &module.funcs {
         if f.constraints.is_empty() {
             continue;
         }
-        let mut ms: HashSet<String> = HashSet::new();
+        let mut ms: HashSet<String> = HashSet::default();
         for (cls, _) in &f.constraints {
             if let Some(c) = module.classes.iter().find(|c| &c.name == cls) {
                 ms.extend(c.methods.iter().map(|(m, _)| m.clone()));
@@ -2910,9 +2917,9 @@ fn constrained_method_closures(module: &ast::Module) -> std::collections::HashSe
 /// closure is computed once and passed as a value (see `specialize_hofs`).
 fn hoist_saturated_closure_args(
     module: &mut ast::Module,
-    all_arrows: &std::collections::HashMap<String, Vec<usize>>,
+    all_arrows: &crate::fxhash::HashMap<String, Vec<usize>>,
 ) {
-    use std::collections::HashMap;
+    use crate::fxhash::HashMap;
     let arity: HashMap<String, usize> = module
         .funcs
         .iter()
@@ -3017,11 +3024,8 @@ fn hoist_saturated_closure_args(
 /// so specialization sees a literal lambda there. A use is replaced only when neither `p` nor
 /// any name the lambda refers to has been re-bound between the `let` and the use; a binding
 /// left without uses is removed. Bottom-up, so nested `let`s are handled first.
-fn inline_let_lambdas(
-    e: &mut ast::Expr,
-    all_arrows: &std::collections::HashMap<String, Vec<usize>>,
-) {
-    use std::collections::HashSet;
+fn inline_let_lambdas(e: &mut ast::Expr, all_arrows: &crate::fxhash::HashMap<String, Vec<usize>>) {
+    use crate::fxhash::HashSet;
     for_each_subexpr_mut(e, &mut |c| inline_let_lambdas(c, all_arrows));
     let ast::Expr::Let(binds, body, _) = e else {
         return;
@@ -3033,7 +3037,7 @@ fn inline_let_lambdas(
         lam: &ast::Expr,
         lam_refs: &HashSet<String>,
         bound: &mut HashSet<String>,
-        all_arrows: &std::collections::HashMap<String, Vec<usize>>,
+        all_arrows: &crate::fxhash::HashMap<String, Vec<usize>>,
     ) {
         if bound.contains(name) || lam_refs.iter().any(|r| bound.contains(r)) {
             return; // `name`, or something the lambda refers to, means something else here
@@ -3085,16 +3089,23 @@ fn inline_let_lambdas(
         return;
     }
     for (name, lam) in &lets {
-        let mut lam_refs = HashSet::new();
+        let mut lam_refs = HashSet::default();
         collect_expr_refs(lam, &mut lam_refs);
         if lam_refs.contains(name) {
             continue; // refers to itself
         }
         // a sibling binding of the same `let` is in scope in the body, but not a re-binding
-        subst(body, name, lam, &lam_refs, &mut HashSet::new(), all_arrows);
+        subst(
+            body,
+            name,
+            lam,
+            &lam_refs,
+            &mut HashSet::default(),
+            all_arrows,
+        );
     }
     // drop the lambda bindings nothing refers to any more
-    let mut used = HashSet::new();
+    let mut used = HashSet::default();
     collect_expr_refs(body, &mut used);
     for b in binds.iter() {
         for c in &b.clauses {
@@ -3138,12 +3149,12 @@ fn clause_exprs_of(c: &ast::Clause) -> Vec<&ast::Expr> {
 /// another lifts first.
 fn lift_capturing_lambdas(
     module: &mut ast::Module,
-    hof_arrow: &std::collections::HashMap<String, Vec<usize>>,
-    lam_tys: &std::collections::HashMap<ast::Span, ast::Type>,
-    var_tys: &std::collections::HashMap<ast::Span, ast::Type>,
-    skip: &std::collections::HashSet<String>,
-) -> std::collections::HashSet<String> {
-    use std::collections::{HashMap, HashSet};
+    hof_arrow: &crate::fxhash::HashMap<String, Vec<usize>>,
+    lam_tys: &crate::fxhash::HashMap<ast::Span, ast::Type>,
+    var_tys: &crate::fxhash::HashMap<ast::Span, ast::Type>,
+    skip: &crate::fxhash::HashSet<String>,
+) -> crate::fxhash::HashSet<String> {
+    use crate::fxhash::{HashMap, HashSet};
     // The concrete type of capture `c` read from its occurrences in the lambda body: every
     // occurrence must have been inferred, to one and the same concrete type (an inner binder
     // shadowing `c` with another type makes them disagree, and the lift is skipped).
@@ -3190,9 +3201,9 @@ fn lift_capturing_lambdas(
     // Shared state, bundled so the recursive walkers take few arguments. The two maps are the
     // read-only inputs; `new_funcs`/`committed`/`counter` accumulate the lifted functions.
     struct Ctx<'a> {
-        hof_arrow: &'a std::collections::HashMap<String, Vec<usize>>,
-        lam_tys: &'a std::collections::HashMap<ast::Span, ast::Type>,
-        var_tys: &'a std::collections::HashMap<ast::Span, ast::Type>,
+        hof_arrow: &'a crate::fxhash::HashMap<String, Vec<usize>>,
+        lam_tys: &'a crate::fxhash::HashMap<ast::Span, ast::Type>,
+        var_tys: &'a crate::fxhash::HashMap<ast::Span, ast::Type>,
         new_funcs: Vec<ast::Func>,
         committed: HashSet<String>,
         counter: usize,
@@ -3247,9 +3258,9 @@ fn lift_capturing_lambdas(
             let Some(lam_ty) = ctx.lam_tys.get(lspan) else {
                 return;
             };
-            let mut lam_bound = HashSet::new();
+            let mut lam_bound = HashSet::default();
             pats.iter().for_each(|p| pat_bound(p, &mut lam_bound));
-            let mut refs = HashSet::new();
+            let mut refs = HashSet::default();
             collect_expr_refs(body, &mut refs);
             let mut caps: Vec<String> = refs
                 .into_iter()
@@ -3334,7 +3345,7 @@ fn lift_capturing_lambdas(
     // The concretely-typed binders visible in `f`'s clauses: its declared-signature params (a
     // capture whose type we can read). Where-locals/lambda params are absent → their captures skip.
     fn sig_param_binders(f: &ast::Func) -> HashMap<String, ast::Type> {
-        let mut m = HashMap::new();
+        let mut m = HashMap::default();
         let Some(sig) = &f.sig else { return m };
         let ptys = sig.param_types();
         if let Some(c) = f.clauses.first() {
@@ -3384,12 +3395,12 @@ fn lift_capturing_lambdas(
         lam_tys,
         var_tys,
         new_funcs: Vec::new(),
-        committed: HashSet::new(),
+        committed: HashSet::default(),
         counter: 0,
-        local_fns: HashSet::new(),
+        local_fns: HashSet::default(),
     };
     for f in module.funcs.iter_mut().filter(|f| !skip.contains(&f.name)) {
-        walk_func(f, &HashSet::new(), &HashMap::new(), &mut ctx);
+        walk_func(f, &HashSet::default(), &HashMap::default(), &mut ctx);
     }
     module.funcs.extend(ctx.new_funcs);
     ctx.committed
@@ -3405,16 +3416,16 @@ fn lift_capturing_lambdas(
 /// falls back to the generic HOF (Route C + AX0912), the correct conservative floor.
 fn build_lambda_candidates(
     module: &mut ast::Module,
-    hof_arrow: &std::collections::HashMap<String, Vec<usize>>,
-    skip: &std::collections::HashSet<String>,
+    hof_arrow: &crate::fxhash::HashMap<String, Vec<usize>>,
+    skip: &crate::fxhash::HashSet<String>,
 ) -> Vec<(String, ast::Span)> {
     let mut candidates: Vec<(String, ast::Span)> = Vec::new();
     let mut new_funcs: Vec<ast::Func> = Vec::new();
     let mut counter: usize = 0;
     fn walk_func(
         f: &ast::Func,
-        outer_bound: &std::collections::HashSet<String>,
-        hof_arrow: &std::collections::HashMap<String, Vec<usize>>,
+        outer_bound: &crate::fxhash::HashSet<String>,
+        hof_arrow: &crate::fxhash::HashMap<String, Vec<usize>>,
         candidates: &mut Vec<(String, ast::Span)>,
         new_funcs: &mut Vec<ast::Func>,
         counter: &mut usize,
@@ -3440,8 +3451,8 @@ fn build_lambda_candidates(
     }
     fn walk_expr(
         e: &ast::Expr,
-        bound: &mut std::collections::HashSet<String>,
-        hof_arrow: &std::collections::HashMap<String, Vec<usize>>,
+        bound: &mut crate::fxhash::HashSet<String>,
+        hof_arrow: &crate::fxhash::HashMap<String, Vec<usize>>,
         candidates: &mut Vec<(String, ast::Span)>,
         new_funcs: &mut Vec<ast::Func>,
         counter: &mut usize,
@@ -3481,7 +3492,7 @@ fn build_lambda_candidates(
     for f in module.funcs.iter().filter(|f| !skip.contains(&f.name)) {
         walk_func(
             f,
-            &std::collections::HashSet::new(),
+            &crate::fxhash::HashSet::default(),
             hof_arrow,
             &mut candidates,
             &mut new_funcs,
@@ -3502,11 +3513,11 @@ fn build_lambda_candidates(
 /// known is left alone. Returns the new names.
 fn lift_constrained_lambdas(
     module: &mut ast::Module,
-    hof_arrow: &std::collections::HashMap<String, Vec<usize>>,
-    funcs: &std::collections::HashSet<String>,
-    csigs: &std::collections::HashMap<ast::Span, infer::ConstrainedLambda>,
-) -> std::collections::HashSet<String> {
-    use std::collections::{HashMap, HashSet};
+    hof_arrow: &crate::fxhash::HashMap<String, Vec<usize>>,
+    funcs: &crate::fxhash::HashSet<String>,
+    csigs: &crate::fxhash::HashMap<ast::Span, infer::ConstrainedLambda>,
+) -> crate::fxhash::HashSet<String> {
+    use crate::fxhash::{HashMap, HashSet};
     type Sigs = HashMap<ast::Span, infer::ConstrainedLambda>;
     struct Lift {
         new_funcs: Vec<ast::Func>,
@@ -3521,9 +3532,9 @@ fn lift_constrained_lambdas(
         cl: &infer::ConstrainedLambda,
         out: &mut Lift,
     ) {
-        let mut refs = HashSet::new();
+        let mut refs = HashSet::default();
         collect_expr_refs(body, &mut refs);
-        let mut own = HashSet::new();
+        let mut own = HashSet::default();
         pats.iter().for_each(|p| pat_bound(p, &mut own));
         let mut caps: Vec<String> = refs
             .into_iter()
@@ -3538,7 +3549,7 @@ fn lift_constrained_lambdas(
             return;
         };
         let sig = prepend_arrows(&cap_tys, cl.sig.clone());
-        let mut vars = HashSet::new();
+        let mut vars = HashSet::default();
         infer::type_vars(&sig, &mut vars);
         let constraints: Vec<(String, String)> = cl
             .constraints
@@ -3612,12 +3623,12 @@ fn lift_constrained_lambdas(
     }
     let mut out = Lift {
         new_funcs: Vec::new(),
-        commit: HashMap::new(),
+        commit: HashMap::default(),
     };
     for f in module.funcs.iter().filter(|f| funcs.contains(&f.name)) {
         // `where`-locals are left alone: their lambdas may use the local's own bindings.
         for c in &f.clauses {
-            let mut b = HashSet::new();
+            let mut b = HashSet::default();
             c.pats.iter().for_each(|p| pat_bound(p, &mut b));
             match &c.body {
                 ast::Body::Plain(e) => walk_expr(e, &mut b, hof_arrow, csigs, &mut out),
@@ -3629,7 +3640,7 @@ fn lift_constrained_lambdas(
         }
     }
     if out.commit.is_empty() {
-        return HashSet::new();
+        return HashSet::default();
     }
     for f in module.funcs.iter_mut().filter(|f| funcs.contains(&f.name)) {
         for c in &mut f.clauses {
@@ -3654,9 +3665,9 @@ fn lift_constrained_lambdas(
 fn commit_lambda_lifts(
     module: &mut ast::Module,
     candidates: &[(String, ast::Span)],
-    inferred: &std::collections::HashMap<String, ast::Type>,
-) -> std::collections::HashSet<String> {
-    use std::collections::{HashMap, HashSet};
+    inferred: &crate::fxhash::HashMap<String, ast::Type>,
+) -> crate::fxhash::HashSet<String> {
+    use crate::fxhash::{HashMap, HashSet};
     // span → hoflam name, for the concrete-typed candidates only.
     let commit: HashMap<ast::Span, String> = candidates
         .iter()
@@ -3689,8 +3700,8 @@ fn commit_lambda_lifts(
 
 /// Replaces a lambda literal at the recorded span with `Var(hoflam)` throughout a function
 /// (the lambda occupies a HOF arrow slot; `specialize_hofs` then resolves the name normally).
-fn rewrite_lambda_site(f: &mut ast::Func, commit: &std::collections::HashMap<ast::Span, String>) {
-    fn go(e: &mut ast::Expr, commit: &std::collections::HashMap<ast::Span, String>) {
+fn rewrite_lambda_site(f: &mut ast::Func, commit: &crate::fxhash::HashMap<ast::Span, String>) {
+    fn go(e: &mut ast::Expr, commit: &crate::fxhash::HashMap<ast::Span, String>) {
         if let ast::Expr::Lam(_, _, lspan) = e {
             if let Some(name) = commit.get(lspan) {
                 *e = ast::Expr::Var(name.clone(), *lspan);
@@ -3720,11 +3731,11 @@ fn rewrite_lambda_site(f: &mut ast::Func, commit: &std::collections::HashMap<ast
 fn lambda_captures_local(
     pats: &[ast::Pat],
     body: &ast::Expr,
-    bound: &std::collections::HashSet<String>,
+    bound: &crate::fxhash::HashSet<String>,
 ) -> bool {
-    let mut refs = std::collections::HashSet::new();
+    let mut refs = crate::fxhash::HashSet::default();
     collect_expr_refs(body, &mut refs);
-    let mut lam_bound = std::collections::HashSet::new();
+    let mut lam_bound = crate::fxhash::HashSet::default();
     pats.iter().for_each(|p| pat_bound(p, &mut lam_bound));
     refs.iter()
         .any(|r| bound.contains(r) && !lam_bound.contains(r))
@@ -3734,10 +3745,10 @@ fn lambda_captures_local(
 /// parameters (and recurses into `where`-locals, which also see the enclosing params).
 fn collect_func_demands(
     f: &ast::Func,
-    hof_arrow: &std::collections::HashMap<String, usize>,
-    fn_names: &std::collections::HashSet<String>,
-    outer_bound: &std::collections::HashSet<String>,
-    out: &mut std::collections::HashSet<(String, String)>,
+    hof_arrow: &crate::fxhash::HashMap<String, usize>,
+    fn_names: &crate::fxhash::HashSet<String>,
+    outer_bound: &crate::fxhash::HashSet<String>,
+    out: &mut crate::fxhash::HashSet<(String, String)>,
 ) {
     for c in &f.clauses {
         let mut b = outer_bound.clone();
@@ -3758,10 +3769,10 @@ fn collect_func_demands(
 /// Scope-aware call rewriting over a whole function (mirrors `collect_func_demands`).
 fn rewrite_func_calls(
     f: &mut ast::Func,
-    generated: &std::collections::HashSet<(String, String)>,
-    hof_arrow: &std::collections::HashMap<String, usize>,
-    fn_names: &std::collections::HashSet<String>,
-    outer_bound: &std::collections::HashSet<String>,
+    generated: &crate::fxhash::HashSet<(String, String)>,
+    hof_arrow: &crate::fxhash::HashMap<String, usize>,
+    fn_names: &crate::fxhash::HashSet<String>,
+    outer_bound: &crate::fxhash::HashSet<String>,
 ) {
     for c in &mut f.clauses {
         let mut b = outer_bound.clone();
@@ -3948,7 +3959,7 @@ fn app_spine(e: &ast::Expr) -> (&ast::Expr, Vec<&ast::Expr>) {
 /// Records a `(hof, closure)` demand for each application of an MVP HOF whose arrow argument
 /// is a bare top-level function name. Recurses into every sub-expression.
 /// The variables a pattern binds (recursively through `Con`/`Tuple`).
-fn pat_bound(pat: &ast::Pat, out: &mut std::collections::HashSet<String>) {
+fn pat_bound(pat: &ast::Pat, out: &mut crate::fxhash::HashSet<String>) {
     match pat {
         ast::Pat::Var(n, _) => {
             out.insert(n.clone());
@@ -3967,10 +3978,10 @@ fn pat_bound(pat: &ast::Pat, out: &mut std::collections::HashSet<String>) {
 /// `any$$p` clone that binds an `Integer` where a function is expected.
 fn collect_hof_demands(
     e: &ast::Expr,
-    hof_arrow: &std::collections::HashMap<String, usize>,
-    fn_names: &std::collections::HashSet<String>,
-    bound: &mut std::collections::HashSet<String>,
-    out: &mut std::collections::HashSet<(String, String)>,
+    hof_arrow: &crate::fxhash::HashMap<String, usize>,
+    fn_names: &crate::fxhash::HashSet<String>,
+    bound: &mut crate::fxhash::HashSet<String>,
+    out: &mut crate::fxhash::HashSet<(String, String)>,
 ) {
     if let ast::Expr::App(..) = e {
         let (head, args) = app_spine(e);
@@ -4003,8 +4014,8 @@ fn collect_hof_demands(
 /// `for_each_subexpr_scoped_mut`.
 fn for_each_subexpr_scoped(
     e: &ast::Expr,
-    bound: &mut std::collections::HashSet<String>,
-    g: &mut dyn FnMut(&ast::Expr, &mut std::collections::HashSet<String>),
+    bound: &mut crate::fxhash::HashSet<String>,
+    g: &mut dyn FnMut(&ast::Expr, &mut crate::fxhash::HashSet<String>),
 ) {
     match e {
         ast::Expr::App(a, b, _) | ast::Expr::BinOp(_, a, b, _) => {
@@ -4061,7 +4072,7 @@ fn for_each_subexpr_scoped(
 /// A scope grows and shrinks in place: copying it at every `let`, `case` arm and lambda made a
 /// long `do` block quadratic.
 fn scope_names<'a>(
-    bound: &mut std::collections::HashSet<String>,
+    bound: &mut crate::fxhash::HashSet<String>,
     names: impl Iterator<Item = &'a String>,
 ) -> Vec<String> {
     names
@@ -4071,8 +4082,8 @@ fn scope_names<'a>(
 }
 
 /// [`scope_names`] for the variables `pats` bind.
-fn scope_pats(bound: &mut std::collections::HashSet<String>, pats: &[ast::Pat]) -> Vec<String> {
-    let mut names = std::collections::HashSet::new();
+fn scope_pats(bound: &mut crate::fxhash::HashSet<String>, pats: &[ast::Pat]) -> Vec<String> {
+    let mut names = crate::fxhash::HashSet::default();
     pats.iter().for_each(|p| pat_bound(p, &mut names));
     names
         .into_iter()
@@ -4081,7 +4092,7 @@ fn scope_pats(bound: &mut std::collections::HashSet<String>, pats: &[ast::Pat]) 
 }
 
 /// Undoes a [`scope_names`]/[`scope_pats`].
-fn unscope(bound: &mut std::collections::HashSet<String>, added: Vec<String>) {
+fn unscope(bound: &mut crate::fxhash::HashSet<String>, added: Vec<String>) {
     for n in added {
         bound.remove(&n);
     }
@@ -4089,8 +4100,8 @@ fn unscope(bound: &mut std::collections::HashSet<String>, added: Vec<String>) {
 
 fn for_each_subexpr_scoped_mut(
     e: &mut ast::Expr,
-    bound: &mut std::collections::HashSet<String>,
-    g: &mut dyn FnMut(&mut ast::Expr, &mut std::collections::HashSet<String>),
+    bound: &mut crate::fxhash::HashSet<String>,
+    g: &mut dyn FnMut(&mut ast::Expr, &mut crate::fxhash::HashSet<String>),
 ) {
     match e {
         ast::Expr::App(a, b, _) | ast::Expr::BinOp(_, a, b, _) => {
@@ -4149,10 +4160,10 @@ fn for_each_subexpr_scoped_mut(
 /// `p` is a bound predicate must NOT be rewritten to a top-level `filter$$p`).
 fn rewrite_hof_calls(
     e: &mut ast::Expr,
-    generated: &std::collections::HashSet<(String, String)>,
-    hof_arrow: &std::collections::HashMap<String, usize>,
-    fn_names: &std::collections::HashSet<String>,
-    bound: &mut std::collections::HashSet<String>,
+    generated: &crate::fxhash::HashSet<(String, String)>,
+    hof_arrow: &crate::fxhash::HashMap<String, usize>,
+    fn_names: &crate::fxhash::HashSet<String>,
+    bound: &mut crate::fxhash::HashSet<String>,
 ) {
     for_each_subexpr_scoped_mut(e, bound, &mut |c, b| {
         rewrite_hof_calls(c, generated, hof_arrow, fn_names, b);
@@ -4313,7 +4324,7 @@ fn make_hof_spec(
     // then prepended so the clone is `cap0_ty -> … -> <dropped hof sig>`.
     if let Some(sig) = &clone.sig {
         let mut dropped = drop_arrow_param(sig, k);
-        let mut subst = std::collections::HashMap::new();
+        let mut subst = crate::fxhash::HashMap::default();
         if let (Some(arrow_ty), Some(cs)) = (
             sig.param_types().get(k).copied(),
             residual_clos_sig.as_ref(),
@@ -4331,9 +4342,9 @@ fn make_hof_spec(
         // one that clashes with a closure variable would conflate the two — give up then (the
         // generic HOF is used). The source's own constraints follow its variables through `subst`.
         if !clos_constraints.is_empty() {
-            let mut hof_vars = std::collections::HashSet::new();
+            let mut hof_vars = crate::fxhash::HashSet::default();
             infer::type_vars(sig, &mut hof_vars);
-            let mut clos_vars = std::collections::HashSet::new();
+            let mut clos_vars = crate::fxhash::HashSet::default();
             if let Some(cs) = residual_clos_sig.as_ref() {
                 infer::type_vars(cs, &mut clos_vars);
             }
@@ -4352,10 +4363,10 @@ fn make_hof_spec(
                 }
             }
             cs.extend(clos_constraints.iter().cloned());
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = crate::fxhash::HashSet::default();
             cs.retain(|c| seen.insert(c.clone()));
             // each constraint must dispatch on a variable the clone's parameters still carry
-            let mut left = std::collections::HashSet::new();
+            let mut left = crate::fxhash::HashSet::default();
             infer::type_vars(&dropped, &mut left);
             if cs.iter().any(|(_, v)| !left.contains(v)) {
                 return None;
@@ -4611,7 +4622,7 @@ fn offset_func_spans(f: &mut ast::Func, d: usize) {
 fn match_type(
     pat: &ast::Type,
     concrete: &ast::Type,
-    subst: &mut std::collections::HashMap<String, ast::Type>,
+    subst: &mut crate::fxhash::HashMap<String, ast::Type>,
 ) -> bool {
     use ast::Type::{App, Arrow, Con, Tuple, Unit, Var};
     match (pat, concrete) {
@@ -4664,7 +4675,7 @@ fn types_equal(a: &ast::Type, b: &ast::Type) -> bool {
 }
 
 /// Applies a type-variable substitution to a type.
-fn subst_type(t: &ast::Type, subst: &std::collections::HashMap<String, ast::Type>) -> ast::Type {
+fn subst_type(t: &ast::Type, subst: &crate::fxhash::HashMap<String, ast::Type>) -> ast::Type {
     use ast::Type::{App, Arrow, Con, Tuple, Unit, Var};
     match t {
         Var(v) => subst.get(v).cloned().unwrap_or_else(|| t.clone()),
@@ -4697,7 +4708,7 @@ fn rename_var(e: &mut ast::Expr, from: &str, to: &str) {
 /// Rewrites the monomorphic method uses to direct calls to the instance
 /// impl, per inference's `span → impl-name` map. Walks all
 /// bodies (top-level functions, `where`, lambdas, `case` arms, `let`).
-type Resolutions = std::collections::HashMap<(String, ast::Span), String>;
+type Resolutions = crate::fxhash::HashMap<(String, ast::Span), String>;
 
 /// Consume-inference: synthesize `%1` on a signature parameter whose extracted
 /// heap element escapes via the function's result (returned directly, or embedded
@@ -4706,8 +4717,8 @@ type Resolutions = std::collections::HashMap<(String, ast::Span), String>;
 /// elements), so it must own+reclaim it rather than borrow it (else the caller
 /// double-frees the shared elements). See docs — this fixes the `head`/`append`/
 /// `reverse` element-aliasing double-free on native.
-fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashSet<String> {
-    use std::collections::{HashMap, HashSet};
+fn infer_consumed_ownership(module: &mut ast::Module) -> crate::fxhash::HashSet<String> {
+    use crate::fxhash::{HashMap, HashSet};
     let con_field_heap = con_field_heap_of(module);
     // data types that CARRY a heap payload: some constructor has a heap field. Distinguishes
     // `List` / a record with heap fields (a real reclamation need) from `Box Int` (a heap shell
@@ -4922,7 +4933,7 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                 let seen = with_where_consumers(f, &consuming, &con_field_heap);
                 let handed_off = f.clauses.iter().any(|c| {
                     let off = |e: &ast::Expr| {
-                        hands_off_whole(n, e, &f.name, &seen, &mut HashSet::new())
+                        hands_off_whole(n, e, &f.name, &seen, &mut HashSet::default())
                             || field_handed_off(n, e, &f.name, &seen, &con_field_heap)
                     };
                     match &c.body {
@@ -4947,7 +4958,7 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
     // key needed), so it can compile as a generic (exempted from the owning-generic
     // native exclusion). Least fixpoint with optimistic self-assumption: append's
     // recursion and concat→append converge across iterations.
-    let mut exempt: HashSet<String> = HashSet::new();
+    let mut exempt: HashSet<String> = HashSet::default();
     loop {
         let mut changed = false;
         for (idx, f) in module.funcs.iter().enumerate() {
@@ -4989,7 +5000,13 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
                     let closure_idx = arrow_param_indices(f);
                     if let (&[k], false) = (
                         &closure_idx[..],
-                        param_is_pure_escape_in(f, i, &con_field_heap, &consuming, &HashSet::new()),
+                        param_is_pure_escape_in(
+                            f,
+                            i,
+                            &con_field_heap,
+                            &consuming,
+                            &HashSet::default(),
+                        ),
                     ) {
                         consuming
                             .via_closure
@@ -5018,7 +5035,7 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
             .flat_map(|(g, is)| is.iter().map(move |&i| (g.clone(), i)))
             .filter(|(g, i)| {
                 module.funcs.iter().find(|f| &f.name == g).is_some_and(|f| {
-                    param_is_pure_escape_in(f, *i, &con_field_heap, &consuming, &HashSet::new())
+                    param_is_pure_escape_in(f, *i, &con_field_heap, &consuming, &HashSet::default())
                 })
             })
             .collect();
@@ -5088,7 +5105,7 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> std::collections::HashS
 /// (`check::builtin_consumes`). A user function or `foreign` import of that name shadows it.
 /// Sorted.
 pub(crate) fn lending_builtins(module: &ast::Module) -> Vec<String> {
-    let shadowed: std::collections::HashSet<&str> = module
+    let shadowed: crate::fxhash::HashSet<&str> = module
         .funcs
         .iter()
         .map(|f| f.name.as_str())
@@ -5117,25 +5134,25 @@ pub(crate) fn lending_builtins(module: &ast::Module) -> Vec<String> {
 /// `fn → owned param indices` map.
 #[derive(Clone, Default)]
 struct Consuming {
-    owned: std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    owned: crate::fxhash::HashMap<String, crate::fxhash::HashSet<usize>>,
     /// higher-order fn → the params it owns ONLY because their elements are handed to its
     /// closure parameters (`map f xs` gives each `y` to `f y`)
-    via_closure: std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    via_closure: crate::fxhash::HashMap<String, crate::fxhash::HashSet<usize>>,
     /// higher-order fn → the position of its (single) function-typed param
-    closure_params: std::collections::HashMap<String, usize>,
+    closure_params: crate::fxhash::HashMap<String, usize>,
     /// top-level functions without type variables, accepted for specialization: their own
     /// `%1`s are final, and a call passing one compiles to a clone (shared: the state is cloned
     /// per escape check, see `without`)
-    mono_fns: std::rc::Rc<std::collections::HashSet<String>>,
+    mono_fns: std::rc::Rc<crate::fxhash::HashSet<String>>,
     /// arity of every top-level function with a signature and every built-in: the names a
     /// lending lambda may call (anything else is a capture)
-    arity: std::rc::Rc<std::collections::HashMap<String, usize>>,
+    arity: std::rc::Rc<crate::fxhash::HashMap<String, usize>>,
     /// [`lending_builtins`]: built-ins that lend when passed as a closure
     lending_builtins: std::rc::Rc<[String]>,
 }
 
 impl std::ops::Deref for Consuming {
-    type Target = std::collections::HashMap<String, std::collections::HashSet<usize>>;
+    type Target = crate::fxhash::HashMap<String, crate::fxhash::HashSet<usize>>;
     fn deref(&self) -> &Self::Target {
         &self.owned
     }
@@ -5217,7 +5234,7 @@ pub(crate) fn lambda_only_reads(
     let ast::Expr::Lam(pats, body, _) = lam else {
         return false;
     };
-    let mut params = std::collections::HashSet::new();
+    let mut params = crate::fxhash::HashSet::default();
     for p in pats {
         match p {
             ast::Pat::Var(n, _) => {
@@ -5282,8 +5299,8 @@ fn only_reads(
         }
         // a nested lambda capturing `p` may outlive this call
         E::Lam(..) => {
-            let mut free = std::collections::HashSet::new();
-            core::free_vars(e, &std::collections::HashSet::new(), &mut free);
+            let mut free = crate::fxhash::HashSet::default();
+            core::free_vars(e, &crate::fxhash::HashSet::default(), &mut free);
             !free.contains(p)
         }
         E::Tuple(es, _) => es.iter().all(&rd),
@@ -5347,7 +5364,7 @@ fn field_handed_off(
     e: &ast::Expr,
     me: &str,
     consuming: &Consuming,
-    con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
+    con_field_heap: &crate::fxhash::HashMap<String, Vec<bool>>,
 ) -> bool {
     if let ast::Expr::Case(scrut, arms, _) = e {
         if matches!(scrut.as_ref(), ast::Expr::Var(x, _) if x == v) {
@@ -5360,7 +5377,7 @@ fn field_handed_off(
                 };
                 let hit = subs.iter().enumerate().any(|(fi, sp)| {
                     matches!(sp, ast::Pat::Var(b, _) if heaps.get(fi).copied().unwrap_or(false)
-                        && hands_off_whole(b, body, me, consuming, &mut std::collections::HashSet::new()))
+                        && hands_off_whole(b, body, me, consuming, &mut crate::fxhash::HashSet::default()))
                 });
                 if hit {
                     return true;
@@ -5384,7 +5401,7 @@ fn field_handed_off(
 fn with_where_consumers<'a>(
     f: &ast::Func,
     consuming: &'a Consuming,
-    con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
+    con_field_heap: &crate::fxhash::HashMap<String, Vec<bool>>,
 ) -> std::borrow::Cow<'a, Consuming> {
     if f.clauses.iter().all(|c| c.wher.is_empty()) {
         return std::borrow::Cow::Borrowed(consuming);
@@ -5401,7 +5418,7 @@ fn with_where_consumers<'a>(
                         e,
                         &w.name,
                         consuming,
-                        &mut std::collections::HashSet::new(),
+                        &mut crate::fxhash::HashSet::default(),
                     )
                 };
                 let hands = match &c.body {
@@ -5427,7 +5444,7 @@ fn hands_off_whole(
     e: &ast::Expr,
     me: &str,
     consuming: &Consuming,
-    shadow: &mut std::collections::HashSet<String>,
+    shadow: &mut crate::fxhash::HashSet<String>,
 ) -> bool {
     if shadow.contains(v) {
         return false;
@@ -5477,7 +5494,7 @@ fn hands_off_whole(
 /// borrow, so its owning param must not be consumed.
 fn carries_heap_payload(
     ty: &ast::Type,
-    heap_payload_data: &std::collections::HashSet<String>,
+    heap_payload_data: &crate::fxhash::HashSet<String>,
 ) -> bool {
     match ty {
         ast::Type::Tuple(ts) => ts
@@ -5498,14 +5515,14 @@ fn carries_heap_payload(
 /// `append`) are `%1` and reclaim soundly. Until arrow-ownership makes these consume their
 /// input, `heap_alias_violations` REJECTS such a call at a heap element type (native only).
 #[allow(clippy::type_complexity)]
-fn alias_borrowers(module: &ast::Module) -> std::collections::HashSet<String> {
-    use std::collections::{HashMap, HashSet};
+fn alias_borrowers(module: &ast::Module) -> crate::fxhash::HashSet<String> {
+    use crate::fxhash::{HashMap, HashSet};
     let data_names: HashSet<String> = module.datas.iter().map(|d| d.name.clone()).collect();
     // Only NON-RECURSIVE heap fields (the ELEMENT, `a` in `Cons a (List a)`) count — a
     // recursive/spine field (`List a`) returned directly is a VIEW (`tail`/`drop`'s tail),
     // reclaimed by leaking the dropped prefix, NOT a double-free. The hazard is embedding
     // the borrowed ELEMENT into a freshly-built output list (`filter`/`take`: `Cons y …`).
-    let mut con_field_elem_heap: HashMap<String, Vec<bool>> = HashMap::new();
+    let mut con_field_elem_heap: HashMap<String, Vec<bool>> = HashMap::default();
     for d in &module.datas {
         for c in &d.cons {
             let flags = c
@@ -5518,7 +5535,7 @@ fn alias_borrowers(module: &ast::Module) -> std::collections::HashSet<String> {
             con_field_elem_heap.insert(c.name.clone(), flags);
         }
     }
-    let mut borrowers = HashSet::new();
+    let mut borrowers = HashSet::default();
     for f in &module.funcs {
         let Some(sig) = &f.sig else { continue };
         let mults = sig.param_mults();
@@ -5755,7 +5772,7 @@ fn native_unsupported(module: &ast::Module, lowered: &core::Lowered) -> Option<D
 
 fn heap_alias_violations(
     module: &ast::Module,
-    makecon_tys: &std::collections::HashMap<ast::Span, ast::Type>,
+    makecon_tys: &crate::fxhash::HashMap<ast::Span, ast::Type>,
 ) -> Vec<(String, ast::Span)> {
     let borrowers = alias_borrowers(module);
     let mut out = Vec::new();
@@ -5764,8 +5781,8 @@ fn heap_alias_violations(
     }
     fn visit(
         e: &ast::Expr,
-        borrowers: &std::collections::HashSet<String>,
-        mk: &std::collections::HashMap<ast::Span, ast::Type>,
+        borrowers: &crate::fxhash::HashSet<String>,
+        mk: &crate::fxhash::HashMap<ast::Span, ast::Type>,
         out: &mut Vec<(String, ast::Span)>,
     ) {
         if let ast::Expr::App(_, _, span) = e {
@@ -5813,8 +5830,8 @@ fn is_bare_scalar(ty: &ast::Type) -> bool {
 
 /// Constructor → per-field "carries a heap payload" (a `data`/tuple field, or a bare type
 /// variable that may be heap once instantiated).
-fn con_field_heap_of(module: &ast::Module) -> std::collections::HashMap<String, Vec<bool>> {
-    let data_names: std::collections::HashSet<String> =
+fn con_field_heap_of(module: &ast::Module) -> crate::fxhash::HashMap<String, Vec<bool>> {
+    let data_names: crate::fxhash::HashSet<String> =
         module.datas.iter().map(|d| d.name.clone()).collect();
     module
         .datas
@@ -5839,15 +5856,15 @@ fn con_field_heap_of(module: &ast::Module) -> std::collections::HashMap<String, 
 pub(crate) fn rebuilding_params(
     module: &ast::Module,
     f: &ast::Func,
-) -> std::collections::HashSet<usize> {
+) -> crate::fxhash::HashSet<usize> {
     rebuilding_params_with(f, &con_field_heap_of(module))
 }
 
 /// [`rebuilding_params`] given the constructors' heap fields
 fn rebuilding_params_with(
     f: &ast::Func,
-    con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
-) -> std::collections::HashSet<usize> {
+    con_field_heap: &crate::fxhash::HashMap<String, Vec<bool>>,
+) -> crate::fxhash::HashSet<usize> {
     let mut out = consumed_params(f, con_field_heap, true);
     for c in &f.clauses {
         for (i, p) in c.pats.iter().enumerate() {
@@ -5866,7 +5883,7 @@ fn rebuilding_params_with(
 
 /// A constructor field that carries a separately-allocated heap payload once
 /// instantiated: a `data`/tuple field, or a bare type variable (poly-heap).
-fn is_heap_field_ty(ty: &ast::Type, data_names: &std::collections::HashSet<String>) -> bool {
+fn is_heap_field_ty(ty: &ast::Type, data_names: &crate::fxhash::HashSet<String>) -> bool {
     match ty {
         ast::Type::Var(_) | ast::Type::Tuple(_) => true,
         _ => ty.head_con().is_some_and(|h| data_names.contains(h)),
@@ -5878,18 +5895,18 @@ fn is_heap_field_ty(ty: &ast::Type, data_names: &std::collections::HashSet<Strin
 /// and direct clause destructuring `f (Cons b ..) = <b escapes>`.
 fn consumed_params(
     f: &ast::Func,
-    con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
+    con_field_heap: &crate::fxhash::HashMap<String, Vec<bool>>,
     embed_only: bool,
-) -> std::collections::HashSet<usize> {
-    use std::collections::HashSet;
-    let mut out = HashSet::new();
+) -> crate::fxhash::HashSet<usize> {
+    use crate::fxhash::HashSet;
+    let mut out = HashSet::default();
     for clause in &f.clauses {
         let bodies: Vec<&ast::Expr> = match &clause.body {
             ast::Body::Plain(e) => vec![e],
             ast::Body::Guarded(arms) => arms.iter().map(|(_, r)| r).collect(),
         };
         // scrutinee variable names consumed by a `case <var> of` inside the bodies
-        let mut binders: HashSet<String> = HashSet::new();
+        let mut binders: HashSet<String> = HashSet::default();
         for p in &clause.pats {
             if !matches!(p, ast::Pat::Var(..)) {
                 destructured_vars(p, &mut binders);
@@ -5898,7 +5915,7 @@ fn consumed_params(
         for body in &bodies {
             collect_field_binders(body, &mut binders);
         }
-        let mut names: HashSet<String> = HashSet::new();
+        let mut names: HashSet<String> = HashSet::default();
         for body in &bodies {
             collect_consuming_cases(body, con_field_heap, embed_only, &binders, &mut names);
         }
@@ -5931,10 +5948,10 @@ fn consumed_params(
 /// field that escapes via that arm's result. Recurses into all subexpressions.
 fn collect_consuming_cases(
     e: &ast::Expr,
-    con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
+    con_field_heap: &crate::fxhash::HashMap<String, Vec<bool>>,
     embed_only: bool,
-    binders: &std::collections::HashSet<String>,
-    names: &mut std::collections::HashSet<String>,
+    binders: &crate::fxhash::HashSet<String>,
+    names: &mut crate::fxhash::HashSet<String>,
 ) {
     if let ast::Expr::Case(scrut, arms, _) = e {
         if let ast::Expr::Var(s, _) = scrut.as_ref() {
@@ -5953,14 +5970,14 @@ fn collect_consuming_cases(
 }
 
 /// The variables a pattern binds by destructuring (a bare variable pattern binds none).
-fn destructured_vars(p: &ast::Pat, out: &mut std::collections::HashSet<String>) {
+fn destructured_vars(p: &ast::Pat, out: &mut crate::fxhash::HashSet<String>) {
     let mut vs = std::collections::BTreeSet::new();
     ast::pat_vars(p, &mut vs);
     out.extend(vs);
 }
 
 /// Every variable bound by a `case` arm's destructuring pattern inside `e`.
-fn collect_field_binders(e: &ast::Expr, out: &mut std::collections::HashSet<String>) {
+fn collect_field_binders(e: &ast::Expr, out: &mut crate::fxhash::HashSet<String>) {
     if let ast::Expr::Case(_, arms, _) = e {
         for (pat, _) in arms {
             if !matches!(pat, ast::Pat::Var(..)) {
@@ -5977,19 +5994,19 @@ fn arm_field_escapes(
     con: &str,
     subs: &[ast::Pat],
     bodies: &[&ast::Expr],
-    con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
+    con_field_heap: &crate::fxhash::HashMap<String, Vec<bool>>,
     embed_only: bool,
-    binders: &std::collections::HashSet<String>,
+    binders: &crate::fxhash::HashSet<String>,
 ) -> bool {
     let Some(heaps) = con_field_heap.get(con) else {
         return false;
     };
     // the other binders of this pattern (`ys` of `Cons y ys`): the rest of the same input
-    let mut siblings = std::collections::HashSet::new();
+    let mut siblings = crate::fxhash::HashSet::default();
     for sp in subs {
         destructured_vars(sp, &mut siblings);
     }
-    let elsewhere: std::collections::HashSet<String> =
+    let elsewhere: crate::fxhash::HashSet<String> =
         binders.difference(&siblings).cloned().collect();
     let escapes = |b: &str, body: &ast::Expr| {
         if embed_only {
@@ -6052,7 +6069,7 @@ fn embedded_in_ctor(name: &str, e: &ast::Expr) -> bool {
 /// as in `Just (x, y)` with `x` from one list and `y` from another: each is copied out.
 fn embedded_rebuilding(
     name: &str,
-    elsewhere: &std::collections::HashSet<String>,
+    elsewhere: &crate::fxhash::HashSet<String>,
     e: &ast::Expr,
 ) -> bool {
     let is_var = |x: &ast::Expr| matches!(x, ast::Expr::Var(n, _) if n == name);
@@ -6211,7 +6228,7 @@ fn moved_into_consuming(name: &str, e: &ast::Expr, consuming: &Consuming) -> boo
 fn moved_into_closure(
     name: &str,
     e: &ast::Expr,
-    closures: &std::collections::HashSet<String>,
+    closures: &crate::fxhash::HashSet<String>,
 ) -> bool {
     if let ast::Expr::App(_, _, _) = e {
         let (head, args) = core::spine(e);
@@ -6239,7 +6256,7 @@ fn escapes_every_path(
     name: &str,
     e: &ast::Expr,
     consuming: &Consuming,
-    closures: &std::collections::HashSet<String>,
+    closures: &crate::fxhash::HashSet<String>,
 ) -> bool {
     match e {
         ast::Expr::If(_, t, el, _) => {
@@ -6272,7 +6289,7 @@ fn escapes_every_path(
 fn param_is_pure_escape(
     f: &ast::Func,
     idx: usize,
-    con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
+    con_field_heap: &crate::fxhash::HashMap<String, Vec<bool>>,
     consuming: &Consuming,
 ) -> bool {
     // function-typed params of `f` are the closures its elements may be consumed by
@@ -6285,9 +6302,9 @@ fn param_is_pure_escape(
 fn param_is_pure_escape_in(
     f: &ast::Func,
     idx: usize,
-    con_field_heap: &std::collections::HashMap<String, Vec<bool>>,
+    con_field_heap: &crate::fxhash::HashMap<String, Vec<bool>>,
     consuming: &Consuming,
-    closures: &std::collections::HashSet<String>,
+    closures: &crate::fxhash::HashSet<String>,
 ) -> bool {
     // ANCHOR GATE. A param may be marked consuming by the pure-escape fixpoint only if it
     // has a GENUINE escape — one that does not lean on `f`'s OWN optimistic consuming
@@ -6363,9 +6380,9 @@ fn param_is_pure_escape_in(
 fn param_has_genuine_escape(
     f: &ast::Func,
     idx: usize,
-    cfh: &std::collections::HashMap<String, Vec<bool>>,
+    cfh: &crate::fxhash::HashMap<String, Vec<bool>>,
     consuming: &Consuming,
-    closures: &std::collections::HashSet<String>,
+    closures: &crate::fxhash::HashSet<String>,
 ) -> bool {
     // `consuming` with `f` removed: a move into `f` itself is then NOT an escape.
     let wo_self = consuming.without(&f.name);
@@ -6459,7 +6476,7 @@ fn arm_field_genuine(
     con: &str,
     subs: &[ast::Pat],
     bodies: &[&ast::Expr],
-    cfh: &std::collections::HashMap<String, Vec<bool>>,
+    cfh: &crate::fxhash::HashMap<String, Vec<bool>>,
     genuine: &dyn Fn(&str, &ast::Expr) -> bool,
 ) -> bool {
     let Some(heaps) = cfh.get(con) else {
@@ -6571,7 +6588,7 @@ fn tuple_case_genuine_rec(
 fn case_field_genuine(
     p: &str,
     e: &ast::Expr,
-    cfh: &std::collections::HashMap<String, Vec<bool>>,
+    cfh: &crate::fxhash::HashMap<String, Vec<bool>>,
     genuine: &dyn Fn(&str, &ast::Expr) -> bool,
 ) -> bool {
     if let ast::Expr::Case(scrut, arms, _) = e {
@@ -6610,8 +6627,8 @@ fn case_field_genuine(
 /// The parameter names of `f` whose signature type is a function (arrow) — the
 /// higher-order params. Aggregated across clauses (a clause may bind a different name
 /// at the same position). Empty when `f` has no signature.
-fn arrow_typed_params(f: &ast::Func) -> std::collections::HashSet<String> {
-    let mut out = std::collections::HashSet::new();
+fn arrow_typed_params(f: &ast::Func) -> crate::fxhash::HashSet<String> {
+    let mut out = crate::fxhash::HashSet::default();
     let Some(sig) = &f.sig else { return out };
     let ptypes = sig.param_types();
     for clause in &f.clauses {
@@ -6638,9 +6655,9 @@ fn p_path_ok(
     p: &str,
     e: &ast::Expr,
     consumed: bool,
-    cfh: &std::collections::HashMap<String, Vec<bool>>,
+    cfh: &crate::fxhash::HashMap<String, Vec<bool>>,
     consuming: &Consuming,
-    closures: &std::collections::HashSet<String>,
+    closures: &crate::fxhash::HashSet<String>,
     saw: &mut bool,
 ) -> bool {
     match e {
@@ -6688,9 +6705,9 @@ fn arm_heap_escape_every_path(
     con: &str,
     subs: &[ast::Pat],
     body: &ast::Expr,
-    cfh: &std::collections::HashMap<String, Vec<bool>>,
+    cfh: &crate::fxhash::HashMap<String, Vec<bool>>,
     consuming: &Consuming,
-    closures: &std::collections::HashSet<String>,
+    closures: &crate::fxhash::HashSet<String>,
 ) -> bool {
     let Some(heaps) = cfh.get(con) else {
         return false;
@@ -6748,8 +6765,8 @@ fn pat_binds(p: &ast::Pat, name: &str) -> bool {
 /// type inference; only `Integer` literals are touched, so `Int` programs are inert.
 fn rewrite_int_lits(
     module: &mut ast::Module,
-    lits: &std::collections::HashSet<(usize, usize)>,
-    user_lits: &std::collections::HashMap<(usize, usize), String>,
+    lits: &crate::fxhash::HashSet<(usize, usize)>,
+    user_lits: &crate::fxhash::HashMap<(usize, usize), String>,
 ) {
     if lits.is_empty() && user_lits.is_empty() {
         return;
@@ -6761,8 +6778,8 @@ fn rewrite_int_lits(
 
 fn rw_int_lits_func(
     f: &mut ast::Func,
-    lits: &std::collections::HashSet<(usize, usize)>,
-    user_lits: &std::collections::HashMap<(usize, usize), String>,
+    lits: &crate::fxhash::HashSet<(usize, usize)>,
+    user_lits: &crate::fxhash::HashMap<(usize, usize), String>,
 ) {
     for c in &mut f.clauses {
         match &mut c.body {
@@ -6782,8 +6799,8 @@ fn rw_int_lits_func(
 
 fn rw_int_lits_expr(
     e: &mut ast::Expr,
-    lits: &std::collections::HashSet<(usize, usize)>,
-    user_lits: &std::collections::HashMap<(usize, usize), String>,
+    lits: &crate::fxhash::HashSet<(usize, usize)>,
+    user_lits: &crate::fxhash::HashMap<(usize, usize), String>,
 ) {
     use ast::Expr::{App, BinOp, Case, If, Int, Lam, Let, RecordCon, RecordUpd, Tuple, Var};
     // an Integer literal → `fromInt n`, or a user-numeric literal → `fromInteger$<T> n`; return so
@@ -7198,12 +7215,12 @@ fn rebuild_str_case(
 }
 
 fn desugar_user_operators(module: &mut ast::Module) {
-    let funcs: std::collections::HashSet<String> =
+    let funcs: crate::fxhash::HashSet<String> =
         module.funcs.iter().map(|f| f.name.clone()).collect();
     // inside the prelude, the built-in operators and Integral names keep their built-in meaning:
     // a program's own `xor` or `.&.` must not reach into `popCount` (the prelude is type-checked
     // even where it is unused, so that would break every program defining one)
-    let prelude_funcs: std::collections::HashSet<String> = funcs
+    let prelude_funcs: crate::fxhash::HashSet<String> = funcs
         .iter()
         .filter(|n| {
             !core::is_bitwise_op(n)
@@ -7217,7 +7234,7 @@ fn desugar_user_operators(module: &mut ast::Module) {
     }
 }
 
-fn desugar_ops_in_func(f: &mut ast::Func, funcs: &std::collections::HashSet<String>) {
+fn desugar_ops_in_func(f: &mut ast::Func, funcs: &crate::fxhash::HashSet<String>) {
     for c in &mut f.clauses {
         match &mut c.body {
             ast::Body::Plain(e) => desugar_ops_in_expr(e, funcs),
@@ -7234,7 +7251,7 @@ fn desugar_ops_in_func(f: &mut ast::Func, funcs: &std::collections::HashSet<Stri
     }
 }
 
-fn desugar_ops_in_expr(e: &mut ast::Expr, funcs: &std::collections::HashSet<String>) {
+fn desugar_ops_in_expr(e: &mut ast::Expr, funcs: &crate::fxhash::HashSet<String>) {
     use ast::Expr::{
         App, BinOp, Case, Con, Float, If, Int, Lam, Let, RecordCon, RecordUpd, Str, Tuple, Var,
     };
@@ -8431,8 +8448,8 @@ setFromListAcc xs s = case xs of
 /// infer e interp).
 fn lower_classes(module: &mut ast::Module) {
     // (class, method) → template signature (class var marked) to specialize
-    let mut sigs: std::collections::HashMap<(String, String), ast::Type> =
-        std::collections::HashMap::new();
+    let mut sigs: crate::fxhash::HashMap<(String, String), ast::Type> =
+        crate::fxhash::HashMap::default();
     for c in &module.classes {
         for (m, ty) in &c.methods {
             sigs.insert((c.name.clone(), m.clone()), subst_head(ty, &c.tyvar));
@@ -8580,7 +8597,7 @@ fn specialize_with(ty: &ast::Type, repl: &ast::Type) -> ast::Type {
 /// pipeline. Runs after `inject_prelude` (so the prelude's `Eq`/`Ord`/`Show`
 /// classes exist) and before `lower_classes`.
 fn derive_instances(module: &mut ast::Module, diags: &mut Diagnostics) {
-    let mut existing: std::collections::HashSet<(String, String)> = module
+    let mut existing: crate::fxhash::HashSet<(String, String)> = module
         .instances
         .iter()
         .map(|i| (i.class_name.clone(), i.ty_head.clone()))
@@ -8878,7 +8895,7 @@ pub fn resolve_imports_with(
     // is loaded+merged at most once: this both dedups a diamond (A and B both import C → C
     // merged once) and terminates an import CYCLE (A→B→A → the second A is skipped) that would
     // otherwise recurse until stack overflow.
-    let mut resolved = std::collections::HashSet::new();
+    let mut resolved = crate::fxhash::HashSet::default();
     resolve_imports_rec(module, path, diags, resolve, &mut resolved);
 }
 
@@ -8887,7 +8904,7 @@ fn resolve_imports_rec(
     path: &str,
     diags: &mut Diagnostics,
     resolve: &ImportResolver,
-    resolved: &mut std::collections::HashSet<Vec<String>>,
+    resolved: &mut crate::fxhash::HashSet<Vec<String>>,
 ) {
     if module.imports.is_empty() {
         return;
@@ -8896,13 +8913,13 @@ fn resolve_imports_rec(
         .parent()
         .unwrap_or(std::path::Path::new("."));
 
-    let has_data: std::collections::HashSet<String> =
+    let has_data: crate::fxhash::HashSet<String> =
         module.datas.iter().map(|d| d.name.clone()).collect();
-    let has_func: std::collections::HashSet<String> =
+    let has_func: crate::fxhash::HashSet<String> =
         module.funcs.iter().map(|f| f.name.clone()).collect();
-    let has_class: std::collections::HashSet<String> =
+    let has_class: crate::fxhash::HashSet<String> =
         module.classes.iter().map(|c| c.name.clone()).collect();
-    let has_inst: std::collections::HashSet<(String, String)> = module
+    let has_inst: crate::fxhash::HashSet<(String, String)> = module
         .instances
         .iter()
         .map(|i| (i.class_name.clone(), i.ty_head.clone()))
@@ -8997,8 +9014,8 @@ fn resolve_imports_rec(
 /// The prelude functions that take ownership of a parameter, with those parameters' indices: the
 /// prelude's own consume inference, run once on the prelude alone. A reused argument passed to
 /// one of these is copied first (`copy_reused_prelude_args`).
-fn prelude_consumed_params() -> &'static std::collections::HashMap<String, Vec<usize>> {
-    static TABLE: std::sync::OnceLock<std::collections::HashMap<String, Vec<usize>>> =
+fn prelude_consumed_params() -> &'static crate::fxhash::HashMap<String, Vec<usize>> {
+    static TABLE: std::sync::OnceLock<crate::fxhash::HashMap<String, Vec<usize>>> =
         std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
         let mut m = prelude_module().clone();
@@ -9158,8 +9175,8 @@ fn expand_foreign_structs(module: &mut ast::Module, diags: &mut Diagnostics) {
     }
     let structs = module.foreign_structs.clone();
     // field order per struct, for the record→positional rewrite.
-    let mut field_order: std::collections::HashMap<String, Vec<String>> =
-        std::collections::HashMap::new();
+    let mut field_order: crate::fxhash::HashMap<String, Vec<String>> =
+        crate::fxhash::HashMap::default();
     let mut src = String::new();
     for fs in &structs {
         let Some((offsets, size)) = fs.c_layout() else {
@@ -9238,7 +9255,7 @@ fn expand_foreign_structs(module: &mut ast::Module, diags: &mut Diagnostics) {
         return;
     };
     band_module_spans(&mut generated, diag::STRUCT_SPAN_BAND);
-    let has_func: std::collections::HashSet<String> =
+    let has_func: crate::fxhash::HashSet<String> =
         module.funcs.iter().map(|f| f.name.clone()).collect();
     for f in generated.funcs {
         if !has_func.contains(&f.name) {
@@ -9256,13 +9273,13 @@ fn expand_foreign_enums(module: &mut ast::Module) {
     if module.foreign_enums.is_empty() {
         return;
     }
-    let vals: std::collections::HashMap<String, i64> = module
+    let vals: crate::fxhash::HashMap<String, i64> = module
         .foreign_enums
         .iter()
         .flat_map(|e| e.members.iter().cloned())
         .collect();
 
-    fn rpat(p: &mut ast::Pat, v: &std::collections::HashMap<String, i64>) {
+    fn rpat(p: &mut ast::Pat, v: &crate::fxhash::HashMap<String, i64>) {
         match p {
             ast::Pat::Con(name, args, sp) if args.is_empty() && v.contains_key(name) => {
                 *p = ast::Pat::Int(v[name], *sp);
@@ -9272,7 +9289,7 @@ fn expand_foreign_enums(module: &mut ast::Module) {
             _ => {}
         }
     }
-    fn rexpr(e: &mut ast::Expr, v: &std::collections::HashMap<String, i64>) {
+    fn rexpr(e: &mut ast::Expr, v: &crate::fxhash::HashMap<String, i64>) {
         use ast::Expr::{
             App, BinOp, Case, Con, Float, If, Int, Lam, Let, RecordCon, RecordUpd, Str, Tuple, Var,
         };
@@ -9321,7 +9338,7 @@ fn expand_foreign_enums(module: &mut ast::Module) {
             Int(..) | Float(..) | Str(..) | Var(..) | Con(..) => {}
         }
     }
-    fn rfuncs_clauses(f: &mut ast::Func, v: &std::collections::HashMap<String, i64>) {
+    fn rfuncs_clauses(f: &mut ast::Func, v: &crate::fxhash::HashMap<String, i64>) {
         for c in &mut f.clauses {
             for p in &mut c.pats {
                 rpat(p, v);
@@ -9349,9 +9366,9 @@ fn expand_foreign_enums(module: &mut ast::Module) {
 /// generated constructor `S e_f0 e_f1 …` (fields in declaration order). A missing field is an error.
 fn rewrite_struct_record_cons(
     module: &mut ast::Module,
-    field_order: &std::collections::HashMap<String, Vec<String>>,
+    field_order: &crate::fxhash::HashMap<String, Vec<String>>,
 ) {
-    fn go(e: &mut ast::Expr, fo: &std::collections::HashMap<String, Vec<String>>) {
+    fn go(e: &mut ast::Expr, fo: &crate::fxhash::HashMap<String, Vec<String>>) {
         use ast::Expr::{
             App, BinOp, Case, Con, Float, If, Int, Lam, Let, RecordCon, RecordUpd, Str, Tuple, Var,
         };
@@ -9453,9 +9470,9 @@ fn rewrite_struct_record_cons(
 /// error inside the prelude.
 fn prelude_users_of_shadowed(
     prelude: &ast::Module,
-    user_funcs: &std::collections::HashSet<String>,
-) -> std::collections::HashSet<String> {
-    use std::collections::HashSet;
+    user_funcs: &crate::fxhash::HashSet<String>,
+) -> crate::fxhash::HashSet<String> {
+    use crate::fxhash::HashSet;
     let prelude_names: HashSet<&str> = prelude.funcs.iter().map(|f| f.name.as_str()).collect();
     let mut bad: HashSet<String> = user_funcs
         .iter()
@@ -9498,12 +9515,12 @@ fn prelude_users_of_shadowed(
         .iter()
         .filter(|f| !user_funcs.contains(&f.name))
         .map(|f| {
-            let mut s = HashSet::new();
-            func_names(f, &HashSet::new(), &mut s);
+            let mut s = HashSet::default();
+            func_names(f, &HashSet::default(), &mut s);
             (f.name.clone(), s)
         })
         .collect();
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     loop {
         let before = out.len();
         for (name, used) in &uses {
@@ -9520,9 +9537,9 @@ fn prelude_users_of_shadowed(
 
 fn inject_prelude(module: &mut ast::Module) {
     let prelude = prelude_module().clone();
-    let has_data: std::collections::HashSet<String> =
+    let has_data: crate::fxhash::HashSet<String> =
         module.datas.iter().map(|d| d.name.clone()).collect();
-    let has_func: std::collections::HashSet<String> =
+    let has_func: crate::fxhash::HashSet<String> =
         module.funcs.iter().map(|f| f.name.clone()).collect();
     let skipped = prelude_users_of_shadowed(&prelude, &has_func);
     // prepend only what the user doesn't redefine (no clashes)
@@ -9540,9 +9557,9 @@ fn inject_prelude(module: &mut ast::Module) {
     // redefine — a class by name, an instance by the (class, type) pair —
     // so redeclaring `class Eq` or `instance Eq Int` replaces the prelude's
     // without clashing (duplicate method/impl names).
-    let has_class: std::collections::HashSet<String> =
+    let has_class: crate::fxhash::HashSet<String> =
         module.classes.iter().map(|c| c.name.clone()).collect();
-    let has_inst: std::collections::HashSet<(String, String)> = module
+    let has_inst: crate::fxhash::HashSet<(String, String)> = module
         .instances
         .iter()
         .map(|i| (i.class_name.clone(), i.ty_head.clone()))

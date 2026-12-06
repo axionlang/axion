@@ -31,8 +31,7 @@
 
 use crate::core::{Atom, BorrowArgs, CPat, CoreFn, Lowered, Op, RecordInfo, Rhs, Term};
 use crate::delta::op_delta_effect;
-use std::collections::{HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
 /// A model op (mirror of `AxionMove.Op`).
 enum MOp {
     Alloc(u32),
@@ -561,7 +560,7 @@ impl Tr<'_> {
                                 _ => None,
                             })
                             .filter(|v| {
-                                crate::core::term_mentions_any(k, &HashSet::from([v.clone()]))
+                                crate::core::term_mentions_any(k, &HashSet::from_iter([v.clone()]))
                             })
                             .collect(),
                     ),
@@ -600,7 +599,7 @@ impl Tr<'_> {
             }
             Term::Ret(Rhs::Op(op), _) if self.result.is_some() => self.tr_result_leaf(op),
             Term::Ret(Rhs::Op(op), _) => {
-                self.after = Some(HashSet::new()); // nothing runs after a return
+                self.after = Some(HashSet::default()); // nothing runs after a return
                 let before = self.grab_count;
                 let ops = self.tr_op(op, None);
                 self.after = None;
@@ -895,30 +894,30 @@ fn tr_fn(
         clean,
         leaks_suspect: false,
         recinfo: &lowered.recinfo,
-        ids: HashMap::new(),
-        borrowed: HashSet::new(),
-        alias_suspect: HashSet::new(),
+        ids: HashMap::default(),
+        borrowed: HashSet::default(),
+        alias_suspect: HashSet::default(),
         next: 0,
         borrow_next: 1_000_000,
-        arm_con: HashMap::new(),
+        arm_con: HashMap::default(),
         hi: 0,
         result: None,
-        lent_params: HashSet::new(),
-        keys: HashMap::new(),
-        aliases: HashMap::new(),
-        children: HashMap::new(),
-        lent_derived: HashSet::new(),
+        lent_params: HashSet::default(),
+        keys: HashMap::default(),
+        aliases: HashMap::default(),
+        children: HashMap::default(),
+        lent_derived: HashSet::default(),
         ret_alias: &ctx.ret_alias,
         after: None,
-        passed_through: HashSet::new(),
-        param_of: HashMap::new(),
+        passed_through: HashSet::default(),
+        param_of: HashMap::default(),
         param_index: f
             .params
             .iter()
             .enumerate()
             .map(|(i, p)| (p.clone(), i))
             .collect(),
-        grabs: HashSet::new(),
+        grabs: HashSet::default(),
         other_ret: false,
         grab_count: 0,
         in_leaf: false,
@@ -1078,7 +1077,7 @@ fn context(lowered: &Lowered, reject: &HashSet<String>) -> Ctx {
             .map(|f| f.name.clone())
             .collect(),
         ret_alias: crate::verify::ret_alias_summary(&lowered.fns),
-        grabs: HashMap::new(),
+        grabs: HashMap::default(),
     };
     // The clean set only shrinks and the grab sets only grow, so this ends; at the end every
     // clean function's translation, under exactly these assumptions, has exactly these grabs.
@@ -1285,7 +1284,7 @@ pub fn emit_model_trace(lowered: &Lowered) -> String {
     let ctx = context(lowered, &reject);
 
     let mut body = String::new();
-    let mut reasons: HashMap<&'static str, usize> = HashMap::new();
+    let mut reasons: HashMap<&'static str, usize> = HashMap::default();
     let mut total = 0usize;
     let mut inmodel = 0usize;
 

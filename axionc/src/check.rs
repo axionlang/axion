@@ -31,8 +31,7 @@
 
 use crate::ast::{Body, Clause, Expr, Func, Module, Mult, Pat, Span, Type};
 use crate::diag::{Diagnostic, Diagnostics};
-use std::collections::{HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
 /// Primitive types **without `Drop`** (must-use): forgetting them is an error, not Auto-Drop.
 /// `Drop` propagates structurally: a record is must-use if any field is.
 /// Everything else is droppable by default (§2).
@@ -257,7 +256,7 @@ pub fn reasons_with(
         .map(|f| f.name.clone())
         .collect();
     // every name each node mentions, with its offset, in source order
-    let mut nodes: HashMap<&str, Vec<(String, usize)>> = HashMap::new();
+    let mut nodes: HashMap<&str, Vec<(String, usize)>> = HashMap::default();
     let methods = module.instances.iter().flat_map(|i| &i.methods);
     for f in module.funcs.iter().chain(methods) {
         let r = nodes.entry(f.name.as_str()).or_default();
@@ -266,7 +265,7 @@ pub fn reasons_with(
     for r in nodes.values_mut() {
         r.sort_by_key(|&(_, at)| at);
     }
-    let mut reasons = HashMap::new();
+    let mut reasons = HashMap::default();
     loop {
         let round: Vec<(&str, (String, usize))> = nodes
             .iter()
@@ -496,7 +495,7 @@ fn hint_unused_effect_lets_in_func(f: &Func, effects: &Effects, diags: &mut Diag
     // every name the function mentions, gathered once: asking each `let` for the names of its
     // own body walked the rest of a `do` block at every statement (quadratic). A name shadowed
     // elsewhere in the function counts as used, so this can only miss a hint, never give a wrong one.
-    let mut used = HashSet::new();
+    let mut used = HashSet::default();
     for_each_func_expr(f, &mut |e| {
         if let Expr::Var(n, _) = e {
             used.insert(n.clone());
@@ -585,7 +584,7 @@ fn warn_dropped_in_func(f: &Func, effects: &Effects, diags: &mut Diagnostics) {
     for c in &f.clauses {
         // Everything referenced by the clause body, its guards, and every where-binding
         // body — a where-binding whose name is absent here is genuinely unused.
-        let mut used: HashSet<String> = HashSet::new();
+        let mut used: HashSet<String> = HashSet::default();
         collect_body_refs(&c.body, &mut used);
         for w in &c.wher {
             for wc in &w.clauses {
@@ -619,7 +618,7 @@ fn warn_dropped_in_func(f: &Func, effects: &Effects, diags: &mut Diagnostics) {
 }
 
 fn where_body_is_effectful(w: &Func, effects: &Effects) -> bool {
-    let mut refs = HashSet::new();
+    let mut refs = HashSet::default();
     for c in &w.clauses {
         collect_body_refs(&c.body, &mut refs);
     }
@@ -765,7 +764,7 @@ pub fn check_non_func(module: &Module) -> Vec<Diagnostic> {
 /// It is the static half: it catches at compile time what previously only blew up
 /// at runtime dispatch (missing method, typo in the name, extra instance).
 fn check_instances(module: &Module, diags: &mut Diagnostics) {
-    use std::collections::HashMap;
+    use crate::fxhash::HashMap;
     let class_methods: HashMap<&str, HashSet<&str>> = module
         .classes
         .iter()
@@ -777,7 +776,7 @@ fn check_instances(module: &Module, diags: &mut Diagnostics) {
         })
         .collect();
 
-    let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut seen: HashSet<(String, String)> = HashSet::default();
     for inst in &module.instances {
         if !seen.insert((inst.class_name.clone(), inst.ty_head.clone())) {
             diags.push(
@@ -934,7 +933,7 @@ fn find_bounds(e: &Expr, diags: &mut Diagnostics) {
 
 /// Checks that a `bound`'s body doesn't return an endpoint created inside it.
 fn check_bound(body: &Expr, diags: &mut Diagnostics) {
-    let mut eps: HashSet<String> = HashSet::new();
+    let mut eps: HashSet<String> = HashSet::default();
     let tail = peel_bound_spine(body, &mut eps, diags);
     if let Some(sp) = tail_endpoint(tail, &eps) {
         diags.push(
@@ -994,7 +993,7 @@ fn check_spawn_capture(e: &Expr, eps: &HashSet<String>, diags: &mut Diagnostics)
         return;
     }
     if let Some(Expr::Lam(pats, body, sp)) = args.first() {
-        let mut bound = HashSet::new();
+        let mut bound = HashSet::default();
         for p in pats {
             pat_names(p, &mut bound);
         }
@@ -1281,7 +1280,7 @@ fn check_sessions(module: &Module, diags: &mut Diagnostics) {
         let ptys = sig.param_types();
         for c in &f.clauses {
             // initial environment: parameters that are endpoints
-            let mut env: HashMap<String, SessTy> = HashMap::new();
+            let mut env: HashMap<String, SessTy> = HashMap::default();
             for (i, p) in c.pats.iter().enumerate() {
                 if let (Pat::Var(n, _), Some(t)) = (p, ptys.get(i)) {
                     if let Some(s) = endpoint_session(t) {
@@ -1855,7 +1854,7 @@ const BUILTIN_MUST_USE_RESULTS: &[(&str, &str)] = &[
 /// fields like [`build_must_use_types`] but without [`AUTO_DROPPED_PRIMS`].
 fn build_no_drop_types(module: &Module) -> HashSet<String> {
     let prim = |h: &str| MUST_USE_PRIMS.contains(&h) && !AUTO_DROPPED_PRIMS.contains(&h);
-    let mut set: HashSet<String> = HashSet::new();
+    let mut set: HashSet<String> = HashSet::default();
     loop {
         let mut changed = false;
         for d in &module.datas {
@@ -1880,7 +1879,7 @@ fn build_no_drop_types(module: &Module) -> HashSet<String> {
 }
 
 fn build_must_use_types(module: &Module) -> HashSet<String> {
-    let mut set: HashSet<String> = HashSet::new();
+    let mut set: HashSet<String> = HashSet::default();
     loop {
         let mut changed = false;
         for d in &module.datas {
@@ -2102,7 +2101,7 @@ fn check_func(
     let ptypes = f.sig.as_ref().map(|t| t.param_types()).unwrap_or_default();
     for clause in &f.clauses {
         // --- name resolution ---
-        let mut scope: HashSet<String> = HashSet::new();
+        let mut scope: HashSet<String> = HashSet::default();
         for p in &clause.pats {
             collect_pat_vars(p, &mut scope);
         }
@@ -2112,7 +2111,7 @@ fn check_func(
         resolve_clause(clause, &mut scope, globals, diags);
 
         // --- fine linearity + Auto-Drop: %1 parameters ---
-        let mut lin: HashMap<String, Lin> = HashMap::new();
+        let mut lin: HashMap<String, Lin> = HashMap::default();
         for (i, p) in clause.pats.iter().enumerate() {
             if mults.get(i).copied() != Some(Mult::One) {
                 continue;
@@ -2185,7 +2184,7 @@ fn check_func(
         // field pattern (`case xs of C y ys -> Q (C y ys) (C y ys)`) or aliased by
         // a `let` (`let z = xs in T z z`) evaded them and double-freed natively.
         {
-            let mut heap: HashSet<String> = HashSet::new();
+            let mut heap: HashSet<String> = HashSet::default();
             // declared types of the parameters (and, below, of binders whose type follows)
             let mut tys: HashMap<String, Type> = clause
                 .pats
@@ -2304,7 +2303,7 @@ fn lets_names(body: &Expr, lin: &HashMap<String, Lin>, ctx: &Ctx) -> HashSet<Str
 /// Checks every simple `let x = e` in `e` (a `do`-block `let` included) that is not already a
 /// tracked resource: once moved into a `%1` heap parameter, it may not be used again.
 fn check_plain_lets(e: &Expr, tracked: &HashSet<String>, ctx: &Ctx, diags: &mut Diagnostics) {
-    let mut moved = HashMap::new();
+    let mut moved = HashMap::default();
     moved_into_heap_params(e, ctx, &mut moved);
     check_plain_lets_in(e, tracked, ctx, &moved, diags);
 }
@@ -2349,7 +2348,7 @@ fn check_plain_lets_in(
 /// calls natively. One pass for the whole body: asking it for each `let` of a `do` block walked
 /// the rest of the block every time.
 fn moved_into_heap_params(e: &Expr, ctx: &Ctx, out: &mut MovedIn) -> HashSet<String> {
-    let mut found = HashSet::new();
+    let mut found = HashSet::default();
     if let Expr::App(..) = e {
         let (head, args) = spine(e);
         // `setArray a …`: the array is written in place and handed on — `a` is gone
@@ -2436,7 +2435,7 @@ fn check_contraction(
             check_contraction(scrut, heap, tys, ctx, locals, diags);
             let sty = scrut_type(scrut, tys, ctx);
             for (pat, body) in arms {
-                let mut shadowed = HashSet::new();
+                let mut shadowed = HashSet::default();
                 pat_names(pat, &mut shadowed);
                 // the pattern's names, with the types they had outside the arm
                 let outer: Vec<(String, Option<Type>)> = shadowed
@@ -2781,7 +2780,7 @@ fn rhs_is_heap(rhs: &Expr, heap: &HashSet<String>, ctx: &Ctx, lh: &LocalHeap) ->
 /// `e` has a pattern, lambda or `let` that binds `name` again.
 fn binds_again(e: &Expr, name: &str) -> bool {
     let pat_binds = |p: &Pat| {
-        let mut ns = HashSet::new();
+        let mut ns = HashSet::default();
         pat_names(p, &mut ns);
         ns.contains(name)
     };
@@ -3115,7 +3114,7 @@ pub fn collect_pat_vars(p: &Pat, out: &mut HashSet<String>) {
 /// [`unscope`]). Name resolution grows and shrinks one scope in place: copying it at every
 /// `let`, `case` arm and lambda made a long `do` block quadratic in time and memory.
 fn scope_pats(scope: &mut HashSet<String>, pats: &[Pat]) -> Vec<String> {
-    let mut names = HashSet::new();
+    let mut names = HashSet::default();
     pats.iter().for_each(|p| collect_pat_vars(p, &mut names));
     names
         .into_iter()
@@ -3431,15 +3430,15 @@ pub fn builtin_consumes(name: &str, j: usize) -> bool {
 }
 
 fn build_ctx(module: &Module) -> Ctx {
-    let mut consumers = HashMap::new();
-    let mut field_mults = HashMap::new();
+    let mut consumers = HashMap::default();
+    let mut field_mults = HashMap::default();
     for f in &module.funcs {
         if let Some(sig) = &f.sig {
             consumers.insert(f.name.clone(), sig.param_mults());
         }
     }
-    let mut con_fields = HashMap::new();
-    let mut con_params = HashMap::new();
+    let mut con_fields = HashMap::default();
+    let mut con_params = HashMap::default();
     for d in &module.datas {
         for c in &d.cons {
             con_params.insert(c.name.clone(), d.params.clone());
@@ -3887,7 +3886,7 @@ fn rebinds(binds: &[Func], x: &str) -> bool {
 
 /// True if any of the patterns binds the name `x` (shadowing).
 fn binds_var(pats: &[Pat], x: &str) -> bool {
-    let mut s = HashSet::new();
+    let mut s = HashSet::default();
     for p in pats {
         collect_pat_vars(p, &mut s);
     }
@@ -4686,7 +4685,7 @@ fn check_sub_scope(
     diags: &mut Diagnostics,
     arenas: &mut Vec<ArenaReset>,
 ) {
-    let mut sub_bound: HashMap<String, Span> = HashMap::new();
+    let mut sub_bound: HashMap<String, Span> = HashMap::default();
     let tail = peel_arena_lets(body, sub, &mut sub_bound);
 
     // (1) escape
@@ -4775,7 +4774,7 @@ fn region_of(e: &Expr, sub: &str, sub_bound: &HashMap<String, Span>) -> Option<S
         // a closure that captures a sub-arena value carries it outward
         // (§3C: the escape can be by return OR by capture in a closure).
         Expr::Lam(pats, body, _) => {
-            let mut shadowed = HashSet::new();
+            let mut shadowed = HashSet::default();
             for p in pats {
                 collect_pat_vars(p, &mut shadowed);
             }
@@ -4884,7 +4883,7 @@ fn classify_mark_op(e: &Expr) -> MarkOp<'_> {
 /// Checks the arena-mark discipline in a function body.
 fn check_arena_marks(e: &Expr, diags: &mut Diagnostics) {
     let mut marks: Vec<Mark> = Vec::new();
-    let mut bound: HashMap<String, BoundCell> = HashMap::new();
+    let mut bound: HashMap<String, BoundCell> = HashMap::default();
     let mut cur = e;
     loop {
         match cur {

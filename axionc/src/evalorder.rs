@@ -21,8 +21,7 @@
 
 use crate::ast::{self, Body, Expr, Pat, Span};
 use crate::diag::{self, Diagnostic, Diagnostics};
-use std::collections::{HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
 /// Runs both rewrites (and AX0706).
 pub fn rewrite(module: &mut ast::Module, diags: &mut Diagnostics) {
     // names evaluated at each mention: top-level values (R23) and C functions of no arguments
@@ -239,7 +238,7 @@ fn effectful_wheres(c: &ast::Clause, global: &HashSet<String>) -> HashSet<String
             (w.name.clone(), names)
         })
         .collect();
-    let mut eff: HashSet<String> = HashSet::new();
+    let mut eff: HashSet<String> = HashSet::default();
     loop {
         let before = eff.len();
         for (name, names) in &refs {
@@ -263,10 +262,10 @@ fn effectful_wheres(c: &ast::Clause, global: &HashSet<String>) -> HashSet<String
 
 /// Mentions of the clause's names in its `where` definitions: (count, inside a local function).
 fn where_mentions(c: &ast::Clause) -> HashMap<String, (usize, bool)> {
-    let mut out: HashMap<String, (usize, bool)> = HashMap::new();
+    let mut out: HashMap<String, (usize, bool)> = HashMap::default();
     for w in &c.wher {
         let local_fn = w.clauses.iter().any(|wc| !wc.pats.is_empty());
-        let mut counts = HashMap::new();
+        let mut counts = HashMap::default();
         func_count_vars(w, &mut counts);
         for (n, k) in counts {
             let e = out.entry(n).or_default();
@@ -305,7 +304,7 @@ fn share_in_clause(
     if values.is_empty() {
         return;
     }
-    let mut counts = HashMap::new();
+    let mut counts = HashMap::default();
     body_count_vars(&c.body, &mut counts);
     let in_wheres = where_mentions(c);
     let mut params = Vec::new();
@@ -335,7 +334,7 @@ fn share_in_clause(
         defs,
         ctr,
         lam: 0,
-        inexact: HashMap::new(),
+        inexact: HashMap::default(),
     };
     let none = Forced::default();
     match &mut c.body {
@@ -537,7 +536,7 @@ impl Share<'_> {
             Expr::Case(s, arms, sp) => {
                 let s = self.lift(*s, forced, binds);
                 let base = forced.clone();
-                let mut after = HashSet::new();
+                let mut after = HashSet::default();
                 let arms = arms
                     .into_iter()
                     .map(|(p, b)| {
@@ -619,7 +618,7 @@ impl Share<'_> {
 
 /// See the module documentation.
 fn bind_partial_args(module: &mut ast::Module, computed: &HashSet<String>, ctr: &mut usize) {
-    let mut arity: HashMap<String, usize> = HashMap::new();
+    let mut arity: HashMap<String, usize> = HashMap::default();
     for (b, n) in crate::infer::builtin_arities() {
         arity.insert(b, n);
     }
@@ -698,14 +697,14 @@ impl Partial<'_> {
         if atomic(a, &self.computed) {
             return false;
         }
-        let mut names = HashMap::new();
+        let mut names = HashMap::default();
         count_vars(a, &mut names);
         self.effectful(a) || names.keys().any(|n| self.computed.contains(n))
     }
 
     /// Mentions a function or built-in that reaches an effect.
     fn effectful(&self, e: &Expr) -> bool {
-        let mut names = HashMap::new();
+        let mut names = HashMap::default();
         count_vars(e, &mut names);
         names.keys().any(|n| {
             crate::pure::impure_primitive(n) || self.impure.as_ref().is_some_and(|s| s.contains(n))

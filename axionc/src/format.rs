@@ -302,7 +302,7 @@ pub fn format_src(src: &str) -> Option<String> {
     // it (`open` is that nesting), so an `else`/`in` after a nested block follows its own item rather
     // than the block that just ended. A block's first item fixes its shift; siblings re-apply it.
     // Trailing whitespace is stripped and blank runs collapse to one.
-    let mut block_shift: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
+    let mut block_shift: crate::fxhash::HashMap<usize, i32> = crate::fxhash::HashMap::default();
     block_shift.insert(TOP, 0);
     let mut new_indent_of = vec![0i32; lines.len()];
     let mut open: Vec<(usize, i32)> = Vec::new(); // (end_line, delta) of the items containing line i

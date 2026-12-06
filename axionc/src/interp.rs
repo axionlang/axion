@@ -4,8 +4,8 @@
 #![allow(clippy::pedantic)]
 
 use crate::ast::*;
+use crate::fxhash::{HashMap, HashSet};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// An FFI import's argument C types and result C type (§18), shared by its partial applications.
@@ -116,14 +116,14 @@ pub type RunError = String;
 
 fn empty_env() -> Env {
     Rc::new(Scope {
-        vars: RefCell::new(HashMap::new()),
+        vars: RefCell::new(HashMap::default()),
         parent: None,
     })
 }
 
 fn child_env(parent: &Env) -> Env {
     Rc::new(Scope {
-        vars: RefCell::new(HashMap::new()),
+        vars: RefCell::new(HashMap::default()),
         parent: Some(parent.clone()),
     })
 }
@@ -143,13 +143,13 @@ fn lookup_scope(env: &Env, name: &str) -> Option<(Env, Value)> {
 
 /// Builds the top-level table (functions, constructors, selectors) of the module.
 fn build_program(module: &Module) -> Program {
-    let mut funcs = HashMap::new();
+    let mut funcs = HashMap::default();
     for f in &module.funcs {
         funcs.insert(f.name.clone(), Rc::new(f.clone()));
     }
-    let mut cons = HashMap::new();
-    let mut selectors = HashSet::new();
-    let mut con_type = HashMap::new();
+    let mut cons = HashMap::default();
+    let mut selectors = HashSet::default();
+    let mut con_type = HashMap::default();
     for d in &module.datas {
         for c in &d.cons {
             con_type.insert(c.name.clone(), d.name.clone());

@@ -13,8 +13,7 @@
 use crate::ast::{Body, Expr, Module};
 use crate::check::{collect_func_refs, collect_pat_vars, collect_refs, Effects};
 use crate::diag::{Diagnostic, Diagnostics};
-use std::collections::{HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
 /// Built-ins a kernel may not use beyond the effects of [`Effects`]: session and channel
 /// operations, nested concurrency, and the ones that write in place through a borrow.
 const NOT_IN_KERNEL: &[&str] = &[
@@ -53,12 +52,12 @@ fn unsafe_functions(module: &Module, effects: &Effects) -> HashMap<String, Strin
         .funcs
         .iter()
         .map(|f| {
-            let mut r = HashSet::new();
+            let mut r = HashSet::default();
             collect_func_refs(f, &mut r);
             (f.name.as_str(), r)
         })
         .collect();
-    let mut bad: HashMap<String, String> = HashMap::new();
+    let mut bad: HashMap<String, String> = HashMap::default();
     loop {
         let mut grew = false;
         for (name, r) in &refs {
@@ -114,7 +113,7 @@ pub fn check(module: &Module, diags: &mut Diagnostics) {
 
 fn mentions_par_for(module: &Module) -> bool {
     module.funcs.iter().any(|f| {
-        let mut r = HashSet::new();
+        let mut r = HashSet::default();
         collect_func_refs(f, &mut r);
         r.contains("parFor")
     })
@@ -208,7 +207,7 @@ impl Cx<'_> {
 
     /// A captured array the kernel `k` writes in place: (the array, the writer, where).
     fn writes_capture(&self, k: &Expr) -> Option<(String, String, crate::ast::Span)> {
-        let mut bound = HashSet::new();
+        let mut bound = HashSet::default();
         binders(k, &mut bound);
         // a `let c = cap` inside the kernel names the captured array too
         let mut renames = Vec::new();
@@ -251,7 +250,7 @@ impl Cx<'_> {
             );
             return;
         }
-        let mut refs = HashSet::new();
+        let mut refs = HashSet::default();
         collect_refs(k, &mut refs);
         let mut refs: Vec<String> = refs.into_iter().collect();
         refs.sort();

@@ -13,8 +13,7 @@
 
 use crate::ast::*;
 use crate::diag::{Diagnostic, Diagnostics};
-use std::collections::{HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
 /// Per constrained function, one `(constraint var, dispatch)` entry per constraint
 /// — the dispatch is `(param index, nested?)` or `None` if no param carries the var.
 /// A constraint variable's dispatch: the parameter index and the var's path inside it.
@@ -61,7 +60,7 @@ struct Env {
 
 /// `s` has a type variable it does not quantify (it may still be refined by unification).
 fn scheme_open(s: &Scheme) -> bool {
-    let mut fv = HashSet::new();
+    let mut fv = HashSet::default();
     free_vars(&s.ty, &mut fv);
     fv.iter().any(|v| !s.vars.contains(v))
 }
@@ -113,7 +112,7 @@ impl Env {
         let mut open: Vec<(String, Scheme)> = globals
             .iter()
             .filter(|(_, s)| {
-                let mut fv = HashSet::new();
+                let mut fv = HashSet::default();
                 free_vars(&s.ty, &mut fv);
                 s.vars.iter().for_each(|q| {
                     fv.remove(q);
@@ -126,7 +125,7 @@ impl Env {
         Self {
             globals: std::rc::Rc::new(globals),
             open_globals: open.into(),
-            locals: HashMap::new(),
+            locals: HashMap::default(),
             undo: Vec::new(),
             open: Vec::new(),
             open_marks: Vec::new(),
@@ -137,7 +136,7 @@ impl Env {
     /// local shadows (the others are closed, so they cannot hold one).
     fn open_schemes(&self) -> impl Iterator<Item = &Scheme> {
         // each open local's CURRENT scheme (once per name); the others are closed
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         self.open
             .iter()
             .filter(move |n| seen.insert(n.as_str()))
@@ -281,7 +280,7 @@ struct Infer<'a> {
     /// user-numeric literal is overloadable only in EXPRESSION position (rewritten to a
     /// `fromInteger` call); a pattern literal cannot be, so one resolving to a user type is an
     /// error rather than a silent miscompile.
-    int_lit_pat_spans: std::collections::HashSet<Span>,
+    int_lit_pat_spans: crate::fxhash::HashSet<Span>,
     /// `where`-local RETURN types, keyed by the lifted mangled name (`parent$local`).
     /// A `where`-local has no signature, so it was absent from `fn_ret_ty` at lowering —
     /// a call to one that returns an owned heap value (`where sd = getEnv …`) got no
@@ -364,10 +363,10 @@ pub struct Mono {
     /// its type is fully concrete (`type`) and its array elements are copyable there.
     pub array_spec_sites: Vec<(Span, String, Type)>,
     /// Phase 1b: integer-literal spans that resolved to `Integer` (rewritten `fromInt n`).
-    pub integer_lits: std::collections::HashSet<Span>,
+    pub integer_lits: crate::fxhash::HashSet<Span>,
     /// Phase 1b: integer-literal (EXPRESSION) spans that resolved to a USER numeric type with a
     /// `Num` instance → rewritten `fromInteger$<T> n` (literal overloading). span → type head.
-    pub user_lits: std::collections::HashMap<Span, String>,
+    pub user_lits: crate::fxhash::HashMap<Span, String>,
     /// Monomorphic `show`/`showArg` functions synthesized for shapes with no
     /// usable nominal instance: TUPLES (`show$(Int,Int)`) and MULTI-PARAM derived
     /// data (`show$Either$Int$Bool`). Injected after inference (see
@@ -426,7 +425,7 @@ pub fn infer(module: &Module, diags: &mut Diagnostics) -> Mono {
 /// what the program reaches, not the whole prelude, in each of its rounds.
 pub fn infer_reachable(
     module: &Module,
-    names: &std::collections::HashSet<String>,
+    names: &crate::fxhash::HashSet<String>,
     diags: &mut Diagnostics,
 ) -> Mono {
     let (mut inf, env) = setup(module, diags);
@@ -471,7 +470,7 @@ pub fn infer_unsigned_sigs(module: &Module) -> HashMap<String, Type> {
     // closure's element type stays an unresolved var and `ty_to_ast` fails. It borrows
     // `&mut self` (does not consume `inf`), so the resolved substitution is available after.
     let _ = inf.finish(module);
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for f in &module.funcs {
         if f.sig.is_some() {
             continue;
@@ -501,7 +500,7 @@ pub fn infer_lambda_site_types(module: &Module) -> (HashMap<Span, Type>, HashMap
     }
     let _ = inf.finish(module);
     let lam_tys = std::mem::take(&mut inf.lam_full_tys);
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for (sp, ty) in lam_tys {
         let resolved = inf.apply(&ty);
         if let Some(ast) = ty_to_ast_sig(&resolved) {
@@ -511,7 +510,7 @@ pub fn infer_lambda_site_types(module: &Module) -> (HashMap<Span, Type>, HashMap
     // the concrete type of each variable occurrence: a lambda's captured local (`k` in
     // `\n -> n > k`, bound by a `let` or a `do` bind) is typed from its use inside the lambda.
     let var_tys = std::mem::take(&mut inf.var_use_tys);
-    let mut vars = HashMap::new();
+    let mut vars = HashMap::default();
     for (sp, ty) in var_tys {
         if let Some(ast) = ty_to_ast_sig(&inf.apply(&ty)) {
             vars.insert(sp, ast);
@@ -547,7 +546,7 @@ pub fn constrained_lambda_sigs(module: &Module) -> HashMap<Span, ConstrainedLamb
         .filter(|f| !f.constraints.is_empty())
         .collect();
     if constrained.is_empty() {
-        return HashMap::new();
+        return HashMap::default();
     }
     inf.record_var_tys = true;
     for f in &module.funcs {
@@ -565,7 +564,7 @@ pub fn constrained_lambda_sigs(module: &Module) -> HashMap<Span, ConstrainedLamb
         }
         crate::for_each_subexpr(e, &mut |c| var_spans(c, out));
     }
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for f in constrained {
         let Some(names) = inf.cvar_name_map(&f.name) else {
             continue;
@@ -593,7 +592,7 @@ pub fn constrained_lambda_sigs(module: &Module) -> HashMap<Span, ConstrainedLamb
             };
             let mut vs = Vec::new();
             var_spans(body, &mut vs);
-            let mut var_tys = HashMap::new();
+            let mut var_tys = HashMap::default();
             for (n, vsp) in vs {
                 if let Some(t) = inf
                     .var_use_tys
@@ -688,47 +687,47 @@ fn expr_refs_any(e: &Expr, set: &HashSet<String>) -> bool {
 /// derived from signatures, `data` and class headers — never function bodies.
 fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
     let mut inf = Infer {
-        subst: HashMap::new(),
+        subst: HashMap::default(),
         counter: 0,
         diags,
-        cons: HashMap::new(),
-        records: HashMap::new(),
-        method_meta: HashMap::new(),
+        cons: HashMap::default(),
+        records: HashMap::default(),
+        method_meta: HashMap::default(),
         obligations: Vec::new(),
         concat_uses: Vec::new(),
-        data_cons: HashMap::new(),
+        data_cons: HashMap::default(),
         case_uses: Vec::new(),
         spec_obligations: Vec::new(),
         multi_spec_obligations: Vec::new(),
-        constrained_meta: HashMap::new(),
-        cvar_ivars: HashMap::new(),
-        refs_unspec: HashSet::new(),
-        owned_meta: HashMap::new(),
+        constrained_meta: HashMap::default(),
+        cvar_ivars: HashMap::default(),
+        refs_unspec: HashSet::default(),
+        owned_meta: HashMap::default(),
         own_obligations: Vec::new(),
-        interior_params: HashSet::new(),
-        interior_multi: HashMap::new(),
-        class_interior: HashMap::new(),
+        interior_params: HashSet::default(),
+        interior_multi: HashMap::default(),
+        class_interior: HashMap::default(),
         class_interior_obls: Vec::new(),
-        sig_var_tys: HashMap::new(),
-        mono_fns: HashSet::new(),
+        sig_var_tys: HashMap::default(),
+        mono_fns: HashSet::default(),
         cur_constraints: Vec::new(),
         cur_fn: String::new(),
-        con_ret_tys: HashMap::new(),
-        array_ret_tys: HashMap::new(),
+        con_ret_tys: HashMap::default(),
+        array_ret_tys: HashMap::default(),
         arr_elems: Vec::new(),
-        inst_sites: HashMap::new(),
+        inst_sites: HashMap::default(),
         clonable_array_uses: Vec::new(),
         inst_uses: Vec::new(),
         body_insts: Vec::new(),
-        call_ret_tys: HashMap::new(),
-        lam_param_tys: HashMap::new(),
-        lam_full_tys: HashMap::new(),
-        var_use_tys: HashMap::new(),
+        call_ret_tys: HashMap::default(),
+        lam_param_tys: HashMap::default(),
+        lam_full_tys: HashMap::default(),
+        var_use_tys: HashMap::default(),
         record_var_tys: false,
         int_lit_vars: Vec::new(),
-        int_lit_pat_spans: std::collections::HashSet::new(),
-        where_ret_tys: HashMap::new(),
-        where_poly: HashMap::new(),
+        int_lit_pat_spans: crate::fxhash::HashSet::default(),
+        where_ret_tys: HashMap::default(),
+        where_poly: HashMap::default(),
         where_insts: Vec::new(),
     };
     let mut env: Env = inf.base_env();
@@ -749,7 +748,7 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
     // `data List a`) to the same `Ty::Var` in the result (`List a`) and in the fields,
     // e o esquema generaliza-os (`Cons :: forall a. a -> List a -> List a`).
     for d in &module.datas {
-        let mut vars: HashMap<String, u32> = HashMap::new();
+        let mut vars: HashMap<String, u32> = HashMap::default();
         let mut next = 2_000_000u32; // band of type parameters
         let param_args: Vec<Ty> = d
             .params
@@ -836,7 +835,7 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
     }
 
     // schemes of the top-level functions: from the signature, or a fresh monotype
-    let mut placeholders: HashMap<String, Ty> = HashMap::new();
+    let mut placeholders: HashMap<String, Ty> = HashMap::default();
     // FFI imports (§18): typed by their declared signature
     for fo in &module.foreigns {
         // The FFI ownership wrappers (`Own`/`Borrow`) are erased for type-checking —
@@ -903,7 +902,7 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
     // params and constrained functions are excluded (see `owned_meta`).
     for f in &module.funcs {
         let Some(sig) = &f.sig else { continue };
-        let mut sv = HashSet::new();
+        let mut sv = HashSet::default();
         type_vars(sig, &mut sv);
         if sv.is_empty() {
             inf.mono_fns.insert(f.name.clone());
@@ -911,7 +910,7 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         let mults = sig.param_mults();
         let ptypes = sig.param_types();
         // the type variables of the result, for the borrowed-interior params below
-        let mut res_vars = HashSet::new();
+        let mut res_vars = HashSet::default();
         type_vars(sig_result(sig), &mut res_vars);
         let has_lambda = f.clauses.iter().any(clause_has_lambda);
         // a param that is a container the function only BORROWS (not `%1`, not a bare var) whose
@@ -1152,7 +1151,7 @@ pub fn builtin_param_types() -> HashMap<String, Vec<Type>> {
     let mut diags = Diagnostics::default();
     let module = empty_module();
     let (mut inf, _) = setup(&module, &mut diags);
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for (name, sch) in inf.base_env().locals {
         let mut ty = sch.ty;
         let mut ps = Vec::new();
@@ -1216,7 +1215,7 @@ impl Infer<'_> {
         // (`show xs` where `xs : Lst a` — a recursive/parametric-field use).
         if !f.constraints.is_empty() {
             if let (Some(sig), Some(decl)) = (&f.sig, &declared) {
-                let mut binding = HashMap::new();
+                let mut binding = HashMap::default();
                 bind_sig_vars(sig, decl, &mut binding);
                 let ivars = f
                     .constraints
@@ -1228,7 +1227,7 @@ impl Infer<'_> {
         }
         if self.owned_meta.contains_key(&f.name) || self.class_interior.contains_key(&f.name) {
             if let (Some(sig), Some(decl)) = (&f.sig, &declared) {
-                let mut binding = HashMap::new();
+                let mut binding = HashMap::default();
                 bind_sig_vars(sig, decl, &mut binding);
                 self.sig_var_tys.insert(f.name.clone(), binding);
             }
@@ -1268,7 +1267,7 @@ impl Infer<'_> {
     /// The substitution `subs` (signature variable name → type) of a clone of `f`, keyed by the
     /// inference variables of `f`'s body (`sig_var_tys`), for [`Self::subst_to_ast`].
     fn clone_subst(&self, f: &str, subs: &[(String, Type)]) -> HashMap<u32, Type> {
-        let mut m = HashMap::new();
+        let mut m = HashMap::default();
         if let Some(b) = self.sig_var_tys.get(f) {
             for (name, t) in subs {
                 if let Some(id) = b.get(name).and_then(|ty| var_id(&self.resolve(ty))) {
@@ -1284,7 +1283,7 @@ impl Infer<'_> {
         let prefix = format!("{f}$");
         loop {
             let mut grew = false;
-            let mut found: HashMap<u32, Option<Type>> = HashMap::new();
+            let mut found: HashMap<u32, Option<Type>> = HashMap::default();
             for (name, inst) in &self.where_insts {
                 if !name.starts_with(&prefix) {
                     continue;
@@ -1374,7 +1373,7 @@ impl Infer<'_> {
     fn cvar_name_map(&self, f: &str) -> Option<HashMap<u32, String>> {
         let meta = self.constrained_meta.get(f)?;
         let ivars = self.cvar_ivars.get(f)?;
-        let mut m = HashMap::new();
+        let mut m = HashMap::default();
         for ((name, _), iv) in meta.iter().zip(ivars) {
             if let Some(id) = var_id(&self.resolve(iv)) {
                 m.insert(id, name.clone());
@@ -1431,7 +1430,7 @@ impl Infer<'_> {
     /// turn. Conservative: a var shared by several schemes is followed into all of them.
     fn heap_array_elems(&mut self) -> Vec<(Span, String)> {
         // resolved body var id → scheme var ids
-        let mut to_scheme: HashMap<u32, Vec<u32>> = HashMap::new();
+        let mut to_scheme: HashMap<u32, Vec<u32>> = HashMap::default();
         for m in &self.body_insts {
             for (sv, fv) in m {
                 if let Ty::Var(id) = self.apply(&Ty::Var(*fv)) {
@@ -1440,14 +1439,14 @@ impl Infer<'_> {
             }
         }
         // scheme var → (instantiated var, use span)
-        let mut uses: HashMap<u32, Vec<(u32, Span)>> = HashMap::new();
+        let mut uses: HashMap<u32, Vec<(u32, Span)>> = HashMap::default();
         for (m, sp) in &self.inst_uses {
             for (sv, fv) in m {
                 uses.entry(*sv).or_default().push((*fv, *sp));
             }
         }
         let mut out: Vec<(Span, String)> = Vec::new();
-        let mut seen_vars: HashSet<u32> = HashSet::new();
+        let mut seen_vars: HashSet<u32> = HashSet::default();
         // `direct`: the type at the array operation itself. A fully concrete heap element there
         // is supported natively (the operation copies elements in and out at that type); one
         // only reached through a generic function's type variable, or one that still contains
@@ -1459,10 +1458,10 @@ impl Infer<'_> {
             .collect();
         while let Some((t, sp, direct)) = work.pop() {
             let t = self.apply(&t);
-            let mut vars = HashSet::new();
+            let mut vars = HashSet::default();
             free_vars(&t, &mut vars);
             if !self.is_scalar_elem(&t) && !matches!(t, Ty::Var(_)) {
-                let copyable = vars.is_empty() && self.copyable_elem(&t, &mut HashSet::new());
+                let copyable = vars.is_empty() && self.copyable_elem(&t, &mut HashSet::default());
                 if !(direct && copyable) {
                     out.push((sp, show_ty(&t)));
                     if !direct && copyable {
@@ -1561,15 +1560,14 @@ impl Infer<'_> {
         let lit_vars = std::mem::take(&mut inf.int_lit_vars);
         let pat_spans = std::mem::take(&mut inf.int_lit_pat_spans);
         // user types with a `Num` instance → a literal over one is overloaded via `fromInteger`.
-        let num_insts: std::collections::HashSet<String> = module
+        let num_insts: crate::fxhash::HashSet<String> = module
             .instances
             .iter()
             .filter(|i| i.class_name == "Num")
             .map(|i| i.ty_head.clone())
             .collect();
-        let mut integer_lits: std::collections::HashSet<Span> = std::collections::HashSet::new();
-        let mut user_lits: std::collections::HashMap<Span, String> =
-            std::collections::HashMap::new();
+        let mut integer_lits: crate::fxhash::HashSet<Span> = crate::fxhash::HashSet::default();
+        let mut user_lits: crate::fxhash::HashMap<Span, String> = crate::fxhash::HashMap::default();
         for (span, v) in lit_vars {
             match inf.apply(&v) {
                 Ty::Con(ref n, _) if n == "Integer" => {
@@ -1612,7 +1610,7 @@ impl Infer<'_> {
         // free its Strings (a leak the verifier could not see), or disagreed with the parameters
         // it was built from (AX0910 for an unsigned local).
         let one_inst: HashMap<u32, u32> = {
-            let mut seen: HashMap<u32, Option<(u32, Ty)>> = HashMap::new();
+            let mut seen: HashMap<u32, Option<(u32, Ty)>> = HashMap::default();
             for (_, inst) in &inf.where_insts {
                 for (q, u) in inst {
                     let t = inf.apply(&Ty::Var(*u));
@@ -1657,7 +1655,7 @@ impl Infer<'_> {
                 continue;
             };
             let ty = inf.apply(&ty);
-            let mut vars = HashSet::new();
+            let mut vars = HashSet::default();
             free_vars(&ty, &mut vars);
             if vars.is_empty() {
                 if let Some(t) = ty_to_ast_sig(&ty) {
@@ -1682,7 +1680,7 @@ impl Infer<'_> {
             .map(|p| (format!("{}$", p.src), p.name.clone(), inf.plan_ids(p)))
             .collect();
         let where_tys = std::mem::take(&mut inf.where_ret_tys);
-        let mut insts: HashMap<String, Vec<Ty>> = HashMap::new();
+        let mut insts: HashMap<String, Vec<Ty>> = HashMap::default();
         for (name, map) in std::mem::take(&mut inf.where_insts) {
             if let Some(ty) = where_tys.get(&name) {
                 let t = inf.apply(&rename_vars(&inf.apply(ty), &map));
@@ -1798,7 +1796,7 @@ pub fn is_primitive_num(ty: &str) -> bool {
 fn cmp_user_target(
     method: &str,
     name: &str,
-    instances: &std::collections::HashSet<(String, String)>,
+    instances: &crate::fxhash::HashSet<(String, String)>,
 ) -> Option<String> {
     let has = |cls: &str| instances.contains(&(cls.to_string(), name.to_string()));
     match method {
@@ -2021,7 +2019,7 @@ fn var_paths(t: &Type) -> Vec<(String, Vec<usize>)> {
             _ => None,
         }
     }
-    let mut vars = HashSet::new();
+    let mut vars = HashSet::default();
     type_vars(t, &mut vars);
     let mut out = Vec::new();
     for var in &vars {
@@ -2318,7 +2316,7 @@ impl SynthNeeds {
         args: &[Type],
         span: Span,
         decls: &HashMap<&str, &DataDecl>,
-        instances: &std::collections::HashSet<(String, String)>,
+        instances: &crate::fxhash::HashSet<(String, String)>,
     ) -> bool {
         if self.has_data(class, name, args) {
             return true; // already validated (also breaks recursive-type cycles)
@@ -2353,7 +2351,7 @@ impl SynthNeeds {
         ty: &Type,
         span: Span,
         decls: &HashMap<&str, &DataDecl>,
-        instances: &std::collections::HashSet<(String, String)>,
+        instances: &crate::fxhash::HashSet<(String, String)>,
     ) -> bool {
         if let Type::Tuple(comps) = ty {
             return self.note_eqord_tuple(class, comps, span, decls, instances);
@@ -2403,7 +2401,7 @@ impl SynthNeeds {
         comps: &[Type],
         span: Span,
         decls: &HashMap<&str, &DataDecl>,
-        instances: &std::collections::HashSet<(String, String)>,
+        instances: &crate::fxhash::HashSet<(String, String)>,
     ) -> bool {
         if self
             .tuple_eqord
@@ -2435,8 +2433,8 @@ impl SynthNeeds {
     /// Names every synthesized function will exist under. The spec-validity check
     /// consults these (the functions are injected AFTER inference, so
     /// `func_names` doesn't list them).
-    fn names(&self) -> std::collections::HashSet<String> {
-        let mut s = std::collections::HashSet::new();
+    fn names(&self) -> crate::fxhash::HashSet<String> {
+        let mut s = crate::fxhash::HashSet::default();
         for c in &self.tuples {
             let k = ty_mangle(&Type::Tuple(c.clone()));
             s.insert(format!("show${k}"));
@@ -2816,7 +2814,7 @@ fn ast_ty(t: &Type, vars: &mut HashMap<String, u32>, next: &mut u32) -> Ty {
 
 fn ty_of_ast(t: &Type) -> Ty {
     // local namespace; the variables are quantified by `scheme_of_sig`
-    let mut vars = HashMap::new();
+    let mut vars = HashMap::default();
     let mut next = 1_000_000; // banda separada
     ast_ty(t, &mut vars, &mut next)
 }
@@ -4159,7 +4157,7 @@ impl<'a> Infer<'a> {
         let mut vars = Vec::new();
         collect_sig_vars(&ty, &mut vars);
         // renumbers to normal fresh variables and quantifies them
-        let mut map = HashMap::new();
+        let mut map = HashMap::default();
         for v in &vars {
             if let Ty::Var(f) = self.fresh() {
                 map.insert(*v, f);
@@ -4214,7 +4212,7 @@ impl<'a> Infer<'a> {
     }
 
     fn discharge_obligations(&mut self, module: &Module) -> Mono {
-        use std::collections::{HashMap as Map, HashSet as Set};
+        use crate::fxhash::{HashMap as Map, HashSet as Set};
         // Note: built-in Num/Ord instances are NOT added here on purpose — they are
         // handled by `is_builtin_op_method` over the Int/Float operand type (see the
         // match below). Adding them would pollute non-operator methods of a
@@ -4235,7 +4233,7 @@ impl<'a> Infer<'a> {
             .map(|i| (i.class_name.clone(), i.ty_head.clone()))
             .collect();
 
-        let mut resolutions: Map<(String, Span), String> = Map::new();
+        let mut resolutions: Map<(String, Span), String> = Map::default();
         // method uses that resolve to a parametric instance: (caller, span,
         // impl_base, element_type). Appended to `seeds` so the specialized
         // `impl$Elem` is materialized and the use rewritten to it.
@@ -4244,12 +4242,12 @@ impl<'a> Infer<'a> {
         // var (a length-1 vector for the single-constraint case; `[Int, Bool]` for a
         // `(Show a, Show b) =>` instance keyed `$Int$Bool`). A key absent here (a
         // bare concrete type name) falls back to a single nullary `Type::Con`.
-        let mut key_types: HashMap<String, Vec<Type>> = HashMap::new();
+        let mut key_types: HashMap<String, Vec<Type>> = HashMap::default();
         // per constrained function: polymorphic method uses (span, method, cvar
         // index — WHICH constraint the use dispatches over, 0 unless multi) and
         // polymorphic calls to constrained functions (span → function, including
         // self-recursion) — the points specialization rewrites to `$T`.
-        let mut poly_methods: Map<String, Vec<(Span, String, usize)>> = Map::new();
+        let mut poly_methods: Map<String, Vec<(Span, String, usize)>> = Map::default();
         // per constrained function: method uses over a type BUILT from its cvars,
         // stored as `(span, method, dispatch type in cvar-NAME form)`. `show xs`
         // where `xs : Lst a` records `(_, "show", Lst a)`; `show kids : List (Rose a)`
@@ -4257,11 +4255,11 @@ impl<'a> Infer<'a> {
         // substituted → a concrete type → `m$<mangle>` (often the self / a sibling
         // spec). This is what makes a RECURSIVE hand-written instance — including
         // recursion THROUGH a container — specialize natively.
-        let mut poly_con_methods: Map<String, Vec<(Span, String, Type)>> = Map::new();
+        let mut poly_con_methods: Map<String, Vec<(Span, String, Type)>> = Map::default();
         // per constrained function: its calls to constrained functions at its constraint vars
         // (span, callee, and — in a function with several constraints — which constraint's var
         // the call is at, so the callee is specialized at that constraint's type)
-        let mut poly_calls: Map<String, Vec<(Span, String, Option<usize>)>> = Map::new();
+        let mut poly_calls: Map<String, Vec<(Span, String, Option<usize>)>> = Map::default();
         // data decls by name, and the accumulator of concrete tuple / multi-param
         // shapes the program shows (each synthesized monomorphically post-inference).
         let decls: HashMap<&str, &DataDecl> =
@@ -4603,7 +4601,7 @@ impl<'a> Infer<'a> {
             .filter(|f| f.constraints.len() == 1)
             .map(|f| (f.name.clone(), f.constraints[0].0.clone()))
             .collect();
-        let mut tuple_spec_ok: Set<Span> = Set::new();
+        let mut tuple_spec_ok: Set<Span> = Set::default();
         for so in &self.spec_obligations {
             let Ty::Tuple(ts) = self.resolve(&so.ty) else {
                 continue;
@@ -4633,7 +4631,7 @@ impl<'a> Infer<'a> {
             }
         }
         // the same for a function with several constraints called with a tuple for one of them
-        let mut multi_tuple_ok: Set<Span> = Set::new();
+        let mut multi_tuple_ok: Set<Span> = Set::default();
         for (target, tys, span, _) in &self.multi_spec_obligations {
             let Some(callee) = module.funcs.iter().find(|f| &f.name == target) else {
                 continue;
@@ -4840,7 +4838,7 @@ impl<'a> Infer<'a> {
         // `(f, T)` pulls `(g, T)` for each polymorphic constrained call in `f`
         // (`g`'s constraint var is the same as `f`'s, hence the same `T`). Closes
         // TRANSITIVE specialization.
-        let mut cands: Set<(String, String)> = Set::new();
+        let mut cands: Set<(String, String)> = Set::default();
         let mut queue: Vec<(String, String)> = Vec::new();
         for (_, _, f, t) in &seeds {
             if cands.insert((f.clone(), t.clone())) {
@@ -4926,7 +4924,7 @@ impl<'a> Infer<'a> {
         // fixpoint validity: `(f, T)` is valid unless `f` is
         // unspecializable, the dispatch var is missing, some method impl
         // `m$T` is missing, or some dependency `(g, T)` is invalid.
-        let mut invalid: Set<(String, String)> = Set::new();
+        let mut invalid: Set<(String, String)> = Set::default();
         loop {
             let mut changed = false;
             for (f, t) in &cands {
@@ -5044,7 +5042,7 @@ impl<'a> Infer<'a> {
                 .get(t)
                 .cloned()
                 .unwrap_or_else(|| vec![Type::Con(t.clone())]);
-            let mut rewrites: HashMap<Span, String> = HashMap::new();
+            let mut rewrites: HashMap<Span, String> = HashMap::default();
             for (sp, m, ci) in poly_methods.get(f).into_iter().flatten() {
                 // each use rewrites at ITS constraint var's concrete type.
                 let ti = types.get(*ci).map(ty_mangle).unwrap_or_else(|| t.clone());
@@ -5122,15 +5120,15 @@ impl<'a> Infer<'a> {
         Mono {
             resolutions,
             specs,
-            makecon_tys: HashMap::new(),
-            array_tys: HashMap::new(),
+            makecon_tys: HashMap::default(),
+            array_tys: HashMap::default(),
             heap_array_elems: Vec::new(),
             array_spec_sites: Vec::new(),
-            integer_lits: std::collections::HashSet::new(),
-            user_lits: std::collections::HashMap::new(),
+            integer_lits: crate::fxhash::HashSet::default(),
+            user_lits: crate::fxhash::HashMap::default(),
             synth_shows: synth_show_funcs(&show_needs, &decls),
-            where_ret_tys: HashMap::new(),
-            where_param_tys: HashMap::new(),
+            where_ret_tys: HashMap::default(),
+            where_param_tys: HashMap::default(),
         }
     }
 
@@ -5148,10 +5146,10 @@ impl<'a> Infer<'a> {
         class_specs: &mut [SpecPlan],
         class_res: &HashMap<(String, Span), String>,
     ) -> Mono {
-        use std::collections::{HashMap as Map, HashSet as Set};
+        use crate::fxhash::{HashMap as Map, HashSet as Set};
         // per caller: polymorphic owning calls (span → target) — rewritten to
         // `$T` when the caller is specialized.
-        let mut poly_owns: Map<String, Vec<(Span, String)>> = Map::new();
+        let mut poly_owns: Map<String, Vec<(Span, String)>> = Map::default();
         // seeds: (caller, span, fn, replacement types) — one seed per concrete
         // call site.  The combined mangle of all repl types is the spec name.
         let mut seeds: Vec<(String, Span, String, Vec<Type>)> = Vec::new();
@@ -5164,7 +5162,7 @@ impl<'a> Infer<'a> {
         let mut poly_raw: Vec<OwnObl> = Vec::new();
         // per caller: borrowed-interior calls at a type of the caller's variables (span, callee,
         // the callee variable's type in the caller's body)
-        let mut poly_interior: Map<String, Vec<InteriorCall>> = Map::new();
+        let mut poly_interior: Map<String, Vec<InteriorCall>> = Map::default();
         let mut scalar_interior: Vec<(String, Span, String, Vec<Type>)> = Vec::new();
         for o in obls {
             // resolve each type var along its positional path → concrete Ty
@@ -5381,7 +5379,7 @@ impl<'a> Infer<'a> {
             Clone(usize),
         }
         let obls = std::mem::take(&mut self.class_interior_obls);
-        let mut done: Set<(usize, String)> = Set::new(); // (obligation, plan name or "")
+        let mut done: Set<(usize, String)> = Set::default(); // (obligation, plan name or "")
         loop {
             type Work = (usize, Site, String, Option<Map<u32, Type>>);
             let mut work: Vec<Work> = Vec::new();
@@ -5515,8 +5513,8 @@ impl<'a> Infer<'a> {
 
         // expands the set of required specializations by worklist: a `(f, [T₀,T₁])`
         // pulls `(g, [T₀,T₁])` for each polymorphic owning call in `f`.
-        let mut cands: Set<(String, String)> = Set::new();
-        let mut all_repls: Map<String, Vec<Type>> = Map::new();
+        let mut cands: Set<(String, String)> = Set::default();
+        let mut all_repls: Map<String, Vec<Type>> = Map::default();
         let mut queue: Vec<(String, Vec<Type>)> = Vec::new();
         for (_, _, f, repls) in &seeds {
             let m = mangled(repls);
@@ -5571,10 +5569,10 @@ impl<'a> Infer<'a> {
         }
 
         // materializes each specialization.
-        let mut resolutions: Map<(String, Span), String> = Map::new();
+        let mut resolutions: Map<(String, Span), String> = Map::default();
         let mut specs: Vec<SpecPlan> = Vec::new();
         for (f, m) in &cands {
-            let mut rewrites: Map<Span, String> = Map::new();
+            let mut rewrites: Map<Span, String> = Map::default();
             for (sp, g) in poly_owns.get(f).into_iter().flatten() {
                 rewrites.insert(*sp, format!("{g}${m}"));
             }
@@ -5624,15 +5622,15 @@ impl<'a> Infer<'a> {
         Mono {
             resolutions,
             specs,
-            makecon_tys: HashMap::new(),
-            array_tys: HashMap::new(),
+            makecon_tys: HashMap::default(),
+            array_tys: HashMap::default(),
             heap_array_elems: Vec::new(),
             array_spec_sites: Vec::new(),
-            integer_lits: std::collections::HashSet::new(),
-            user_lits: std::collections::HashMap::new(),
+            integer_lits: crate::fxhash::HashSet::default(),
+            user_lits: crate::fxhash::HashMap::default(),
             synth_shows: Vec::new(),
-            where_ret_tys: HashMap::new(),
-            where_param_tys: HashMap::new(),
+            where_ret_tys: HashMap::default(),
+            where_param_tys: HashMap::default(),
         }
     }
 
@@ -5672,7 +5670,7 @@ impl<'a> Infer<'a> {
                 continue; // not a matchable scrutinee we reason about (IO, Arena, …)
             }
 
-            let mut covered: HashSet<String> = HashSet::new();
+            let mut covered: HashSet<String> = HashSet::default();
             let mut catch_all = false;
             for pat in &pats {
                 if catch_all {
@@ -5823,7 +5821,7 @@ impl<'a> Infer<'a> {
 
     /// `instantiate`, also returning the scheme var → fresh var map.
     fn instantiate_map(&mut self, s: &Scheme) -> (Ty, HashMap<u32, u32>) {
-        let mut map = HashMap::new();
+        let mut map = HashMap::default();
         for v in &s.vars {
             if let Ty::Var(f) = self.fresh() {
                 map.insert(*v, f);
@@ -5834,17 +5832,17 @@ impl<'a> Infer<'a> {
 
     fn generalize(&self, env: &Env, ty: &Ty) -> Scheme {
         let ty = self.apply(ty);
-        let mut env_vars = HashSet::new();
+        let mut env_vars = HashSet::default();
         for s in env.open_schemes() {
             let applied = self.apply(&s.ty);
-            let mut fv = HashSet::new();
+            let mut fv = HashSet::default();
             free_vars(&applied, &mut fv);
             for q in &s.vars {
                 fv.remove(q);
             }
             env_vars.extend(fv);
         }
-        let mut fv = HashSet::new();
+        let mut fv = HashSet::default();
         free_vars(&ty, &mut fv);
         let vars: Vec<u32> = fv.difference(&env_vars).copied().collect();
         Scheme { vars, ty }
@@ -5982,7 +5980,7 @@ impl<'a> Infer<'a> {
         let lit_mark = self.int_lit_vars.len();
         // monomorphic phase: each name gets a fresh var
         let mono_mark = env.mark();
-        let mut vars = HashMap::new();
+        let mut vars = HashMap::default();
         for f in funcs {
             let v = self.fresh();
             vars.insert(f.name.clone(), v.clone());
@@ -6013,7 +6011,7 @@ impl<'a> Infer<'a> {
             // which ran with the wrong representation) or leave every use's type unfixed. The
             // uses decide its type instead, and a literal nothing fixes defaults to `Int`.
             if f.clauses.iter().all(|c| c.pats.is_empty()) && !scheme.vars.is_empty() {
-                let mut lit_fv = HashSet::new();
+                let mut lit_fv = HashSet::default();
                 for (_, v) in &self.int_lit_vars[lit_mark..] {
                     free_vars(&self.apply(v), &mut lit_fv);
                 }
@@ -6340,7 +6338,7 @@ impl<'a> Infer<'a> {
                 // same names: a variable has ONE type across them, or the body's span-keyed types
                 // would disagree. (Desugared code reuses a span too — `<-!`'s `Right x -> rest` and
                 // `Left $bindErr -> Left $bindErr` — but never with the same variables.)
-                let mut or_binders: HashMap<OrArmKey, Vec<(String, Ty)>> = HashMap::new();
+                let mut or_binders: HashMap<OrArmKey, Vec<(String, Ty)>> = HashMap::default();
                 for (pat, body) in arms {
                     let mark = env.mark();
                     let local = &mut *env;

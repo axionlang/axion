@@ -18,8 +18,7 @@
 
 use crate::ast::{Body, Expr, Func, Module, Pat, Type};
 use crate::diag::{Diagnostic, Diagnostics};
-use std::collections::HashSet;
-
+use crate::fxhash::HashSet;
 pub fn warn_quadratic_appends(module: &Module, user: &HashSet<String>, diags: &mut Diagnostics) {
     for f in &module.funcs {
         if user.contains(&f.name) {

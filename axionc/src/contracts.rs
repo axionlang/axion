@@ -16,8 +16,7 @@
 
 use crate::ast::{Body, Clause, Contract, Expr, Func, Module, Pat, RefinePred, Refinement, Span};
 use crate::diag::{Diagnostic, Diagnostics};
-use std::collections::{HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
 /// The run-time check of a contract that was not proven: a call to this aborts with its message.
 pub const FAIL: &str = "contractFailed";
 
@@ -203,7 +202,7 @@ fn param_names(f: &Func, rf: Option<&Refinement>) -> Vec<(usize, String)> {
 }
 
 fn mentions(e: &Expr, n: &str) -> bool {
-    let mut refs = HashSet::new();
+    let mut refs = HashSet::default();
     crate::check::collect_refs(e, &mut refs);
     refs.contains(n)
 }
@@ -213,7 +212,7 @@ fn mentions(e: &Expr, n: &str) -> bool {
 /// top-level function with a signature.
 pub fn attach(module: &mut Module, diags: &mut Diagnostics) {
     let contracts = module.contracts.clone();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for c in &contracts {
         let err = |diags: &mut Diagnostics, msg: String| {
             diags.push(
@@ -702,7 +701,7 @@ impl Rewriter<'_> {
         slots.reverse();
         // a predicate's names: a variable argument is used as it is; anything else is bound
         // once before the call and the call uses the binding
-        let mut sub: HashMap<String, String> = HashMap::new();
+        let mut sub: HashMap<String, String> = HashMap::default();
         let mut binds = Vec::new();
         for (i, slot) in slots.into_iter().enumerate() {
             let Some(nm) = rf

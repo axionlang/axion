@@ -10,6 +10,10 @@
 /// the pages a compilation touches are committed, as for the interpreter's stack.
 const COMPILER_STACK_SIZE: usize = 1 << 30; // 1 GiB
 
+/// mimalloc: compiling allocates and frees many small strings and types (see Cargo.toml).
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> std::process::ExitCode {
     std::thread::Builder::new()
         .name("axionc".into())

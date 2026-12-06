@@ -15,8 +15,8 @@
 //! too few arguments (native code cannot partially apply a `where`-local yet).
 
 use crate::ast::{self, Body, Expr, Func, Pat, Span};
-use std::collections::{BTreeSet, HashMap};
-
+use crate::fxhash::HashMap;
+use std::collections::BTreeSet;
 /// Lifts the `let` functions of every top-level function into its clauses' `where` lists.
 pub fn lift_let_functions(module: &mut ast::Module) {
     for f in &mut module.funcs {
@@ -573,7 +573,7 @@ pub fn rename_capture_shadows(module: &mut ast::Module) {
             if captured.is_empty() {
                 continue;
             }
-            let ren = HashMap::new();
+            let ren = HashMap::default();
             let mut cx = Shadow {
                 captured: &captured,
                 ctr: &mut ctr,
@@ -619,7 +619,7 @@ pub fn rename_global_shadows(module: &mut ast::Module) {
             captured: &captured,
             ctr: &mut ctr,
         };
-        let top = HashMap::new();
+        let top = HashMap::default();
         for clause in &mut f.clauses {
             let r = cx.bind_pats(&mut clause.pats, &top);
             rename_body(&mut clause.body, &r, &mut cx);

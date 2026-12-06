@@ -18,8 +18,8 @@
 //! imported files straight from disk, invisible to salsa) are later increments.
 #![allow(missing_docs, missing_debug_implementations)]
 
+use crate::fxhash::HashMap;
 use salsa::{Accumulator, Setter};
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::ast::{self, Func};
@@ -125,7 +125,7 @@ impl AxionDb {
     /// (mutably, setting inputs), never inside a query.
     pub fn load_imports(&mut self, root_path: &str) {
         let mut stack = vec![root_path.to_string()];
-        let mut visited = std::collections::HashSet::new();
+        let mut visited = crate::fxhash::HashSet::default();
         while let Some(p) = stack.pop() {
             if !visited.insert(p.clone()) {
                 continue;
@@ -575,8 +575,7 @@ pub fn strbuild_diags(db: &dyn salsa::Database, file: SourceFile) -> Vec<Diagnos
     let Some(parsed) = parse(db, file).as_ref() else {
         return Vec::new();
     };
-    let own: std::collections::HashSet<String> =
-        parsed.funcs.iter().map(|f| f.name.clone()).collect();
+    let own: crate::fxhash::HashSet<String> = parsed.funcs.iter().map(|f| f.name.clone()).collect();
     match processed_module(db, file) {
         Some(module) => {
             let mut diags = Diagnostics::new();

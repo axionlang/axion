@@ -11,10 +11,9 @@ use crate::ast::{
     ImportDecl, InstanceDecl, Module, Mult, Pat, Span, Type,
 };
 use crate::diag::Diagnostic;
+use crate::fxhash::HashMap;
 use crate::layout::{LSpanned, LTok};
 use crate::lexer::{IntLit, Tok};
-use std::collections::HashMap;
-
 /// Operator associativity for infix resolution (`infixl`/`infixr`/`infix`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Assoc {
@@ -67,7 +66,7 @@ pub fn op_fixity(op: &str, user: &FixityTable) -> (u8, Assoc) {
 /// threading state through the parse) mirrors Haskell: a fixity declaration applies
 /// module-wide regardless of where it appears relative to the operator's uses.
 pub fn scan_fixities(toks: &[LSpanned]) -> FixityTable {
-    let mut table = FixityTable::new();
+    let mut table = FixityTable::default();
     let mut i = 0;
     while i < toks.len() {
         let assoc = match &toks[i].tok {
@@ -242,7 +241,7 @@ struct Assembled {
 /// `data`/`foreign`/`class`/`instance`.
 fn assemble(items: Vec<TopItem>) -> Assembled {
     let mut asm = Assembled::default();
-    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut index: crate::fxhash::HashMap<String, usize> = crate::fxhash::HashMap::default();
     for it in items {
         match it {
             TopItem::ModuleName(_) | TopItem::Import(_) | TopItem::Fixity => {} // collected/ignored

@@ -16,8 +16,7 @@
 use crate::ast::{Module, Span};
 use crate::check::{is_effectful, reasons_with};
 use crate::diag::{self, Diagnostic, Diagnostics};
-use std::collections::HashSet;
-
+use crate::fxhash::HashSet;
 /// Built-ins that are not effects in the sense of [`is_effectful`] (dropping an unused one
 /// changes nothing) but whose result depends on, or acts on, something besides the arguments.
 const NOT_PURE: &[&str] = &[
@@ -108,7 +107,7 @@ pub fn check(module: &Module, diags: &mut Diagnostics) {
         .filter(|f| !f.pure)
         .map(|f| f.name.as_str())
         .collect();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     for (name, pragma) in wanted {
         if !seen.insert(name) {
             continue;

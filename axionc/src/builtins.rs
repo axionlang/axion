@@ -525,13 +525,12 @@ pub const NATIVE_ONLY: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
-
+    use crate::fxhash::HashSet;
     /// Every runtime function name `core.rs` mentions (a quoted `axion_*`/`ax_net_*` literal;
     /// prefixes such as `"axion_drop_"` end in `_` and are skipped).
     fn emitted() -> HashSet<String> {
         let src = [include_str!("core.rs"), include_str!("bce.rs")].concat();
-        let mut out = HashSet::new();
+        let mut out = HashSet::default();
         // the odd-numbered pieces of a split on `"` are the insides of string literals
         for lit in src.split('"').skip(1).step_by(2) {
             if (lit.starts_with("axion_") || lit.starts_with("ax_net_"))
@@ -568,7 +567,7 @@ mod tests {
             .filter(|f| !rt.contains(&format!("extern \"C\" fn {f}(")))
             .collect();
         assert!(missing.is_empty(), "not defined in axion-rt: {missing:?}");
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for e in RT_TABLE {
             assert!(seen.insert(e.func), "duplicate RT_TABLE entry {}", e.func);
         }

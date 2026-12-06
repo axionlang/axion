@@ -23,8 +23,8 @@
 
 use crate::ast::{self, Body, Expr, Func, Pat, Span};
 use crate::diag;
-use std::collections::{BTreeSet, HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
+use std::collections::BTreeSet;
 /// The prelude identity the rewrite inserts.
 pub const COPY_FN: &str = "copy~";
 
@@ -385,7 +385,7 @@ fn to_copy(
 ) -> HashSet<Span> {
     let mut w = Walk {
         consumers,
-        env: HashMap::new(),
+        env: HashMap::default(),
         next_binder: 0,
         next_branch: 0,
         path: Path::default(),
@@ -394,7 +394,7 @@ fn to_copy(
         cands: Vec::new(),
         fname: &f.name,
         self_calls: 0,
-        params: HashMap::new(),
+        params: HashMap::default(),
     };
     let written_one: Vec<bool> = f.sig.as_ref().map_or_else(Vec::new, |t| {
         t.param_mults()
@@ -405,7 +405,7 @@ fn to_copy(
     for c in &f.clauses {
         w.clause_with(c, true);
     }
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     for c in &w.cands {
         let me = &w.occs[c.occ];
         // evaluation is left to right, so a later occurrence in the source runs after the call;

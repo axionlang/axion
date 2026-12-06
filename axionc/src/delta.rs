@@ -21,8 +21,7 @@
 
 use crate::ast::Span;
 use crate::core::{Atom, BorrowArgs, CPat, CoreFn, Op, RecordInfo, Rhs, Term, NO_SPAN};
-use std::collections::{HashMap, HashSet};
-
+use crate::fxhash::{HashMap, HashSet};
 #[derive(Debug)]
 pub struct DeltaErr {
     pub func: String,
@@ -506,7 +505,7 @@ pub fn check_drop_coherence(
             borrow_args,
             recinfo,
             errs: Vec::new(),
-            transfers: HashSet::new(),
+            transfers: HashSet::default(),
         };
         let fin = ck.check_fn(f);
         out.extend(
@@ -574,7 +573,7 @@ pub fn dump_annotated(fns: &[CoreFn], borrow_args: &BorrowArgs, recinfo: &Record
             borrow_args,
             recinfo,
             errs: Vec::new(),
-            transfers: HashSet::new(),
+            transfers: HashSet::default(),
         };
         let mut s = Scope::default();
         for p in &f.params {
@@ -669,7 +668,7 @@ pub fn dump_delta(
             borrow_args,
             recinfo,
             errs: Vec::new(),
-            transfers: HashSet::new(),
+            transfers: HashSet::default(),
         };
         let fin = ck.check_fn(f);
         // the coherence cross-check totals (Δ-3, move 2 + Δ-5 position rule —
@@ -999,7 +998,8 @@ impl Ck<'_> {
             // payload bindings of those slots die with it; the skipped slots'
             // bindings survive — they own the moved-out values, now detached
             // from the (dead) parent.
-            let mut kept: HashMap<String, Res> = HashMap::with_capacity(s.res.len());
+            let mut kept: HashMap<String, Res> =
+                HashMap::with_capacity_and_hasher(s.res.len(), Default::default());
             for (n, q) in s.res.drain() {
                 if q.parent.as_ref().is_some_and(|p| p == v) {
                     if q.slot.is_some_and(|i| skip_set.contains(&i)) {
@@ -1344,7 +1344,7 @@ impl Ck<'_> {
                     let before: HashSet<String> = s1.res.keys().cloned().collect();
                     crate::core::indent(n, out);
                     out.push_str(&format!("let {x} = if {} then\n", crate::core::atom(c)));
-                    self.annot(&before, &HashSet::new(), &None, out);
+                    self.annot(&before, &HashSet::default(), &None, out);
                     out.push('\n');
                     let (sth, _) = self.dump_term(th, &s1, n + 1, out);
                     crate::core::indent(n, out);
@@ -1361,7 +1361,7 @@ impl Ck<'_> {
                     let before: HashSet<String> = s1.res.keys().cloned().collect();
                     crate::core::indent(n, out);
                     out.push_str(&format!("let {x} = case {} of\n", crate::core::atom(sc)));
-                    self.annot(&before, &HashSet::new(), &None, out);
+                    self.annot(&before, &HashSet::default(), &None, out);
                     out.push('\n');
                     self.dump_case(sc, arms, &mut s1, n + 1, out);
                     s1.bound.insert(x.clone());
@@ -1400,7 +1400,7 @@ impl Ck<'_> {
                     let before: HashSet<String> = s1.res.keys().cloned().collect();
                     crate::core::indent(n, out);
                     out.push_str(&format!("ret if {} then\n", crate::core::atom(c)));
-                    self.annot(&before, &HashSet::new(), &None, out);
+                    self.annot(&before, &HashSet::default(), &None, out);
                     out.push('\n');
                     let (sth, _) = self.dump_term(th, &s1, n + 1, out);
                     crate::core::indent(n, out);
@@ -1417,7 +1417,7 @@ impl Ck<'_> {
                     let before: HashSet<String> = s1.res.keys().cloned().collect();
                     crate::core::indent(n, out);
                     out.push_str(&format!("ret case {} of\n", crate::core::atom(sc)));
-                    self.annot(&before, &HashSet::new(), &None, out);
+                    self.annot(&before, &HashSet::default(), &None, out);
                     out.push('\n');
                     self.dump_case(sc, arms, &mut s1, n + 1, out);
                     let carried = Self::ret_carries(rhs, &s1);
@@ -1626,7 +1626,7 @@ pub fn ownership_trace(
             borrow_args,
             recinfo,
             errs: Vec::new(),
-            transfers: HashSet::new(),
+            transfers: HashSet::default(),
         };
         let mut s = Scope::default();
         for p in &f.params {
@@ -1645,19 +1645,19 @@ pub fn ownership_trace(
             })
             .unwrap_or_default();
         let mut tr = Tracer {
-            who: HashMap::new(),
+            who: HashMap::default(),
             borrowed,
             at: first_span(&f.body),
             branch: Vec::new(),
             events: Vec::new(),
             let_located: true,
             temps: 0,
-            outer: HashMap::new(),
+            outer: HashMap::default(),
         };
         // every parameter the caller does not keep is this function's: a `%1` one, and one the
         // caller moves in because the body hands it on (not in `borrow_args`) — both read
         // "owned", as the verifier tracks them
-        let mut moved_in: HashSet<String> = HashSet::new();
+        let mut moved_in: HashSet<String> = HashSet::default();
         for p in &f.params {
             let owned = !tr.borrowed.contains(p);
             if owned && !f.owned_params.contains(p) {
@@ -1668,7 +1668,7 @@ pub fn ownership_trace(
         ck.trace_term(&f.body, &s, &mut tr);
         // a borrowed or moved-in parameter is listed only if the body treats it as a heap value
         // (both sets also hold scalars)
-        let mut used: HashSet<String> = HashSet::new();
+        let mut used: HashSet<String> = HashSet::default();
         for e in &tr.events {
             if !matches!(e.kind, OwnKind::Param { .. }) {
                 who_names(&e.who, &mut used);
@@ -2251,8 +2251,8 @@ mod tests {
             borrow_args: l.borrow_args,
             recinfo: l.recinfo,
             param_keys: l.param_keys,
-            param_leaf: std::collections::HashMap::new(),
-            not_native: std::collections::HashMap::new(),
+            param_leaf: crate::fxhash::HashMap::default(),
+            not_native: crate::fxhash::HashMap::default(),
         };
         crate::verify::verify(&lw)
     }

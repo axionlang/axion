@@ -241,7 +241,7 @@ fn positions_are_utf16_code_units() {
 #[test]
 fn signature_help_tracks_the_active_parameter() {
     let src = "add :: Int -> Int -> Int\nadd x y = x + y\n\nmain :: Int\nmain = add 1 2\n";
-    let ws: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let ws: axionc::fxhash::HashMap<String, String> = axionc::fxhash::HashMap::default();
     let base = src.rfind("add 1 2").unwrap();
 
     // Writing the first argument → parameter 0 active; the label is the full signature.
@@ -257,7 +257,7 @@ fn signature_help_tracks_the_active_parameter() {
     // The callee's signature can come from an imported file.
     let (a, b) = ("/w/A.axi", "/w/B.axi");
     let a_src = "import B\n\nmain :: Int\nmain = twice 5\n";
-    let mut ws2: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut ws2: axionc::fxhash::HashMap<String, String> = axionc::fxhash::HashMap::default();
     ws2.insert(a.to_string(), a_src.to_string());
     ws2.insert(
         b.to_string(),
@@ -274,7 +274,7 @@ fn signature_help_tracks_the_active_parameter() {
 
 #[test]
 fn signature_help_covers_constructors_and_builtins() {
-    let ws: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let ws: axionc::fxhash::HashMap<String, String> = axionc::fxhash::HashMap::default();
 
     // A prelude data constructor: its arrow type is built from the field types.
     let cons_src = "main :: List Int\nmain = Cons 1 Nil\n";
@@ -338,7 +338,7 @@ fn cross_file_definition_and_references_follow_imports() {
     let b = "/w/B.axi";
     let a_src = "import B\n\nmain :: Int\nmain = helper (helper 0)\n";
     let b_src = "helper :: Int -> Int\nhelper x = x\n";
-    let mut ws = std::collections::HashMap::new();
+    let mut ws = axionc::fxhash::HashMap::default();
     ws.insert(a.to_string(), a_src.to_string());
     ws.insert(b.to_string(), b_src.to_string());
 
@@ -367,7 +367,7 @@ fn cross_file_definition_and_references_follow_imports() {
 
     // With an empty workspace, cross-file resolution degrades to single-file: the use in
     // A resolves to nothing (helper is not defined in A).
-    let empty = std::collections::HashMap::new();
+    let empty = axionc::fxhash::HashMap::default();
     assert!(
         definition_at(a, a_src, use_off, &empty).is_none(),
         "no B → no cross-file def"

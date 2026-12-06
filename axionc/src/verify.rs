@@ -18,7 +18,7 @@
 use crate::ast::Span;
 use crate::core::{Atom, BorrowArgs, CPat, CoreFn, Lowered, Op, RecordInfo, Rhs, Term};
 use crate::delta::op_delta_effect;
-use std::collections::{HashMap, HashSet};
+use crate::fxhash::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// The operand a DIRECT interior projection returns a HEAP pointer INTO — reading a HEAP
@@ -369,7 +369,7 @@ pub fn frees_heap_params(fns: &[CoreFn]) -> HashMap<String, HashSet<usize>> {
             Term::Ret(r, _) => rhs(r, out),
         }
     }
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for f in fns {
         let idx: HashMap<&str, usize> = f
             .params
@@ -377,7 +377,7 @@ pub fn frees_heap_params(fns: &[CoreFn]) -> HashMap<String, HashSet<usize>> {
             .enumerate()
             .map(|(i, p)| (p.as_str(), i))
             .collect();
-        let mut s = HashSet::new();
+        let mut s = HashSet::default();
         scan(&f.body, &idx, &mut s);
         if !s.is_empty() {
             out.insert(f.name.clone(), s);
@@ -410,7 +410,10 @@ fn b_of(op: &Op) -> &str {
 
 /// Verify every function of a lowered module; returns all findings (corruption + leak).
 pub fn verify(lowered: &Lowered) -> Vec<Finding> {
-    verify_some(lowered, &|_| true)
+    crate::phase_mark("(before the verifier)");
+    let r = verify_some(lowered, &|_| true);
+    crate::phase_mark("drop verifier");
+    r
 }
 
 /// [`verify`] over the functions `check` selects (the summaries still read the whole program).
@@ -480,7 +483,7 @@ pub struct AliasSummaries {
 }
 
 pub fn alias_summaries(fns: &[CoreFn], ba: &BorrowArgs, recinfo: &RecordInfo) -> AliasSummaries {
-    let (sums, elem) = compute_summaries(fns, ba, recinfo, &HashMap::new());
+    let (sums, elem) = compute_summaries(fns, ba, recinfo, &HashMap::default());
     AliasSummaries { sums, elem }
 }
 
@@ -527,9 +530,9 @@ pub fn borrowed_elem_params_with(
 ) -> HashMap<String, HashSet<usize>> {
     let (summaries, elem_aliases) = (&sums.sums, &sums.elem);
     let ret_alias = ret_alias_summary(fns);
-    let no_fh: HashMap<String, HashSet<usize>> = HashMap::new();
-    let no_pk: HashMap<String, Vec<Option<String>>> = HashMap::new();
-    let mut sink: HashMap<String, HashSet<usize>> = HashMap::new();
+    let no_fh: HashMap<String, HashSet<usize>> = HashMap::default();
+    let no_pk: HashMap<String, Vec<Option<String>>> = HashMap::default();
+    let mut sink: HashMap<String, HashSet<usize>> = HashMap::default();
     for f in fns {
         if is_generated(&f.name) {
             continue;
@@ -582,7 +585,7 @@ fn ra_op(
         // a direct call returns param `i` of ITS args for each `i ∈ ret_alias(callee)`; the
         // result is then whatever THAT arg may be (interprocedural chaining).
         Op::CallDirect(g, args, _) => {
-            let mut out = HashSet::new();
+            let mut out = HashSet::default();
             if let Some(callee) = summary.get(g) {
                 for &j in callee {
                     if let Some(Atom::Var(a)) = args.get(j) {
@@ -596,7 +599,7 @@ fn ra_op(
         }
         // anything else (fresh producer, constructor, primitive, closure call) is not a
         // whole-value param alias.
-        _ => HashSet::new(),
+        _ => HashSet::default(),
     }
 }
 
@@ -632,7 +635,7 @@ fn ra_rhs(
             sa
         }
         Rhs::Case(_, arms) => {
-            let mut out = HashSet::new();
+            let mut out = HashSet::default();
             for (_, arm) in arms {
                 out.extend(ra_term(arm, summary, env));
             }
@@ -644,16 +647,16 @@ fn ra_rhs(
 /// R-1 of [`docs/call-site-ownership.md`]: compute `ret_alias` for every function (non-empty
 /// entries only), to a monotone fixpoint over the call graph.
 pub fn ret_alias_summary(fns: &[CoreFn]) -> HashMap<String, HashSet<usize>> {
-    let mut summary: HashMap<String, HashSet<usize>> = HashMap::new();
+    let mut summary: HashMap<String, HashSet<usize>> = HashMap::default();
     loop {
         let mut changed = false;
         for f in fns {
             if is_generated(&f.name) {
                 continue;
             }
-            let mut env: HashMap<String, HashSet<usize>> = HashMap::new();
+            let mut env: HashMap<String, HashSet<usize>> = HashMap::default();
             for (i, p) in f.params.iter().enumerate() {
-                env.insert(p.clone(), HashSet::from([i]));
+                env.insert(p.clone(), HashSet::from_iter([i]));
             }
             let res = ra_term(&f.body, &summary, &mut env);
             if !res.is_empty() && summary.get(&f.name) != Some(&res) {
@@ -679,7 +682,7 @@ pub fn ret_alias_summary(fns: &[CoreFn]) -> HashMap<String, HashSet<usize>> {
 /// case-extracted element of the borrowed input). The whole-value alias summary discards
 /// this (it only records a NON-owned return), yet dropping BOTH the input and such a result
 /// double-frees the shared element — the class AX0912 guards and the verifier used to miss.
-type ElemAliases = std::collections::HashMap<String, HashSet<usize>>;
+type ElemAliases = crate::fxhash::HashMap<String, HashSet<usize>>;
 
 /// The function's return is, on EVERY path, a BARE variable (`ret a`) rather than a freshly
 /// built value (`ret Cons y ys`, `ret strAppend …`). This distinguishes a GRAB — the whole
@@ -709,16 +712,16 @@ fn compute_summaries(
     recinfo: &RecordInfo,
     param_keys: &HashMap<String, Vec<Option<String>>>,
 ) -> (Summaries, ElemAliases) {
-    let mut sums: Summaries = HashMap::new();
-    let mut elem: ElemAliases = HashMap::new();
-    let no_elem: ElemAliases = HashMap::new();
+    let mut sums: Summaries = HashMap::default();
+    let mut elem: ElemAliases = HashMap::default();
+    let no_elem: ElemAliases = HashMap::default();
     // the whole-value-alias relation is not needed for the summary dry-runs (it only sharpens
     // the CHECK pass); pass an empty map here.
-    let no_ret: HashMap<String, HashSet<usize>> = HashMap::new();
+    let no_ret: HashMap<String, HashSet<usize>> = HashMap::default();
     // summary dry-runs never populate `poly_borrowed` (that happens only in the CHECK pass:
     // track_fields && !poly_elem), so `frees_heap` is unused here — an empty map suffices.
-    let no_fh: HashMap<String, HashSet<usize>> = HashMap::new();
-    let no_pk: HashMap<String, Vec<Option<String>>> = HashMap::new();
+    let no_fh: HashMap<String, HashSet<usize>> = HashMap::default();
+    let no_pk: HashMap<String, Vec<Option<String>>> = HashMap::default();
     let params_borrowed = |rv: &Val, f: &CoreFn| -> HashSet<usize> {
         f.params
             .iter()
@@ -745,7 +748,7 @@ fn compute_summaries(
         );
         let pure_borrowed = params_borrowed(&rv, f);
         let orig_pure = if rv.owned {
-            HashSet::new()
+            HashSet::default()
         } else {
             pure_borrowed.clone()
         };
@@ -799,13 +802,13 @@ fn compute_summaries(
     let callees: Vec<HashSet<String>> = fns
         .iter()
         .map(|f| {
-            let mut out = HashSet::new();
+            let mut out = HashSet::default();
             crate::core::direct_callees(&f.body, &mut out);
             out
         })
         .collect();
     let mut tick = 0u64;
-    let mut changed_at: HashMap<&str, u64> = HashMap::new();
+    let mut changed_at: HashMap<&str, u64> = HashMap::default();
     let mut ran_at: Vec<Option<u64>> = vec![None; fns.len()];
     loop {
         let mut changed = false;
@@ -857,8 +860,8 @@ type SummaryStep<'a> =
 /// The summaries by the plain fixpoint: every function again each round until a round changes
 /// nothing. `compute_summaries` reaches the same one while skipping the runs that cannot change.
 fn summaries_round_robin(fns: &[CoreFn], step: &SummaryStep) -> (Summaries, ElemAliases) {
-    let mut sums: Summaries = HashMap::new();
-    let mut elem: ElemAliases = HashMap::new();
+    let mut sums: Summaries = HashMap::default();
+    let mut elem: ElemAliases = HashMap::default();
     loop {
         let mut changed = false;
         for f in fns {
@@ -1054,17 +1057,17 @@ fn run_fn(
         elem_aliases,
         mode,
         out: out.unwrap_or(&mut sink),
-        children: HashMap::new(),
+        children: HashMap::default(),
         // (A moved-in String/Integer/Buffer/closure parameter is NOT exempt: one the function
         // neither frees nor returns is a leak like any owned value. It used to be exempt because
         // the borrow analysis read some pure reads — a closure capture, an FFI `Borrow` argument,
         // a runtime call the built-in table says borrows — as moves; it now agrees with Auto-Drop.)
-        leak_exempt: HashSet::new(),
-        projections: HashMap::new(),
-        heap_inside: HashMap::new(),
-        arm_con: HashMap::new(),
-        binder_of: HashMap::new(),
-        consumed_slots: HashMap::new(),
+        leak_exempt: HashSet::default(),
+        projections: HashMap::default(),
+        heap_inside: HashMap::default(),
+        arm_con: HashMap::default(),
+        binder_of: HashMap::default(),
+        consumed_slots: HashMap::default(),
         slots_log: Vec::new(),
         borrowed_params,
         captures: f.captures.iter().cloned().collect(),
@@ -1072,12 +1075,12 @@ fn run_fn(
         callee_leaf: param_leaf,
         ret_alias,
         frees_heap,
-        poly_borrowed: HashSet::new(),
+        poly_borrowed: HashSet::default(),
         elem_sink,
-        deep_freed: HashSet::new(),
-        deep_freed_sharing: HashSet::new(),
-        contents_freed: HashSet::new(),
-        shares: HashMap::new(),
+        deep_freed: HashSet::default(),
+        deep_freed_sharing: HashSet::default(),
+        contents_freed: HashSet::default(),
+        shares: HashMap::default(),
     };
     // the whole body is in function-EXIT (tail) position: a `ret` reached here is a real
     // return, so a leak check applies; a `ret` reached inside a let-bound `if`/`case` is a
@@ -1087,7 +1090,7 @@ fn run_fn(
 
 /// Every variable named by a `Drop` node anywhere in the term.
 fn dropped_vars(t: &Term) -> HashSet<String> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     fn walk(t: &Term, out: &mut HashSet<String>) {
         match t {
             Term::Drop(v, _, _, _, b) => {
@@ -1262,7 +1265,7 @@ impl Verifier<'_> {
                                 _ => None,
                             })
                             .filter(|v| {
-                                crate::core::term_mentions_any(body, &HashSet::from([v.clone()]))
+                                crate::core::term_mentions_any(body, &HashSet::from_iter([v.clone()]))
                                     // …or an arg this function does not own at all: a borrowed
                                     // param or an element of one (`relJoin rel x` with `x` from a
                                     // borrowed list). Its owner frees it later, so a result that
@@ -1436,7 +1439,7 @@ impl Verifier<'_> {
         // x`: one String stored in two slots) hands two owners the same memory — a double free
         // once both are reclaimed.
         let e = op_delta_effect(op, self.ba);
-        let mut moved: HashSet<&str> = HashSet::new();
+        let mut moved: HashSet<&str> = HashSet::default();
         for a in &e.moves {
             if let Atom::Var(v) = a {
                 let owned_live = st.get(v).is_some_and(|val| val.owned && val.dead.is_none());
@@ -1466,13 +1469,13 @@ impl Verifier<'_> {
         st: &State,
     ) -> HashSet<String> {
         if self.mode.poly_elem {
-            return HashSet::new();
+            return HashSet::default();
         }
         let Some(fk) = fkey else {
-            return HashSet::new();
+            return HashSet::default();
         };
         let Some(fheap) = self.recinfo.heap_subkeys(fk, false) else {
-            return HashSet::new();
+            return HashSet::default();
         };
         scrut_borrows
             .iter()
@@ -1583,11 +1586,11 @@ impl Verifier<'_> {
                         }
                     }
                 }
-                HashSet::new()
+                HashSet::default()
             }
             _ => match e.alias {
                 Some(Atom::Var(src)) => self.heap_inside.get(src).cloned().unwrap_or_default(),
-                _ => HashSet::new(),
+                _ => HashSet::default(),
             },
         };
         if !slots.is_empty() {
@@ -1770,7 +1773,7 @@ impl Verifier<'_> {
             if !st.contains_key(src) && self.captures.contains(src) {
                 return Val {
                     owned: false,
-                    borrows: HashSet::from([src.clone()]),
+                    borrows: HashSet::from_iter([src.clone()]),
                     dead: None,
                     key: None,
                     moved_in: false,
@@ -1842,7 +1845,7 @@ impl Verifier<'_> {
                 // this update shares too are inherited: `b2 = b1 { t = … }` keeps nothing of `t`.
                 let now = self.recinfo.update_shared_fields(&names);
                 let mut borrows: HashSet<String> = if self.mode.poly_elem {
-                    HashSet::from([b.clone()])
+                    HashSet::from_iter([b.clone()])
                 } else {
                     now.iter().map(|&i| shared_name(b, i)).collect()
                 };
@@ -1877,7 +1880,7 @@ impl Verifier<'_> {
         if let Op::MakeClosure { owns: true, .. } = op {
             return Val {
                 owned: true,
-                borrows: HashSet::new(),
+                borrows: HashSet::default(),
                 dead: None,
                 key: Some("Closure".into()),
                 moved_in: false,
@@ -1885,7 +1888,7 @@ impl Verifier<'_> {
             };
         }
         if let Op::MakeClosure { captures, .. } = op {
-            let mut borrows = HashSet::new();
+            let mut borrows = HashSet::default();
             for a in captures {
                 if let Atom::Var(v) = a {
                     if let Some(val) = st.get(v) {
@@ -1905,7 +1908,7 @@ impl Verifier<'_> {
                 share_key: None,
             };
         }
-        let mut inherited: HashSet<String> = HashSet::new();
+        let mut inherited: HashSet<String> = HashSet::default();
         for a in &e.moves {
             if let Atom::Var(v) = a {
                 if let Some(val) = st.get(v) {
@@ -2769,7 +2772,7 @@ impl Verifier<'_> {
         // `base` value in every exit, which the join leaves as it is (its sharing was recorded
         // when it was freed, and its borrows have not changed since), except that a value owned
         // and dead is no longer owned after it, which `join_all` does to all of them at once.
-        let mut seen: HashSet<&str> = HashSet::new();
+        let mut seen: HashSet<&str> = HashSet::default();
         let mut names: Vec<&str> = Vec::new();
         for e in exits {
             for n in e.written_since(base) {
@@ -2910,11 +2913,11 @@ mod tests {
     fn one(f: CoreFn) -> Vec<Finding> {
         verify(&Lowered {
             fns: vec![f],
-            borrow_args: BorrowArgs::new(),
+            borrow_args: BorrowArgs::default(),
             recinfo: RecordInfo::default(),
-            param_keys: std::collections::HashMap::new(),
-            param_leaf: std::collections::HashMap::new(),
-            not_native: std::collections::HashMap::new(),
+            param_keys: crate::fxhash::HashMap::default(),
+            param_leaf: crate::fxhash::HashMap::default(),
+            not_native: crate::fxhash::HashMap::default(),
         })
     }
 
@@ -3150,13 +3153,13 @@ mod tests {
         let run = |n: usize| {
             verify(&Lowered {
                 fns: vec![sink.clone(), twice(n)],
-                borrow_args: BorrowArgs::new(),
+                borrow_args: BorrowArgs::default(),
                 recinfo: RecordInfo::default(),
                 param_keys: [("twice".to_string(), vec![Some("List$String".to_string())])]
                     .into_iter()
                     .collect(),
-                param_leaf: std::collections::HashMap::new(),
-                not_native: std::collections::HashMap::new(),
+                param_leaf: crate::fxhash::HashMap::default(),
+                not_native: crate::fxhash::HashMap::default(),
             })
         };
         let fs = run(2);
@@ -3342,11 +3345,11 @@ mod tests {
         let check = |f: CoreFn| {
             verify(&Lowered {
                 fns: vec![f],
-                borrow_args: BorrowArgs::new(),
+                borrow_args: BorrowArgs::default(),
                 recinfo: RecordInfo::build(&module),
-                param_keys: std::collections::HashMap::new(),
-                param_leaf: std::collections::HashMap::new(),
-                not_native: std::collections::HashMap::new(),
+                param_keys: crate::fxhash::HashMap::default(),
+                param_leaf: crate::fxhash::HashMap::default(),
+                not_native: crate::fxhash::HashMap::default(),
             })
         };
         // let t = field tag x; drop x (flat); ret t

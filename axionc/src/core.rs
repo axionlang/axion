@@ -21,9 +21,8 @@
 //! there, the existing block is mutated instead of allocating+copying.
 
 use crate::ast::{self, Body, Expr, Pat, Span, Type};
-use std::collections::HashMap;
-use std::collections::HashSet;
-
+use crate::fxhash::HashMap;
+use crate::fxhash::HashSet;
 /// Atomic value: a literal or a reference to an already-bound variable.
 #[derive(Debug, Clone)]
 pub enum Atom {
@@ -462,7 +461,7 @@ fn stack_components(fns: &[CoreFn]) -> HashMap<String, usize> {
         .enumerate()
         .map(|(i, f)| (f.name.as_str(), i))
         .collect();
-    let mut checked = HashMap::new();
+    let mut checked = HashMap::default();
     // callees of each function (by index), and whether it calls itself other than in tail position
     let mut succ: Vec<Vec<usize>> = Vec::with_capacity(fns.len());
     let (mut made, mut indirect) = (Vec::new(), Vec::with_capacity(fns.len()));
@@ -1089,9 +1088,9 @@ impl RecordInfo {
         for d in &module.datas {
             for c in &d.cons {
                 let mut slots = Vec::new();
-                let mut poly = HashSet::new();
-                let mut owned = HashSet::new();
-                let mut field_param: HashMap<usize, usize> = HashMap::new();
+                let mut poly = HashSet::default();
+                let mut owned = HashSet::default();
+                let mut field_param: HashMap<usize, usize> = HashMap::default();
                 for (i, f) in c.fields.iter().enumerate() {
                     if matches!(f.ty.head_con(), Some("Int" | "Float" | "Bool" | "Char"))
                         && !matches!(f.ty, Type::Arrow { .. } | Type::Tuple(_))
@@ -1246,7 +1245,7 @@ impl RecordInfo {
     /// callers then stay conservative.
     pub fn heap_subkeys(&self, key: &str, inner: bool) -> Option<HashSet<String>> {
         let toks: Vec<&str> = key.split('$').collect();
-        let mut out = HashSet::new();
+        let mut out = HashSet::default();
         let mut pos = 0usize;
         self.collect_subkeys(&toks, &mut pos, &mut out)?;
         if pos != toks.len() {
@@ -1630,7 +1629,7 @@ impl RecordInfo {
     /// The indices of the heap (or type-variable) fields of the record these fields belong to.
     pub fn record_heap_fields(&self, some_field: &str) -> HashSet<usize> {
         let Some(con) = self.field_owner.get(some_field) else {
-            return HashSet::new();
+            return HashSet::default();
         };
         let n = self.con_fields.get(con).map_or(0, Vec::len);
         (0..n)
@@ -1779,15 +1778,15 @@ fn called_method(f: &ast::Func, methods: &HashSet<String>) -> Option<String> {
     if methods.is_empty() {
         return None;
     }
-    let mut fv = HashSet::new();
+    let mut fv = HashSet::default();
     let mut found: Vec<String> = Vec::new();
     for c in &f.clauses {
         match &c.body {
-            Body::Plain(e) => free_vars(e, &HashSet::new(), &mut fv),
+            Body::Plain(e) => free_vars(e, &HashSet::default(), &mut fv),
             Body::Guarded(arms) => {
                 for (g, r) in arms {
-                    free_vars(g, &HashSet::new(), &mut fv);
-                    free_vars(r, &HashSet::new(), &mut fv);
+                    free_vars(g, &HashSet::default(), &mut fv);
+                    free_vars(r, &HashSet::default(), &mut fv);
                 }
             }
         }
@@ -1837,7 +1836,7 @@ fn owning_generic_var(f: &ast::Func) -> Option<String> {
         // heap-shaped owned params only (bare vars/arrows are i64, not owned)
         if is_heap_shaped(p) && ty_has_var(p) {
             // the variable, for the AX0916 note (`generic in \`a\``)
-            let mut vs = HashSet::new();
+            let mut vs = HashSet::default();
             crate::infer::type_vars(p, &mut vs);
             return vs.into_iter().min();
         }
@@ -1849,7 +1848,7 @@ fn owning_generic_var(f: &ast::Func) -> Option<String> {
 /// for the transitive native candidacy — those that are top-level functions must be
 /// themselves compilable.
 fn body_refs(f: &ast::Func, out: &mut HashSet<String>) {
-    body_refs_bound(f, &HashSet::new(), out);
+    body_refs_bound(f, &HashSet::default(), out);
 }
 
 /// The top-level/`where` function names a clause body REFERENCES — used for native
@@ -1898,9 +1897,9 @@ fn where_free_vars(
     globals: &HashSet<String>,
     shadow: &HashSet<String>,
 ) -> HashSet<String> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     for c in &w.clauses {
-        let mut bound: HashSet<String> = HashSet::new();
+        let mut bound: HashSet<String> = HashSet::default();
         for p in &c.pats {
             let mut vs = Vec::new();
             pat_vars(p, &mut vs);
@@ -2017,7 +2016,7 @@ fn collect_bound_names(e: &Expr, out: &mut HashSet<String>) {
 /// The locally-bound names of a whole function body (clause params + everything
 /// `collect_bound_names` finds), for shadowing-aware CAF lowering.
 fn func_bound_names(f: &ast::Func) -> HashSet<String> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     for c in &f.clauses {
         for p in &c.pats {
             let mut v = Vec::new();
@@ -2239,7 +2238,7 @@ fn parmap_targets(e: &Expr, out: &mut Vec<String>) {
 /// Names resolved as globals (not captured nor called by pointer):
 /// top-level functions, `where` locals, constructors, selectors and builtins.
 fn global_names(module: &ast::Module) -> HashSet<String> {
-    let mut g = HashSet::new();
+    let mut g = HashSet::default();
     for f in &module.funcs {
         g.insert(f.name.clone());
         for c in &f.clauses {
@@ -2377,9 +2376,9 @@ pub const ARROP: &str = "axion_arrop_";
 fn arrop_borrows(name: &str) -> Option<HashSet<usize>> {
     let rest = name.strip_prefix(ARROP)?;
     if rest.starts_with("new$") || rest.starts_with("get$") {
-        Some(HashSet::from([0, 1]))
+        Some(HashSet::from_iter([0, 1]))
     } else if rest.starts_with("set$") {
-        Some(HashSet::from([1, 2]))
+        Some(HashSet::from_iter([1, 2]))
     } else {
         None
     }
@@ -4019,7 +4018,7 @@ fn lifted_lambda_owned(
     mono_seeds: &mut Vec<Type>,
 ) -> (Vec<String>, Vec<(String, Option<String>)>) {
     // eta-lambda source: the wrapped callable's signature, aligned by the body's spine.
-    let mut spine_ty: HashMap<&str, &Type> = HashMap::new();
+    let mut spine_ty: HashMap<&str, &Type> = HashMap::default();
     let (head, args) = spine(body);
     if let Expr::Var(base, _) = head {
         if let Some(ptypes) = fn_param_types.get(base) {
@@ -4371,7 +4370,7 @@ fn eta_expand(module: &ast::Module) -> ast::Module {
         .collect();
     // arity of each callable name: top-level functions (number of patterns), constructors
     // (field count), and the IO builtins that lower to an `Op`.
-    let mut arity: HashMap<String, usize> = HashMap::new();
+    let mut arity: HashMap<String, usize> = HashMap::default();
     for f in &funcs0 {
         arity.insert(
             f.name.clone(),
@@ -4396,7 +4395,7 @@ fn eta_expand(module: &ast::Module) -> ast::Module {
     let mut e = Eta {
         arity,
         counter: 0,
-        bound: std::collections::HashSet::new(),
+        bound: crate::fxhash::HashSet::default(),
     };
     let funcs = funcs0.iter().map(|f| e.func(f)).collect();
     ast::Module {
@@ -4430,7 +4429,7 @@ struct Eta {
     /// for that function and eta-expanded into a closure (which silently turned the
     /// value into an arity-N thunk — a miscompile that only bit when the shadowed
     /// name was used as a plain value / argument).
-    bound: std::collections::HashSet<String>,
+    bound: crate::fxhash::HashSet<String>,
 }
 
 /// Collect the variable binders a pattern introduces (recursing into con/tuple
@@ -4774,7 +4773,7 @@ fn session_call_var_args(module: &ast::Module) -> HashMap<String, HashSet<usize>
             _ => {}
         }
     }
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     let Some(bound) = module
         .funcs
         .iter()
@@ -4842,7 +4841,7 @@ fn takes_session_resource(f: &ast::Func) -> bool {
 /// … ; sendAll s msg 0`). Such a tail call hands the task over (see `SessGen::gen_tail`).
 fn session_workers<'m>(module: &'m ast::Module, bound_body: &Expr) -> Vec<&'m ast::Func> {
     let mut workers: Vec<&ast::Func> = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut worklist = Vec::new();
     let push_from = |b: &Expr, worklist: &mut Vec<String>| {
         spawn_targets(b, worklist);
@@ -4986,7 +4985,7 @@ struct SessLayout {
 }
 
 fn sess_layout(pats: &[Pat], body: &Expr, step: String) -> SessLayout {
-    let mut slot = HashMap::new();
+    let mut slot = HashMap::default();
     let mut off = 16; // 0 = result, 8 = resume
     let mut param_slots = Vec::new();
     let add = |v: &str, off: &mut i32, slot: &mut HashMap<String, i32>| -> i32 {
@@ -5152,7 +5151,7 @@ fn sess_payload_types(
     body: &Expr,
     funcs: &HashMap<String, &ast::Func>,
 ) -> HashMap<Span, Type> {
-    let mut env: HashMap<String, Proto> = HashMap::new();
+    let mut env: HashMap<String, Proto> = HashMap::default();
     if let Some(sig) = sig {
         for (p, t) in pats.iter().zip(sig.param_types()) {
             if let (Pat::Var(n, _), Some(pr)) = (p, ep_proto(t)) {
@@ -5160,7 +5159,7 @@ fn sess_payload_types(
             }
         }
     }
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     payload_walk(body, &mut env, funcs, &mut out);
     out
 }
@@ -5709,7 +5708,7 @@ impl SessGen<'_> {
                         .as_ref()
                         .and_then(|o| o.funcs.get(&name))
                         .and_then(|f| f.sig.clone());
-                    let mut consumed: HashSet<usize> = HashSet::new();
+                    let mut consumed: HashSet<usize> = HashSet::default();
                     if let Some(sig) = &sig {
                         let mults = sig.param_mults();
                         let ptys: Vec<Type> = sig.param_types().into_iter().cloned().collect();
@@ -6740,7 +6739,7 @@ impl SessGen<'_> {
         // what is in the slots on entry: the parameters (fresh entry) or the suspension's live-in
         // locals (loaded below); nothing assumed when the task shadows a name
         self.kept = if !self.slots_fresh {
-            HashSet::new()
+            HashSet::default()
         } else if rv == 0 {
             self.params.iter().cloned().collect()
         } else {
@@ -6766,7 +6765,7 @@ impl SessGen<'_> {
         // load only the locals this region mentions: the region ends at the next suspension, so
         // most of a long task's locals are not read in it (and stay in their slots); loading all
         // of them in every region made the step function quadratic in the suspension count
-        let mut uses = HashMap::new();
+        let mut uses = HashMap::default();
         count_var_uses(&cont, &mut uses);
         let mut binds = Vec::new();
         for v in live.iter().filter(|v| uses.contains_key(*v)) {
@@ -6803,7 +6802,7 @@ fn session_fns(
         return Vec::new();
     };
     // choice labels (data constructors) → tag = position in their `data` decl
-    let mut tags: HashMap<String, i64> = HashMap::new();
+    let mut tags: HashMap<String, i64> = HashMap::default();
     for d in &module.datas {
         for (i, c) in d.cons.iter().enumerate() {
             tags.insert(c.name.clone(), i as i64);
@@ -6812,7 +6811,7 @@ fn session_fns(
     // spawn targets and session hand-off targets, transitively
     let workers = session_workers(module, bound_body);
     // layouts (needed by `spawn` to fill in a child's params)
-    let mut layouts: HashMap<String, SessLayout> = HashMap::new();
+    let mut layouts: HashMap<String, SessLayout> = HashMap::default();
     layouts.insert(
         "main".into(),
         sess_layout(&[], bound_body, "main$step".into()),
@@ -6832,8 +6831,8 @@ fn session_fns(
     let funcs: HashMap<String, &ast::Func> =
         module.funcs.iter().map(|f| (f.name.clone(), f)).collect();
     let demoted: std::cell::RefCell<HashSet<(String, usize)>> = Default::default();
-    let mut cons: HashMap<String, (Vec<String>, Vec<Type>)> = HashMap::new();
-    let mut boxed: HashSet<String> = HashSet::new();
+    let mut cons: HashMap<String, (Vec<String>, Vec<Type>)> = HashMap::default();
+    let mut boxed: HashSet<String> = HashSet::default();
     for d in &module.datas {
         for c in &d.cons {
             cons.insert(
@@ -6857,10 +6856,10 @@ fn session_fns(
             all: layouts,
             tags: &tags,
             fns: native_fns,
-            susp: HashMap::new(),
+            susp: HashMap::default(),
             susp_live: Vec::new(),
             entry: None,
-            kept: HashSet::new(),
+            kept: HashSet::default(),
             params: Vec::new(),
             slots_fresh: false,
             tmp: 0,
@@ -6870,8 +6869,8 @@ fn session_fns(
                 demoted: &demoted,
                 owned: Vec::new(),
                 pending: Vec::new(),
-                moved: HashSet::new(),
-                at_susp: HashMap::new(),
+                moved: HashSet::default(),
+                at_susp: HashMap::default(),
                 tys,
                 proto: sess_payload_types(
                     pats,
@@ -6883,7 +6882,7 @@ fn session_fns(
                 boxed: &boxed,
                 borrow: borrow_args,
                 frees,
-                var_tys: HashMap::new(),
+                var_tys: HashMap::default(),
                 drop_seeds,
             }),
         };
@@ -7015,13 +7014,13 @@ fn parmap_worker_layouts(module: &ast::Module) -> (Vec<&ast::Func>, HashMap<Stri
             }
         }
     }
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let workers: Vec<&ast::Func> = names
         .into_iter()
         .filter(|n| seen.insert(n.clone()))
         .filter_map(|n| module.funcs.iter().find(|f| f.name == n))
         .collect();
-    let mut layouts: HashMap<String, SessLayout> = HashMap::new();
+    let mut layouts: HashMap<String, SessLayout> = HashMap::default();
     for wf in &workers {
         let pats = &wf.clauses[0].pats;
         let body = clause_body(wf).unwrap_or_else(|| panic!("parMap worker body"));
@@ -7036,7 +7035,7 @@ fn parmap_worker_layouts(module: &ast::Module) -> (Vec<&ast::Func>, HashMap<Stri
 /// `worker → (step name, state size, endpoint slots)` for every `parMap` target (empty if none).
 fn parmap_worker_map(module: &ast::Module) -> ParmapWorkers {
     let (workers, layouts) = parmap_worker_layouts(module);
-    let mut map = HashMap::new();
+    let mut map = HashMap::default();
     for wf in &workers {
         let lay = &layouts[&wf.name];
         let up_slot = lay.param_slots.first().copied().unwrap_or(16);
@@ -7068,9 +7067,9 @@ fn parmap_worker_steps(
         return Vec::new();
     }
     // choice labels → tags (parity with `session_fns`; a worker may use offer/select)
-    let mut tags: HashMap<String, i64> = HashMap::new();
-    let mut cons: HashMap<String, (Vec<String>, Vec<Type>)> = HashMap::new();
-    let mut boxed: HashSet<String> = HashSet::new();
+    let mut tags: HashMap<String, i64> = HashMap::default();
+    let mut cons: HashMap<String, (Vec<String>, Vec<Type>)> = HashMap::default();
+    let mut boxed: HashSet<String> = HashSet::default();
     for d in &module.datas {
         for (i, c) in d.cons.iter().enumerate() {
             tags.insert(c.name.clone(), i as i64);
@@ -7102,10 +7101,10 @@ fn parmap_worker_steps(
             all: &layouts,
             tags: &tags,
             fns: native_fns,
-            susp: HashMap::new(),
+            susp: HashMap::default(),
             susp_live: Vec::new(),
             entry: None,
-            kept: HashSet::new(),
+            kept: HashSet::default(),
             params: Vec::new(),
             slots_fresh: false,
             tmp: 0,
@@ -7115,15 +7114,15 @@ fn parmap_worker_steps(
                 demoted: &demoted,
                 owned: Vec::new(),
                 pending: Vec::new(),
-                moved: HashSet::new(),
-                at_susp: HashMap::new(),
+                moved: HashSet::default(),
+                at_susp: HashMap::default(),
                 tys,
                 proto: sess_payload_types(pats, wf.sig.as_ref(), body, &funcs),
                 cons: &cons,
                 boxed: &boxed,
                 borrow: borrow_args,
                 frees,
-                var_tys: HashMap::new(),
+                var_tys: HashMap::default(),
                 drop_seeds,
             }),
         };
@@ -7441,7 +7440,7 @@ pub fn lower_with(
     // heap/drop decisions exclude unboxed enums (immediate tags, not allocations).
     let boxed = boxed_data_names(module);
     let globals = global_names(module);
-    let mut fields = HashSet::new();
+    let mut fields = HashSet::default();
     for d in &module.datas {
         for c in &d.cons {
             for fld in &c.fields {
@@ -7591,8 +7590,8 @@ pub fn lower_with(
     // interp) instead of aborting.
     let func_set: HashSet<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
     // why each function left out of the native build is left out (`Lowered::not_native`)
-    let mut not_native: HashMap<String, NotNative> = HashMap::new();
-    let mut native_ok: HashMap<String, usize> = HashMap::new();
+    let mut not_native: HashMap<String, NotNative> = HashMap::default();
+    let mut native_ok: HashMap<String, usize> = HashMap::default();
     for f in &module.funcs {
         if owning_generics.contains(&f.name) {
             let var = owning_generic_var(f).unwrap_or_default();
@@ -7639,7 +7638,7 @@ pub fn lower_with(
             if !native_ok.contains_key(&f.name) {
                 continue;
             }
-            let mut refs = HashSet::new();
+            let mut refs = HashSet::default();
             body_refs(f, &mut refs);
             // the first such callee by name, so the reported chain is deterministic
             if let Some(g) = refs
@@ -7690,7 +7689,7 @@ pub fn lower_with(
     // function arities, to split over-applied spines (`(f a) b`): top-level functions
     // by name, and `where`-locals by their mangled `parent$w` key (the lowering
     // resolves a call's name through the same mangling before looking up here).
-    let mut fn_arity: HashMap<String, usize> = HashMap::new();
+    let mut fn_arity: HashMap<String, usize> = HashMap::default();
     for f in &module.funcs {
         fn_arity.insert(
             f.name.clone(),
@@ -7707,7 +7706,7 @@ pub fn lower_with(
     // needs; the set is the UNION of every sibling's captures (minus that local's
     // own params), so any local can forward captures when it calls a sibling. The
     // parent body and every sibling have all these names in scope.
-    let mut where_captures: HashMap<String, Vec<String>> = HashMap::new();
+    let mut where_captures: HashMap<String, Vec<String>> = HashMap::default();
     for f in &module.funcs {
         if !native_ok.contains_key(&f.name) {
             continue;
@@ -7719,7 +7718,7 @@ pub fn lower_with(
         // the parent's own binders (params/`let`/`case`) shadow same-named globals, so a
         // `where`-local that references one must capture it rather than resolve the global.
         let shadow = func_bound_names(f);
-        let mut union: HashSet<String> = HashSet::new();
+        let mut union: HashSet<String> = HashSet::default();
         for w in &wheres {
             union.extend(where_free_vars(w, &globals, &shadow));
         }
@@ -7727,7 +7726,7 @@ pub fn lower_with(
             continue;
         }
         for w in &wheres {
-            let mut own: HashSet<String> = HashSet::new();
+            let mut own: HashSet<String> = HashSet::default();
             for c in &w.clauses {
                 for p in &c.pats {
                     let mut vs = Vec::new();
@@ -7748,8 +7747,8 @@ pub fn lower_with(
     // pre-pass: names + computes captures of all lambdas, per enclosing top-level function (by
     // span within it). A class-specialized clone (`countEq$P`) keeps its source's spans, so the
     // same lambda occurs once per clone — each a different function (`==` at `P` vs `Integer`).
-    let mut lam_by_fn: HashMap<String, LamMeta> = HashMap::new();
-    let no_lams: LamMeta = HashMap::new();
+    let mut lam_by_fn: HashMap<String, LamMeta> = HashMap::default();
+    let no_lams: LamMeta = HashMap::default();
     let mut lam_ctr = 0u32;
     let mut lam_sites: Vec<(&Expr, HashMap<String, String>, String)> = Vec::new();
     for f in &module.funcs {
@@ -7757,7 +7756,7 @@ pub fn lower_with(
             continue;
         }
         let wheres: Vec<&ast::Func> = f.clauses.iter().flat_map(|c| &c.wher).collect();
-        let mut locals = HashMap::new();
+        let mut locals = HashMap::default();
         for w in &wheres {
             locals.insert(w.name.clone(), format!("{}${}", f.name, w.name));
         }
@@ -7790,8 +7789,8 @@ pub fn lower_with(
             if lam_by_fn.get(&f.name).is_some_and(|m| m.contains_key(span)) {
                 continue;
             }
-            let mut fv = HashSet::new();
-            free_vars(lam, &HashSet::new(), &mut fv);
+            let mut fv = HashSet::default();
+            free_vars(lam, &HashSet::default(), &mut fv);
             // a `where` function the lambda calls takes the enclosing variables it captures
             // as leading arguments, so the lambda captures those in its place
             let via_locals: Vec<String> = fv
@@ -7827,7 +7826,7 @@ pub fn lower_with(
             continue;
         };
         let wheres: Vec<&ast::Func> = f.clauses.iter().flat_map(|c| &c.wher).collect();
-        let mut locals = HashMap::new();
+        let mut locals = HashMap::default();
         for w in &wheres {
             locals.insert(w.name.clone(), format!("{}${}", f.name, w.name));
         }
@@ -7835,7 +7834,7 @@ pub fn lower_with(
         let (params, body, owned, owned_drop_ty, seeds) = lower_func(
             f,
             arity,
-            &HashSet::new(), // top-level func: no lifted captures
+            &HashSet::default(), // top-level func: no lifted captures
             &locals,
             &globals,
             &fields,
@@ -7962,7 +7961,7 @@ pub fn lower_with(
                         .iter()
                         .map(|t| t.clone().unwrap_or_else(|| Type::Var("_".into())))
                         .collect();
-                    HashMap::from([(h.clone(), tys)])
+                    HashMap::from_iter([(h.clone(), tys)])
                 }),
             _ => None,
         };
@@ -8011,6 +8010,7 @@ pub fn lower_with(
         mono_seeds.append(&mut lam_seeds);
     }
 
+    crate::phase_mark("lowering: to Core");
     // Uniquify: alpha-rename shadowed local bindings so every binding in a
     // function has a distinct name. The reclamation analyses (`droppable_vars`,
     // escape, `compute_borrow_args`) are string-keyed, so a shadowed name
@@ -8143,12 +8143,12 @@ pub fn lower_with(
             .map(|d| d.name.clone())
             .collect();
         for f in &mut out {
-            let mut lets = HashSet::new();
+            let mut lets = HashSet::default();
             let_bound_names(&f.body, &mut lets);
             // a base bound to a CONDITIONAL (`let p = if c then p0 { … } else p0`) is a temp that
             // no skip-destructor handles: an update of it that is moved away (`bumpIf (p { s = … })`)
             // would share fields `p` also frees — give the update its own copies instead
-            let mut conds = HashSet::new();
+            let mut conds = HashSet::default();
             cond_bound_names(&f.body, &mut conds);
             lets.retain(|n| !conds.contains(n));
             let owned: HashSet<String> = f.owned_params.iter().cloned().collect();
@@ -8212,7 +8212,7 @@ pub fn lower_with(
         // keeps (a part stored) — a local storing a part of what another local hands it (`ulBal`
         // passing its tail to the consuming `ulPairs`) only sees that once `ulPairs` is `One`.
         let where_captures_ref = &where_captures;
-        let mut kept: HashMap<String, HashSet<usize>> = HashMap::new();
+        let mut kept: HashMap<String, HashSet<usize>> = HashMap::default();
         // each local's parameters a part of which it puts in a structure it REBUILDS (Rule A, the
         // front end's test for a top-level function), as Core numbers them (captures first)
         let rebuilds: HashMap<String, HashSet<usize>> = module
@@ -8288,7 +8288,7 @@ pub fn lower_with(
                 let rebuilt = rebuilds.get(&f.name);
                 for &i in set {
                     let Some(p) = f.params.get(i) else { continue };
-                    let mut parts = HashSet::new();
+                    let mut parts = HashSet::default();
                     interior_binders(&f.body, p, &mut parts);
                     let stores = if typed {
                         rebuilt.is_some_and(|r| r.contains(&i))
@@ -8320,7 +8320,7 @@ pub fn lower_with(
             .filter(|d| d.cons.iter().all(|c| c.fields.is_empty()))
             .map(|d| d.name.clone())
             .collect();
-        let none = HashSet::new();
+        let none = HashSet::default();
         let getters = getter_fns(&out);
         for f in out.iter_mut().filter(|f| where_names.contains(&f.name)) {
             let set = ba0.get(&f.name).unwrap_or(&none);
@@ -8426,9 +8426,9 @@ pub fn lower_with(
             &mut f.body,
             Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
         );
-        f.body = normalize_mixed_cond_lets(body, &recinfo, &mut HashMap::new());
+        f.body = normalize_mixed_cond_lets(body, &recinfo, &mut HashMap::default());
         // the record copiers it called (`axion_copy_T` for an arm copied to a `T`) are generated
-        let mut called = HashSet::new();
+        let mut called = HashSet::default();
         copier_calls(&f.body, &mut called);
         copy_seeds.extend(called.into_iter().map(Type::Con));
         // Clause-form functions bind patterns as `let buf = _p1`. Removing that alias BEFORE borrow
@@ -8447,6 +8447,7 @@ pub fn lower_with(
         );
         f.body = collapse_param_aliases(body, &borrowable);
     }
+    crate::phase_mark("lowering: uniquify, patterns, alias copies");
     // A closure that ESCAPES the scope it is made in (returned, stored, handed on) owns COPIES of
     // its heap captures, freed by its own destructor; a call to a function returning a fresh
     // closure gives the caller an owned `Closure`. See `own_escaping_closures`.
@@ -8457,7 +8458,7 @@ pub fn lower_with(
             .iter()
             .filter_map(|f| Some((f.name.clone(), result_type(f.sig.as_ref()?).clone())))
             .collect();
-        let mut type_by_key: HashMap<String, Type> = HashMap::new();
+        let mut type_by_key: HashMap<String, Type> = HashMap::default();
         for t in fn_param_types
             .values()
             .flatten()
@@ -8510,7 +8511,7 @@ pub fn lower_with(
         }
         if elided {
             // a copy function no call is left to
-            let mut called = HashSet::new();
+            let mut called = HashSet::default();
             for f in &out {
                 direct_callees(&f.body, &mut called);
             }
@@ -8617,11 +8618,11 @@ pub fn lower_with(
         .borrow_return_summary();
     // `out` changes from here on: the kept summaries are not used again
     drop(alias_sums);
-    let mut borrow_kinds: HashMap<String, CopyKind> = HashMap::new();
+    let mut borrow_kinds: HashMap<String, CopyKind> = HashMap::default();
     if !borrow_ret.is_empty() {
         // A borrow MOVED into a new owned value (`Just (unboxS b)`, a consuming call) would end
         // up with two owners: copy it there (its type is the callee's declared result).
-        let mut kinds: HashMap<String, CopyKind> = HashMap::new();
+        let mut kinds: HashMap<String, CopyKind> = HashMap::default();
         for g in borrow_ret.keys() {
             let Some(k) = fn_ret_ty.get(g) else { continue };
             let kind = match k.as_str() {
@@ -8666,8 +8667,8 @@ pub fn lower_with(
     for f in &mut out {
         // per function: the generated names must not depend on the order functions come in
         let mut ctr = 0usize;
-        let mut bv = HashMap::new();
-        let mut pending: HashMap<String, Type> = HashMap::new();
+        let mut bv = HashMap::default();
+        let mut pending: HashMap<String, Type> = HashMap::default();
         // a `where`-local has no signature: its inferred types (captures first)
         let wtys = where_names
             .contains(&f.name)
@@ -8708,7 +8709,7 @@ pub fn lower_with(
             }
         }
         let kinds_here = if no_alias_copy {
-            HashMap::new()
+            HashMap::default()
         } else {
             borrow_kinds.clone()
         };
@@ -8718,7 +8719,7 @@ pub fn lower_with(
         }
         // a copier is generated only for the types actually copied
         if ctr > 0 && !pending.is_empty() {
-            let mut called = HashSet::new();
+            let mut called = HashSet::default();
             direct_callees(&f.body, &mut called);
             for (key, t) in pending.drain() {
                 if called.contains(&format!("axion_copy_{key}")) {
@@ -8733,8 +8734,9 @@ pub fn lower_with(
     if copied_interior {
         borrow_args = compute_borrow_args(&out, &param_mults, &con_recursive_fields(&module.datas));
     }
+    crate::phase_mark("lowering: closures, borrow summaries");
     let mut all_dty = build_all_drop_ty(&out, makecon_tys, &recinfo);
-    let empty = HashMap::new();
+    let empty = HashMap::default();
 
     // Concrete heap parameter types (from signatures), for reclaiming a
     // conditionally-escaping OWNED heap param — `headOr`'s default: returned in one
@@ -9243,7 +9245,7 @@ pub fn lower_with(
             recinfo,
             param_keys: std::mem::take(&mut param_keys),
             param_leaf: std::mem::take(&mut param_leaf),
-            not_native: HashMap::new(),
+            not_native: HashMap::default(),
         };
         undo_refused_owning_calls(&mut lowered, owning);
 
@@ -9275,6 +9277,7 @@ pub fn lower_with(
             }
         }
     }
+    crate::phase_mark("lowering: Auto-Drop, drop passes, sessions, bce");
     Lowered {
         fns: result,
         borrow_args,
@@ -9514,7 +9517,7 @@ fn gen_copiers(
     let datas: HashMap<&str, &ast::DataDecl> =
         module.datas.iter().map(|d| (d.name.as_str(), d)).collect();
     let mut out = Vec::new();
-    let mut done: HashSet<String> = HashSet::new();
+    let mut done: HashSet<String> = HashSet::default();
     let mut work = seeds;
     while let Some(t) = work.pop() {
         let Some(key) = mono_key(&t) else { continue };
@@ -9982,7 +9985,7 @@ fn gen_mono_destructors(
     let datas: HashMap<&str, &ast::DataDecl> =
         module.datas.iter().map(|d| (d.name.as_str(), d)).collect();
     let mut out = Vec::new();
-    let mut done: HashSet<String> = HashSet::new();
+    let mut done: HashSet<String> = HashSet::default();
     let mut work = seeds;
     while let Some(t) = work.pop() {
         let Some(key) = mono_key(&t) else { continue };
@@ -10246,7 +10249,7 @@ fn closure_escapes_by(x: &str, t: &Term, ba: &BorrowArgs, by_ret: bool, by_con: 
 
 /// `true` if `op` mentions variable `x` anywhere.
 fn op_mentions(op: &Op, x: &str) -> bool {
-    op_mentions_any(op, &HashSet::from([x.to_string()]))
+    op_mentions_any(op, &HashSet::from_iter([x.to_string()]))
 }
 
 /// Makes each ESCAPING closure own its heap captures: before the `closure` op, each heap capture
@@ -10276,7 +10279,7 @@ fn own_escaping_closures(
             by_ret: fresh.contains(&f.name),
             ..*cx
         };
-        let mut lets: HashMap<String, Op> = HashMap::new();
+        let mut lets: HashMap<String, Op> = HashMap::default();
         collect_let_ops(&f.body, &mut lets);
         let snapshot = f.clone();
         let body = std::mem::replace(
@@ -10536,7 +10539,7 @@ fn copy_closure_call_params(
             continue; // lifted `where` captures lead the params
         }
         // param → how to copy it
-        let mut kinds: HashMap<String, CopyKind> = HashMap::new();
+        let mut kinds: HashMap<String, CopyKind> = HashMap::default();
         for (p, t) in f.params.iter().zip(tys) {
             if f.owned_params.contains(p) {
                 continue;
@@ -10657,12 +10660,12 @@ fn fresh_closure_fns(out: &[CoreFn]) -> HashSet<String> {
     let lets_of: Vec<HashMap<String, Op>> = out
         .iter()
         .map(|f| {
-            let mut m = HashMap::new();
+            let mut m = HashMap::default();
             collect_let_ops(&f.body, &mut m);
             m
         })
         .collect();
-    let mut set: HashSet<String> = HashSet::new();
+    let mut set: HashSet<String> = HashSet::default();
     loop {
         let before = set.len();
         for (f, lets) in out.iter().zip(&lets_of) {
@@ -10736,12 +10739,12 @@ fn copy_embedded_closures(
     fn_param_types: &HashMap<String, Vec<Type>>,
 ) {
     for f in out.iter_mut() {
-        let mut lets: HashMap<String, Op> = HashMap::new();
+        let mut lets: HashMap<String, Op> = HashMap::default();
         collect_let_ops(&f.body, &mut lets);
         // the variables known to hold a closure: a parameter declared with a function type (a
         // generic body specialized at one, `dupL$Closure`, has no keyed constructor to tell),
         // or a value whose key is `Closure`
-        let mut closure_vars: HashSet<String> = HashSet::new();
+        let mut closure_vars: HashSet<String> = HashSet::default();
         if let Some(tys) = fn_param_types.get(&f.name) {
             let off = f.params.len().saturating_sub(tys.len());
             for (i, p) in f.params.iter().enumerate() {
@@ -10751,14 +10754,14 @@ fn copy_embedded_closures(
             }
         }
         for (x, op) in &lets {
-            let k = crate::delta::op_delta_effect(op, &HashMap::new())
+            let k = crate::delta::op_delta_effect(op, &HashMap::default())
                 .produces
                 .and_then(|r| r.key);
             if k.as_deref() == Some("Closure") {
                 closure_vars.insert(x.clone());
             }
         }
-        let mut uses: HashMap<String, usize> = HashMap::new();
+        let mut uses: HashMap<String, usize> = HashMap::default();
         count_var_uses(&f.body, &mut uses);
         let fresh = |a: &str| {
             uses.get(a).copied().unwrap_or(0) == 1
@@ -10820,7 +10823,7 @@ fn count_var_uses(t: &Term, out: &mut HashMap<String, usize>) {
     fn rhs(r: &Rhs, out: &mut HashMap<String, usize>) {
         match r {
             Rhs::Op(op) => {
-                let e = crate::delta::op_delta_effect(op, &HashMap::new());
+                let e = crate::delta::op_delta_effect(op, &HashMap::default());
                 for a in e
                     .borrows
                     .iter()
@@ -10992,9 +10995,9 @@ fn copy_live_closure_moves(
     fn_param_types: &HashMap<String, Vec<Type>>,
 ) {
     for f in out.iter_mut() {
-        let mut lets: HashMap<String, Op> = HashMap::new();
+        let mut lets: HashMap<String, Op> = HashMap::default();
         collect_let_ops(&f.body, &mut lets);
-        let mut closure_vars: HashSet<String> = HashSet::new();
+        let mut closure_vars: HashSet<String> = HashSet::default();
         if let Some(tys) = fn_param_types.get(&f.name) {
             let off = f.params.len().saturating_sub(tys.len());
             for (i, p) in f.params.iter().enumerate() {
@@ -11004,7 +11007,7 @@ fn copy_live_closure_moves(
             }
         }
         for (x, op) in &lets {
-            let k = crate::delta::op_delta_effect(op, &HashMap::new())
+            let k = crate::delta::op_delta_effect(op, &HashMap::default())
                 .produces
                 .and_then(|r| r.key);
             if k.as_deref() == Some("Closure") {
@@ -11033,7 +11036,7 @@ fn clo_moves(
     // the positions of `op` that take ownership of a closure variable still live in `after`
     let fix = |op: &mut Op, after: &[&Term], ctr: &mut usize| -> Vec<(String, Op)> {
         let live = |v: &str| {
-            let set = HashSet::from([v.to_string()]);
+            let set = HashSet::from_iter([v.to_string()]);
             after.iter().any(|t| term_mentions_any(t, &set))
         };
         let mut copies = Vec::new();
@@ -11146,7 +11149,7 @@ fn clo_moves(
 /// `dtor`/`copier` words by `axion_closure_drop`/`axion_closure_copy`.
 fn gen_closure_dtors(owning: &OwningClosures) -> Vec<CoreFn> {
     let mut out = Vec::new();
-    let mut done = HashSet::new();
+    let mut done = HashSet::default();
     for (func, keys) in owning {
         if !done.insert(func.clone()) {
             continue;
@@ -11226,7 +11229,7 @@ fn gen_array_helpers(
     copy_seeds: &mut Vec<Type>,
     mono_seeds: &mut Vec<Type>,
 ) -> Vec<Type> {
-    let mut used: HashSet<String> = HashSet::new();
+    let mut used: HashSet<String> = HashSet::default();
     for f in result.iter() {
         for_each_op(&f.body, &mut |op| {
             if let Op::CallDirect(g, _, _) = op {
@@ -11242,7 +11245,7 @@ fn gen_array_helpers(
         return Vec::new();
     }
     // element key → element type, from the array types inference recorded
-    let mut elem_of: HashMap<String, Type> = HashMap::new();
+    let mut elem_of: HashMap<String, Type> = HashMap::default();
     for t in array_tys.values() {
         let (head, a) = ty_head_args(t);
         if head == Some("Array") {
@@ -11421,7 +11424,7 @@ fn gen_mono_array_destructors(
     parametric_data: &HashSet<String>,
 ) -> Vec<CoreFn> {
     let mut out = Vec::new();
-    let mut done: HashSet<String> = HashSet::new();
+    let mut done: HashSet<String> = HashSet::default();
     for t in seeds {
         let (head, args) = ty_head_args(t);
         if head != Some("Array") || args.is_empty() {
@@ -11544,7 +11547,7 @@ fn gen_tuple_destructors(
     recinfo: &RecordInfo,
     parametric_data: &HashSet<String>,
 ) -> Vec<CoreFn> {
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<String> = HashSet::default();
     let mut out = Vec::new();
     for t in seeds {
         let key = match mono_key(t) {
@@ -11642,7 +11645,7 @@ fn gen_tuple_destructors(
 /// flat free, a scalar/nested-tuple → skipped). A seed whose non-skipped slots are all
 /// no-drop yields nothing — `emit_drop` then falls back to the plain shell `axion_free`.
 fn gen_tuple_skip_destructors(seeds: &[TupleSkipSeed], recinfo: &RecordInfo) -> Vec<CoreFn> {
-    let mut seen: HashSet<(String, Vec<usize>)> = HashSet::new();
+    let mut seen: HashSet<(String, Vec<usize>)> = HashSet::default();
     let mut out = Vec::new();
     for (key, arity, skip) in seeds {
         let mut sorted_skip = skip.clone();
@@ -11734,7 +11737,7 @@ fn gen_skip_destructors(
     mono_seeds: &mut Vec<Type>,
 ) -> Vec<CoreFn> {
     let mut out = Vec::new();
-    let mut seen: HashSet<(String, Vec<usize>)> = HashSet::new();
+    let mut seen: HashSet<(String, Vec<usize>)> = HashSet::default();
     for (ty, skip) in seeds {
         let mut sorted_skip = skip.clone();
         sorted_skip.sort();
@@ -11804,7 +11807,7 @@ fn build_all_drop_ty(
     makecon_tys: &HashMap<Span, Type>,
     recinfo: &RecordInfo,
 ) -> HashMap<String, HashMap<String, Option<String>>> {
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for f in fns {
         let mut dty: HashMap<String, Option<String>> = f.owned_drop_ty.iter().cloned().collect();
         collect_drop_types(&f.body, makecon_tys, &mut dty);
@@ -12185,7 +12188,7 @@ fn op_nonborrow(v: &str, op: &Op) -> bool {
 /// For each constructor, the field indices whose type is the SELF-type (the recursive
 /// spine — e.g. field 1 of `Cons a (List a)`). Built from the module's `data` decls.
 pub fn con_recursive_fields(datas: &[ast::DataDecl]) -> HashMap<String, Vec<usize>> {
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for d in datas {
         for c in &d.cons {
             let recs: Vec<usize> = c
@@ -13092,7 +13095,7 @@ fn compute_borrow_args(
     param_mults: &HashMap<String, Vec<ast::Mult>>,
     con_recursive: &HashMap<String, Vec<usize>>,
 ) -> BorrowArgs {
-    let mut ba: BorrowArgs = HashMap::new();
+    let mut ba: BorrowArgs = HashMap::default();
     // the generated array helpers (not in `fns` yet: emitted after drop insertion) have fixed
     // ownership; the fixpoint below only revisits real functions, so these entries stay.
     for f in fns {
@@ -13315,11 +13318,11 @@ pub fn atom_use(
 /// **Free** droppable variables read in `t` (heap read positions:
 /// `Field.rec`, `case` scrutinee, borrowed args, `withArena` closure).
 fn fv_drop(t: &Term, drp: &HashSet<String>, ba: &BorrowArgs, out: &mut HashSet<String>) {
-    fv_drop_in(t, drp, ba, &mut HashSet::new(), out);
+    fv_drop_in(t, drp, ba, &mut HashSet::default(), out);
 }
 
 fn fv_op(op: &Op, drp: &HashSet<String>, ba: &BorrowArgs, out: &mut HashSet<String>) {
-    fv_op_in(op, drp, ba, &HashSet::new(), out);
+    fv_op_in(op, drp, ba, &HashSet::default(), out);
 }
 
 fn fv_drop_in(
@@ -13412,7 +13415,7 @@ fn fv_op_in(
 /// and its `%1` heap parameters — minus those that escape.
 fn droppable_vars(f: &CoreFn, ba: &BorrowArgs) -> HashSet<String> {
     let mut allocated: HashSet<String> = f.owned_params.iter().cloned().collect();
-    let mut escaped = HashSet::new();
+    let mut escaped = HashSet::default();
     scan_body(&f.body, ba, &mut allocated, &mut escaped);
     // A closure that ESCAPES (returned, stored, handed to a callee that keeps it) carries
     // pointers to its captures out of this frame, so none of them may be freed here: they
@@ -13469,7 +13472,7 @@ fn renamed_into_owner(t: &Term, allocated: &HashSet<String>) -> HashSet<String> 
             },
         }
     }
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     walk(t, allocated, &mut out);
     out
 }
@@ -13529,7 +13532,7 @@ fn closure_deps(t: &Term) -> HashMap<String, Vec<String>> {
             },
         }
     }
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     walk(t, &mut out);
     out
 }
@@ -13714,8 +13717,8 @@ struct MentionIndex {
 impl MentionIndex {
     fn build(t: &Term) -> Self {
         let mut ix = MentionIndex {
-            range: HashMap::new(),
-            at: HashMap::new(),
+            range: HashMap::default(),
+            at: HashMap::default(),
         };
         let mut next = 0;
         ix.term(t, &mut next);
@@ -13841,8 +13844,8 @@ impl MentionIndex {
 /// With [`check_arm_fvs`] on: every question asked of a trimmed term ([`MentionIndex::trim`]) has
 /// the answer it has on the whole term.
 fn check_trim(full: &Term, trimmed: &Term, v: &str) {
-    let ba = BorrowArgs::new();
-    let set = HashSet::from([v.to_string()]);
+    let ba = BorrowArgs::default();
+    let set = HashSet::from_iter([v.to_string()]);
     let ask = |t: &Term| {
         (
             term_mentions_any(t, &set),
@@ -14121,7 +14124,7 @@ fn tag_borrow_returns(fns: &[CoreFn], facts: &[ExtractFact]) -> HashMap<String, 
             )
         })
         .collect();
-    let mut out: HashMap<String, HashSet<usize>> = HashMap::new();
+    let mut out: HashMap<String, HashSet<usize>> = HashMap::default();
     for ff in facts {
         if ff.tag == ExtractOp::BorrowRef && ff.bare {
             if let Some(idx) = param_idx
@@ -14146,8 +14149,8 @@ pub fn tag_check(fns: &[CoreFn], facts: &[ExtractFact]) -> Vec<TagViolation> {
             continue;
         }
         // var → (scrutinee it borrows, callee); then tally DROPS per (scrutinee, callee).
-        let mut borrows: HashMap<String, (String, String)> = HashMap::new();
-        let mut dropped: HashMap<(String, String), (usize, Span)> = HashMap::new();
+        let mut borrows: HashMap<String, (String, String)> = HashMap::default();
+        let mut dropped: HashMap<(String, String), (usize, Span)> = HashMap::default();
         tag_walk(&f.body, &borrow_ret, &mut borrows, &mut dropped);
         for ((scrut, callee), (count, span)) in dropped {
             if count >= 2 {
@@ -14525,7 +14528,7 @@ fn escape_call_verdict(
 /// signatured functions: a captured/synthetic param would misalign a `data` destructor key).
 fn where_integer_params(f: &CoreFn) -> HashSet<String> {
     let params: HashSet<&str> = f.params.iter().map(String::as_str).collect();
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     fn go(t: &Term, params: &HashSet<&str>, out: &mut HashSet<String>) {
         match t {
             Term::Let(_, r, _, b) => {
@@ -14629,7 +14632,7 @@ fn reused_after_call(
     fns: &[CoreFn],
     ret_alias: &HashMap<String, HashSet<usize>>,
 ) -> HashMap<String, HashSet<usize>> {
-    let mut reused: HashMap<String, HashSet<usize>> = HashMap::new();
+    let mut reused: HashMap<String, HashSet<usize>> = HashMap::default();
     for f in fns {
         scan_reuse(&f.body, ret_alias, &[], &mut reused);
     }
@@ -14649,7 +14652,7 @@ fn scan_reuse(
         if let Some(ra) = ret_alias.get(g) {
             for &j in ra {
                 if let Some(Atom::Var(a)) = args.get(j) {
-                    let set = HashSet::from([a.clone()]);
+                    let set = HashSet::from_iter([a.clone()]);
                     if after.iter().any(|c| term_mentions_any(c, &set)) {
                         reused.entry(g.clone()).or_default().insert(j);
                     }
@@ -14737,7 +14740,7 @@ fn live_scrutinee_field_args(fns: &[CoreFn]) -> HashMap<String, HashSet<usize>> 
         match t {
             Term::Let(_, rhs, _, b) => {
                 if let Rhs::Case(Atom::Var(sv), arms) = rhs {
-                    if term_mentions_any(b, &HashSet::from([sv.clone()])) {
+                    if term_mentions_any(b, &HashSet::from_iter([sv.clone()])) {
                         for (p, a) in arms {
                             let mut bs = Vec::new();
                             cpat_binders(p, &mut bs);
@@ -14764,7 +14767,7 @@ fn live_scrutinee_field_args(fns: &[CoreFn]) -> HashMap<String, HashSet<usize>> 
             Term::Ret(Rhs::Op(_), _) => {}
         }
     }
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for f in fns {
         walk(&f.body, &mut out);
     }
@@ -14810,7 +14813,7 @@ fn borrowed_param_args(
             Term::Ret(Rhs::Case(_, arms), _) => arms.iter().for_each(|(_, a)| walk(a, mine, out)),
         }
     }
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for f in fns {
         let fed_here = fed
             .get(&f.name)
@@ -14833,7 +14836,7 @@ fn borrowed_param_args(
 
 /// Each named record field → every field (name, type) of its constructor, in order.
 fn record_field_types(module: &ast::Module) -> HashMap<String, Vec<(String, Type)>> {
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for d in &module.datas {
         for c in &d.cons {
             if c.fields.iter().all(|f| !f.name.is_empty()) {
@@ -15557,7 +15560,7 @@ fn getter_call(
 /// The functions whose every result is a field of a borrowed param, directly or through another
 /// such function (`getName r = case r of R a _ -> a`; `nm r = getName r`): a least fixpoint.
 fn getter_fns(fns: &[CoreFn]) -> HashSet<String> {
-    let mut getters = HashSet::new();
+    let mut getters = HashSet::default();
     loop {
         let mut grew = false;
         for f in fns {
@@ -15574,7 +15577,7 @@ fn getter_fns(fns: &[CoreFn]) -> HashSet<String> {
             count_field_tails(
                 &f.body,
                 &borrowed,
-                &mut HashSet::new(),
+                &mut HashSet::default(),
                 &getters,
                 &mut alias,
                 &mut other,
@@ -15796,7 +15799,7 @@ fn arm_owned_key(
     br: &HashMap<String, HashSet<usize>>,
     recinfo: &RecordInfo,
 ) -> Option<String> {
-    arm_owned_key_env(t, br, recinfo, &mut HashMap::new())
+    arm_owned_key_env(t, br, recinfo, &mut HashMap::default())
 }
 fn arm_owned_key_env(
     t: &Term,
@@ -15945,7 +15948,7 @@ fn copy_mixed_cond_arms(
             Some(a) // owned arm: already the key, keep as-is
         } else {
             // copy each non-owned leaf, through nested conditionals too
-            copy_leaves(a, &key, br, recinfo, &mut HashMap::new())
+            copy_leaves(a, &key, br, recinfo, &mut HashMap::default())
         }
     };
     let new_rhs = match rhs.clone() {
@@ -15973,7 +15976,7 @@ fn normalize_mixed_cond_lets(
     recinfo: &RecordInfo,
     env: &mut HashMap<String, String>,
 ) -> Term {
-    let empty: HashMap<String, HashSet<usize>> = HashMap::new();
+    let empty: HashMap<String, HashSet<usize>> = HashMap::default();
     fn norm_rhs(rhs: Rhs, recinfo: &RecordInfo, env: &mut HashMap<String, String>) -> Rhs {
         match rhs {
             Rhs::If(c, th, el) => Rhs::If(
@@ -16299,7 +16302,7 @@ fn reclaim_cond_escape(
                                 && v != &x
                                 && rhs_moves(v, &rhs, ba)
                                 && !rhs_drops_var(v, &rhs)
-                                && !term_mentions_any(&b, &HashSet::from([v.clone()]))
+                                && !term_mentions_any(&b, &HashSet::from_iter([v.clone()]))
                                 && !rhs_tail_aliases(v, &rhs, ba)
                         })
                         .cloned()
@@ -16322,7 +16325,7 @@ fn reclaim_cond_escape(
             };
             // pure alias `let x = ownedParam`, source unused afterwards → transfer to `x`.
             let alias_key = if let Rhs::Op(Op::Atom(Atom::Var(src))) = &rhs {
-                (x != *src && !term_mentions_any(&b, &HashSet::from([src.clone()])))
+                (x != *src && !term_mentions_any(&b, &HashSet::from_iter([src.clone()])))
                     .then(|| owned.iter().find(|(v, _)| v == src).map(|(_, k)| k.clone()))
                     .flatten()
             } else {
@@ -16342,7 +16345,7 @@ fn reclaim_cond_escape(
             let field_moveout = match &rhs {
                 Rhs::Op(op) => field_moveout(op, &owned, recinfo).filter(|(src, _, slot, _)| {
                     x != *src
-                        && (!term_mentions_any(&b, &HashSet::from([src.clone()]))
+                        && (!term_mentions_any(&b, &HashSet::from_iter([src.clone()]))
                             || only_dropped(&b, src, *slot))
                 }),
                 _ => None,
@@ -16413,7 +16416,7 @@ fn reclaim_cond_escape(
                         {
                             true
                         }
-                        Rhs::Op(op) if op_mentions_any(op, &HashSet::from([v.clone()])) => {
+                        Rhs::Op(op) if op_mentions_any(op, &HashSet::from_iter([v.clone()])) => {
                             op_is_fresh_wrt_args(op)
                                 || matches!(op, Op::CallDirect(g, _, _) if !br.contains_key(g))
                                 // a call that may return a pointer into v, whose result is only
@@ -16659,7 +16662,7 @@ fn reclaim_cond_escape(
             let mut before = Vec::new();
             let mut after = Vec::new();
             for (v, key) in owned {
-                if !op_mentions_any(&op, &HashSet::from([v.clone()])) {
+                if !op_mentions_any(&op, &HashSet::from_iter([v.clone()])) {
                     before.push((v, key));
                 } else if (fresh || matches!(&op, Op::CallDirect(g, _, _) if !br.contains_key(g)))
                     && !moved.contains(&v)
@@ -16723,7 +16726,7 @@ fn scrut_free_plan(
     }
     // the arm hands the scrutinee on WHOLE (`Just v -> m`): it is the result's, not freed here
     fn returns_whole(s: &str, t: &Term) -> bool {
-        let only = HashSet::from([s.to_string()]);
+        let only = HashSet::from_iter([s.to_string()]);
         match t {
             Term::Drop(v, _, _, _, b) => v != s && returns_whole(s, b),
             Term::Let(x, rhs, _, b) => {
@@ -16737,7 +16740,7 @@ fn scrut_free_plan(
     if frees(s, arm) || returns_whole(s, arm) {
         return Some(ScrutFree::AsIs);
     }
-    if term_mentions_any(arm, &HashSet::from([s.to_string()])) {
+    if term_mentions_any(arm, &HashSet::from_iter([s.to_string()])) {
         return None;
     }
     let drop_key = match pat {
@@ -16837,7 +16840,7 @@ fn view_arm_keeps(
     if !matches!(pat, CPat::Con(..) | CPat::Wild) {
         return false;
     }
-    if !term_mentions_any(arm, &HashSet::from([s.to_string()])) {
+    if !term_mentions_any(arm, &HashSet::from_iter([s.to_string()])) {
         return false;
     }
     let mut binders = Vec::new();
@@ -16849,7 +16852,7 @@ fn view_arm_keeps(
 /// A tail op of a view arm that reads pattern binders into a FRESH result (no pointer into
 /// them) and leaves the scrutinee `s` alone: safe once bound to a temp ahead of the `ret`.
 fn field_read_tail(op: &Op, s: &str, br: &HashMap<String, HashSet<usize>>) -> bool {
-    !op_mentions_any(op, &HashSet::from([s.to_string()]))
+    !op_mentions_any(op, &HashSet::from_iter([s.to_string()]))
         && (op_is_fresh_wrt_args(op)
             || matches!(op, Op::CallDirect(g, _, _) if !br.contains_key(g)))
 }
@@ -16924,7 +16927,7 @@ fn elide_borrowed_copies(
         ra: &HashMap<String, HashSet<usize>>,
         br: &HashMap<String, HashSet<usize>>,
     ) -> bool {
-        let cs = HashSet::from([c.to_string()]);
+        let cs = HashSet::from_iter([c.to_string()]);
         let ok_call = |op: &Op| match op {
             Op::CallDirect(g, args, _) => {
                 let at: Vec<usize> = args
@@ -16955,7 +16958,7 @@ fn elide_borrowed_copies(
     fn subst(t: Term, c: &str, x: &str) -> Term {
         match t {
             Term::Let(y, Rhs::Op(op), sp, k) => {
-                let cs = HashSet::from([c.to_string()]);
+                let cs = HashSet::from_iter([c.to_string()]);
                 if op_mentions_any(&op, &cs) {
                     let op = match op {
                         Op::CallDirect(g, args, ty) => Op::CallDirect(
@@ -17134,7 +17137,7 @@ fn scan_body(t: &Term, ba: &BorrowArgs, alloc: &mut HashSet<String>, esc: &mut H
 /// decision from lowering; the un-annotated always-heap ops are the rest.
 /// Δ-3: reads the single authority (`delta::op_delta_effect.produces`).
 fn op_produces_heap(op: &Op) -> bool {
-    crate::delta::op_delta_effect(op, &BorrowArgs::new())
+    crate::delta::op_delta_effect(op, &BorrowArgs::default())
         .produces
         .is_some()
 }
@@ -17183,7 +17186,7 @@ fn scan_op_escapes(op: &Op, ba: &BorrowArgs, esc: &mut HashSet<String>) {
 fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo) {
     // the chain's updates (result, base, shared field indices) and its drops, in order
     let mut updates: Vec<(String, String, Vec<usize>)> = Vec::new();
-    let mut heap_of: HashMap<String, HashSet<usize>> = HashMap::new(); // holder → its heap fields
+    let mut heap_of: HashMap<String, HashSet<usize>> = HashMap::default(); // holder → its heap fields
     let mut drops: Vec<(String, bool, Vec<usize>)> = Vec::new(); // (name, keyed, skip)
     let mut cur: &Term = t;
     loop {
@@ -17214,10 +17217,10 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo) {
             Term::Ret(..) => break,
         }
     }
-    let mut new_skips: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut new_skips: HashMap<String, Vec<usize>> = HashMap::default();
     if !updates.is_empty() {
         // every holder: its shared slots, and its (single, keyed) drop on this path
-        let mut slots_of: HashMap<&str, HashSet<usize>> = HashMap::new();
+        let mut slots_of: HashMap<&str, HashSet<usize>> = HashMap::default();
         for (r, b, idxs) in &updates {
             slots_of.entry(r).or_default().extend(idxs);
             slots_of.entry(b).or_default().extend(idxs);
@@ -17250,7 +17253,7 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo) {
             });
         if applicable {
             // union-find over (holder, slot): a slot is the same pointer across an update
-            let mut parent: HashMap<(String, usize), (String, usize)> = HashMap::new();
+            let mut parent: HashMap<(String, usize), (String, usize)> = HashMap::default();
             fn find(
                 p: &mut HashMap<(String, usize), (String, usize)>,
                 k: (String, usize),
@@ -17275,7 +17278,7 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo) {
                 }
             }
             // each class's owner: the holder dropped last
-            let mut owner: HashMap<(String, usize), (usize, String)> = HashMap::new();
+            let mut owner: HashMap<(String, usize), (usize, String)> = HashMap::default();
             for (x, slots) in &slots_of {
                 for &i in slots {
                     let root = find(&mut parent, (x.to_string(), i));
@@ -17358,7 +17361,7 @@ fn collect_update_skips(
     recinfo: &RecordInfo,
     drp: &HashSet<String>,
 ) -> HashMap<String, (String, Vec<usize>)> {
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     fn walk(
         t: &Term,
         recinfo: &RecordInfo,
@@ -17483,7 +17486,7 @@ fn collect_projection_skips(
     ba: &BorrowArgs,
 ) -> HashMap<String, (String, Vec<usize>)> {
     use std::collections::BTreeSet;
-    let mut acc: HashMap<String, (String, BTreeSet<usize>)> = HashMap::new();
+    let mut acc: HashMap<String, (String, BTreeSet<usize>)> = HashMap::default();
     fn walk(
         t: &Term,
         recinfo: &RecordInfo,
@@ -17616,7 +17619,7 @@ fn borrow_aliases(
                 o.insert(n.clone());
                 o
             }
-            _ => HashSet::new(),
+            _ => HashSet::default(),
         }
     }
     fn walk(
@@ -17708,7 +17711,7 @@ fn borrow_aliases(
             }
         }
     }
-    let mut m = HashMap::new();
+    let mut m = HashMap::default();
     walk(body, borrow_ret, recinfo, drp, &mut m);
     m
 }
@@ -17767,22 +17770,22 @@ fn insert_drops(
         skip_seeds: Vec::new(),
         tuple_skip_seeds: Vec::new(),
         update_skip,
-        arm_fvs: HashMap::new(),
+        arm_fvs: HashMap::default(),
         ix: MentionIndex::build(&f.body),
-        arm_heap: HashMap::new(),
+        arm_heap: HashMap::default(),
     };
     let body = std::mem::replace(
         &mut f.body,
         Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
     );
-    let mut body = e.go(body, &HashSet::new());
+    let mut body = e.go(body, &HashSet::default());
     // A NEVER-USED owned (`%1`) param is missed by the use-driven insertion above
     // (it drops at a value's last use, and an unused param has none — `consume xs =
     // 0` left `xs` un-dropped → total leak). It is in `drp` (so it does not escape)
     // and absent from the body, so dropping it at the entry reclaims it and cannot
     // double-free. Local `let`-bound droppables are already handled inside `go`.
     for v in &f.owned_params {
-        if e.drp.contains(v) && !term_mentions_any(&body, &HashSet::from([v.clone()])) {
+        if e.drp.contains(v) && !term_mentions_any(&body, &HashSet::from_iter([v.clone()])) {
             let ty = e.dty(v);
             let sp = term_span(&body);
             body = Term::Drop(v.clone(), ty, Vec::new(), sp, Box::new(body));
@@ -17864,7 +17867,7 @@ fn arm_free_names(
     ) -> HashSet<String> {
         match r {
             Rhs::Op(op) => {
-                let mut out = HashSet::new();
+                let mut out = HashSet::default();
                 let e = crate::delta::op_delta_effect(op, ba);
                 for a in e
                     .borrows
@@ -17883,7 +17886,7 @@ fn arm_free_names(
                 out
             }
             Rhs::Case(s, arms) => {
-                let mut out = HashSet::new();
+                let mut out = HashSet::default();
                 for (p, b) in arms {
                     let a = arm_free_names(b, ba, memo);
                     let mut binders = Vec::new();
@@ -17916,7 +17919,7 @@ fn arm_free_names(
 /// `case xs of Cons y ys -> inner y`, returning a heap sub-object of the borrowed
 /// `y`), and deep-dropping the scrutinee would then free a value that escapes.
 fn result_may_be_heap(t: &Term, recinfo: &RecordInfo) -> bool {
-    result_may_be_heap_in(t, recinfo, &mut HashMap::new())
+    result_may_be_heap_in(t, recinfo, &mut HashMap::default())
 }
 
 /// [`result_may_be_heap`], recording the answer of each `case` arm on the way in `memo` under the
@@ -17999,13 +18002,13 @@ fn absorb_owned_escape(
         if key != "String" && key != "Integer" {
             return None;
         }
-        let set = HashSet::from([v.clone()]);
+        let set = HashSet::from_iter([v.clone()]);
         if term_mentions_any(b, &set) {
             return None;
         }
         let ret: Vec<bool> = arms
             .iter()
-            .map(|a| returns_var(a, &mut HashSet::from([v.clone()])))
+            .map(|a| returns_var(a, &mut HashSet::from_iter([v.clone()])))
             .collect();
         let ok = ret.iter().any(|r| *r)
             && arms
@@ -18017,7 +18020,7 @@ fn absorb_owned_escape(
     let Some((v, key)) = found else {
         return (rhs, None);
     };
-    let set = HashSet::from([v.clone()]);
+    let set = HashSet::from_iter([v.clone()]);
     let fix = |a: Term| -> Option<Term> {
         if term_mentions_any(&a, &set) {
             return Some(a); // the arm that hands `v` out
@@ -18055,7 +18058,7 @@ fn absorb_owned_escape(
 
 /// Is every mention of `v` in `t` a keyed drop of it whose skip is at most `{slot}`?
 fn only_dropped(t: &Term, v: &str, slot: usize) -> bool {
-    let set = HashSet::from([v.to_string()]);
+    let set = HashSet::from_iter([v.to_string()]);
     let rhs_ok = |r: &Rhs| match r {
         Rhs::Op(op) => !op_mentions_any(op, &set),
         Rhs::If(c, a, b) => {
@@ -18120,8 +18123,8 @@ fn result_skip_dropped(t: &Term, x: &str, shared: &[usize]) -> bool {
 /// `let` prefix of `t`, and `v` is still mentioned after `x`'s last read: whatever frees `v` does
 /// so after every read of `x`.
 fn borrow_read_then_dead(x: &str, v: &str, t: &Term) -> bool {
-    let xs = HashSet::from([x.to_string()]);
-    let vs = HashSet::from([v.to_string()]);
+    let xs = HashSet::from_iter([x.to_string()]);
+    let vs = HashSet::from_iter([v.to_string()]);
     match t {
         _ if !term_mentions_any(t, &xs) => true,
         Term::Let(y, Rhs::Op(op), _, b) => {
@@ -18140,7 +18143,7 @@ fn borrow_read_then_dead(x: &str, v: &str, t: &Term) -> bool {
 }
 
 fn alias_only_read_fresh(x: &str, t: &Term) -> bool {
-    let set = HashSet::from([x.to_string()]);
+    let set = HashSet::from_iter([x.to_string()]);
     let op_ok = |op: &Op| !op_mentions_any(op, &set) || op_is_fresh_wrt_args(op);
     let rhs_ok = |r: &Rhs| match r {
         Rhs::Op(op) => op_ok(op),
@@ -18321,7 +18324,7 @@ fn flows_into_inner_case(n: &str, t: &Term) -> bool {
 /// reclamation is handled by Auto-Drop (the binder enters `drp`); the
 /// remainder only reclaims non-`%1` fields and the shell.
 fn transferred_slots(pat: &CPat, recinfo: &RecordInfo) -> HashSet<usize> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     if let CPat::Con(con, subpats) = pat {
         for (i, sp) in subpats.iter().enumerate() {
             if let CPat::Var(_) = sp {
@@ -18364,7 +18367,7 @@ impl Elab<'_> {
         }
         let mut wide = self.drp.clone();
         wide.extend(self.aliases.keys().cloned());
-        let mut raw = HashSet::new();
+        let mut raw = HashSet::default();
         fv_drop(t, &wide, self.ba, &mut raw);
         self.expand_borrows(raw, out);
     }
@@ -18376,7 +18379,7 @@ impl Elab<'_> {
         }
         let mut wide = self.drp.clone();
         wide.extend(self.aliases.keys().cloned());
-        let mut raw = HashSet::new();
+        let mut raw = HashSet::default();
         fv_op(op, &wide, self.ba, &mut raw);
         self.expand_borrows(raw, out);
     }
@@ -18599,19 +18602,19 @@ impl Elab<'_> {
                 .cloned()
                 .collect();
         }
-        let mut out = HashSet::new();
+        let mut out = HashSet::default();
         self.expand_borrows(raw.clone(), &mut out);
         out
     }
 
     fn raw_op(&self, op: &Op) -> HashSet<String> {
-        let mut out = HashSet::new();
-        fv_op_in(op, &self.wide(), self.ba, &HashSet::new(), &mut out);
+        let mut out = HashSet::default();
+        fv_op_in(op, &self.wide(), self.ba, &HashSet::default(), &mut out);
         out
     }
 
     fn raw_atom(&self, a: &Atom, out: &mut HashSet<String>) {
-        atom_use(a, &self.wide(), &HashSet::new(), out);
+        atom_use(a, &self.wide(), &HashSet::default(), out);
     }
 
     /// [`Elab::go`], also giving the term's RAW free set (its free names among [`Elab::wide`],
@@ -18630,7 +18633,7 @@ impl Elab<'_> {
             Term::Ret(rhs, _) => match rhs {
                 Rhs::Op(op) => {
                     let raw = self.raw_op(&op);
-                    let mut u = HashSet::new();
+                    let mut u = HashSet::default();
                     self.fv_op(&op, &mut u);
                     let dying: Vec<String> =
                         u.into_iter().filter(|v| !live_out.contains(v)).collect();
@@ -18661,7 +18664,7 @@ impl Elab<'_> {
                 Rhs::Op(op) => {
                     let (body2, mut raw) = self.go_fv(*body, live_out);
                     let fvb = self.expand(&raw);
-                    let mut u = HashSet::new();
+                    let mut u = HashSet::default();
                     self.fv_op(&op, &mut u);
                     let mut dying: Vec<String> = u
                         .into_iter()
@@ -18780,7 +18783,7 @@ impl Elab<'_> {
                 // (which records those of the `case`s inside it)
                 let names = self.arm_fvs.remove(&(std::ptr::from_ref(b) as usize));
                 if lone_plain {
-                    return HashSet::new();
+                    return HashSet::default();
                 }
                 let names = names.unwrap_or_else(|| arm_free_names(b, self.ba, &mut self.arm_fvs));
                 // the arm's own binders are not free in it (see `fv_rhs_in`); removed after the
@@ -18792,7 +18795,7 @@ impl Elab<'_> {
                     s.remove(n);
                 }
                 if check_arm_fvs() {
-                    let mut walked = HashSet::new();
+                    let mut walked = HashSet::default();
                     self.fv_drop(b, &mut walked);
                     let mut binders = Vec::new();
                     cpat_binders(p, &mut binders);
@@ -18825,7 +18828,7 @@ impl Elab<'_> {
 
         let mut out = Vec::with_capacity(arms.len());
         // the arms' RAW free set (see `go_fv`), each without its pattern's binders
-        let mut raw_all: HashSet<String> = HashSet::new();
+        let mut raw_all: HashSet<String> = HashSet::default();
         // whether each arm's result may be a heap value (only read with a droppable scrutinee),
         // recorded by an enclosing `case` or found now; taken while the arms are still in place
         let heaps: Vec<bool> = arms
@@ -18910,7 +18913,7 @@ impl Elab<'_> {
                     if let CPat::Var(n) = sp {
                         // (each question looks only for mentions of `n`)
                         let body = &self.ix.trim_root(&body, n);
-                        let mentioned = term_mentions_any(body, &HashSet::from([n.clone()]));
+                        let mentioned = term_mentions_any(body, &HashSet::from_iter([n.clone()]));
                         // borrowed-then-dead: used but never MOVED out (a borrowing call like
                         // `addI z y` is not a move — `body_moves_var` is `ba`-aware, unlike the
                         // syntactic `occurs_nonborrow` which counts every call arg as an escape),
@@ -18954,7 +18957,8 @@ impl Elab<'_> {
                     for (fi, sp) in subs.iter().enumerate() {
                         if let CPat::Var(n) = sp {
                             let body = &self.ix.trim_root(&body, n);
-                            let mentioned = term_mentions_any(body, &HashSet::from([n.clone()]));
+                            let mentioned =
+                                term_mentions_any(body, &HashSet::from_iter([n.clone()]));
                             let borrowed_dead = mentioned
                                 && !body_moves_var(n, body, self.ba)
                                 && !reads_heap_field(n, body, self.recinfo);
@@ -18972,8 +18976,8 @@ impl Elab<'_> {
             // the set of non-`%1` heap field bindings that are actually USED
             // (mentioned) in the arm body.  Only these need alias protection;
             // unused bindings can be safely deep-dropped.
-            let mut mentioned_heap: HashSet<String> = HashSet::new();
-            let mut mentioned_slots: HashSet<usize> = HashSet::new();
+            let mut mentioned_heap: HashSet<String> = HashSet::default();
+            let mut mentioned_slots: HashSet<usize> = HashSet::default();
             if let CPat::Con(con, subs) = &pat {
                 for (fi, sp) in subs.iter().enumerate() {
                     if let CPat::Var(n) = sp {
@@ -18981,7 +18985,7 @@ impl Elab<'_> {
                             && !self.recinfo.field_is_owned(con, fi)
                             && term_mentions_any(
                                 &self.ix.trim_root(&body, n),
-                                &HashSet::from([n.clone()]),
+                                &HashSet::from_iter([n.clone()]),
                             )
                         {
                             mentioned_heap.insert(n.clone());
@@ -19005,7 +19009,7 @@ impl Elab<'_> {
                             if elems.get(fi).is_some_and(Option::is_some)
                                 && term_mentions_any(
                                     &self.ix.trim_root(&body, n),
-                                    &HashSet::from([n.clone()]),
+                                    &HashSet::from_iter([n.clone()]),
                                 )
                             {
                                 mentioned_heap.insert(n.clone());
@@ -19079,7 +19083,7 @@ impl Elab<'_> {
                         .push((key.clone(), arity, skip.clone()));
                     // keep the moved-out (skipped) bindings in the alias set so the tail op is
                     // computed before the drop when it references one (they survive regardless).
-                    let mut alias = HashSet::from([s.clone()]);
+                    let mut alias = HashSet::from_iter([s.clone()]);
                     if let CPat::Tuple(subs) = &pat {
                         for &i in &skip {
                             if let Some(CPat::Var(n)) = subs.get(i) {
@@ -19123,13 +19127,13 @@ impl Elab<'_> {
                         // nested inners, so keep it — no needless leak.
                         let any_mentioned = subs.iter().any(|sp| {
                             matches!(sp, CPat::Var(n)
-                                if term_mentions_any(&b, &HashSet::from([n.clone()])))
+                                if term_mentions_any(&b, &HashSet::from_iter([n.clone()])))
                         });
                         if any_mentioned {
                             b = Term::Drop(s.clone(), None, Vec::new(), term_span(&b), Box::new(b));
                         } else {
                             let ty = self.dty(s);
-                            let mut alias = HashSet::from([s.clone()]);
+                            let mut alias = HashSet::from_iter([s.clone()]);
                             self.collect_payload_aliases(&b, &mut alias);
                             b = self.place_deep_drop(b, s, &ty, &alias);
                         }
@@ -19157,7 +19161,7 @@ impl Elab<'_> {
                         }
                         ScrutDrop::Deep => {
                             let ty = self.dty(s);
-                            let mut alias = HashSet::from([s.clone()]);
+                            let mut alias = HashSet::from_iter([s.clone()]);
                             // only USED heap field bindings start in the alias set;
                             // unused ones are dead and safe to deep-drop.
                             alias.extend(mentioned_heap.iter().cloned());
@@ -19193,7 +19197,7 @@ impl Elab<'_> {
                             // Build the alias set (same as `Deep` path): field bindings
                             // whose heap/poly payload may alias into the arm result.
                             // Skip those from deep-drop; reclaim all other heap fields.
-                            let mut alias = HashSet::from([s.clone()]);
+                            let mut alias = HashSet::from_iter([s.clone()]);
                             // only USED heap field bindings start in the alias set;
                             // unused ones are dead and safe to deep-drop.
                             alias.extend(mentioned_heap.iter().cloned());
@@ -19299,7 +19303,7 @@ impl Elab<'_> {
         let mentioned: HashSet<String> = subs
             .iter()
             .filter_map(|p| match p {
-                CPat::Var(n) if term_mentions_any(&b, &HashSet::from([n.clone()])) => {
+                CPat::Var(n) if term_mentions_any(&b, &HashSet::from_iter([n.clone()])) => {
                     Some(n.clone())
                 }
                 _ => None,
@@ -19401,7 +19405,7 @@ impl ArmInfo {
     fn compute(pat: &CPat, body: &Term, recinfo: &RecordInfo) -> ArmInfo {
         let owned = transferred_slots(pat, recinfo);
         let mut non_owning = false;
-        let mut non_owning_slots = HashSet::new();
+        let mut non_owning_slots = HashSet::default();
         if let CPat::Con(con, subs) = pat {
             for (fi, sp) in subs.iter().enumerate() {
                 if let CPat::Var(n) = sp {
@@ -19658,7 +19662,7 @@ fn copy_mixed_returns(
     count_field_tails(
         &f.body,
         &borrowed,
-        &mut HashSet::new(),
+        &mut HashSet::default(),
         getters,
         &mut alias,
         &mut other,
@@ -19667,7 +19671,7 @@ fn copy_mixed_returns(
         copy_field_tails(
             &mut f.body,
             &borrowed,
-            &mut HashSet::new(),
+            &mut HashSet::default(),
             getters,
             &kind,
             &mut ctr,
@@ -19873,8 +19877,8 @@ fn specialize_owning_calls(
 ) -> OwningClones {
     let mut done = OwningClones::default();
     // (function copied, owned parameters) → clone
-    let mut by_key: HashMap<(String, Vec<usize>), String> = HashMap::new();
-    let mut owned_of: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut by_key: HashMap<(String, Vec<usize>), String> = HashMap::default();
+    let mut owned_of: HashMap<String, Vec<usize>> = HashMap::default();
     for _round in 0..8 {
         // the calls to retarget, per caller: (callee, parameter, argument)
         let mut sites: Vec<(String, Vec<OwningSite>)> = Vec::new();
@@ -19883,7 +19887,7 @@ fn specialize_owning_calls(
                 continue;
             }
             let mut found = Vec::new();
-            owning_call_sites(&f.body, &mut HashMap::new(), ba, &pre, &mut found);
+            owning_call_sites(&f.body, &mut HashMap::default(), ba, &pre, &mut found);
             found.retain(|(g, i, _)| {
                 let base = done.clones.get(g).unwrap_or(g);
                 let n = pre.get(base).map_or(0, |b| b.params.len());
@@ -20011,7 +20015,7 @@ fn owning_call_sites(
         Term::Let(_, rhs, _, body) => {
             if let Rhs::Op(Op::CallDirect(g, args, _)) = rhs {
                 // the values freed right after the call, with nothing skipped
-                let mut freed = HashSet::new();
+                let mut freed = HashSet::default();
                 let mut next: &Term = body;
                 while let Term::Drop(x, _, skip, _, rest) = next {
                     if skip.is_empty() {
@@ -20171,7 +20175,7 @@ fn undo_refused_owning_calls(lowered: &mut Lowered, mut done: OwningClones) {
 
 /// Whether `t` calls a function of `names`.
 fn callees_any(t: &Term, names: &HashSet<String>) -> bool {
-    let mut called = HashSet::new();
+    let mut called = HashSet::default();
     direct_callees(t, &mut called);
     called.iter().any(|c| names.contains(c))
 }

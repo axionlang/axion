@@ -23,9 +23,9 @@
 
 use crate::ast::{Body, Expr, Func, Module, Pat, Span};
 use crate::diag::{Diagnostic, Diagnostics};
+use crate::fxhash::{HashMap, HashSet};
 use crate::refine::{Measure, SctCall, TotWalk};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-
+use std::collections::{BTreeMap, BTreeSet};
 /// Why a function is not total.
 #[derive(Clone, Debug)]
 struct Reason {
@@ -144,7 +144,7 @@ fn compose(a: &Graph, b: &Graph) -> Graph {
 /// cycle that does not.
 fn size_change(calls: &[(Graph, Span)]) -> Result<Vec<Graph>, Span> {
     const LIMIT: usize = 20_000;
-    let mut all: HashMap<Graph, Span> = HashMap::new();
+    let mut all: HashMap<Graph, Span> = HashMap::default();
     let mut work: Vec<Graph> = Vec::new();
     for (g, sp) in calls {
         if !all.contains_key(g) {
@@ -259,8 +259,8 @@ struct Cons {
 
 impl Cons {
     fn new(m: &Module) -> Cons {
-        let mut of = HashMap::new();
-        let mut all: HashMap<String, Vec<(String, usize)>> = HashMap::new();
+        let mut of = HashMap::default();
+        let mut all: HashMap<String, Vec<(String, usize)>> = HashMap::default();
         for d in &m.datas {
             for c in &d.cons {
                 of.insert(c.name.clone(), d.name.clone());
@@ -723,7 +723,7 @@ pub fn check(module: &Module, diags: &mut Diagnostics) {
         .collect();
     let mut succ: Vec<Vec<usize>> = vec![Vec::new(); names.len()];
     for (i, f) in m.funcs.iter().enumerate() {
-        let mut r = HashSet::new();
+        let mut r = HashSet::default();
         crate::collect_func_refs(f, &mut r);
         let mut v: Vec<usize> = r
             .iter()
@@ -732,7 +732,7 @@ pub fn check(module: &Module, diags: &mut Diagnostics) {
         v.sort_unstable();
         succ[i] = v;
     }
-    let mut needed: HashSet<String> = HashSet::new();
+    let mut needed: HashSet<String> = HashSet::default();
     let mut stack: Vec<usize> = wanted
         .iter()
         .filter_map(|(n, _)| idx.get(n.as_str()).copied())
@@ -742,7 +742,7 @@ pub fn check(module: &Module, diags: &mut Diagnostics) {
             stack.extend(succ[i].iter().copied());
         }
     }
-    let mut top_scc = HashMap::new();
+    let mut top_scc = HashMap::default();
     for (k, comp) in sccs(names.len(), &succ).into_iter().enumerate() {
         for v in comp {
             if needed.contains(&names[v]) {
@@ -992,7 +992,7 @@ pub fn check(module: &Module, diags: &mut Diagnostics) {
         if rs.iter().any(|r| r.code != "AX0702") {
             rs.retain(|r| r.code != "AX0702");
         }
-        let mut shown = HashSet::new();
+        let mut shown = HashSet::default();
         for r in rs.into_iter().take(6) {
             let sp = if inside(f, r.span) { r.span } else { f.span };
             if !shown.insert((sp, r.msg.clone())) {

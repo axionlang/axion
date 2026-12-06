@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn behaves_like_a_map_and_copies_are_independent() {
         let mut m: PMap<usize> = PMap::default();
-        let mut reference = std::collections::HashMap::new();
+        let mut reference = crate::fxhash::HashMap::default();
         // a deterministic shuffle of keys, with overwrites
         for i in 0..2000usize {
             let k = format!("k{}", (i * 7919) % 1500);

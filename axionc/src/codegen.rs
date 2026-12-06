@@ -8,6 +8,7 @@ use crate::ast;
 use crate::core::{
     self, is_bool, is_float, is_int, result_type, Atom, CPat, CoreFn, Op, RecordInfo, Rhs, Term,
 };
+use crate::fxhash::HashMap;
 use cranelift::codegen::ir::UserFuncName;
 use cranelift::codegen::Context;
 use cranelift::prelude::{
@@ -16,8 +17,6 @@ use cranelift::prelude::{
 };
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module};
-use std::collections::HashMap;
-
 // FFI (§18): resolves a symbol already loaded in the process (libc + axionc's
 // runtime) via `dlsym(RTLD_DEFAULT, …)`. Serves the JIT's `symbol_lookup_fn`.
 // `RTLD_DEFAULT` is OS-specific (null on glibc, `-2` on FreeBSD), so take it from `libc`.
@@ -67,7 +66,7 @@ struct Cg {
     /// `axion_stack_grow<N>` by arity `N` (`axion_rt::segstack`)
     grow_ids: Vec<FuncId>,
     /// the functions that check their stack (`core::with_stack_twins`)
-    stack_checked: std::collections::HashSet<String>,
+    stack_checked: crate::fxhash::HashSet<String>,
 }
 
 impl Cg {
@@ -117,7 +116,7 @@ impl Cg {
             promote: import(&mut module, "axion_arena_promote", 3, true)?,
         };
         // named runtime builtins (Buffer/§4): name → (FuncId, returns a value)
-        let mut rt_fns: HashMap<String, (FuncId, bool)> = HashMap::new();
+        let mut rt_fns: HashMap<String, (FuncId, bool)> = HashMap::default();
         for (name, nparams, ret) in [
             ("axion_buf_new", 1, true),
             ("axion_buf_iota", 1, true),
@@ -286,8 +285,8 @@ impl Cg {
 
         Ok(Cg {
             module,
-            ids: HashMap::new(),
-            strings: HashMap::new(),
+            ids: HashMap::default(),
+            strings: HashMap::default(),
             str_counter: 0,
             println_id,
             print_id,
@@ -297,7 +296,7 @@ impl Cg {
             arena,
             rt_fns,
             records,
-            sigs: crate::simd::Sigs::new(),
+            sigs: crate::simd::Sigs::default(),
             grow_ids,
             stack_checked: Default::default(),
         })
@@ -348,8 +347,8 @@ impl Cg {
     /// `fnK = u0:M` / `call fnK` pair in the CLIF resolves to the same free the Core `Drop` did.
     /// Must be read after `declare_all` (user fns + generated `axion_drop_*` destructors declared).
     fn reclaim_tv_maps(&self) -> (HashMap<u32, String>, HashMap<u32, String>) {
-        let mut fn_names = HashMap::new();
-        let mut reclaim = HashMap::new();
+        let mut fn_names = HashMap::default();
+        let mut reclaim = HashMap::default();
         for (name, (id, _)) in &self.ids {
             fn_names.insert(id.as_u32(), name.clone());
             // a generated destructor called as reclamation → token `ax_axion_drop_KEY`.
@@ -417,8 +416,8 @@ impl Cg {
 
             let mut fx = Fx {
                 builder,
-                vars: HashMap::new(),
-                vals: HashMap::new(),
+                vars: HashMap::default(),
+                vals: HashMap::default(),
                 next: 0,
                 ids: &self.ids,
                 module: &mut self.module,
@@ -433,7 +432,7 @@ impl Cg {
                 rt_fns: &self.rt_fns,
                 records: &self.records,
                 tco: None,
-                vvars: HashMap::new(),
+                vvars: HashMap::default(),
                 fvars: self.sigs.get(&f.name).map(|s| &s.vars),
                 want: rw,
                 stk: None,
