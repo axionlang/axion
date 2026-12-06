@@ -132,3 +132,33 @@ The fix is per-worker run queues (a task readied by a send runs next on the send
 thread, as in Go and Tokio, with idle workers stealing) and per-endpoint state outside the
 global lock. The target: rounds/s at 8 threads at least the 1-thread rate on this benchmark,
 and compute-bound `sess_compute.axi` still scaling.
+
+## Work-stealing (2026-12-06): channel-bound work now scales
+
+The scheduler no longer has a global lock on its hot path (axion-rt, `// M:N session scheduler`):
+
+- **A lock per channel.** Channels live in an append-only table with stable addresses (segments of
+  64·2^k entries made on first use, lock-free reads); endpoint `2k`/`2k+1` are the two sides of
+  channel `k`. A channel's mutex guards its two queues and, per side, the task blocked receiving
+  there; a blocked receiver is recorded under that lock after checking the queue again, so a
+  message sent while its step ran is never missed (this replaces the global generation counter).
+- **A run queue per worker, and a run-next slot.** A task readied by a send runs next on the
+  sending worker, so a client and its server stay on one thread; a displaced task goes to the
+  worker's queue, idle workers steal from the back of the others' queues, and tasks readied off
+  the pool (the main thread, the epoll shards) go through a shared queue. After 32 run-next turns
+  in a row the queue goes first, so two tasks messaging each other cannot starve it.
+- **No counter shared by every step.** `running` and the blocked count are gone: the deadlock check
+  (on a 50 ms sleep timeout) is "every worker asleep, nothing queued, no socket wait, not done".
+  The step budget is charged in batches of 1024. A worker is signalled only when one sleeps.
+
+`bench/sess_channels.axi` (64 client/server pairs × 20 000 rounds), rounds/s:
+
+| threads | global lock (d34d0b2) | work-stealing |
+|--------:|----------------------:|--------------:|
+| 1 | 3.64 M | 3.80 M |
+| 2 | 766 k | 3.65 M |
+| 4 | 570 k | 6.01 M |
+| 8 | 411 k | 7.95 M |
+
+8 threads are now 2.1× one thread (the machine has 4 cores, 8 hardware threads) and 19× the
+global-lock scheduler; the compute-bound `sess_compute.axi` scales as before (4 threads: 3.7×).
