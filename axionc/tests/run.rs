@@ -3010,6 +3010,53 @@ fn check_never_runs_the_program_on_any_backend() {
 }
 
 #[test]
+fn do_blocks_order_effects_in_any_function() {
+    // a `do` block in an ordinary function runs its effects in order and gives its last line;
+    // `else` (and `then`) lined up under the `if` go on with it (Haskell 2010's DoAndIfThenElse)
+    let fx = fixture("do_effects.axi");
+    for backend in ["interp", "cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend, &fx])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "8\n8\n8\n",
+            "{backend}"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            "1\n4\n5\n1\n2\n3\n6\n7\n8\n",
+            "{backend}: effect order"
+        );
+    }
+    // AX0922: a `let` whose unused name only orders an effect is a hint: `--check` shows it, a
+    // run does not; a `_` name and a used one are not reported
+    let src = "foreign \"libc.so.6\" srand :: U32 -> ()\n\
+               foreign \"libc.so.6\" rand :: I32\n\
+               a :: Int -> Int\na s = let u = srand s in rand\n\
+               b :: Int -> Int\nb s = let _u = srand s in rand\n\
+               c :: Int -> Int\nc s = let r = rand in r + s\n\
+               main :: IO ()\nmain = putStrLn (showInt (a 1 - a 1 + b 2 - b 2 + c 0 - c 0))\n";
+    let p = std::env::temp_dir().join(format!("axion_unused_eff_{}.axi", std::process::id()));
+    std::fs::write(&p, src).unwrap();
+    let check = axionc().arg("--check").arg(&p).output().unwrap();
+    let run = axionc().arg(&p).output().unwrap();
+    let _ = std::fs::remove_file(&p);
+    let shown = String::from_utf8_lossy(&check.stdout).to_string();
+    assert!(check.status.success(), "{shown}");
+    assert_eq!(shown.matches("hint[AX0922]").count(), 1, "{shown}");
+    assert!(shown.contains("`u` is never used"), "{shown}");
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success() && !err.contains("AX0922"), "{err}");
+}
+
+#[test]
 fn growing_a_string_one_step_at_a_time_is_warned() {
     // AX0921: `x ++ f rest` and `f (acc ++ x)` copy the text built so far at every step. Doubling
     // (`acc ++ acc`) and a list joined once with `strConcat` are not flagged; it is a warning, so

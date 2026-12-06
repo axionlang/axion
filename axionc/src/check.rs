@@ -133,6 +133,7 @@ pub fn check_with(
     check_bound_escapes(module, diags);
     check_instances(module, diags);
     warn_dropped_effects(module, diags);
+    hint_unused_effect_lets(module, diags);
     out.caller_mults = env.ctx.consumers.clone();
     out
 }
@@ -271,6 +272,107 @@ fn warn_dropped_effects(module: &Module, diags: &mut Diagnostics) {
     let effects = Effects::of(module);
     for f in &module.funcs {
         warn_dropped_in_func(f, &effects, diags);
+    }
+}
+
+/// AX0922: a `let` whose name is never used, bound to an effect (`let u = avFrameUnref f in …`).
+/// The effect does run (a `let` is strict), so nothing is lost; the name only stands in for an
+/// order a `do` block states: one statement per line, `x <- e` for a result that is used.
+/// `_`-prefixed names are left alone.
+fn hint_unused_effect_lets(module: &Module, diags: &mut Diagnostics) {
+    let effects = Effects::of(module);
+    for f in &module.funcs {
+        hint_unused_effect_lets_in_func(f, &effects, diags);
+    }
+}
+
+/// [`hint_unused_effect_lets`] for one function (the salsa engine's per-declaration unit).
+fn hint_unused_effect_lets_in_func(f: &Func, effects: &Effects, diags: &mut Diagnostics) {
+    // every name the function mentions, gathered once: asking each `let` for the names of its
+    // own body walked the rest of a `do` block at every statement (quadratic). A name shadowed
+    // elsewhere in the function counts as used, so this can only miss a hint, never give a wrong one.
+    let mut used = HashSet::new();
+    for_each_func_expr(f, &mut |e| {
+        if let Expr::Var(n, _) = e {
+            used.insert(n.clone());
+        }
+    });
+    for_each_func_expr(f, &mut |e| {
+        let Expr::Let(binds, _, _) = e else {
+            return;
+        };
+        for b in binds {
+            let value = b.clauses.first().is_some_and(|c| c.pats.is_empty());
+            if !value || b.name.starts_with('_') || used.contains(&b.name) {
+                continue;
+            }
+            if !where_body_is_effectful(b, effects) {
+                continue;
+            }
+            diags.push(
+                Diagnostic::hint(
+                    "AX0922",
+                    format!("`{}` is never used: it only orders an effect", b.name),
+                )
+                .label(
+                    b.span.0,
+                    b.span.1,
+                    "write the call as a statement of a `do` block (`x <- e` for a result you use)",
+                ),
+            );
+        }
+    });
+}
+
+/// Calls `visit` on every expression of `f` (its clauses, guards and `where`s), outermost first.
+fn for_each_func_expr(f: &Func, visit: &mut dyn FnMut(&Expr)) {
+    fn go(e: &Expr, visit: &mut dyn FnMut(&Expr)) {
+        visit(e);
+        match e {
+            Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Var(..) | Expr::Con(..) => {}
+            Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => {
+                go(a, visit);
+                go(b, visit);
+            }
+            Expr::If(c, t, el, _) => {
+                go(c, visit);
+                go(t, visit);
+                go(el, visit);
+            }
+            Expr::Let(binds, body, _) => {
+                for b in binds {
+                    for_each_func_expr(b, visit);
+                }
+                go(body, visit);
+            }
+            Expr::Case(sc, arms, _) => {
+                go(sc, visit);
+                for (_, a) in arms {
+                    go(a, visit);
+                }
+            }
+            Expr::Tuple(es, _) => es.iter().for_each(|x| go(x, visit)),
+            Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, x)| go(x, visit)),
+            Expr::RecordUpd(b, fs, _) => {
+                go(b, visit);
+                fs.iter().for_each(|(_, x)| go(x, visit));
+            }
+            Expr::Lam(_, body, _) => go(body, visit),
+        }
+    }
+    for c in &f.clauses {
+        match &c.body {
+            Body::Plain(e) => go(e, visit),
+            Body::Guarded(arms) => {
+                for (g, r) in arms {
+                    go(g, visit);
+                    go(r, visit);
+                }
+            }
+        }
+        for w in &c.wher {
+            for_each_func_expr(w, visit);
+        }
     }
 }
 
@@ -434,6 +536,7 @@ pub fn check_one_func(f: &Func, env: &SigEnv) -> Vec<Diagnostic> {
     // where-clauses and on which names are effectful (`env.effects`), matching the
     // whole-module `check` which runs `warn_dropped_effects` over every function.
     warn_dropped_in_func(f, &env.effects, &mut diags);
+    hint_unused_effect_lets_in_func(f, &env.effects, &mut diags);
     diags.items
 }
 

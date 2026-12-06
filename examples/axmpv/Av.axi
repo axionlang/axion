@@ -120,40 +120,47 @@ fmtDurOff r = if r == 6 then 72 else 104
 -- A decoder for the best stream of `kind` (0 video, 1 audio) in file `f`. `opened` is 0 when the
 -- file cannot be read or has no such stream; the handle must still be closed.
 openDec :: String -> Int -> Handle Dec
-openDec f kind =
-  let d = avMallocz 160 in
-  let a = handleAddr d in
-  let rel = ffRelease 0 in
-  let w = setSlot d 152 rel + setSlot d 144 kind in
-  let r = (if rel > 0 then avOpenInput a f 0 0 else 0 - 1) in
-  let ok = (if r < 0 then 0 else openStream d kind) in
-  let z = setSlot d 104 ok in
+openDec f kind = do
+  d <- avMallocz 160
+  rel <- ffRelease 0
+  setSlot d 152 rel
+  setSlot d 144 kind
+  r <- if rel > 0 then avOpenInput (handleAddr d) f 0 0 else 0 - 1
+  ok <- if r < 0 then 0 else openStream d kind
+  setSlot d 104 ok
   d
 
 openStream :: Handle Dec -> Int -> Int
-openStream d kind =
-  let fmt = slot d 0 in
-  let info = avFindStreamInfo fmt 0 in
-  let idx = (if info < 0 then 0 - 1 else avFindBestStream fmt kind (0 - 1) (0 - 1) (handleAddr d + 112) 0) in
+openStream d kind = do
+  fmt <- slot d 0
+  info <- avFindStreamInfo fmt 0
+  idx <- if info < 0 then 0 - 1 else avFindBestStream fmt kind (0 - 1) (0 - 1) (handleAddr d + 112) 0
   if idx < 0 then 0
-  else let st = peekAddrU64 (peekAddrU64 fmt 48) (idx * 8) in
-       let z = discardOthers fmt idx 0 (peekAddrI32 fmt 44) in
-       let par = peekAddrU64 st 16 in
-       let num = peekAddrI32 st 32 in
-       let den = peekAddrI32 st 36 in
-       let start = peekAddrU64 st 40 in
-       let cctx = avAllocContext (slot d 112) in
-       let s = setSlot d 8 cctx + setSlot d 40 idx + setSlot d 48 num + setSlot d 56 den
-               + setSlot d 64 (if start == noPts then 0 else start)
-               + setSlot d 120 (peekAddrI32 st 88) + setSlot d 128 (peekAddrI32 st 92)
-               + setSlot d 136 (fmtDurationMs fmt (slot d 152)) + z in
-       let p = avParamsToContext cctx par in
-       let tb = ccOff (slot d 152) "pkt_timebase" in
-       let t = pokeAddrU32 cctx tb num + pokeAddrU32 cctx (tb + 4) den in
-       let th = avOptSet cctx "threads" "auto" 0 in
-       let o = (if p < 0 then 0 - 1 else avOpen2 cctx (slot d 112) 0) in
-       let fr = setSlot d 16 (avFrameAlloc 0) + setSlot d 24 (avPacketAlloc 0) in
-       if o < 0 then 0 else 1
+  else do
+    st <- peekAddrU64 (peekAddrU64 fmt 48) (idx * 8)
+    discardOthers fmt idx 0 (peekAddrI32 fmt 44)
+    par <- peekAddrU64 st 16
+    num <- peekAddrI32 st 32
+    den <- peekAddrI32 st 36
+    start <- peekAddrU64 st 40
+    cctx <- avAllocContext (slot d 112)
+    setSlot d 8 cctx
+    setSlot d 40 idx
+    setSlot d 48 num
+    setSlot d 56 den
+    setSlot d 64 (if start == noPts then 0 else start)
+    setSlot d 120 (peekAddrI32 st 88)
+    setSlot d 128 (peekAddrI32 st 92)
+    setSlot d 136 (fmtDurationMs fmt (slot d 152))
+    p <- avParamsToContext cctx par
+    tb <- ccOff (slot d 152) "pkt_timebase"
+    pokeAddrU32 cctx tb num
+    pokeAddrU32 cctx (tb + 4) den
+    avOptSet cctx "threads" "auto" 0
+    o <- if p < 0 then 0 - 1 else avOpen2 cctx (slot d 112) 0
+    setSlot d 16 (avFrameAlloc 0)
+    setSlot d 24 (avPacketAlloc 0)
+    if o < 0 then 0 else 1
 
 -- AVDISCARD_ALL on every other stream: the demuxer then skips their packets.
 discardOthers :: Int -> Int -> Int -> Int -> Int
@@ -170,14 +177,14 @@ opened d = slot d 104
 
 -- Free everything the decoder holds, then the block itself.
 closeDec :: Handle Dec %1 -> ()
-closeDec d =
-  let a = handleAddr d in
-  let g = (if slot d 144 == 1 then avGraphFree (a + 32) else swsFree (slot d 32)) in
-  let f1 = avFrameFree (a + 96) in
-  let f2 = avFrameFree (a + 16) in
-  let pk = avPacketFree (a + 24) in
-  let cc = avFreeContext (a + 8) in
-  let fm = avCloseInput a in
+closeDec d = do
+  let a = handleAddr d
+  if slot d 144 == 1 then avGraphFree (a + 32) else swsFree (slot d 32)
+  avFrameFree (a + 96)
+  avFrameFree (a + 16)
+  avPacketFree (a + 24)
+  avFreeContext (a + 8)
+  avCloseInput a
   avFree d
 
 -- ─── decoding ────────────────────────────────────────────────────────────────────────────────────
@@ -187,19 +194,22 @@ nextFrame d =
   if opened d == 0 then 0 else
   let r = avReceiveFrame (slot d 8) (slot d 16) in
   if r == 0 then 1
-  else if r == eagain && slot d 72 == 0 then (let f = feed d in if f >= 0 then nextFrame d else 0)
+  else if r == eagain && slot d 72 == 0 then (if feed d >= 0 then nextFrame d else 0)
   else 0
 
 -- Give the decoder the stream's next packet (other streams' packets are discarded by the
 -- demuxer); at the end of the file, the flush packet that drains it.
 feed :: Handle Dec -> Int
-feed d =
-  let pkt = slot d 24 in
-  let r = avReadFrame (slot d 0) pkt in
-  if r < 0 then (let s = avSendPacket (slot d 8) 0 in setSlot d 72 1)
-  else let s = (if peekAddrI32 pkt 36 == slot d 40 then avSendPacket (slot d 8) pkt else 0) in
-       let u = avPacketUnref pkt in
-       0
+feed d = do
+  pkt <- slot d 24
+  r <- avReadFrame (slot d 0) pkt
+  if r < 0 then do
+    avSendPacket (slot d 8) 0
+    setSlot d 72 1
+  else do
+    if peekAddrI32 pkt 36 == slot d 40 then avSendPacket (slot d 8) pkt else 0
+    avPacketUnref pkt
+    0
 
 -- The decoded frame's time in ms from the start of the stream (-1 when it has none).
 framePtsMs :: Handle Dec -> Int
@@ -228,15 +238,22 @@ frameH d = peekAddrI32 (slot d 16) 108
 
 -- The decoded video frame scaled to `w`×`h` BGRA into `buf` (w*h*4 bytes).
 toBgra :: Handle Dec -> Buffer Int -> Int -> Int -> Int
-toBgra d buf w h =
-  let fr = slot d 16 in
-  let fh = peekAddrI32 fr 108 in
-  let sws = swsGetCached (slot d 32) (peekAddrI32 fr 104) fh (peekAddrI32 fr 116) w h 28 2 0 0 0 in
-  let z = setSlot d 32 sws in
-  let ptrs = newBuffer 32 in
-  let strides = newBuffer 16 in
-  let s = pokeU64 ptrs 0 (bufPtrN buf (w * h * 4)) + pokeU64 ptrs 8 0 + pokeU64 ptrs 16 0 + pokeU64 ptrs 24 0
-          + pokeU32 strides 0 (w * 4) + pokeU32 strides 4 0 + pokeU32 strides 8 0 + pokeU32 strides 12 0 in
+toBgra d buf w h = do
+  fr <- slot d 16
+  fh <- peekAddrI32 fr 108
+  sws <- swsGetCached (slot d 32) (peekAddrI32 fr 104) fh (peekAddrI32 fr 116) w h 28 2 0 0 0
+  setSlot d 32 sws
+  -- the plane pointers and strides libswscale writes through: only the first plane is used
+  let ptrs = newBuffer 32
+  let strides = newBuffer 16
+  pokeU64 ptrs 0 (bufPtrN buf (w * h * 4))
+  pokeU64 ptrs 8 0
+  pokeU64 ptrs 16 0
+  pokeU64 ptrs 24 0
+  pokeU32 strides 0 (w * 4)
+  pokeU32 strides 4 0
+  pokeU32 strides 8 0
+  pokeU32 strides 12 0
   borrow ptrs as pp in borrow strides as sp in swsScale sws fr (fr + 64) 0 fh pp sp
 
 -- Jump to the keyframe at or after `ms` (`fwd` = 1), or at or before it: the decoder is flushed,
@@ -244,12 +261,12 @@ toBgra d buf w h =
 -- the last keyframe falls back to the one before.
 seekDec :: Handle Dec -> Int -> Int -> Int
 seekDec d ms fwd =
-  if opened d == 0 then 0 - 1 else
-  let ts = ms * slot d 56 / (1000 * slot d 48) + slot d 64 in
-  let r = (if fwd == 1 then avSeekFile (slot d 0) (slot d 40) ts ts int64Max 0 else 0 - 1) in
-  let r2 = (if r >= 0 then r else avSeekFile (slot d 0) (slot d 40) (0 - int64Max) ts ts 0) in
-  let f = avFlushBuffers (slot d 8) in
-  let z = setSlot d 72 0 in
+  if opened d == 0 then 0 - 1 else do
+  ts <- ms * slot d 56 / (1000 * slot d 48) + slot d 64
+  r <- if fwd == 1 then avSeekFile (slot d 0) (slot d 40) ts ts int64Max 0 else 0 - 1
+  r2 <- if r >= 0 then r else avSeekFile (slot d 0) (slot d 40) (0 - int64Max) ts ts 0
+  avFlushBuffers (slot d 8)
+  setSlot d 72 0
   r2
 
 -- ─── audio ───────────────────────────────────────────────────────────────────────────────────────
@@ -258,25 +275,27 @@ seekDec d ms fwd =
 -- change (atempo keeps samples of its own, which belong to the old position).
 audioGraph :: Handle Dec -> Int -> Int
 audioGraph d spd =
-  if opened d == 0 then 0 else
-  let cctx = slot d 8 in
-  let lb = newBuffer 64 in
-  let rel = slot d 152 in
-  let n = avLayoutDescribe (cctx + ccOff rel "ch_layout") (bufPtrN lb 64) 64 in
-  let layout = cString lb 0 64 Nil in
-  let rate = peekAddrI32 cctx (ccOff rel "sample_rate") in
-  let src = "abuffer@in=sample_rate=" ++ showInt rate ++ ":sample_fmt=" ++ showInt (peekAddrI32 cctx (ccOff rel "sample_fmt"))
-            ++ ":channel_layout=" ++ layout ++ ":time_base=1/" ++ showInt rate in
-  let desc = src ++ "," ++ (if spd == 100 then "" else atempoChain spd ++ ",") ++ "aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo,abuffersink@out" in
-  let old = avGraphFree (handleAddr d + 32) in                       -- the previous graph (NULL: no-op)
-  let g = avGraphAlloc 0 in
-  let z = setSlot d 32 g in
-  let pins = newBuffer 16 in
-  let pp = bufPtrN pins 16 in
-  let r = avGraphParse g desc pp (pp + 8) in
-  let c = (if r < 0 then r else avGraphConfig g 0) in
-  let f = setSlot d 80 (avGraphGetFilter g "abuffer@in") + setSlot d 88 (avGraphGetFilter g "abuffersink@out")
-          + (if slot d 96 == 0 then setSlot d 96 (avFrameAlloc 0) else 0) in
+  if opened d == 0 then 0 else do
+  cctx <- slot d 8
+  let lb = newBuffer 64
+  rel <- slot d 152
+  avLayoutDescribe (cctx + ccOff rel "ch_layout") (bufPtrN lb 64) 64
+  layout <- cString lb 0 64 Nil
+  rate <- peekAddrI32 cctx (ccOff rel "sample_rate")
+  fmt <- peekAddrI32 cctx (ccOff rel "sample_fmt")
+  let src = "abuffer@in=sample_rate=" ++ showInt rate ++ ":sample_fmt=" ++ showInt fmt
+            ++ ":channel_layout=" ++ layout ++ ":time_base=1/" ++ showInt rate
+  let desc = src ++ "," ++ (if spd == 100 then "" else atempoChain spd ++ ",") ++ "aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo,abuffersink@out"
+  avGraphFree (handleAddr d + 32)                                      -- the previous graph (NULL: no-op)
+  g <- avGraphAlloc 0
+  setSlot d 32 g
+  let pins = newBuffer 16
+  pp <- bufPtrN pins 16
+  r <- avGraphParse g desc pp (pp + 8)
+  c <- if r < 0 then r else avGraphConfig g 0
+  setSlot d 80 (avGraphGetFilter g "abuffer@in")
+  setSlot d 88 (avGraphGetFilter g "abuffersink@out")
+  if slot d 96 == 0 then setSlot d 96 (avFrameAlloc 0) else 0
   -- (`pins` is read after the parse that wrote through its address, which keeps it alive until then)
   if c < 0 || slot d 80 == 0 || slot d 88 == 0 || peekU64 pins 0 /= 0 then 0 else 1
 
@@ -286,18 +305,25 @@ audioChunk d buf =
   if opened d == 0 || slot d 88 == 0 then 0 else
   let ofr = slot d 96 in
   let r = avSinkGetSamples (slot d 88) ofr 1024 in
-  if r >= 0 then
-    let n = imin (peekAddrI32 ofr 112 * 4) 4096 in
-    let c = memcpy (bufPtrN buf 4096) (peekAddrU64 ofr 0) n in
-    let u = avFrameUnref ofr in
+  if r >= 0 then do
+    n <- imin (peekAddrI32 ofr 112 * 4) 4096
+    memcpy (bufPtrN buf 4096) (peekAddrU64 ofr 0) n
+    avFrameUnref ofr
     n
   else if r == eagain then
-    (if nextFrame d == 1 then (let a = avSrcAddFrame (slot d 80) (slot d 16) in audioChunk d buf)
+    (if nextFrame d == 1 then do
+       avSrcAddFrame (slot d 80) (slot d 16)
+       audioChunk d buf
      else if slot d 72 == 2 then 0
-     else (let a = avSrcAddFrame (slot d 80) 0 in let z = setSlot d 72 2 in audioChunk d buf))
+     else do
+       avSrcAddFrame (slot d 80) 0
+       setSlot d 72 2
+       audioChunk d buf)
   else 0
 
 -- Seek the audio to `ms` (the keyframe the video landed on) and restart the filter graph at speed
 -- `spd`.
 seekAudio :: Handle Dec -> Int -> Int -> Int
-seekAudio d ms spd = let s = seekDec d ms 0 in audioGraph d spd
+seekAudio d ms spd = do
+  seekDec d ms 0
+  audioGraph d spd

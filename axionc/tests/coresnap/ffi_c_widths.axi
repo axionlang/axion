@@ -42,6 +42,9 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
+   --> axionc/tests/fixtures/ffi_c_widths.axi:20:7
+   |
+   |       ^ write the call as a statement of a `do` block (`x <- e` for a result you use)
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -60,6 +63,8 @@
   ret case _t3 of
   ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
+20 |   let u = srand 2
 axion_drop_Array _p  =
 axion_drop_List _p  =
+hint[AX0922]: `u` is never used: it only orders an effect
 main  =

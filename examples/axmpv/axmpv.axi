@@ -245,10 +245,10 @@ finish win ren aud p shown dropped shots = do
 
 -- Close the current file: its texture and both decoders; drop the audio still queued.
 closeFile :: Handle Aud -> Handle Tex %1 -> Handle Dec %1 -> Handle Dec %1 -> ()
-closeFile aud tex vd ad =
-  let t = sdlDestroyTexture tex in
-  let v = closeDec vd in
-  let a = closeDec ad in
+closeFile aud tex vd ad = do
+  sdlDestroyTexture tex
+  closeDec vd
+  closeDec ad
   sdlClearQueued aud
 
 -- ─── the playback loop ───────────────────────────────────────────────────────────────────────────
@@ -301,7 +301,7 @@ frameStep win ren aud tex vd ad buf fs subs pr p0 v0 steps = do
   let got = nextFrame vd
   let first = vk v0 == 0
   let at = if first && got == 1 then imax 0 (framePtsMs vd) else vbase v0
-  let synced = if first && got == 1 && vsync v0 == 1 then (let c = sdlClearQueued aud in seekAudio ad at (speed p0)) else 0
+  let synced = if first && got == 1 && vsync v0 == 1 then (do sdlClearQueued aud ; seekAudio ad at (speed p0)) else 0
   let p = if first then p0 { pos = at } else p0
   let v = if first then v0 { vlast = sdlGetTicks 0, vbase = at, vsync = 0
                            , vaeof = (if vsync v0 == 1 then (if synced == 1 then 0 else 1) else vaeof v0) } else v0
@@ -323,20 +323,20 @@ frameStep win ren aud tex vd ad buf fs subs pr p0 v0 steps = do
 
 -- Draw the texture letterboxed into the current output size, the OSD over it when it shows.
 present :: Handle Ren -> Handle Tex -> Array String -> Array Cue -> Probe -> Player -> Vid -> ()
-present ren tex fs subs pr p v =
-  let ob = newBuffer 8 in
-  let got = sdlGetOutputSize ren (bufPtrN ob 8) (bufPtrN ob 8 + 4) in
-  let ow = peekU32 ob 0 in
-  let oh = peekU32 ob 4 in
-  let r = viewRect p (vw v) (vh v) ow oh in
-  let dst = SDL_Rect { x = rx r, y = ry r, w = rw r, h = rh r } in
-  let base = sdlSetDrawColor ren 0 0 0 255 + got + sdlRenderClear ren
-               + (borrow dst as d in sdlRenderCopyEx ren tex 0 d (toFloat (rot p)) 0 0) in
-  let text = subtitleNow subs p in
-  let sub = if strLen text > 0 then drawOsd ren (subLayout text ow oh) else 0 in
-  let osd = if osdOn p || vlast v < vosd v || infoOn p
-              then drawOsd ren (osdLayout p (infoText fs pr p v) ow oh) else 0 in
-  let drawn = base + sub + osd in
+present ren tex fs subs pr p v = do
+  let ob = newBuffer 8
+  sdlGetOutputSize ren (bufPtrN ob 8) (bufPtrN ob 8 + 4)
+  ow <- peekU32 ob 0
+  oh <- peekU32 ob 4
+  let r = viewRect p (vw v) (vh v) ow oh
+  let dst = SDL_Rect { x = rx r, y = ry r, w = rw r, h = rh r }
+  sdlSetDrawColor ren 0 0 0 255
+  sdlRenderClear ren
+  borrow dst as d in sdlRenderCopyEx ren tex 0 d (toFloat (rot p)) 0 0
+  let text = subtitleNow subs p
+  if strLen text > 0 then drawOsd ren (subLayout text ow oh) else 0
+  if osdOn p || vlast v < vosd v || infoOn p
+    then drawOsd ren (osdLayout p (infoText fs pr p v) ow oh) else 0
   sdlRenderPresent ren
 
 -- The `i` block: file name, stream, frame counts.
@@ -397,10 +397,10 @@ waitInput win ren aud tex vd ad buf fs subs pr p v steps ms = do
 -- and skipping them stops seeking the moment the key is released. Peeks (does not take) up to 32
 -- queued KEYUPs (SDL_Event is 56 bytes, the scancode at byte 16).
 releasedSince :: Int -> Bool
-releasedSince sc =
-  let b = newBuffer (32 * 56) in
-  let u = sdlPumpEvents 0 in
-  let n = sdlPeepEvents (bufPtrN b (32 * 56)) 32 1 769 769 in        -- SDL_PEEKEVENT, SDL_KEYUP
+releasedSince sc = do
+  let b = newBuffer (32 * 56)
+  sdlPumpEvents 0
+  n <- sdlPeepEvents (bufPtrN b (32 * 56)) 32 1 769 769             -- SDL_PEEKEVENT, SDL_KEYUP
   scanAny b sc 0 n
 
 scanAny :: Buffer Int -> Int -> Int -> Int -> Bool

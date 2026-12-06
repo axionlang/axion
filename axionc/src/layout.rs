@@ -65,6 +65,10 @@ pub fn layout(tokens: &[Spanned], lines: &LineMap) -> Vec<LSpanned> {
                             break;
                         }
                     }
+                    // `then`/`else` at a block's column go on with the `if` above them, not
+                    // a new item (Haskell 2010's DoAndIfThenElse): `if c then do …` with its
+                    // `else do …` lined up under the `if` in a `do` block
+                    Some(&(m, _, _)) if col == m && matches!(t.tok, Tok::Then | Tok::Else) => break,
                     Some(&(m, _, _)) if col == m => {
                         push(&mut out, LTok::VSemi, t);
                         break;

@@ -152,6 +152,7 @@ fn to_analyzed(d: &AxDiagnostic, pos: &Positions) -> Analyzed {
     let severity = match d.severity {
         Severity::Error => DiagnosticSeverity::ERROR,
         Severity::Warning => DiagnosticSeverity::WARNING,
+        Severity::Hint => DiagnosticSeverity::HINT,
     };
     let mut message = match &d.help {
         Some(h) => format!("{}\n\nhelp: {h}", d.message),

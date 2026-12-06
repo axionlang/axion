@@ -54,6 +54,7 @@ pub fn compile_and_run(src: &str) -> String {
         let severity = match d.severity {
             Severity::Error => "error",
             Severity::Warning => "warning",
+            Severity::Hint => "hint",
         };
         diag_json.push_str(&format!(
             "{{\"code\":{},\"severity\":{},\"message\":{},\"line\":{line},\"col\":{col}}}",

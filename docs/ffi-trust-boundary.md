@@ -148,6 +148,11 @@ discharges. The checklist:
    never run, and no optimization may drop, merge or reorder the call. `pure` lifts that, so it is
    for math like `sqrt`, never for anything that writes, allocates something you must free, or
    reads changing state.
+8. **Write a sequence of C calls as a `do` block,** one call per line, `x <- e` for a result that
+   is used: `closeDec d = do { avFrameFree (a + 96) ; avPacketFree (a + 24) ; … ; avFree d }`.
+   Calls run in the order written on every executor. Chains of `let`s whose names are never used
+   (`let f1 = avFrameFree … in`) or results summed to force an order (`setSlot d 8 c + setSlot d
+   40 i`) work too, but say the order less plainly (`--check` suggests the `do` form, AX0922).
 
 To review the boundary, run `axionc --emit ffi file.axi`: every import with its C symbol, library,
 per-argument `own`/`borrow` and effect status, then every place the file mentions one, with the

@@ -475,6 +475,41 @@ function returning pieces of two type variables at once (`List a -> List b -> Ma
 is not cloned per type, and the native build refuses it at heap types (`AX0912`); mark its
 parameters `%1` to consume the containers instead.
 
+### 18. Effects in any function — `do`, `x <- e`, `()`
+
+```haskell
+foreign "libc.so.6" srand :: U32 -> ()
+foreign "libc.so.6" rand :: I32
+
+draw :: Int -> Int
+draw s = do
+  srand s              -- an effect whose result is not needed: a line of its own
+  r <- rand            -- one that is: `x <- e`
+  ePutStrLn "drew"
+  r                    -- the last line is the value
+
+seedIf :: Int -> Int -> ()
+seedIf on s = if on == 1 then srand s else ()      -- `()`: nothing happens on this branch
+
+pick :: Int -> Int
+pick r = do
+  if r < 0 then do
+    srand 1
+    rand
+  else do              -- `else` lined up under the `if`
+    srand 2
+    rand
+```
+```sh
+$AX --release axionc/tests/fixtures/do_effects.axi
+```
+Axión has no `IO a` to thread through a program: an effect is the value it produces, and effects
+run in the order the program is written (arguments left to right, then the call; a `let` before
+its body; a `do` line by line), on every executor. A `do` block is that order spelled out, in any
+function and at any type. A `let` whose name is never used and only orders an effect
+(`let u = srand s in rand`) works the same, but `axionc --check` suggests the `do` form
+(`AX0922`, a hint).
+
 ---
 
 ## Where to go next

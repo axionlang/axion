@@ -1,6 +1,10 @@
 # Effects in ordinary functions: plan
 
-Status: proposal (2026-12-06), not started.
+Status: step 1 done (2026-12-06): Av.axi and axmpv.axi write their C call sequences as `do`
+blocks (same calls in the same order, LLVM IR identical or minus the additions that summed
+results), `else`/`then` lined up under an `if` in a `do` block go on with it (DoAndIfThenElse,
+`layout.rs`), AX0922 is a hint (a new severity: `--check` and the editor, not a run),
+by-example §18, ffi-trust-boundary checklist item 8. Steps 2-4 not started.
 
 ## What the libav work asked for, and what is actually missing
 

@@ -48,6 +48,7 @@ as JSON and are explainable via `axion --explain AXnnnn`.
 | `AX0917` | Native build | There is no `main` to compile (the file is a library, or `main` is missing) | **enforced by `axionc`** (native builds) |
 | `AX0918` | Native build | A construct the native backends do not compile yet: a session value outside the native subset, fractional ownership (`split` into `%0.5` halves). The interpreter runs the program | **enforced by `axionc`** (native builds) |
 | `AX0921` | Performance | A `String` built one step at a time with `++`: the result is `++` around a call to the function itself (`x ++ f rest`), or the function calls itself with `acc ++ x` for its own parameter. Each step copies the text built so far, so the time grows with the square of the result's length. Collect the pieces in a `List String` and join them once with `strConcat`/`strJoin` (*warning*; `acc ++ acc` doubling is not flagged) | **enforced by `axionc`** |
+| `AX0922` | Style | A `let` whose name is never used, bound to an effect (`let u = avFrameUnref f in …`): the effect runs, the name only stands in for an order. Write the call as a statement of a `do` block (`x <- e` for a result you use); `_`-prefixed names are not reported (*hint*: `--check` and the editor only) | **enforced by `axionc`** |
 
 The ownership errors (`AX0001`, `AX0002`, `AX0004`, `AX0007`, and the native-build `AX0910`,
 `AX0911`, `AX0912`, `AX0914`) print the rule of [`spec.md`](spec.md) they enforce.

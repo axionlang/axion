@@ -47,6 +47,18 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret ffi srand s [u32->void]  ; Δ{}
+   --> axionc/tests/fixtures/unit_value.axi:32:7
+   --> axionc/tests/fixtures/unit_value.axi:33:7
+   --> axionc/tests/fixtures/unit_value.axi:34:7
+   --> axionc/tests/fixtures/unit_value.axi:35:7
+   |
+   |
+   |
+   |
+   |       ^ write the call as a statement of a `do` block (`x <- e` for a result you use)
+   |       ^ write the call as a statement of a `do` block (`x <- e` for a result you use)
+   |       ^ write the call as a statement of a `do` block (`x <- e` for a result you use)
+   |       ^ write the call as a statement of a `do` block (`x <- e` for a result you use)
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -82,11 +94,19 @@
   ret if _dd1 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
+32 |   let a = seedIf 1 7
+33 |   let b = seedIf 0 99
+34 |   let c = pick 0
+35 |   let d = pick 5
 after u n  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 byCase u  =
 byClause _p0  =
+hint[AX0922]: `a` is never used: it only orders an effect
+hint[AX0922]: `b` is never used: it only orders an effect
+hint[AX0922]: `c` is never used: it only orders an effect
+hint[AX0922]: `d` is never used: it only orders an effect
 lam$0 [env ]_w0  =
 main  =
 nothing  =

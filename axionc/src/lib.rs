@@ -438,8 +438,12 @@ pub fn run_cli() -> ExitCode {
     } else if matches!(emit, Emit::Llvm | Emit::Clif) || (emit == Emit::Text && !check_only) {
         // the output is IR another tool reads (`--emit llvm > p.ll`), or the program runs and
         // stdout is its own output: a warning there would corrupt it, so the diagnostics go to
-        // stderr
-        for d in &diags.items {
+        // stderr; a hint (a suggestion, nothing wrong) waits for `--check` or the editor
+        for d in diags
+            .items
+            .iter()
+            .filter(|d| d.severity != diag::Severity::Hint)
+        {
             eprint!("{}", d.render(&path, &src, &lines));
         }
     } else {
@@ -9736,6 +9740,15 @@ pub fn explain_text(code: &str) -> Option<&'static str> {
              the square of the result's length. Collect the pieces in a `List String` (a\n\
              list `++` copies only its left list's cells) and join them once with\n\
              `strConcat` (or `strJoin sep`), which costs the length of the result."
+        }
+        "AX0922" => {
+            "AX0922 — a `let` whose name is never used, bound to an effect (hint). The\n\
+             effect runs (a `let` is strict, in order), so nothing is lost: the name only\n\
+             stands in for an order. A `do` block states it directly, in any function and at\n\
+             any type: one effect per line, `x <- e` for a result that is used, the last line\n\
+             is the value; `if … then do … else do …` lines `else` up under the `if`. A name\n\
+             starting with `_` is not reported. Shown by `--check` and the editor, not when\n\
+             a program runs."
         }
         "AX0914" => {
             "AX0914 — this `Array` operation cannot be compiled natively. A native\n\

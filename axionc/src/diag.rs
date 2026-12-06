@@ -14,6 +14,8 @@ use serde::Serialize;
 pub enum Severity {
     Error,
     Warning,
+    /// A suggestion: nothing is wrong, the code could say what it means more plainly.
+    Hint,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -74,6 +76,13 @@ impl Diagnostic {
         }
     }
 
+    pub fn hint(code: &str, message: impl Into<String>) -> Self {
+        Diagnostic {
+            severity: Severity::Hint,
+            ..Self::warning(code, message)
+        }
+    }
+
     pub fn label(mut self, start: usize, end: usize, message: impl Into<String>) -> Self {
         self.labels.push(Label {
             start,
@@ -110,6 +119,7 @@ impl Diagnostic {
         let sev = match self.severity {
             Severity::Error => "error",
             Severity::Warning => "warning",
+            Severity::Hint => "hint",
         };
         let mut out = format!("{sev}[{}]: {}\n", self.code, self.message);
         for (i, lbl) in self.labels.iter().enumerate() {

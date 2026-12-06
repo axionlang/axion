@@ -44,6 +44,9 @@
     ret 0  ; Δ{}
     ret 1  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
+   --> axionc/tests/fixtures/ffi_nullary.axi:10:7
+   |
+   |       ^^^^^^^^^^^^ write the call as a statement of a `do` block (`x <- e` for a result you use)
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -75,8 +78,10 @@
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
 /=$Int x y  =
+10 |   let u = srand s in
 axion_drop_Array _p  =
 axion_drop_List _p  =
 eq$Int x y  =
 firstAfter s  =
+hint[AX0922]: `u` is never used: it only orders an effect
 main  =
