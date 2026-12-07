@@ -27,6 +27,7 @@
 
 
 
+
                   drop _t51 : String
                   let _d1000000 = putStrLn _t51  ; Δ{_t51}
                   let _t45 = tuple 1 2  ; Δ{} · makes heap
@@ -56,7 +57,6 @@
               drop _t0 : tuple2$Bool$Bool
               drop _t0 : tuple2$Bool$Bool
               drop _t0 : tuple2$Bool$Bool
-              drop _t40 : Maybe$Int
               drop _t43 : String
               let _t29 = 1  ; Δ{}
               let _t30 = 0  ; Δ{}
@@ -70,8 +70,8 @@
               let _t38 = call sizeOf$own0_1 _t36 _t37  ; Δ{_t36 _t37} · moves{_t36 _t37}
               let _t39 = + _t35 _t38  ; Δ{}
               let _t40 = con Nothing  ; Δ{} · makes Maybe$Int
-              let _t41 = call orElse _t40 9  ; Δ{_t40}
-              let _t42 = + _t39 _t41  ; Δ{_t40}
+              let _t41 = call orElse$own0 _t40 9  ; Δ{_t40} · moves{_t40}
+              let _t42 = + _t39 _t41  ; Δ{}
               let _t43 = showInt _t42  ; Δ{} · makes String
               let _t44 = putStrLn _t43  ; Δ{_t43}
               ret 0  ; Δ{_p0 _p1}
@@ -229,6 +229,8 @@
       drop _t21 : String
       drop l
       drop l : Lst
+      drop m
+      drop m
       drop s
       drop s : Shape
       drop s : Shape
@@ -302,12 +304,14 @@
       ret case _p1 of
       ret case _t22 of
       ret d  ; Δ{}
+      ret d  ; Δ{}
       ret if _t5 then
       ret if _t5 then
       ret if _t5 then
       ret if _t5 then
       ret r  ; Δ{}
       ret r  ; Δ{}
+      ret x  ; Δ{x} · moves{x}
       ret x  ; Δ{}
       ret z  ; Δ{}
       ret z  ; Δ{}
@@ -323,6 +327,7 @@
     Dot ->
     Dot ->
     Just x ->
+    Just x ->
     LCons x $nf1 ->
     LCons x $nf1 ->
     LNil ->
@@ -333,6 +338,7 @@
     LNil ->
     Nil ->
     Nil ->
+    Nothing ->
     Nothing ->
     Rect _ _ ->
     Rect _ _ ->
@@ -491,6 +497,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   drop _t11 : String
   else
   else
@@ -543,6 +550,7 @@
   ret case l of
   ret case l of
   ret case m of
+  ret case m of
   ret case n of
   ret case s of
   ret case s of
@@ -580,6 +588,7 @@ hoflam11 acc _p1  =
 hoflam11$own1 acc _p1  =
 main  =
 orElse m d  =
+orElse$own0 m d  =
 pairSum ps  =
 pairSum$own0 ps  =
 sizeOf _p0 _p1  =

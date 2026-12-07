@@ -2785,6 +2785,9 @@ def check_order(prog, src):
 
 def gen(rng):
     r = rng.random()                    # distinct heap-resource surfaces
+    if r < 0.03:
+        return gen_field_consume(rng)   # fields handed to consuming calls (move-out, copies)
+    r = (r - 0.03) / 0.97
     if r < 0.04:
         return gen_field_embed(rng)     # borrowed fields built into new values (copies, verifier)
     r = (r - 0.04) / 0.96
@@ -3849,17 +3852,128 @@ def gen_field_embed(rng):
         lines.append(f"  putStrLn (showInt ({t}))")
     return "\n".join(out) + "\n" + "\n".join(lines) + "\n"
 
+# ─── record fields handed to consuming functions ──────────────────────────────────────────────
+# `gen_field_consume` (`--only field_consume`): functions that hand a record's list field to a
+# function that CONSUMES it (rebuilds the list it is given) — the field updated on one path or on
+# every path, the update handed on to another function, a record with no other heap field, plain
+# `bump v (xs r)` — and a list element's field returned on one path, a fresh value on the other.
+# Each is called on records the caller keeps and uses again (the field is copied) and on fresh
+# ones (the record dies: its shell is freed, the list moves on). Found porting rwl, whose state is
+# a list of window records. Safe by construction: a native refusal is a gap, ASan/LSan the net,
+# the interpreter the oracle.
+CONSUME_PRE = """-- fuzz:consume
+data R = R { xs :: List Int, s :: String, n :: Int }
+data Q = Q { ys :: List Int, m :: Int }
+
+sumL :: List Int -> Int
+sumL l = case l of
+  Nil -> 0
+  Cons h t -> h + sumL t
+
+-- consumes its list: rebuilds it up to the first element equal to `k`, which goes up by one
+bump :: Int -> List Int -> List Int
+bump k l = case l of
+  Nil -> Nil
+  Cons h t -> if h == k then Cons (h + 1) t else Cons h (bump k t)
+
+push2 :: Int -> List Int -> List Int
+push2 v l = Cons v (Cons (v + 1) l)
+
+setN :: R -> Int -> R
+setN r k = if k == n r then r else r { n = k }
+
+setM :: Q -> Int -> Q
+setM q k = if k == m q then q else q { m = k }
+
+sumR :: R -> Int
+sumR r = sumL (xs r) + strLen (s r) + n r
+
+sumQ :: Q -> Int
+sumQ q = sumL (ys q) + m q
+
+mkR :: Int -> R
+mkR v = R { xs = [v, v + 1, v + 2], s = showInt v, n = v }
+
+mkQ :: Int -> Q
+mkQ v = Q { ys = [v, v + 2], m = v }
+
+-- the string of the `i`-th record, or a fresh one past the end
+pickS :: Int -> List R -> String
+pickS i rs = case rs of
+  Nil -> "none"
+  Cons r rest -> if i == 0 then s r else pickS (i - 1) rest
+"""
+
+def gen_field_consume(rng):
+    shapes = [
+        ("R", "r { xs = bump v (xs r) }"),
+        ("R", "if n r > v then r else r { xs = bump v (xs r) }"),
+        ("R", "if n r > v then r { n = v } else r { xs = push2 v (xs r), n = n r + 1 }"),
+        ("R", "let r2 = r { xs = bump v (xs r) } in setN r2 (v + 1)"),
+        ("R", "if v == 0 then r else setN (r { xs = push2 v (xs r) }) v"),
+        ("R", "let l = bump v (xs r) in let g = if v > 4 then 1 else 2 in setN (r { xs = l, n = g }) (v + g)"),
+        ("L", "bump v (xs r)"),
+        ("L", "if v > 4 then bump v (xs r) else push2 v (xs r)"),
+        ("Q", "q { ys = bump v (ys q) }"),
+        ("Q", "if m q == v then q else q { ys = push2 v (ys q) }"),
+        ("Q", "if m q == v then q else setM (q { ys = bump v (ys q) }) (v + 1)"),
+    ]
+    out = [CONSUME_PRE]
+    funs = []
+    for i in range(rng.randint(3, 7)):
+        kind, body = rng.choice(shapes)
+        name = f"f{i}"
+        arg, ty = ("q", "Q") if kind == "Q" else ("r", "R")
+        ret = {"R": "R", "L": "List Int", "Q": "Q"}[kind]
+        out.append(f"{name} :: {ty} -> Int -> {ret}\n{name} {arg} v = {body}\n")
+        funs.append((name, kind))
+    lines = ["main :: IO ()", "main = do"]
+    rs, qs, terms = [], [], []
+    for i in range(rng.randint(1, 3)):
+        lines.append(f"  let r{i} = mkR {rng.randint(0, 9)}")
+        rs.append(f"r{i}")
+        lines.append(f"  let q{i} = mkQ {rng.randint(0, 9)}")
+        qs.append(f"q{i}")
+    for j in range(rng.randint(2, 9)):
+        name, kind = rng.choice(funs)
+        v = rng.randint(0, 9)
+        x = f"x{j}"
+        fresh = rng.random() < 0.4
+        if kind == "Q":
+            src = f"(mkQ {rng.randint(0, 9)})" if fresh else rng.choice(qs)
+        else:
+            src = f"(mkR {rng.randint(0, 9)})" if fresh else rng.choice(rs)
+        lines.append(f"  let {x} = {name} {src} {v}")
+        if kind == "R":
+            rs.append(x)
+        elif kind == "Q":
+            qs.append(x)
+        else:
+            terms.append(f"sumL {x}")
+    if rng.random() < 0.7:
+        # a list of fresh records, read twice through `pickS` (borrowed) and summed after
+        # (records already bound elsewhere stay out of it: a bound record put in a list literal
+        # and used again is refused natively, a gap of its own)
+        lines.append(f"  let rs = [{', '.join(f'mkR {rng.randint(0, 9)}' for _ in range(rng.randint(1, 4)))}]")
+        for _ in range(2):
+            terms.append(f"strLen (pickS {rng.randint(0, 5)} rs)")
+        terms.append("sumL (map sumR rs)")
+    terms += [f"sumR {r}" for r in rs] + [f"sumQ {q}" for q in qs]
+    for t in terms:
+        lines.append(f"  putStrLn (showInt ({t}))")
+    return "\n".join(out) + "\n" + "\n".join(lines) + "\n"
+
 def _safe_by_construction(prog):
     """Generators whose every program is safe value-semantics code: a native AX0910/AX0911 on one is
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
     `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`,
-    `gen_field_embed`."""
+    `gen_field_embed`, `gen_field_consume`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
             or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
-            or "fuzz:userborrow" in prog or "fuzz:embed" in prog)
+            or "fuzz:userborrow" in prog or "fuzz:embed" in prog or "fuzz:consume" in prog)
 
 # ─── scheduler stress: session programs with an exact expected result ─────────────────────────
 # `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than

@@ -189,7 +189,7 @@
           let _t0 = call rights$Int es  ; Δ{} · makes List$Int
           let _t0 = con Cons x ls  ; Δ{p x} · moves{x}
           let _t1 = con Cons y rs  ; Δ{p y} · moves{y}
-          let _t10 = showInt _t9  ; Δ{_t8} · makes String
+          let _t10 = showInt _t9  ; Δ{} · makes String
           let _t11 = putStrLn _t10  ; Δ{_t10}
           let _t8 = call r8  ; Δ{} · makes Either$Int$Int
           let _t9 = call fromLeft$Int 99 _t8  ; Δ{_t8}
@@ -322,7 +322,7 @@
       let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
       let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
       let _t5 = call fromRight$Int 0 _t4  ; Δ{_t4}
-      let _t6 = showInt _t5  ; Δ{_t4} · makes String
+      let _t6 = showInt _t5  ; Δ{} · makes String
       let _t7 = putStrLn _t6  ; Δ{_t6}
       ret "EQ"  ; Δ{}
       ret "GT"  ; Δ{}
@@ -568,7 +568,7 @@
   let _t2 = con Left 3  ; Δ{_t0 _t1} · makes Either$Int$Int
   let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
-  let _t2 = showInt _t1  ; Δ{_t0} · makes String
+  let _t2 = showInt _t1  ; Δ{} · makes String
   let _t3 = con Right 4  ; Δ{_t0 _t1 _t2} · makes Either$Int$Int
   let _t3 = putStrLn _t2  ; Δ{_t2}
   let _t4 = con Nil  ; Δ{_t0 _t1 _t2 _t3} · makes List$Either$Int$Int

@@ -650,6 +650,30 @@ fn ra_rhs(
     }
 }
 
+thread_local! {
+    /// The functions whose declared result is a scalar (`Int`, `Float`, `Bool`, `Char`, `()`, an
+    /// enum), set by the lowering (`set_scalar_results`): such a result is a value, never a pointer
+    /// into an argument, whatever the body returns (`headOr d xs` over a `List Int` returns an
+    /// element of `xs` — a number).
+    static SCALAR_RESULTS: std::cell::RefCell<HashSet<String>> =
+        std::cell::RefCell::new(HashSet::default());
+}
+
+/// Records the functions with a scalar declared result (see `SCALAR_RESULTS`), for the
+/// compilation about to be lowered and checked.
+pub fn set_scalar_results(names: HashSet<String>) {
+    SCALAR_RESULTS.with(|s| *s.borrow_mut() = names);
+}
+
+/// Does `f` (or the function it is a compiler-made copy of: `f$own0`, `f$bce`, …) return a scalar?
+fn returns_scalar(f: &str) -> bool {
+    let base = f.split('$').next().unwrap_or(f);
+    SCALAR_RESULTS.with(|s| {
+        let s = s.borrow();
+        s.contains(f) || s.contains(base)
+    })
+}
+
 /// R-1 of [`docs/call-site-ownership.md`]: compute `ret_alias` for every function (non-empty
 /// entries only), to a monotone fixpoint over the call graph.
 pub fn ret_alias_summary(fns: &[CoreFn]) -> HashMap<String, HashSet<usize>> {
@@ -657,7 +681,8 @@ pub fn ret_alias_summary(fns: &[CoreFn]) -> HashMap<String, HashSet<usize>> {
     loop {
         let mut changed = false;
         for f in fns {
-            if is_generated(&f.name) {
+            // a scalar result is a value, not a pointer into an argument
+            if is_generated(&f.name) || returns_scalar(&f.name) {
                 continue;
             }
             let mut env: HashMap<String, HashSet<usize>> = HashMap::default();
@@ -742,6 +767,10 @@ fn compute_summaries(
                 sums: &Summaries,
                 elem: &ElemAliases|
      -> (HashSet<usize>, HashSet<usize>) {
+        // a scalar result is a value: it neither aliases nor shares anything of an argument
+        if returns_scalar(&f.name) {
+            return (HashSet::default(), HashSet::default());
+        }
         // PURE-alias pass: field-tracking OFF + no elem hook → identical to the original
         // analysis, so the summary that feeds core.rs drop insertion is unchanged. A
         // NON-owned return that borrows a param is a pure interior alias (`grab`).
@@ -1070,6 +1099,7 @@ fn run_fn(
         // a runtime call the built-in table says borrows — as moves; it now agrees with Auto-Drop.)
         leak_exempt: HashSet::default(),
         projections: HashMap::default(),
+        moved_slots: HashSet::default(),
         heap_inside: HashMap::default(),
         arm_con: HashMap::default(),
         binder_of: HashMap::default(),
@@ -1170,6 +1200,10 @@ struct Verifier<'a> {
     /// the source's shell free, rather than dangling it. Populated by `bind_op`, consumed by
     /// `do_drop`'s skip handling.
     projections: HashMap<String, (String, usize)>,
+    /// The (record, slot) pairs a projection of which was MOVED into a value or a call: that
+    /// projection took the field, so a skip-drop of the record hands the slot to no other
+    /// projection of it (an earlier read that only borrowed it stays a borrow).
+    moved_slots: HashSet<(String, usize)>,
     /// For a value built by MOVING owned heap resources into a fresh tuple / constructor /
     /// record (`let t = tuple s 1` with `s` an owned `String`), the slots that hold them; also
     /// for its aliases. Ownership of `s` passes to `t`, so only a DEEP (keyed) drop of `t`
@@ -1298,6 +1332,27 @@ impl Verifier<'_> {
                         }
                     }
                 }
+                // §move-out at the read: a heap field read out of an OWNED record whose slot the
+                // record later leaves to it (`drop src : T skip{slot}`) with nothing reading that
+                // slot again in between is the field's owner from the read on — so it may be
+                // handed to a consuming call first (`w { cs = change (cs w) }`: the list moves
+                // into `change`, `w` frees its shell). Promoted only at the drop, the projection
+                // was still a borrow of `src` when consumed, and the call's result one too.
+                if let Rhs::Op(Op::Field {
+                    name,
+                    rec: Atom::Var(src),
+                }) = rhs
+                {
+                    if let Some(slot) = self.early_moveout_slot(x, name, src, body, st) {
+                        if let Some(mut v) = st.get_mut(x) {
+                            if v.dead.is_none() {
+                                v.owned = true;
+                                v.borrows.remove(src.as_str());
+                            }
+                        }
+                        let _ = slot;
+                    }
+                }
                 self.term(body, st, tail)
             }
             Term::Drop(x, key, skip, sp, body) => {
@@ -1305,6 +1360,91 @@ impl Verifier<'_> {
                 self.term(body, st, tail)
             }
             Term::Ret(rhs, sp) => self.ret(rhs, *sp, st, tail),
+        }
+    }
+
+    /// For `let x = field name src` (see `term`): the slot of the heap field `name` when `src` is
+    /// owned and live, no by-copy update has shared that slot of it, and the straight run `body`
+    /// reaches `drop src : T skip{…slot…}` mentioning `src` before only in reads of OTHER fields
+    /// and by-copy updates that set `name` anew (`x` read once: a second read of the slot, a
+    /// branch or a `ret` first → `None`).
+    fn early_moveout_slot(
+        &self,
+        x: &str,
+        name: &str,
+        src: &str,
+        body: &Term,
+        st: &State,
+    ) -> Option<usize> {
+        if !self.recinfo.named_field_is_heap(name) {
+            return None;
+        }
+        let (_, slot) = self.recinfo.named_field_slot(name)?;
+        let v = st.get(src)?;
+        if !v.owned || v.dead.is_some() || x == src {
+            return None;
+        }
+        if self
+            .shares
+            .iter()
+            .any(|(r, (b, idxs))| (b == src || r == src) && idxs.contains(&slot))
+        {
+            return None;
+        }
+        let only = HashSet::from_iter([src.to_string()]);
+        let mut t = body;
+        loop {
+            match t {
+                Term::Let(y, r, _, rest) => {
+                    if y == src {
+                        return None;
+                    }
+                    match r {
+                        Rhs::Op(Op::Field {
+                            name: n2,
+                            rec: Atom::Var(s2),
+                        }) if s2 == src => {
+                            if self.recinfo.named_field_slot(n2).map(|(_, i)| i) == Some(slot) {
+                                return None;
+                            }
+                        }
+                        Rhs::Op(Op::UpdateRecord {
+                            base: Atom::Var(b),
+                            fields,
+                            inplace: false,
+                            ..
+                        }) if b == src => {
+                            if !fields.iter().any(|(n, _)| n == name)
+                                || fields
+                                    .iter()
+                                    .any(|(_, a)| matches!(a, Atom::Var(v) if v == src))
+                            {
+                                return None;
+                            }
+                        }
+                        Rhs::Op(op) => {
+                            if crate::core::op_mentions_any(op, &only) {
+                                return None;
+                            }
+                        }
+                        // an `if`/`case` touching neither `src` nor `x`: nothing of them in it
+                        _ => {
+                            let ours = HashSet::from_iter([src.to_string(), x.to_string()]);
+                            if crate::core::rhs_mentions_any(r, &ours) {
+                                return None;
+                            }
+                        }
+                    }
+                    t = rest;
+                }
+                Term::Drop(d, key, skip, _, rest) => {
+                    if d == src {
+                        return (key.is_some() && skip.contains(&slot)).then_some(slot);
+                    }
+                    t = rest;
+                }
+                Term::Ret(..) => return None,
+            }
         }
     }
 
@@ -1655,7 +1795,9 @@ impl Verifier<'_> {
         for a in &e.moves {
             if let Atom::Var(v) = a {
                 if v != x {
-                    self.projections.remove(v);
+                    if let Some(p) = self.projections.remove(v) {
+                        self.moved_slots.insert(p);
+                    }
                 }
             }
         }
@@ -2313,7 +2455,10 @@ impl Verifier<'_> {
                         .projections
                         .iter()
                         .filter(|(_, (src, slot))| {
-                            src == x && skip.contains(slot) && !shared_slots.contains(slot)
+                            src == x
+                                && skip.contains(slot)
+                                && !shared_slots.contains(slot)
+                                && !self.moved_slots.contains(&(x.to_string(), *slot))
                         })
                         .map(|(pv, _)| pv.clone())
                         .collect();
@@ -2388,12 +2533,19 @@ impl Verifier<'_> {
         let mut rets: Vec<Val> = Vec::new();
         let mark = self.slots_log.len();
         let mut added = Vec::new();
+        // each arm sees the moves made before the branch only; after it, any arm's (a stricter
+        // view: fewer slots handed over at a later skip-drop)
+        let moved_before = self.moved_slots.clone();
+        let mut moved_after = moved_before.clone();
         for a in arms {
             let mut s = st.clone();
+            self.moved_slots = moved_before.clone();
             rets.push(self.term(a, &mut s, tail));
             exits.push(s);
             added.extend(self.take_arm_slots(mark));
+            moved_after.extend(self.moved_slots.drain());
         }
+        self.moved_slots = moved_after;
         for (p, i) in added {
             self.add_slot(p, i);
         }
@@ -2487,8 +2639,12 @@ impl Verifier<'_> {
         let mut rets: Vec<Val> = Vec::new();
         let mark = self.slots_log.len();
         let mut added = Vec::new();
+        // per arm, as in `branches`
+        let moved_before = self.moved_slots.clone();
+        let mut moved_after = moved_before.clone();
         for (pat, body) in arms {
             let mut s = st.clone();
+            self.moved_slots = moved_before.clone();
             rets.push(self.arm(
                 scrut,
                 pat,
@@ -2500,7 +2656,9 @@ impl Verifier<'_> {
             ));
             added.extend(self.take_arm_slots(mark));
             exits.push(s);
+            moved_after.extend(self.moved_slots.drain());
         }
+        self.moved_slots = moved_after;
         for (p, i) in added {
             self.add_slot(p, i);
         }

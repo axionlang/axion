@@ -7418,6 +7418,39 @@ pub fn lower_with(
     where_param_tys: &HashMap<String, Vec<Option<Type>>>,
     _fuse: bool, // kept for API compatibility, auto-fusion always runs now
 ) -> Lowered {
+    // the functions whose declared result is a scalar: their result never aliases an argument
+    // (the alias summaries leave them out — `crate::verify::set_scalar_results`)
+    {
+        let enums: HashSet<&str> = module
+            .datas
+            .iter()
+            .filter(|d| d.cons.iter().all(|c| c.fields.is_empty()))
+            .map(|d| d.name.as_str())
+            .collect();
+        let scalar = |t: &Type| match t {
+            Type::Tuple(ts) => ts.is_empty(),
+            _ => t.head_con().is_some_and(|h| {
+                matches!(h, "Int" | "Float" | "Bool" | "Char" | "()") || enums.contains(h)
+            }),
+        };
+        let names: HashSet<String> = module
+            .funcs
+            .iter()
+            .filter_map(|f| {
+                let sig = f.sig.as_ref()?;
+                let arity = f.clauses.first().map_or(0, |c| c.pats.len());
+                let mut t = sig;
+                for _ in 0..arity {
+                    let Type::Arrow { to, .. } = t else {
+                        return None;
+                    };
+                    t = to;
+                }
+                (!matches!(t, Type::Arrow { .. }) && scalar(t)).then(|| f.name.clone())
+            })
+            .collect();
+        crate::verify::set_scalar_results(names);
+    }
     // native session lowering runs on the ORIGINAL AST (before eta-expansion,
     // which would wrap a bare `spawn worker` target into a lambda). It needs the
     // set of native functions (to resolve value-position calls), so it runs after
@@ -8765,6 +8798,7 @@ pub fn lower_with(
                 &module.datas,
                 &mut copy_seeds,
                 &mut ctr,
+                &borrow_args,
             );
             copied |= ctr > 0;
         }
@@ -14951,30 +14985,37 @@ fn copy_embedded_field_reads(
     datas: &[ast::DataDecl],
     copy_seeds: &mut Vec<Type>,
     ctr: &mut usize,
+    ba: &BorrowArgs,
 ) {
-    // is `v` an argument of a constructor, tuple, record or record update in `t`?
-    fn built_into(v: &str, t: &Term) -> bool {
-        fn op_has(v: &str, op: &Op) -> bool {
+    // is `v` an argument of a constructor, tuple, record or record update in `t`, or passed to a
+    // position that consumes it (a call's owned parameter: `change w (cs s)` with `change`
+    // rebuilding the list it is given)?
+    fn built_into(v: &str, t: &Term, ba: &BorrowArgs) -> bool {
+        fn op_has(v: &str, op: &Op, ba: &BorrowArgs) -> bool {
             let hit = |a: &Atom| matches!(a, Atom::Var(x) if x == v);
             match op {
                 Op::MakeTuple(args) | Op::MakeCon { args, .. } => args.iter().any(hit),
                 Op::MakeRecord { fields, .. } | Op::UpdateRecord { fields, .. } => {
                     fields.iter().any(|(_, a)| hit(a))
                 }
+                Op::CallDirect(..) => crate::delta::op_delta_effect(op, ba)
+                    .moves
+                    .iter()
+                    .any(|a| hit(a)),
                 _ => false,
             }
         }
-        fn rhs_has(v: &str, rhs: &Rhs) -> bool {
+        fn rhs_has(v: &str, rhs: &Rhs, ba: &BorrowArgs) -> bool {
             match rhs {
-                Rhs::Op(op) => op_has(v, op),
-                Rhs::If(_, a, b) => built_into(v, a) || built_into(v, b),
-                Rhs::Case(_, arms) => arms.iter().any(|(_, a)| built_into(v, a)),
+                Rhs::Op(op) => op_has(v, op, ba),
+                Rhs::If(_, a, b) => built_into(v, a, ba) || built_into(v, b, ba),
+                Rhs::Case(_, arms) => arms.iter().any(|(_, a)| built_into(v, a, ba)),
             }
         }
         match t {
-            Term::Let(_, rhs, _, body) => rhs_has(v, rhs) || built_into(v, body),
-            Term::Drop(_, _, _, _, body) => built_into(v, body),
-            Term::Ret(rhs, _) => rhs_has(v, rhs),
+            Term::Let(_, rhs, _, body) => rhs_has(v, rhs, ba) || built_into(v, body, ba),
+            Term::Drop(_, _, _, _, body) => built_into(v, body, ba),
+            Term::Ret(rhs, _) => rhs_has(v, rhs, ba),
         }
     }
     fn rhs(
@@ -14984,16 +15025,17 @@ fn copy_embedded_field_reads(
         datas: &[ast::DataDecl],
         copy_seeds: &mut Vec<Type>,
         ctr: &mut usize,
+        ba: &BorrowArgs,
     ) {
         match r {
             Rhs::Op(_) => {}
             Rhs::If(_, a, b) => {
-                copy_embedded_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr);
-                copy_embedded_field_reads(b, borrowed, fields_of, datas, copy_seeds, ctr);
+                copy_embedded_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr, ba);
+                copy_embedded_field_reads(b, borrowed, fields_of, datas, copy_seeds, ctr, ba);
             }
             Rhs::Case(_, arms) => {
                 for (_, a) in arms {
-                    copy_embedded_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr);
+                    copy_embedded_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr, ba);
                 }
             }
         }
@@ -15003,7 +15045,7 @@ fn copy_embedded_field_reads(
         Term::Let(x, Rhs::Op(Op::Atom(Atom::Var(y))), _, body) if borrowed.contains(y) => {
             let mut more = borrowed.clone();
             more.insert(x.clone());
-            copy_embedded_field_reads(body, &more, fields_of, datas, copy_seeds, ctr);
+            copy_embedded_field_reads(body, &more, fields_of, datas, copy_seeds, ctr, ba);
         }
         // a read that is NOT built into anything is itself a piece of the borrowed value: a
         // field read from it (`xs (inner t)`) is a read from a borrowed parameter too
@@ -15014,10 +15056,10 @@ fn copy_embedded_field_reads(
             }),
             _,
             body,
-        ) if borrowed.contains(r.as_str()) && !built_into(x, body) => {
+        ) if borrowed.contains(r.as_str()) && !built_into(x, body, ba) => {
             let mut more = borrowed.clone();
             more.insert(x.clone());
-            copy_embedded_field_reads(body, &more, fields_of, datas, copy_seeds, ctr);
+            copy_embedded_field_reads(body, &more, fields_of, datas, copy_seeds, ctr, ba);
         }
         Term::Let(
             x,
@@ -15027,13 +15069,13 @@ fn copy_embedded_field_reads(
             }),
             sp,
             body,
-        ) if borrowed.contains(r.as_str()) && built_into(x, body) => {
+        ) if borrowed.contains(r.as_str()) && built_into(x, body, ba) => {
             let ty = fields_of
                 .get(name.as_str())
                 .and_then(|all| all.iter().find(|(n, _)| n == name))
                 .map(|(_, ty)| ty.clone());
             let kind = ty.as_ref().and_then(|ty| copy_kind_of(ty, datas));
-            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr);
+            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba);
             if let (Some(kind), Some(ty)) = (kind, ty) {
                 if matches!(kind, CopyKind::Container(_)) {
                     copy_seeds.push(ty);
@@ -15055,13 +15097,13 @@ fn copy_embedded_field_reads(
             }
         }
         Term::Let(_, r, _, body) => {
-            rhs(r, borrowed, fields_of, datas, copy_seeds, ctr);
-            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr);
+            rhs(r, borrowed, fields_of, datas, copy_seeds, ctr, ba);
+            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba);
         }
         Term::Drop(_, _, _, _, body) => {
-            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr);
+            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba);
         }
-        Term::Ret(r, _) => rhs(r, borrowed, fields_of, datas, copy_seeds, ctr),
+        Term::Ret(r, _) => rhs(r, borrowed, fields_of, datas, copy_seeds, ctr, ba),
     }
 }
 
@@ -15675,10 +15717,19 @@ fn count_field_tails(
 ) {
     match t {
         // a clause head's `let p = _p1` (an alias of a borrowed param or of a field): what the
-        // body reads out of `p` is an interior of the borrowed param too
-        Term::Let(x, Rhs::Op(Op::Atom(Atom::Var(y))), _, b)
-            if borrowed.contains(y) || fields.contains(y) =>
-        {
+        // body reads out of `p` is an interior of the borrowed param too — and so is a field read
+        // out of one (`let l = items r`), with what a `case` on it binds
+        Term::Let(
+            x,
+            Rhs::Op(
+                Op::Atom(Atom::Var(y))
+                | Op::Field {
+                    rec: Atom::Var(y), ..
+                },
+            ),
+            _,
+            b,
+        ) if borrowed.contains(y) || fields.contains(y) => {
             let added = fields.insert(x.clone());
             count_field_tails(b, borrowed, fields, getters, alias, other);
             if added {
@@ -15689,7 +15740,12 @@ fn count_field_tails(
             count_field_tails(b, borrowed, fields, getters, alias, other)
         }
         Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v))), _) if fields.contains(v) => *alias += 1,
-        Term::Ret(Rhs::Op(op), _) if getter_call(op, borrowed, fields, getters) => *alias += 1,
+        Term::Ret(Rhs::Op(op), _)
+            if getter_call(op, borrowed, fields, getters)
+                || field_read_of(op, borrowed, fields) =>
+        {
+            *alias += 1
+        }
         Term::Ret(Rhs::If(_, a, b), _) => {
             count_field_tails(a, borrowed, fields, getters, alias, other);
             count_field_tails(b, borrowed, fields, getters, alias, other);
@@ -15705,6 +15761,12 @@ fn count_field_tails(
         }
         Term::Ret(..) => *other += 1,
     }
+}
+
+/// A field read straight out of a borrowed param or out of a field a `case` bound from one, in
+/// return position (`Cons k rest -> … kact k`): an interior of the borrowed param, as a getter's.
+fn field_read_of(op: &Op, borrowed: &HashSet<String>, fields: &HashSet<String>) -> bool {
+    matches!(op, Op::Field { rec: Atom::Var(v), .. } if borrowed.contains(v) || fields.contains(v))
 }
 
 /// A call to a getter (`getters`: a function whose every result is a field of a borrowed param)
@@ -15794,9 +15856,17 @@ fn copy_field_tails(
     ctr: &mut usize,
 ) {
     match t {
-        Term::Let(x, Rhs::Op(Op::Atom(Atom::Var(y))), _, b)
-            if borrowed.contains(y) || fields.contains(y) =>
-        {
+        Term::Let(
+            x,
+            Rhs::Op(
+                Op::Atom(Atom::Var(y))
+                | Op::Field {
+                    rec: Atom::Var(y), ..
+                },
+            ),
+            _,
+            b,
+        ) if borrowed.contains(y) || fields.contains(y) => {
             let added = fields.insert(x.clone());
             copy_field_tails(b, borrowed, fields, getters, kind, ctr);
             if added {
@@ -15806,8 +15876,11 @@ fn copy_field_tails(
         Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => {
             copy_field_tails(b, borrowed, fields, getters, kind, ctr)
         }
-        // `ret getName r` → `let g = getName r; let c = copy g; ret c`
-        Term::Ret(Rhs::Op(op), sp) if getter_call(op, borrowed, fields, getters) => {
+        // `ret getName r` → `let g = getName r; let c = copy g; ret c` (and `ret field f r`)
+        Term::Ret(Rhs::Op(op), sp)
+            if getter_call(op, borrowed, fields, getters)
+                || field_read_of(op, borrowed, fields) =>
+        {
             let (op, sp) = (op.clone(), *sp);
             let got = format!("$fieldget{ctr}");
             let tmp = format!("$fieldcopy{ctr}");
@@ -16372,6 +16445,40 @@ fn wrap_tail_copy(t: Term, key: &str) -> Option<Term> {
 /// field of an OWNED record `v` (in `owned`, keyed by its plain type name) — a single-constructor,
 /// non-parametric record whose field `f` is not `%1`. Returns `(v, T, slot(f), key of f)`. The
 /// caller adds the liveness condition (`v` not mentioned afterwards).
+/// Does `t` read a heap field out of `v` (`let y = field f v`) with `v` not mentioned after it?
+fn last_read_is_heap_field(v: &str, t: &Term, recinfo: &RecordInfo) -> bool {
+    let only_v = HashSet::from_iter([v.to_string()]);
+    let in_rhs = |r: &Rhs| match r {
+        Rhs::If(_, a, b) => {
+            last_read_is_heap_field(v, a, recinfo) || last_read_is_heap_field(v, b, recinfo)
+        }
+        Rhs::Case(_, arms) => arms
+            .iter()
+            .any(|(_, a)| last_read_is_heap_field(v, a, recinfo)),
+        Rhs::Op(_) => false,
+    };
+    match t {
+        Term::Let(_, r, _, rest) => {
+            // (the same test as `field_moveout`'s caller: not mentioned again, or only by drops)
+            let moved_out = match r {
+                Rhs::Op(Op::Field {
+                    name,
+                    rec: Atom::Var(s),
+                }) if s == v && recinfo.named_field_is_heap(name) => {
+                    !term_mentions_any(rest, &only_v)
+                        || recinfo
+                            .named_field_slot(name)
+                            .is_some_and(|(_, slot)| only_dropped(rest, v, slot))
+                }
+                _ => false,
+            };
+            moved_out || in_rhs(r) || last_read_is_heap_field(v, rest, recinfo)
+        }
+        Term::Drop(_, _, _, _, rest) => last_read_is_heap_field(v, rest, recinfo),
+        Term::Ret(r, _) => in_rhs(r),
+    }
+}
+
 fn field_moveout(
     op: &Op,
     owned: &[(String, Option<String>)],
@@ -16495,6 +16602,50 @@ fn reclaim_cond_escape(
             } else {
                 None
             };
+            // A FIELD READ OF AN OWNED RECORD ENDING IN A TAIL UPDATE OF IT (`let t = field xs v; …;
+            // ret v { xs = Cons k t }`): the read moves the field into the update's new value, so
+            // `v` frees everything but the fields the result shares and the ones read out and moved
+            // on (`tail_update_chunk`). Without it `v` left the owned set at the read (a `Field` may
+            // alias) and was freed nowhere on this path, while moved on the others: refused natively
+            // (AX0910 Unbalanced; `s { xs = Cons v (xs s) }` in a branch — rwl's state updates).
+            if let Rhs::Op(Op::Field {
+                rec: Atom::Var(src),
+                ..
+            }) = &rhs
+            {
+                if let Some((key, skip)) = tail_update_chunk(src, &x, &rhs, &b, &owned, ba, recinfo)
+                {
+                    let src = src.clone();
+                    let rest_owned: Vec<_> = owned
+                        .into_iter()
+                        .filter(|(v, _)| v != &src && v != &x)
+                        .collect();
+                    let b = drop_after_tail_update(*b, &src, &key, &skip);
+                    return Term::Let(
+                        x,
+                        rhs,
+                        sp,
+                        Box::new(reclaim_cond_escape(b, rest_owned, ba, br, recinfo, dty)),
+                    );
+                }
+            }
+            // A BY-COPY UPDATE OF AN OWNED RECORD WHOSE RESULT IS HANDED ON in a straight run
+            // (`let t = v { focus = 0 }; …; ret focusOn t …`): the result takes the fields it shares
+            // with `v`, so `v` frees the rest before the `ret` (`update_moved_chunk`). It was left
+            // unfreed on this path while moved on another: refused natively (AX0910 Unbalanced).
+            if let Some((v, key, skip)) = update_moved_chunk(&x, &rhs, &b, &owned, ba, recinfo) {
+                let rest_owned: Vec<_> = owned
+                    .into_iter()
+                    .filter(|(n, _)| n != &v && n != &x)
+                    .collect();
+                let b = drop_after_last_use(*b, &v, &key, &skip, sp);
+                return Term::Let(
+                    x,
+                    rhs,
+                    sp,
+                    Box::new(reclaim_cond_escape(b, rest_owned, ba, br, recinfo, dty)),
+                );
+            }
             // FIELD MOVE-OUT: `let x = field f v` reads a heap field of an owned record `v` that is
             // never mentioned again. The read is then a MOVE: free `v` at once except that slot
             // (`drop v : T skip{slot}` — the shell and the sibling fields), and `x` owns the field
@@ -16561,7 +16712,7 @@ fn reclaim_cond_escape(
                             name,
                         }) if r == v
                             && (recinfo.named_field_is_scalar(name)
-                                || alias_only_read_fresh(&x, &b)) =>
+                                || alias_only_read_fresh(&x, &b, ba, br)) =>
                         {
                             true
                         }
@@ -16614,7 +16765,47 @@ fn reclaim_cond_escape(
                 // …and a constructor, a record literal, and a by-copy record update that shares
                 // nothing with its base (`let p1 = p { keys = … }`, moved on one path, only read
                 // on the other): `op_owned_key` names every such fresh producer.
-                if let Some(key) = op_owned_key(op, br, recinfo) {
+                // …and a by-copy update SHARING fields with its base, when the base is freed at once
+                // with a skip of exactly those fields (`let s3 = s2 { label = … }; drop s2 : S
+                // skip{xs}`): the base handed them over, so the update owns all it holds
+                let shared_handed_over = || match op {
+                    Op::UpdateRecord {
+                        base: Atom::Var(bv),
+                        inplace: false,
+                        ty: Some(k),
+                        fields,
+                    } => {
+                        let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+                        let mut shared = recinfo.update_shared_fields(&names);
+                        shared.sort_unstable();
+                        // the slots the update sets anew (a skip may list them too: their old
+                        // values were moved out of the base)
+                        let set: Vec<usize> = names
+                            .iter()
+                            .filter_map(|n| recinfo.named_field_slot(n).map(|(_, i)| i))
+                            .collect();
+                        match b.as_ref() {
+                            // (…and no heap field is read out of it as its last mention: a field
+                            // move-out of such a record, `let t = s b1` with `b1` holding fields
+                            // handed over by `b0`, is beyond what the drop verifier follows —
+                            // refused; a read followed by an update of it is the tail-update case)
+                            Term::Drop(d, _, skip, _, _) if d == bv => {
+                                let mut skip = skip.clone();
+                                skip.sort_unstable();
+                                let mut rest_skip: Vec<usize> =
+                                    skip.iter().copied().filter(|i| !set.contains(i)).collect();
+                                rest_skip.sort_unstable();
+                                (!skip.is_empty()
+                                    && rest_skip == shared
+                                    && !last_read_is_heap_field(&x, &b, recinfo))
+                                .then(|| k.clone())
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some(key) = op_owned_key(op, br, recinfo).or_else(shared_handed_over) {
                     if !owned.iter().any(|(v, _)| v == &x) {
                         owned.push((x.clone(), Some(key)));
                     }
@@ -16800,6 +16991,58 @@ fn reclaim_cond_escape(
             );
             reclaim_cond_escape(tail, owned, ba, br, recinfo, dty)
         }
+        // A tail by-copy UPDATE of an owned record (`ret r { n = 1 }`, a `let`-bound `r` returned
+        // whole on another path): the result shares `r`'s unchanged heap fields, so `r` frees only
+        // its shell and the old values of the fields set here — `let t = r { … }; drop r : T
+        // skip{shared}; ret t`, the escaping-result rule of `collect_update_skips` taken per path.
+        // It was kept whole ("alias risk"), unfreed on this path and moved on the other: refused
+        // natively (AX0910 Unbalanced; found porting rwl, whose state updates are this shape).
+        Term::Ret(
+            Rhs::Op(
+                op @ Op::UpdateRecord {
+                    base: Atom::Var(_),
+                    inplace: false,
+                    ..
+                },
+            ),
+            sp,
+        ) if tail_update_base(&op, &owned, recinfo).is_some() => {
+            let Some((base, key, shared)) = tail_update_base(&op, &owned, recinfo) else {
+                unreachable!("checked by the guard")
+            };
+            // what the update moves in (its field values) is the result's
+            let e = crate::delta::op_delta_effect(&op, ba);
+            let moved: HashSet<String> = e
+                .moves
+                .iter()
+                .filter_map(|a| match a {
+                    Atom::Var(v) => Some(v.clone()),
+                    _ => None,
+                })
+                .collect();
+            let rest_owned: Vec<_> = owned
+                .into_iter()
+                .filter(|(v, _)| v != &base && !moved.contains(v))
+                .collect();
+            let tmp = format!(
+                "_rcl{}",
+                RECL_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            );
+            let rest = reclaim_cond_escape(
+                Term::Ret(Rhs::Op(Op::Atom(Atom::Var(tmp.clone()))), sp),
+                rest_owned,
+                ba,
+                br,
+                recinfo,
+                dty,
+            );
+            Term::Let(
+                tmp,
+                Rhs::Op(op),
+                sp,
+                Box::new(Term::Drop(base, Some(key), shared, sp, Box::new(rest))),
+            )
+        }
         Term::Ret(Rhs::Op(op), sp) => {
             // An owned param dies at this tail `ret` in one of two ways:
             //   · the op does NOT mention it → dead already → drop BEFORE the ret.
@@ -16857,6 +17100,377 @@ fn reclaim_cond_escape(
             t
         }
     }
+}
+
+/// For `let x = field f v` in [`reclaim_cond_escape`] (`v` owned, a single-constructor record):
+/// when the rest `b` is a straight run of bindings ending in `ret v { … }`, mentioning `v` only in
+/// field reads, the key of `v` and the slots its drop after the update must skip — the heap fields
+/// the result shares, and every field read out here and MOVED into a value (the new value owns it;
+/// a field only read is freed with `v`). `None` (the old conservative path) when a field would be
+/// both shared with the result and moved elsewhere, or the shape does not match.
+fn tail_update_chunk(
+    v: &str,
+    x: &str,
+    first: &Rhs,
+    b: &Term,
+    owned: &[(String, Option<String>)],
+    ba: &BorrowArgs,
+    recinfo: &RecordInfo,
+) -> Option<(String, Vec<usize>)> {
+    let key = owned.iter().find(|(n, _)| n == v)?.1.clone()?;
+    // the reads of `v` in the run: (binder, field name), the first one included
+    let field_of = |r: &Rhs| match r {
+        Rhs::Op(Op::Field {
+            name,
+            rec: Atom::Var(r),
+        }) if r == v => Some(name.clone()),
+        _ => None,
+    };
+    let mut reads: Vec<(String, String)> = vec![(x.to_string(), field_of(first)?)];
+    let mut moved: HashSet<String> = HashSet::default();
+    let only_v = HashSet::from_iter([v.to_string()]);
+    let mut t = b;
+    let update = loop {
+        match t {
+            Term::Let(y, r, _, rest) => {
+                if y == v {
+                    return None; // `v` rebound
+                }
+                if let Some(f) = field_of(r) {
+                    reads.push((y.clone(), f));
+                } else if let Rhs::Op(
+                    op @ Op::UpdateRecord {
+                        base: Atom::Var(bv),
+                        inplace: false,
+                        fields,
+                        ..
+                    },
+                ) = r
+                {
+                    // …or a `let u = v { … }` after which `v` is not mentioned: its skip-drop goes
+                    // right after the update (`drop_after_tail_update`), so no read of it may be
+                    // used later either
+                    let later: HashSet<String> = reads
+                        .iter()
+                        .map(|(y, _)| y.clone())
+                        .chain([v.to_string()])
+                        .collect();
+                    if bv == v && !term_mentions_any(rest, &later) {
+                        for (_, a) in fields {
+                            if let Atom::Var(m) = a {
+                                moved.insert(m.clone());
+                            }
+                        }
+                        break op;
+                    }
+                    if op_mentions_any(op, &only_v) {
+                        return None;
+                    }
+                    for a in crate::delta::op_delta_effect(op, ba).moves {
+                        if let Atom::Var(m) = a {
+                            moved.insert(m.clone());
+                        }
+                    }
+                } else if !matches!(r, Rhs::Op(_)) {
+                    // an `if`/`case` that touches neither `v` nor a read of it (`gmode = if b == 1
+                    // then 1 else 2`, bound first): nothing of `v` moves in it
+                    let ours: HashSet<String> = reads
+                        .iter()
+                        .map(|(y, _)| y.clone())
+                        .chain([v.to_string()])
+                        .collect();
+                    if rhs_mentions_any(r, &ours) {
+                        return None;
+                    }
+                } else {
+                    let Rhs::Op(op) = r else { return None };
+                    if op_mentions_any(op, &only_v) {
+                        return None; // `v` used other than by a field read
+                    }
+                    for a in crate::delta::op_delta_effect(op, ba).moves {
+                        if let Atom::Var(m) = a {
+                            moved.insert(m.clone());
+                        }
+                    }
+                }
+                t = rest;
+            }
+            Term::Drop(d, _, _, _, rest) => {
+                if d == v {
+                    return None;
+                }
+                t = rest;
+            }
+            Term::Ret(
+                Rhs::Op(
+                    op @ Op::UpdateRecord {
+                        base: Atom::Var(bv),
+                        inplace: false,
+                        fields,
+                        ..
+                    },
+                ),
+                _,
+            ) if bv == v => {
+                for (_, a) in fields {
+                    if let Atom::Var(m) = a {
+                        moved.insert(m.clone());
+                    }
+                }
+                break op;
+            }
+            Term::Ret(..) => return None,
+        }
+    };
+    let Op::UpdateRecord { fields, .. } = update else {
+        return None;
+    };
+    let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+    let (con, _) = recinfo.named_field_slot(names.first()?)?;
+    if !recinfo.is_single_con(&con) || recinfo.con_type_name(&con) != Some(key.as_str()) {
+        return None;
+    }
+    let shared = recinfo.update_shared_fields(&names);
+    let mut skip: Vec<usize> = shared.clone();
+    for (y, f) in &reads {
+        if !recinfo.named_field_is_heap(f) || !moved.contains(y) {
+            continue; // read only (or a scalar): freed with `v`
+        }
+        let (_, slot) = recinfo.named_field_slot(f)?;
+        if shared.contains(&slot) {
+            return None; // shared with the result AND moved elsewhere: two owners
+        }
+        if !skip.contains(&slot) {
+            skip.push(slot);
+        }
+    }
+    if skip.is_empty() {
+        return None;
+    }
+    skip.sort_unstable();
+    Some((key, skip))
+}
+
+/// For `let x = v { … }` in [`reclaim_cond_escape`] (`v` owned, a single-constructor record, the
+/// update sharing heap fields with it): when the rest `b` is a straight run of bindings ending in a
+/// `ret`, that MOVES `x` somewhere and mentions `v` only in field reads that are not moved, the
+/// record, its key and the shared slots — `v` frees everything else before the `ret`.
+fn update_moved_chunk(
+    x: &str,
+    rhs: &Rhs,
+    b: &Term,
+    owned: &[(String, Option<String>)],
+    ba: &BorrowArgs,
+    recinfo: &RecordInfo,
+) -> Option<(String, String, Vec<usize>)> {
+    let Rhs::Op(Op::UpdateRecord {
+        base: Atom::Var(v),
+        fields,
+        inplace: false,
+        ..
+    }) = rhs
+    else {
+        return None;
+    };
+    let key = owned.iter().find(|(n, _)| n == v)?.1.clone()?;
+    let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+    let (con, _) = recinfo.named_field_slot(names.first()?)?;
+    if !recinfo.is_single_con(&con) || recinfo.con_type_name(&con) != Some(key.as_str()) {
+        return None;
+    }
+    let mut shared = recinfo.update_shared_fields(&names);
+    if shared.is_empty() {
+        return None;
+    }
+    shared.sort_unstable();
+    let only_v = HashSet::from_iter([v.to_string()]);
+    let mut reads: HashSet<String> = HashSet::default();
+    let mut moved: HashSet<String> = HashSet::default();
+    let mut t = b;
+    loop {
+        match t {
+            Term::Let(y, r, _, rest) => {
+                if y == v || y == x {
+                    return None;
+                }
+                let Rhs::Op(op) = r else { return None };
+                match op {
+                    Op::Field {
+                        rec: Atom::Var(r), ..
+                    } if r == v => {
+                        reads.insert(y.clone());
+                    }
+                    _ if op_mentions_any(op, &only_v) => return None,
+                    _ => {}
+                }
+                for a in crate::delta::op_delta_effect(op, ba).moves {
+                    if let Atom::Var(m) = a {
+                        moved.insert(m.clone());
+                    }
+                }
+                t = rest;
+            }
+            Term::Drop(d, _, _, _, rest) => {
+                if d == v || d == x {
+                    return None;
+                }
+                t = rest;
+            }
+            Term::Ret(Rhs::Op(op), _) => {
+                if op_mentions_any(op, &only_v) {
+                    return None;
+                }
+                for a in crate::delta::op_delta_effect(op, ba).moves {
+                    if let Atom::Var(m) = a {
+                        moved.insert(m.clone());
+                    }
+                }
+                break;
+            }
+            Term::Ret(..) => return None,
+        }
+    }
+    // the result handed on, and no field read out of `v` handed on (it would need a skip too)
+    (moved.contains(x) && reads.iter().all(|r| !moved.contains(r)))
+        .then(|| (v.clone(), key, shared))
+}
+
+/// The straight run `b` with `drop v : key skip{…}` right after the last binding that mentions `v`
+/// or a field read out of it (at its head when none does), while the values that share its skipped
+/// fields are still in hand.
+fn drop_after_last_use(b: Term, v: &str, key: &str, skip: &[usize], sp: Span) -> Term {
+    fn go(b: Term, v: &str, key: &str, skip: &[usize], sp: Span, names: HashSet<String>) -> Term {
+        fn mentions_later(t: &Term, names: &HashSet<String>) -> bool {
+            match t {
+                Term::Let(y, Rhs::Op(op), _, rest) => {
+                    if op_mentions_any(op, names) {
+                        return true;
+                    }
+                    let _ = y;
+                    mentions_later(rest, names)
+                }
+                Term::Let(_, _, _, rest) | Term::Drop(_, _, _, _, rest) => {
+                    mentions_later(rest, names)
+                }
+                Term::Ret(Rhs::Op(op), _) => op_mentions_any(op, names),
+                Term::Ret(..) => false,
+            }
+        }
+        if !mentions_later(&b, &names) {
+            return Term::Drop(
+                v.to_string(),
+                Some(key.to_string()),
+                skip.to_vec(),
+                sp,
+                Box::new(b),
+            );
+        }
+        match b {
+            Term::Let(y, r, s2, rest) => {
+                let mut names = names;
+                // a field read out of `v` is a piece of it: `v` lives until that piece's last use
+                if matches!(&r, Rhs::Op(Op::Field { rec: Atom::Var(src), .. }) if src == v) {
+                    names.insert(y.clone());
+                }
+                Term::Let(y, r, s2, Box::new(go(*rest, v, key, skip, sp, names)))
+            }
+            Term::Drop(d, k, sk, s2, rest) => {
+                Term::Drop(d, k, sk, s2, Box::new(go(*rest, v, key, skip, sp, names)))
+            }
+            other => other,
+        }
+    }
+    go(b, v, key, skip, sp, HashSet::from_iter([v.to_string()]))
+}
+
+/// The run `b` of [`tail_update_chunk`] with `drop v : key skip{…}` after its final `ret v { … }`:
+/// `let t = v { … }; drop v : key skip{…}; ret t`.
+fn drop_after_tail_update(b: Term, v: &str, key: &str, skip: &[usize]) -> Term {
+    match b {
+        // the update ending the run `tail_update_chunk` found, bound by `let`: `v` goes after it
+        Term::Let(y, r, sp, rest)
+            if matches!(&r, Rhs::Op(Op::UpdateRecord { base: Atom::Var(bv), inplace: false, .. })
+                if bv == v)
+                && !term_mentions_any(&rest, &HashSet::from_iter([v.to_string()])) =>
+        {
+            Term::Let(
+                y,
+                r,
+                sp,
+                Box::new(Term::Drop(
+                    v.to_string(),
+                    Some(key.to_string()),
+                    skip.to_vec(),
+                    sp,
+                    rest,
+                )),
+            )
+        }
+        Term::Let(y, r, sp, rest) => Term::Let(
+            y,
+            r,
+            sp,
+            Box::new(drop_after_tail_update(*rest, v, key, skip)),
+        ),
+        Term::Drop(d, k, sk, sp, rest) => Term::Drop(
+            d,
+            k,
+            sk,
+            sp,
+            Box::new(drop_after_tail_update(*rest, v, key, skip)),
+        ),
+        Term::Ret(Rhs::Op(op), sp) => {
+            let tmp = format!(
+                "_rcl{}",
+                RECL_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            );
+            Term::Let(
+                tmp.clone(),
+                Rhs::Op(op),
+                sp,
+                Box::new(Term::Drop(
+                    v.to_string(),
+                    Some(key.to_string()),
+                    skip.to_vec(),
+                    sp,
+                    Box::new(Term::Ret(Rhs::Op(Op::Atom(Atom::Var(tmp))), sp)),
+                )),
+            )
+        }
+        other => other,
+    }
+}
+
+/// For a tail by-copy update in [`reclaim_cond_escape`]: its base, when owned here with a key and a
+/// single-constructor record (its skip destructor is keyed by the plain type name), with the key
+/// and the heap fields the result shares with it (sorted; at least one — else the update is fresh
+/// and the general rule frees the base after it).
+fn tail_update_base(
+    op: &Op,
+    owned: &[(String, Option<String>)],
+    recinfo: &RecordInfo,
+) -> Option<(String, String, Vec<usize>)> {
+    let Op::UpdateRecord {
+        base: Atom::Var(b),
+        fields,
+        inplace: false,
+        ..
+    } = op
+    else {
+        return None;
+    };
+    let key = owned.iter().find(|(v, _)| v == b)?.1.clone()?;
+    let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+    let (con, _) = recinfo.named_field_slot(names.first()?)?;
+    if !recinfo.is_single_con(&con) || recinfo.con_type_name(&con) != Some(key.as_str()) {
+        return None;
+    }
+    let mut shared = recinfo.update_shared_fields(&names);
+    if shared.is_empty() {
+        return None;
+    }
+    shared.sort_unstable();
+    Some((b.clone(), key, shared))
 }
 
 /// How to free the owned scrutinee `s` at the head of one `case` arm, for [`reclaim_cond_escape`]
@@ -18306,29 +18920,52 @@ fn borrow_read_then_dead(x: &str, v: &str, t: &Term) -> bool {
     }
 }
 
-fn alias_only_read_fresh(x: &str, t: &Term) -> bool {
+fn alias_only_read_fresh(
+    x: &str,
+    t: &Term,
+    ba: &BorrowArgs,
+    br: &HashMap<String, HashSet<usize>>,
+) -> bool {
     let set = HashSet::from_iter([x.to_string()]);
-    let op_ok = |op: &Op| !op_mentions_any(op, &set) || op_is_fresh_wrt_args(op);
+    // a fresh producer, or a direct call that only BORROWS `x` (every position it is at) and
+    // returns no part of its arguments (absent from the borrow-return summary `br`): `without w
+    // (wins s)` reads the list and builds a new one
+    let op_ok = |op: &Op| {
+        !op_mentions_any(op, &set)
+            || op_is_fresh_wrt_args(op)
+            || match op {
+                Op::CallDirect(g, args, _) => {
+                    !br.contains_key(g)
+                        && args.iter().enumerate().all(|(i, a)| {
+                            !matches!(a, Atom::Var(n) if n == x)
+                                || ba.get(g).is_some_and(|b| b.contains(&i))
+                        })
+                }
+                _ => false,
+            }
+    };
     let rhs_ok = |r: &Rhs| match r {
         Rhs::Op(op) => op_ok(op),
         Rhs::If(c, a, b) => {
             !matches!(c, Atom::Var(n) if n == x)
-                && alias_only_read_fresh(x, a)
-                && alias_only_read_fresh(x, b)
+                && alias_only_read_fresh(x, a, ba, br)
+                && alias_only_read_fresh(x, b, ba, br)
         }
         Rhs::Case(sc, arms) => {
             !matches!(sc, Atom::Var(n) if n == x)
-                && arms.iter().all(|(_, a)| alias_only_read_fresh(x, a))
+                && arms
+                    .iter()
+                    .all(|(_, a)| alias_only_read_fresh(x, a, ba, br))
         }
     };
     match t {
-        Term::Let(y, r, _, b) => rhs_ok(r) && (y == x || alias_only_read_fresh(x, b)),
-        Term::Drop(y, _, _, _, b) => y != x && alias_only_read_fresh(x, b),
+        Term::Let(y, r, _, b) => rhs_ok(r) && (y == x || alias_only_read_fresh(x, b, ba, br)),
+        Term::Drop(y, _, _, _, b) => y != x && alias_only_read_fresh(x, b, ba, br),
         Term::Ret(r, _) => rhs_ok(r),
     }
 }
 
-fn op_mentions_any(op: &Op, set: &HashSet<String>) -> bool {
+pub fn op_mentions_any(op: &Op, set: &HashSet<String>) -> bool {
     let hit = |at: &Atom| matches!(at, Atom::Var(v) if set.contains(v));
     match op {
         Op::Atom(x)
@@ -18371,7 +19008,7 @@ pub fn term_mentions_any(t: &Term, set: &HashSet<String>) -> bool {
     }
 }
 
-fn rhs_mentions_any(rhs: &Rhs, set: &HashSet<String>) -> bool {
+pub fn rhs_mentions_any(rhs: &Rhs, set: &HashSet<String>) -> bool {
     let atom_hit = |at: &Atom| matches!(at, Atom::Var(v) if set.contains(v));
     match rhs {
         Rhs::Op(op) => op_mentions_any(op, set),

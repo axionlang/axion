@@ -81,7 +81,6 @@
   else
   else
   else
-  let _d1000000 = + _t23 _t25  ; Δ{_t24}
   let _d1000000 = call strAppend$fn _cap0 _t0  ; Δ{_t0} · makes String
   let _dd1 = band _p 1  ; Δ{}
   let _dd2 = == _tag 0  ; Δ{}
@@ -122,10 +121,10 @@
   let _tag = loadraw _p+0  ; Δ{}
   let _tag = loadraw _p+0  ; Δ{}
   let _tag = loadraw _p+0  ; Δ{}
+  ret + _t23 _t25  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{}
   ret case e of
   ret case e of
   ret case e of

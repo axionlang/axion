@@ -25,21 +25,23 @@
 
 
 
-
+                      drop _t28 : tuple2$String$Int
                       drop _t30 : String
                       let _d1000000 = putStrLn _t30  ; Δ{_t30}
                       let _t28 = call mkp 5  ; Δ{} · makes tuple2$String$Int
-                      let _t29 = call sndof$own0 _t28  ; Δ{_t28} · moves{_t28}
+                      let _t29 = call sndof _t28  ; Δ{_t28}
                       let _t30 = call show$Int _t29  ; Δ{} · makes String
                       ret _d1000000  ; Δ{}
                     _ ->
+                  drop _t24 : tuple2$Integer$Int
                   drop _t26 : String
                   let _t24 = call mkb 8  ; Δ{} · makes tuple2$Integer$Int
-                  let _t25 = call useOwned$own0 _t24  ; Δ{_t24} · moves{_t24}
+                  let _t25 = call useOwned _t24  ; Δ{_t24}
                   let _t26 = call show$Int _t25  ; Δ{} · makes String
                   let _t27 = putStrLn _t26  ; Δ{_t26}
                   ret case _t27 of
                 _ ->
+              drop _t19 : List$tuple2$String$Int
               drop _t20 : List$Int
               drop _t22 : String
               let _t13 = call mkp 1  ; Δ{} · makes tuple2$String$Int
@@ -49,7 +51,7 @@
               let _t17 = con Cons _t15 _t16  ; Δ{_t13 _t14 _t15 _t16} · moves{_t15 _t16} · makes List$tuple2$String$Int
               let _t18 = con Cons _t14 _t17  ; Δ{_t13 _t14 _t17} · moves{_t14 _t17} · makes List$tuple2$String$Int
               let _t19 = con Cons _t13 _t18  ; Δ{_t13 _t18} · moves{_t13 _t18} · makes List$tuple2$String$Int
-              let _t20 = call map$$sndof$own0 _t19  ; Δ{_t19} · moves{_t19} · makes List$Int
+              let _t20 = call map$$sndof _t19  ; Δ{_t19} · makes List$Int
               let _t21 = call length _t20  ; Δ{_t20}
               let _t22 = call show$Int _t21  ; Δ{} · makes String
               let _t23 = putStrLn _t22  ; Δ{_t22}
@@ -71,6 +73,7 @@
         (h, rest) ->
         (h, rest) ->
         _ ->
+      drop _t4 : tuple2$String$Int
       drop _t6 : String
       drop m
       drop m : Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
@@ -84,7 +87,7 @@
       let _t1 = call map$$sndof ys  ; Δ{} · makes List$Int
       let _t1 = call map$$sndof$own0 ys  ; Δ{ys} · moves{ys} · makes List$Int
       let _t4 = call mkp 7  ; Δ{} · makes tuple2$String$Int
-      let _t5 = call twiceRead$own0 _t4  ; Δ{_t4} · moves{_t4}
+      let _t5 = call twiceRead _t4  ; Δ{_t4}
       let _t6 = call show$Int _t5  ; Δ{} · makes String
       let _t7 = putStrLn _t6  ; Δ{_t6}
       ret + 1 _t0  ; Δ{}
@@ -158,13 +161,12 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  drop _t0 : Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
   drop _t2 : String
-  drop t : tuple2$String$Int
   else
   else
   else
   else
-  let _d1000000 = + _t0 _t1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
@@ -186,11 +188,9 @@
   let _t0 = call build 9  ; Δ{} · makes Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
   let _t0 = call mkp n  ; Δ{} · makes tuple2$String$Int
   let _t0 = call sndof t  ; Δ{}
-  let _t0 = call sndof t  ; Δ{}
   let _t0 = rtcall axion_bignum_from_i64 n  ; Δ{} · makes Integer
   let _t1 = + n 1  ; Δ{_t0}
-  let _t1 = call pick$own0 _t0  ; Δ{_t0} · moves{_t0}
-  let _t1 = call sndof t  ; Δ{}
+  let _t1 = call pick _t0  ; Δ{_t0}
   let _t1 = call sndof t  ; Δ{}
   let _t2 = call mkp _t1  ; Δ{_t0} · makes tuple2$String$Int
   let _t2 = call show$Int _t1  ; Δ{} · makes String
@@ -203,7 +203,6 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret _d1000000  ; Δ{}
   ret call bsnd t  ; Δ{}
   ret call bsnd$own0 t  ; Δ{}
   ret case _t3 of
@@ -251,6 +250,5 @@ show$Int x  =
 sndof t  =
 sndof$own0 t  =
 twiceRead t  =
-twiceRead$own0 t  =
 useOwned t  =
 useOwned$own0 t  =

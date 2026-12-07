@@ -9390,3 +9390,72 @@ fn a_borrowed_field_built_into_a_new_value_is_copied() {
         "the verifier must refuse the uncopied shapes: {text}"
     );
 }
+
+/// A record bound by `let`, updated on one path and returned whole on another (the step of every
+/// state machine: `if … then wm { focus = w } else wm`), was refused natively (AX0910 Unbalanced;
+/// found porting rwl): on the update's path the record now frees what the update does not share.
+/// Also an update built by a call that only reads the record (`zoom`), and an update handed on to
+/// another function while an `Int` read out of the record is in use (`closed`). Every executor
+/// agrees, and the fixture compiles natively (no AX0910).
+#[test]
+fn a_record_updated_on_one_path_and_returned_on_another_is_native() {
+    let fx = fixture("record_cond_update.axi");
+    let want = "1221 1220\n321 420 331 821\n1231\n317 310\n612 311\n322 320\n121 120\n320\n";
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = axionc().args(flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{flags:?}");
+    }
+    let out = axionc()
+        .args(["--backend", "cranelift", "--check"])
+        .arg(&fx)
+        .output()
+        .unwrap();
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.status.success() && !all.contains("AX0910"),
+        "must compile natively: {all}"
+    );
+}
+
+/// A record's heap field handed to a function that consumes it (`w { cs = change w (cs w) }`,
+/// `change w (cs w)`), the record owned or borrowed; an update bound by `let` and handed on with
+/// no other heap field to share; a list element's heap field returned on one path and a fresh
+/// value on another — all refused natively before (AX0910; found porting rwl). Every executor
+/// agrees, and the fixture compiles natively.
+#[test]
+fn a_record_field_handed_to_a_consuming_call_is_native() {
+    let fx = fixture("record_field_consume.axi");
+    let want = "302910 302010\n392010 302019\n302010 4\n302010 8\n302910 302910 302010\n1107 5\n";
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = axionc().args(flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{flags:?}");
+    }
+    let out = axionc()
+        .args(["--backend", "cranelift", "--check"])
+        .arg(&fx)
+        .output()
+        .unwrap();
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.status.success() && !all.contains("AX0910"),
+        "must compile natively: {all}"
+    );
+}
