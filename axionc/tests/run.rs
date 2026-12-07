@@ -9360,3 +9360,33 @@ fn an_endpoint_used_after_it_was_consumed_is_refused() {
         );
     }
 }
+
+/// A heap field read from a borrowed parameter and built into a new value (`Cons v (xs s)`, a
+/// rebuilt record, `s { xs = Cons v (xs s) }`, a tuple, a nested read) is copied, so the new value
+/// owns its parts while the caller keeps and frees the original — it was shared, and freed twice
+/// (found porting rwl). Every executor agrees; with the copy off the drop verifier refuses it.
+#[test]
+fn a_borrowed_field_built_into_a_new_value_is_copied() {
+    let fx = fixture("record_field_embed.axi");
+    let want = "16 26 36\n6\n46 51 4\n6 7\n";
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = axionc().args(flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{flags:?}");
+    }
+    let out = axionc()
+        .args(["--emit", "verify"])
+        .arg(&fx)
+        .env("AXION_NO_ALIAS_COPY", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.matches("EmbeddedBorrow").count() >= 4,
+        "the verifier must refuse the uncopied shapes: {text}"
+    );
+}

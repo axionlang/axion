@@ -83,6 +83,11 @@ pub enum Cat {
     /// `dup x = (x, x)` instantiated at a heap type) — a double free once both are reclaimed.
     /// A program error, not an Auto-Drop one: a heap value cannot be duplicated without a copy.
     Duplicated,
+    /// a heap field read from a BORROWED parameter (`field xs s`, an alias of the caller's
+    /// value) built into a new value (`Cons v (xs s)`, a tuple, a record, an update): the new value
+    /// — returned, stored or freed — owns a piece the caller frees too. Auto-Drop copies such a
+    /// read (`copy_embedded_field_reads`); this finds one it did not.
+    EmbeddedBorrow,
     /// an owned resource still live at a `ret` and not returned — a (soft) leak.
     Leak,
 }
@@ -98,6 +103,7 @@ impl Cat {
                 | Cat::Unbalanced
                 | Cat::WrongDropKey
                 | Cat::Duplicated
+                | Cat::EmbeddedBorrow
         )
     }
 }
@@ -1070,6 +1076,7 @@ fn run_fn(
         consumed_slots: HashMap::default(),
         slots_log: Vec::new(),
         borrowed_params,
+        param_field_reads: HashSet::default(),
         captures: f.captures.iter().cloned().collect(),
         callee_keys: param_keys,
         callee_leaf: param_leaf,
@@ -1193,6 +1200,9 @@ struct Verifier<'a> {
     /// like `dropWhile` — not in `borrow_args`). `consume` flags freeing an interior of one
     /// of THESE (the owner double-frees), but not of a moved-in/view param (this fn owns it).
     borrowed_params: HashSet<String>,
+    /// heap field reads from a borrowed parameter (or from such a read), and plain renames of
+    /// them: aliases of the caller's value that no new value may embed (`Cat::EmbeddedBorrow`)
+    param_field_reads: HashSet<String>,
     /// A closure's captures (`[env …]`): the closure cell holds them across every call, so the
     /// body only ever borrows them.
     captures: HashSet<String>,
@@ -1315,6 +1325,42 @@ impl Verifier<'_> {
                 let val = self.case(scrut, arms, sp, st, false);
                 if val.owned || !val.borrows.is_empty() {
                     st.insert(x.to_string(), val);
+                }
+            }
+        }
+    }
+
+    /// Tracks heap field reads from a borrowed parameter, and reports one built into a new value
+    /// (see `Cat::EmbeddedBorrow`).
+    fn note_param_field_read(&mut self, x: &str, op: &Op, sp: Span, st: &State) {
+        let from_param = |v: &str, me: &Self| {
+            me.param_field_reads.contains(v)
+                || me.borrowed_params.contains(v) && !st.get(v).is_some_and(|val| val.owned)
+        };
+        match op {
+            Op::Field {
+                name,
+                rec: Atom::Var(r),
+            } if self.recinfo.named_field_is_heap(name) && from_param(r, self) => {
+                self.param_field_reads.insert(x.to_string());
+            }
+            Op::Atom(Atom::Var(v)) if self.param_field_reads.contains(v) => {
+                self.param_field_reads.insert(x.to_string());
+            }
+            _ => {}
+        }
+        let embedded: Vec<&Atom> = match op {
+            Op::MakeTuple(args) | Op::MakeCon { args, .. } => args.iter().collect(),
+            Op::MakeRecord { fields, .. } | Op::UpdateRecord { fields, .. } => {
+                fields.iter().map(|(_, a)| a).collect()
+            }
+            _ => Vec::new(),
+        };
+        for a in embedded {
+            if let Atom::Var(v) = a {
+                if self.param_field_reads.contains(v) {
+                    let v = v.clone();
+                    self.finding(Cat::EmbeddedBorrow, &v, sp);
                 }
             }
         }
@@ -1525,6 +1571,7 @@ impl Verifier<'_> {
     }
 
     fn bind_op(&mut self, x: &str, op: &Op, sp: Span, st: &mut State) {
+        self.note_param_field_read(x, op, sp, st);
         let e = op_delta_effect(op, self.ba);
         for a in e
             .borrows
@@ -2289,6 +2336,8 @@ impl Verifier<'_> {
     fn ret(&mut self, rhs: &Rhs, sp: Span, st: &mut State, tail: bool) -> Val {
         match rhs {
             Rhs::Op(op) => {
+                // a returned constructor/tuple/record/update embedding a borrowed parameter's field
+                self.note_param_field_read("$ret", op, sp, st);
                 let e = op_delta_effect(op, self.ba);
                 for a in e
                     .borrows

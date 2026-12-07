@@ -8734,6 +8734,45 @@ pub fn lower_with(
     if copied_interior {
         borrow_args = compute_borrow_args(&out, &param_mults, &con_recursive_fields(&module.datas));
     }
+    // A heap field READ from a parameter this function only BORROWS (`field xs s`, by the borrow
+    // analysis above) is an alias of the caller's value. Built into a new value (`Cons v (xs s)`,
+    // `s { xs = Cons v (xs s) }`, a tuple, a record), the new value — returned, stored, or freed
+    // here — would own a piece the caller also frees: a double free across the call, which neither
+    // Auto-Drop nor the verifier saw (`push s v = s { xs = Cons v (xs s) }` freed the old list
+    // twice; found porting rwl). Such a read is now a COPY, owned by the value it goes into (a
+    // parameter the function owns keeps its move-out, as before). A field taken out by a `case`
+    // pattern gets the same treatment from the extraction rules (`ExtractOp::ExplicitCopy`).
+    if std::env::var_os("AXION_NO_ALIAS_COPY").is_none() {
+        let fields_of = record_field_types(module);
+        let mut copied = false;
+        for f in &mut out {
+            let borrowed: HashSet<String> = borrow_args
+                .get(&f.name)
+                .map(|ix| {
+                    ix.iter()
+                        .filter_map(|&i| f.params.get(i).cloned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if borrowed.is_empty() {
+                continue;
+            }
+            let mut ctr = 0usize;
+            copy_embedded_field_reads(
+                &mut f.body,
+                &borrowed,
+                &fields_of,
+                &module.datas,
+                &mut copy_seeds,
+                &mut ctr,
+            );
+            copied |= ctr > 0;
+        }
+        if copied {
+            borrow_args =
+                compute_borrow_args(&out, &param_mults, &con_recursive_fields(&module.datas));
+        }
+    }
     crate::phase_mark("lowering: closures, borrow summaries");
     let mut all_dty = build_all_drop_ty(&out, makecon_tys, &recinfo);
     let empty = HashMap::default();
@@ -14898,6 +14937,131 @@ fn let_bound_names(t: &Term, out: &mut HashSet<String>) {
         }
         Term::Ret(Rhs::Case(_, arms), _) => arms.iter().for_each(|(_, a)| let_bound_names(a, out)),
         Term::Ret(Rhs::Op(_), _) => {}
+    }
+}
+
+/// See the call site in `lower_with`: `let x = field f p` with `p` a borrowed parameter (or a name
+/// for one, or a field read from one) and `x` built into a new value further on becomes
+/// `let x0 = field f p; let x = copy x0`, when the field's type can be copied (else it is left
+/// alone, as before, and the verifier refuses the function: `Cat::EmbeddedBorrow`).
+fn copy_embedded_field_reads(
+    t: &mut Term,
+    borrowed: &HashSet<String>,
+    fields_of: &HashMap<String, Vec<(String, Type)>>,
+    datas: &[ast::DataDecl],
+    copy_seeds: &mut Vec<Type>,
+    ctr: &mut usize,
+) {
+    // is `v` an argument of a constructor, tuple, record or record update in `t`?
+    fn built_into(v: &str, t: &Term) -> bool {
+        fn op_has(v: &str, op: &Op) -> bool {
+            let hit = |a: &Atom| matches!(a, Atom::Var(x) if x == v);
+            match op {
+                Op::MakeTuple(args) | Op::MakeCon { args, .. } => args.iter().any(hit),
+                Op::MakeRecord { fields, .. } | Op::UpdateRecord { fields, .. } => {
+                    fields.iter().any(|(_, a)| hit(a))
+                }
+                _ => false,
+            }
+        }
+        fn rhs_has(v: &str, rhs: &Rhs) -> bool {
+            match rhs {
+                Rhs::Op(op) => op_has(v, op),
+                Rhs::If(_, a, b) => built_into(v, a) || built_into(v, b),
+                Rhs::Case(_, arms) => arms.iter().any(|(_, a)| built_into(v, a)),
+            }
+        }
+        match t {
+            Term::Let(_, rhs, _, body) => rhs_has(v, rhs) || built_into(v, body),
+            Term::Drop(_, _, _, _, body) => built_into(v, body),
+            Term::Ret(rhs, _) => rhs_has(v, rhs),
+        }
+    }
+    fn rhs(
+        r: &mut Rhs,
+        borrowed: &HashSet<String>,
+        fields_of: &HashMap<String, Vec<(String, Type)>>,
+        datas: &[ast::DataDecl],
+        copy_seeds: &mut Vec<Type>,
+        ctr: &mut usize,
+    ) {
+        match r {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                copy_embedded_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr);
+                copy_embedded_field_reads(b, borrowed, fields_of, datas, copy_seeds, ctr);
+            }
+            Rhs::Case(_, arms) => {
+                for (_, a) in arms {
+                    copy_embedded_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr);
+                }
+            }
+        }
+    }
+    match t {
+        // a plain rename of a borrowed parameter (a clause binder) is that parameter too
+        Term::Let(x, Rhs::Op(Op::Atom(Atom::Var(y))), _, body) if borrowed.contains(y) => {
+            let mut more = borrowed.clone();
+            more.insert(x.clone());
+            copy_embedded_field_reads(body, &more, fields_of, datas, copy_seeds, ctr);
+        }
+        // a read that is NOT built into anything is itself a piece of the borrowed value: a
+        // field read from it (`xs (inner t)`) is a read from a borrowed parameter too
+        Term::Let(
+            x,
+            Rhs::Op(Op::Field {
+                rec: Atom::Var(r), ..
+            }),
+            _,
+            body,
+        ) if borrowed.contains(r.as_str()) && !built_into(x, body) => {
+            let mut more = borrowed.clone();
+            more.insert(x.clone());
+            copy_embedded_field_reads(body, &more, fields_of, datas, copy_seeds, ctr);
+        }
+        Term::Let(
+            x,
+            Rhs::Op(Op::Field {
+                name,
+                rec: Atom::Var(r),
+            }),
+            sp,
+            body,
+        ) if borrowed.contains(r.as_str()) && built_into(x, body) => {
+            let ty = fields_of
+                .get(name.as_str())
+                .and_then(|all| all.iter().find(|(n, _)| n == name))
+                .map(|(_, ty)| ty.clone());
+            let kind = ty.as_ref().and_then(|ty| copy_kind_of(ty, datas));
+            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr);
+            if let (Some(kind), Some(ty)) = (kind, ty) {
+                if matches!(kind, CopyKind::Container(_)) {
+                    copy_seeds.push(ty);
+                }
+                let src = format!("$embedfield{ctr}");
+                *ctr += 1;
+                let x = x.clone();
+                let sp = *sp;
+                let field = std::mem::replace(t, Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), sp));
+                let Term::Let(_, read, _, body) = field else {
+                    unreachable!("matched a Let above")
+                };
+                *t = Term::Let(
+                    src.clone(),
+                    read,
+                    sp,
+                    Box::new(Term::Let(x, Rhs::Op(alias_copy_op(&src, &kind)), sp, body)),
+                );
+            }
+        }
+        Term::Let(_, r, _, body) => {
+            rhs(r, borrowed, fields_of, datas, copy_seeds, ctr);
+            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr);
+        }
+        Term::Drop(_, _, _, _, body) => {
+            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr);
+        }
+        Term::Ret(r, _) => rhs(r, borrowed, fields_of, datas, copy_seeds, ctr),
     }
 }
 

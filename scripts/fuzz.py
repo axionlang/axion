@@ -2785,6 +2785,9 @@ def check_order(prog, src):
 
 def gen(rng):
     r = rng.random()                    # distinct heap-resource surfaces
+    if r < 0.04:
+        return gen_field_embed(rng)     # borrowed fields built into new values (copies, verifier)
+    r = (r - 0.04) / 0.96
     if r < 0.03:
         return gen_effect_order(rng)    # evaluation order against a model (stderr as the trace)
     r = (r - 0.03) / 0.97
@@ -3767,16 +3770,96 @@ def gen_hof_nest(rng):
     return ("-- fuzz:hofnest\n" + pre + "\n" + "\n\n".join(funs)
             + "\n\nmain :: IO ()\nmain = do\n" + "\n".join(lines) + "\n")
 
+# ─── fields of borrowed values built into new values ──────────────────────────────────────────
+# `gen_field_embed` (`--only field_embed`): functions that build a field of a BORROWED record into a
+# new value — consed onto, rebuilt into a record, set by an update, put in a tuple, read through a
+# nested record, a String field — called on values the caller keeps and uses again (the shape
+# `push s v = s { xs = Cons v (xs s) }` that freed a list twice, found porting rwl). Safe by
+# construction: a native refusal is a gap, ASan/LSan the net, the interpreter the oracle.
+EMBED_PRE = """-- fuzz:embed
+data R = R { xs :: List Int, s :: String, n :: Int }
+data W = W { inner :: R, k :: Int }
+
+sumL :: List Int -> Int
+sumL l = case l of
+  Nil -> 0
+  Cons h t -> h + sumL t
+
+sumR :: R -> Int
+sumR r = sumL (xs r) + strLen (s r) + n r
+
+mkR :: Int -> R
+mkR v = R { xs = [v, v + 1], s = showInt v, n = v }
+"""
+
+def gen_field_embed(rng):
+    shapes = [
+        ("R", "r { xs = Cons v (xs r) }"),
+        ("R", "r { xs = Cons v (xs r), n = n r + v }"),
+        ("R", "R { xs = Cons v (xs r), s = s r, n = v }"),
+        ("R", "R { xs = xs r, s = s r ++ \"!\", n = v }"),
+        ("R", "r { s = s r ++ showInt v }"),
+        ("R", "r { n = v }"),
+        ("L", "Cons v (xs r)"),
+        ("L", "Cons v (Cons (n r) (xs r))"),
+        ("T", "(xs r, v)"),
+        ("T", "(Cons v (xs r), n r)"),
+        ("W", "W { inner = r { xs = Cons v (xs r) }, k = v }"),
+    ]
+    out = [EMBED_PRE]
+    funs = []
+    for i in range(rng.randint(3, 7)):
+        kind, body = rng.choice(shapes)
+        name = f"f{i}"
+        ret = {"R": "R", "L": "List Int", "T": "(List Int, Int)", "W": "W"}[kind]
+        out.append(f"{name} :: R -> Int -> {ret}\n{name} r v = {body}\n")
+        funs.append((name, kind))
+    if rng.random() < 0.6:
+        out.append("deep :: W -> Int -> List Int\ndeep w v = Cons v (xs (inner w))\n")
+        funs.append(("deep", "D"))
+    # main: every value stays alive to the end, where all are summed (the originals too)
+    lines = ["main :: IO ()", "main = do"]
+    rs = []
+    for i in range(rng.randint(1, 3)):
+        lines.append(f"  let r{i} = mkR {rng.randint(0, 9)}")
+        rs.append(f"r{i}")
+    ws, terms = [], []
+    for j in range(rng.randint(2, 9)):
+        name, kind = rng.choice(funs)
+        v = rng.randint(0, 9)
+        x = f"x{j}"
+        if kind == "D":
+            if not ws:
+                continue
+            lines.append(f"  let {x} = deep {rng.choice(ws)} {v}")
+            terms.append(f"sumL {x}")
+            continue
+        lines.append(f"  let {x} = {name} {rng.choice(rs)} {v}")
+        if kind == "R":
+            rs.append(x)
+        elif kind == "L":
+            terms.append(f"sumL {x}")
+        elif kind == "T":
+            terms.append(f"(case {x} of\n    (l, m) -> sumL l + m)")
+        else:
+            ws.append(x)
+            terms.append(f"sumR (inner {x}) + k {x}")
+    terms += [f"sumR {r}" for r in rs]
+    for t in terms:
+        lines.append(f"  putStrLn (showInt ({t}))")
+    return "\n".join(out) + "\n" + "\n".join(lines) + "\n"
+
 def _safe_by_construction(prog):
     """Generators whose every program is safe value-semantics code: a native AX0910/AX0911 on one is
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
-    `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`."""
+    `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`,
+    `gen_field_embed`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
             or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
-            or "fuzz:userborrow" in prog)
+            or "fuzz:userborrow" in prog or "fuzz:embed" in prog)
 
 # ─── scheduler stress: session programs with an exact expected result ─────────────────────────
 # `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than
