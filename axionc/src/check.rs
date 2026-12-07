@@ -1139,6 +1139,9 @@ enum SessTy {
     // back to the nearest enclosing `Rec` (single level, de Bruijn 0).
     Rec(Box<SessTy>),
     Var,
+    /// Consumed by the operation at this span (it returned a new endpoint, or closed it): any
+    /// later use is refused (`take_ep`). A rebinding of the name (`d <- send d 1`) replaces it.
+    Used(Span),
 }
 
 /// Substitutes the recursion variable `Loop`/`Var` with `r` (does not descend
@@ -1146,7 +1149,7 @@ enum SessTy {
 fn subst(t: &SessTy, r: &SessTy) -> SessTy {
     match t {
         SessTy::Var => r.clone(),
-        SessTy::Rec(_) => t.clone(),
+        SessTy::Rec(_) | SessTy::Used(_) => t.clone(),
         SessTy::End => SessTy::End,
         SessTy::Send(s) => SessTy::Send(Box::new(subst(s, r))),
         SessTy::Recv(s) => SessTy::Recv(Box::new(subst(s, r))),
@@ -1302,7 +1305,11 @@ fn check_sessions(module: &Module, diags: &mut Diagnostics) {
                 if tracked {
                     // a closed endpoint was removed from the env; what remains was not
                     // carried to `close` → incomplete protocol.
-                    for n in env.keys() {
+                    for n in env
+                        .iter()
+                        .filter(|(_, t)| !matches!(t, SessTy::Used(_)))
+                        .map(|(n, _)| n)
+                    {
                         diags.push(
                             Diagnostic::error(
                                 "AX0301",
@@ -1394,6 +1401,15 @@ fn walk_sess(
                     };
                     // (an argument this walk does not track, e.g. an endpoint made by `spawn`
                     // in this task, is not checked here, as it was not before)
+                    // an endpoint argument already consumed is used again
+                    for (i, _) in eps {
+                        if let Some(v) = at(*i) {
+                            if let Some(SessTy::Used(was)) = env.get(&v) {
+                                diags.push(used_again(&v, &fname, span, *was));
+                                return;
+                            }
+                        }
+                    }
                     let bad = eps.iter().find(|(i, ty)| match at(*i) {
                         Some(v) => env.get(&v).is_some_and(|c| !sess_eq(c, ty)),
                         None => false,
@@ -1402,7 +1418,9 @@ fn walk_sess(
                         None => {
                             for (i, _) in eps {
                                 if let Some(v) = at(*i) {
-                                    env.remove(&v);
+                                    if env.contains_key(&v) {
+                                        env.insert(v, SessTy::Used(span));
+                                    }
                                 }
                             }
                             return;
@@ -1477,7 +1495,7 @@ fn check_offer_case(
     sess_fns: &HashMap<String, Vec<(usize, SessTy)>>,
     diags: &mut Diagnostics,
 ) {
-    let branches = match env.remove(chan).map(unfold) {
+    let branches = match take_ep(env, chan, "offer", span, diags).map(unfold) {
         Some(SessTy::Offer(bs)) => bs,
         Some(other) => {
             session_mismatch(diags, span, chan, "offer", &other);
@@ -1525,7 +1543,11 @@ fn check_offer_case(
         let mut t = true;
         walk_sess(body, &mut arm_env, &mut t, span, sess_fns, diags);
         if t {
-            for n in arm_env.keys() {
+            for n in arm_env
+                .iter()
+                .filter(|(_, t)| !matches!(t, SessTy::Used(_)))
+                .map(|(n, _)| n)
+            {
                 diags.push(
                     Diagnostic::error(
                         "AX0301",
@@ -1578,7 +1600,11 @@ fn check_branches(
         let mut t = true;
         walk_sess(body, &mut arm_env, &mut t, span, sess_fns, diags);
         if t {
-            let mut left: Vec<&String> = arm_env.keys().collect();
+            let mut left: Vec<&String> = arm_env
+                .iter()
+                .filter(|(_, t)| !matches!(t, SessTy::Used(_)))
+                .map(|(n, _)| n)
+                .collect();
             left.sort();
             for n in left {
                 diags.push(
@@ -1639,7 +1665,7 @@ fn classify_op(
             Expr::Var(n, _) => n.clone(),
             _ => return None,
         };
-        return match env.remove(&chan).map(unfold) {
+        return match take_ep(env, &chan, "select", sp, diags).map(unfold) {
             Some(SessTy::Select(branches)) => {
                 match branches.into_iter().find(|(bl, _)| *bl == label) {
                     Some((_, cont)) => Some(OpResult::Advance(cont)),
@@ -1670,7 +1696,10 @@ fn classify_op(
         _ => return None,
     };
     // unfold a top-level `Rec` so the op can match the exposed Send/Recv/Offer.
-    let cur = env.remove(&chan).map(unfold);
+    if !matches!(head, "send" | "recv" | "close" | "offer" | "cancel") {
+        return None;
+    }
+    let cur = take_ep(env, &chan, head, sp, diags).map(unfold);
     match head {
         "send" if args.len() >= 2 => match cur {
             Some(SessTy::Send(s)) => Some(OpResult::Advance(*s)),
@@ -1708,10 +1737,7 @@ fn classify_op(
         },
         // `cancel c` (§7): discards the endpoint in ANY state (you can always
         // cancel) — consumes it.
-        "cancel" => {
-            env.remove(&chan);
-            Some(OpResult::Closed)
-        }
+        "cancel" => Some(OpResult::Closed),
         _ => None,
     }
 }
@@ -1721,7 +1747,7 @@ fn classify_op(
 /// `Closed`) is always a handleable branch of the protocol, never silently ignored.
 fn check_closed_branches(s: &SessTy, chan: &str, sp: Span, diags: &mut Diagnostics) {
     match s {
-        SessTy::End => {}
+        SessTy::End | SessTy::Used(_) => {}
         SessTy::Send(k) | SessTy::Recv(k) => check_closed_branches(k, chan, sp, diags),
         SessTy::Select(bs) => {
             for (_, k) in bs {
@@ -1754,6 +1780,46 @@ fn check_closed_branches(s: &SessTy, chan: &str, sp: Span, diags: &mut Diagnosti
     }
 }
 
+/// The state of tracked endpoint `chan` for operation `op` at `sp`, leaving it marked as used
+/// there. One already used is refused: the operation that consumed it returned a new endpoint (or
+/// closed it), and using the old one again would send or receive outside the protocol. It was
+/// silently ignored — `d2 <- send d 1; e <- send d2 2; f <- send d2 3` compiled — and endpoint
+/// names may now be reused (`d <- send d 1`), where one wrong `d` is easy to write. An endpoint
+/// this walk does not track stays untracked.
+fn take_ep(
+    env: &mut HashMap<String, SessTy>,
+    chan: &str,
+    op: &str,
+    sp: Span,
+    diags: &mut Diagnostics,
+) -> Option<SessTy> {
+    match env.insert(chan.to_string(), SessTy::Used(sp)) {
+        None => {
+            env.remove(chan);
+            None
+        }
+        Some(SessTy::Used(at)) => {
+            env.insert(chan.to_string(), SessTy::Used(at));
+            diags.push(used_again(chan, op, sp, at));
+            None
+        }
+        Some(t) => Some(t),
+    }
+}
+
+/// An endpoint used after an operation consumed it (see [`take_ep`]).
+fn used_again(chan: &str, op: &str, sp: Span, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        "AX0300",
+        format!("endpoint '{chan}' is used by `{op}` after it was already consumed"),
+    )
+    .label(sp.0, sp.1, format!("'{chan}' used again here"))
+    .label(at.0, at.1, format!("'{chan}' was consumed here"))
+    .with_help(
+        "a session operation consumes the endpoint it is given and returns the endpoint for the          rest of the protocol (`c2 <- send c 1`, or `c <- send c 1` to keep the name): use that          one from then on.",
+    )
+}
+
 fn session_mismatch(diags: &mut Diagnostics, sp: Span, chan: &str, op: &str, got: &SessTy) {
     let expect = match op {
         "send" => "a `Send`",
@@ -1770,6 +1836,7 @@ fn session_mismatch(diags: &mut Diagnostics, sp: Span, chan: &str, op: &str, got
         SessTy::Offer(_) => "it is at `Offer`",
         SessTy::Rec(_) => "it is at `Rec`",
         SessTy::Var => "it is at `Loop`",
+        SessTy::Used(_) => "it was already used",
     };
     diags.push(
         Diagnostic::error(
@@ -2956,8 +3023,10 @@ fn consume_sites(name: &str, e: &Expr, ctx: &Ctx, out: &mut Vec<(String, Span)>)
         }
         Expr::Case(scrut, arms, _) => {
             consume_sites(name, scrut, ctx, out);
-            for (_, b) in arms {
-                consume_sites(name, b, ctx, out);
+            for (p, b) in arms {
+                if !pat_binds(p, name) {
+                    consume_sites(name, b, ctx, out);
+                }
             }
         }
         Expr::RecordCon(_, fs, _) => fs
@@ -3826,9 +3895,20 @@ fn analyze_with(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, pick: fn(Uses, Uses) -
             analyze(c, x, Mode::Borrow, ctx),
             pick(analyze(t, x, mode, ctx), analyze(el, x, mode, ctx)),
         ),
+        // an arm whose pattern binds x again (`d <- send d 1`: the step consumes the old `d` and
+        // names the endpoint it returns `d`) does not mention the old one
         Expr::Case(s, arms, _) => add(
             analyze(s, x, Mode::Borrow, ctx),
-            alts(arms.iter().map(|(_, b)| analyze(b, x, mode, ctx)), pick),
+            alts(
+                arms.iter().map(|(p, b)| {
+                    if pat_binds(p, x) {
+                        (0, 0)
+                    } else {
+                        analyze(b, x, mode, ctx)
+                    }
+                }),
+                pick,
+            ),
         ),
         Expr::Let(binds, body, _) => {
             let in_binds = binds
@@ -3882,6 +3962,11 @@ const RUNS_ITS_LAMBDA_ONCE: &[&str] = &[
 /// True if a `let` binds the name `x` again: from there on, `x` is the new binding.
 fn rebinds(binds: &[Func], x: &str) -> bool {
     binds.iter().any(|b| b.name == x)
+}
+
+/// True if the pattern binds the name `x` (a `case` arm shadowing it).
+fn pat_binds(p: &Pat, x: &str) -> bool {
+    binds_var(std::slice::from_ref(p), x)
 }
 
 /// True if any of the patterns binds the name `x` (shadowing).
@@ -3993,6 +4078,7 @@ fn consume_path(e: &Expr, x: &str, why: Option<&str>, ctx: &Ctx) -> Vec<Site> {
             let mut v = consume_path(s, x, None, ctx);
             v.extend(longest(
                 arms.iter()
+                    .filter(|(p, _)| !pat_binds(p, x))
                     .map(|(_, b)| consume_path(b, x, why, ctx))
                     .collect(),
             ));
@@ -4196,8 +4282,10 @@ fn collect_last(e: &Expr, x: &str, best: &mut Option<Span>) {
         }
         Expr::Case(s, arms, _) => {
             collect_last(s, x, best);
-            for (_, b) in arms {
-                collect_last(b, x, best);
+            for (p, b) in arms {
+                if !pat_binds(p, x) {
+                    collect_last(b, x, best);
+                }
             }
         }
         Expr::Let(binds, body, _) => {
@@ -4311,7 +4399,13 @@ fn walk(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, mut st: MoveState) -> MoveStat
         Expr::Case(s, arms, _) => {
             st = walk(s, x, Mode::Borrow, ctx, st);
             arms.iter()
-                .map(|(_, b)| walk(b, x, mode, ctx, st))
+                .map(|(p, b)| {
+                    if pat_binds(p, x) {
+                        st
+                    } else {
+                        walk(b, x, mode, ctx, st)
+                    }
+                })
                 .reduce(join)
                 .unwrap_or(st)
         }

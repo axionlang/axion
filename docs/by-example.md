@@ -376,8 +376,10 @@ $AX axionc/tests/fixtures/session_run_twoep_loop.axi   # → 1003000 (2 clients 
 Both branches of the `if` follow the protocol to its end — and the checker verifies
 **each branch** separately: a branch that sends where the protocol receives (`AX0300`),
 leaves an endpoint open (`AX0301`) or loops back at the wrong state (`AX0300`) is
-refused, as §13 shows. Each new endpoint gets a new name (`c2`, `c3`, …): a linear
-endpoint cannot be shadowed.
+refused, as §13 shows. Each step consumes the endpoint it is given and returns the one
+for the rest of the protocol; that one may keep the name (`c <- send c m`, as in
+`session_run_name_reuse.axi`) or take a new one (`c2`, `c3`, …). Using an endpoint again
+after a step consumed it is refused (`AX0300`).
 
 ### 12b. Many workers — fan-out and fan-in
 

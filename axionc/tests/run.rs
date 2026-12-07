@@ -4910,6 +4910,7 @@ fn session_richer_shapes_run_natively() {
         ("session_run_fanin64.axi", "3520\n"),
         ("session_run_shadow.axi", "34\n"),
         ("session_run_twoep_loop.axi", "1003000\n"),
+        ("session_run_name_reuse.axi", "1003075\n"),
     ] {
         let native = axionc()
             .args(["--backend", "cranelift", &fixture(fx)])
@@ -6663,6 +6664,7 @@ fn release_backend_compiles_and_runs_when_clang_present() {
         (fixture("session_run_fanin64.axi"), "3520\n"), // 64 workers, 64 recv suspensions
         (fixture("session_run_shadow.axi"), "34\n"), // a name bound again across suspensions
         (fixture("session_run_twoep_loop.axi"), "1003000\n"), // a loop holding two endpoints
+        (fixture("session_run_name_reuse.axi"), "1003075\n"), // endpoint names reused
     ];
     for (path, expected) in cases {
         let out = axionc().args(["--release", &path]).output().unwrap();
@@ -6738,6 +6740,7 @@ fn native_runtime_is_leak_free_under_lsan() {
         "session_run_fanin64",
         "session_run_shadow",
         "session_run_twoep_loop",
+        "session_run_name_reuse",
     ] {
         // lower to LLVM IR
         let ll = dir.join(format!("{name}.ll"));
@@ -9332,4 +9335,28 @@ fn closures_capturing_nothing_are_not_allocated() {
     let (allocs, frees) = (nums[0], nums[1]);
     assert_eq!(allocs, frees, "every allocation freed: {err}");
     assert!(allocs < 110_000, "a closure cell per level again? {err}");
+}
+
+/// An endpoint used again after a session step consumed it is refused (AX0300, at the second use),
+/// whether its name was reused (`d <- send d 1` then `send d` twice) or not (`d2` sent on twice):
+/// the checker forgot a consumed endpoint, so a second use was silently accepted.
+#[test]
+fn an_endpoint_used_after_it_was_consumed_is_refused() {
+    let out = axionc()
+        .args(["--check", &fixture("session_reuse_errors.axi")])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    for (name, line) in [("'d'", ":8:"), ("'d2'", ":16:")] {
+        assert!(
+            text.lines()
+                .zip(text.lines().skip(1))
+                .any(|(a, b)| a.contains("AX0300")
+                    && a.contains(name)
+                    && a.contains("already consumed")
+                    && b.contains(line)),
+            "expected AX0300 for {name} at line {line}: {text}"
+        );
+    }
 }
