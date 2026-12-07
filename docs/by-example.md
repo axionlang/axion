@@ -338,6 +338,88 @@ $AX axionc/tests/fixtures/session_run_cancel.axi     # → 5   (cancel → the p
 `Closed` is a normal branch of the protocol — cancellation of a panicking peer is
 always handleable (T5, §7).
 
+### 12a. Servers that loop — recursive protocols, several endpoints
+
+A protocol can repeat: `Rec` marks where it starts again and `Loop` jumps back. The
+server below offers `More` (one request: receive a number, answer it, start over) or
+`Closed` (stop); the client is the mirror image, written with `Select`. A task may hold
+**several endpoints** — `drive` talks to the server it spawned on `c` and reports its
+total to `main` on `back` — and the recursive call carries each one at its own state:
+
+```haskell
+server :: Ep (Rec (Offer (More (Recv Int (Send Int Loop))) (Closed End))) %1 -> IO ()
+server d = case offer d of
+  More d2 -> do
+    (n, d3) <- recv d2
+    d4 <- send d3 (n + 1)
+    server d4
+  Closed d2 -> close d2
+
+drive :: Ep (Rec (Select (More (Send Int (Recv Int Loop))) (Closed End))) %1 -> Int -> Int -> Ep (Send Int End) %1 -> IO ()
+drive c m acc back =
+  if m == 0
+  then do
+    c2 <- select Closed c
+    close c2
+    b2 <- send back acc
+    close b2
+  else do
+    c2 <- select More c
+    c3 <- send c2 m
+    (r, c4) <- recv c3
+    drive c4 (m - 1) (acc + r) back
+```
+```sh
+$AX axionc/tests/fixtures/session_run_twoep_loop.axi   # → 1003000 (2 clients × 1000 rounds)
+```
+
+Both branches of the `if` follow the protocol to its end — and the checker verifies
+**each branch** separately: a branch that sends where the protocol receives (`AX0300`),
+leaves an endpoint open (`AX0301`) or loops back at the wrong state (`AX0300`) is
+refused, as §13 shows. Each new endpoint gets a new name (`c2`, `c3`, …): a linear
+endpoint cannot be shadowed.
+
+### 12b. Many workers — fan-out and fan-in
+
+A task can wait on many children: `main` below spawns 64 workers, sends each a number
+and collects 64 answers, in any order it likes. The code the compiler generates for a
+task grows linearly with the number of places it waits, so hundreds of workers are fine
+(320 compile to 18 000 lines of LLVM IR in under a second and a half).
+
+```haskell
+worker :: Ep (Recv Int (Send Int End)) %1 -> IO ()
+worker d = do
+  (n, d2) <- recv d
+  d3 <- send d2 (fib n)
+  close d3
+```
+```sh
+$AX axionc/tests/fixtures/session_run_fanin64.axi   # → 3520 (64 × fib 10)
+```
+
+### 12c. On many cores — threads, sockets, and how many workers
+
+Natively (`--backend cranelift` or `--release`) the tasks of a `bound` run on a pool of
+worker threads: up to 8, or `AXION_SESS_THREADS`. Each worker has its own run queue; a
+task woken by a message runs next on the thread that sent it (a client and its server
+stay together), and idle workers steal from busy ones. Socket servers use the same pool:
+`netRecv`/`netAccept` that would block park the task, and a worker with nothing else to
+do waits for the socket to be ready.
+
+```sh
+$AX --release examples/echoserver.axi &            # a concurrent echo server on :8080
+AXION_SESS_THREADS=2 $AX --release examples/echoserver.axi   # the same, on 2 workers
+scripts/net-load.sh                                # requests/s, latency, CPU per request
+scripts/session-scaling.sh                         # channel and compute benchmarks by thread count
+```
+
+How many workers? **Computation** scales with them (4 workers computing `fib` are 3.7×
+one). **Message-heavy and socket work** needs fewer: on a 4-core machine an echo server
+serves the most requests per CPU second at 2 workers (one worker costs what a C epoll
+server does, 2.5 µs per request; 8 cost 6.7 µs) — measure with `scripts/net-load.sh` and
+set `AXION_SESS_THREADS`. A server's memory stays flat however many connections it has
+served: a finished task's state is freed at once.
+
 ### 13. The guarantees, enforced
 
 The compiler rejects dangerous topologies *before* running:
@@ -348,6 +430,16 @@ $AX --check axionc/tests/fixtures/session_spawn_capture.axi  # AX0305: spawn wou
 $AX --check axionc/tests/fixtures/exhaustive_missing.axi  # AX0202: `case` misses a constructor
 $AX --explain AX0302     # why: the topology must be a tree
 ```
+Session protocols are checked in **every branch** of an `if` or a `case` in a task's
+body, as the loops of §12a need:
+
+```sh
+$AX --check axionc/tests/fixtures/session_branch_errors.axi   # three mistakes, one per branch:
+#   AX0300 a send where the protocol receives · AX0301 an endpoint left open
+#   AX0300 a loop back before the reply arrived
+$AX axionc/tests/fixtures/session_branch_ok.axi               # the same shapes done right → ok
+```
+
 Pattern matching is checked for **exhaustiveness** (`AX0202`: a `case` must cover
 every constructor, or carry a `_`) — so adding a constructor to a `data` surfaces
 every `case` that forgot it — and for **redundancy** (`AX0203`, a warning: an arm
