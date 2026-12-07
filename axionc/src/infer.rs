@@ -459,10 +459,60 @@ pub fn infer_partial(module: &Module, funcs: &[&Func], diags: &mut Diagnostics) 
 /// falls back to the generic HOF (Route C + AX0912) — correct. Attaching a concrete sig
 /// restricts nothing, since a concrete principal type means the function is already used at
 /// exactly that single monomorphic type.
+/// The functions whose bodies the specialization's helper inferences ([`infer_unsigned_sigs`],
+/// [`infer_lambda_site_types`], [`constrained_lambda_sigs`]) must check: those with a lambda, the
+/// unsigned ones, and those that mention an unsigned function (a use is what fixes an unsigned
+/// function's type). A signed function without these cannot change what they report — its type is
+/// its signature and its body only constrains its own variables — and checking every body (a whole
+/// module with the prelude) three more times was most of the specialization phase (axfm: ~100 of
+/// 115 ms). `AXION_SPEC_FULL_INFER=1` checks every body, to compare.
+fn spec_relevant(module: &Module) -> Vec<&Func> {
+    if std::env::var_os("AXION_SPEC_FULL_INFER").is_some() {
+        return module.funcs.iter().collect();
+    }
+    let unsigned: HashSet<&str> = module
+        .funcs
+        .iter()
+        .filter(|f| f.sig.is_none())
+        .map(|f| f.name.as_str())
+        .collect();
+    fn expr(e: &Expr, unsigned: &HashSet<&str>, hit: &mut bool) {
+        if *hit {
+            return;
+        }
+        match e {
+            Expr::Lam(..) => *hit = true,
+            Expr::Var(n, _) if unsigned.contains(n.as_str()) => *hit = true,
+            _ => crate::for_each_subexpr(e, &mut |c| expr(c, unsigned, hit)),
+        }
+    }
+    fn func(f: &Func, unsigned: &HashSet<&str>, hit: &mut bool) {
+        for c in &f.clauses {
+            match &c.body {
+                Body::Plain(e) => expr(e, unsigned, hit),
+                Body::Guarded(arms) => arms.iter().for_each(|(g, r)| {
+                    expr(g, unsigned, hit);
+                    expr(r, unsigned, hit);
+                }),
+            }
+            c.wher.iter().for_each(|w| func(w, unsigned, hit));
+        }
+    }
+    module
+        .funcs
+        .iter()
+        .filter(|f| {
+            let mut hit = f.sig.is_none();
+            func(f, &unsigned, &mut hit);
+            hit
+        })
+        .collect()
+}
+
 pub fn infer_unsigned_sigs(module: &Module) -> HashMap<String, Type> {
     let mut diags = Diagnostics::new();
     let (mut inf, env) = setup(module, &mut diags);
-    for f in &module.funcs {
+    for f in spec_relevant(module) {
         inf.check_body(&env, f);
     }
     // `finish` defaults numeric literals + discharges the instance obligations (e.g. `Ord`
@@ -495,7 +545,7 @@ pub fn infer_lambda_site_types(module: &Module) -> (HashMap<Span, Type>, HashMap
     let mut diags = Diagnostics::new();
     let (mut inf, env) = setup(module, &mut diags);
     inf.record_var_tys = true;
-    for f in &module.funcs {
+    for f in spec_relevant(module) {
         inf.check_body(&env, f);
     }
     let _ = inf.finish(module);
@@ -549,7 +599,7 @@ pub fn constrained_lambda_sigs(module: &Module) -> HashMap<Span, ConstrainedLamb
         return HashMap::default();
     }
     inf.record_var_tys = true;
-    for f in &module.funcs {
+    for f in spec_relevant(module) {
         inf.check_body(&env, f);
     }
     fn lambdas(e: &Expr, out: &mut Vec<Expr>) {
