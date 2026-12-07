@@ -1,0 +1,287 @@
+#!/usr/bin/env bash
+# Gate for examples/axrwl (the window manager written in Axion on a Smithay core): builds the core
+# with Nix, then runs the window manager HEADLESS on a 1280x720 output with real terminals (foot),
+# on cranelift and --release. In test mode it waits for its N terminals, runs AXRWL_SCRIPT (actions
+# such as `layout=3`, `view=2`, `zoom`; `report` prints the layout, the viewed tags and each window
+# as `id x y w h`, `*` focused, `F` floating, `U` fullscreen, `id -` hidden), closes the focused
+# window and prints once more. The expected outputs below were checked by hand against rwl's
+# layout arithmetic (src/features/layout) and dwl's tag rules. Then the busiest case once more
+# under ASan/LSan. Skips when Nix or foot is missing; stops only the terminals it started.
+#
+#   AXION_CLANG=clang ./scripts/axrwl-test.sh
+set -uo pipefail
+cd "$(dirname "$0")/.."
+AXIONC="${AXIONC:-axionc/target/release/axionc}"
+CLANG="${AXION_CLANG:-clang}"
+command -v nix >/dev/null || { echo "SKIP: nix not found (builds the Smithay core)"; exit 0; }
+command -v foot >/dev/null || { echo "SKIP: foot not found (the test terminal)"; exit 0; }
+[ -x "$AXIONC" ] || (cd axionc && cargo build -q --release) || { echo "build failed"; exit 2; }
+W="$(mktemp -d)"
+stop_terms() {
+  for p in $(pgrep -x foot 2>/dev/null); do
+    d=$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep '^AXRWL_TEST_RUN=' || true)
+    [ "$d" = "AXRWL_TEST_RUN=$$" ] && kill -9 "$p" 2>/dev/null
+  done
+}
+trap 'stop_terms; rm -rf "$W"' EXIT
+if ! (cd examples/axrwl/core && nix build -o "$W/core" 2>"$W/nix.err"); then
+  echo "FAIL: the core did not build"; tail -5 "$W/nix.err"; exit 1
+fi
+LIB="$W/core/lib"
+
+# ── the cases: name | terminals | gaps border | script, then the expected output ──────────────
+LAYOUTS="report layout=1 report layout=2 report layout=3 report layout=4 report layout=5 report layout=6 report"
+cases=(
+  "one|1|0 0|report"
+  "layouts|3|0 0|$LAYOUTS"
+  "tags|3|0 0|layout=0 nmaster=1 report nmaster=-1 mfact=10 report focus=1 zoom report tag=2 report view=2 report viewprev report toggleview=2 report float report full report"
+  "busy|3|0 0|focus=-1 report occ=1 report tag=4 report occ=-1 report occ=1 report toggletag=1 report view=-1 report cycle report"
+  "gaps|3|10 2|report layout=6 report"
+  "mouse|3|0 2|report hover=1 grab=1 drag=40 release report grab=3 drag=-100 release report hover=2 report"
+  "five|5|0 0|report"
+)
+expect_one='[]= tags 1
+1 0 0 1280 720 *
+--
+[]= tags 1
+--'
+expect_layouts='[]= tags 1
+3 0 0 704 720 *
+2 704 0 576 360
+1 704 360 576 360
+--
+[M] tags 1
+3 0 0 1278 718 *
+2 0 0 1278 718
+1 0 0 1278 718
+--
+|| tags 1
+3 0 0 427 720 *
+2 427 0 427 720
+1 854 0 426 720
+--
+>>> tags 1
+3 0 0 704 720 *
+2 704 0 704 720
+1 1408 0 704 720
+--
+[@] tags 1
+3 0 0 704 720 *
+2 704 0 576 360
+1 704 360 576 360
+--
+(B) tags 1
+3 0 0 1280 396 *
+2 0 396 640 324
+1 640 396 640 324
+--
+|-| tags 1
+3 288 0 704 720 *
+2 992 0 288 720
+1 0 0 288 720
+--
+|-| tags 1
+2 0 0 704 720 *
+1 704 0 576 720
+--'
+expect_tags='[]= tags 1
+3 0 0 704 360 *
+2 0 360 704 360
+1 704 0 576 720
+--
+[]= tags 1
+3 0 0 832 720 *
+2 832 0 448 360
+1 832 360 448 360
+--
+[]= tags 1
+2 0 0 832 720 *
+3 832 0 448 360
+1 832 360 448 360
+--
+[]= tags 1
+2 -
+3 0 0 832 720 *
+1 832 0 448 720
+--
+[]= tags 2
+2 0 0 1280 720 *
+3 -
+1 -
+--
+[]= tags 1
+2 -
+3 0 0 832 720 *
+1 832 0 448 720
+--
+[]= tags 3
+2 0 0 832 720
+3 832 0 448 360 *
+1 832 360 448 360
+--
+[]= tags 3
+2 0 0 832 720
+3 320 180 640 360 * F
+1 832 0 448 720
+--
+[]= tags 3
+2 0 0 832 720
+3 0 0 1280 720 * F U
+1 832 0 448 720
+--
+[]= tags 3
+2 0 0 832 720 *
+1 832 0 448 720
+--'
+expect_busy='[]= tags 1
+3 0 0 704 720
+2 704 0 576 360
+1 704 360 576 360 *
+--
+[]= tags 1
+3 0 0 704 720
+2 704 0 576 360
+1 704 360 576 360 *
+--
+[]= tags 1
+3 0 0 704 720 *
+2 704 0 576 720
+1 -
+--
+[]= tags 4
+3 -
+2 -
+1 0 0 1280 720 *
+--
+[]= tags 1
+3 0 0 704 720 *
+2 704 0 576 720
+1 -
+--
+[]= tags 1
+3 0 0 704 720 *
+2 704 0 576 720
+1 -
+--
+[]= tags 511
+3 0 0 704 720 *
+2 704 0 576 360
+1 704 360 576 360
+--
+[M] tags 511
+3 0 0 1278 718 *
+2 0 0 1278 718
+1 0 0 1278 718
+--
+[M] tags 511
+2 0 0 1278 718 *
+1 0 0 1278 718
+--'
+expect_gaps='[]= tags 1
+3 12 12 684 696 * b2
+2 710 12 558 341 b2
+1 710 367 558 341 b2
+--
+|-| tags 1
+3 301 12 678 696 * b2
+2 993 12 275 696 b2
+1 12 12 275 696 b2
+--
+|-| tags 1
+2 12 12 684 696 * b2
+1 710 12 558 696 b2
+--'
+# the mouse (2px borders): window 1 hovered (focused), moved by 40,40 with Mod + left button
+# (it floats from there, the two others re-tile), resized by -100,-100 with Mod + right button,
+# window 2 hovered; after the close, window 3 is alone (no border) and 1 still floats
+expect_mouse='[]= tags 1
+3 2 2 700 716 * b2
+2 706 2 572 356 b2
+1 706 362 572 356 b2
+--
+[]= tags 1
+3 2 2 700 716 b2
+2 706 2 572 716 b2
+1 746 402 572 356 * F b2
+--
+[]= tags 1
+3 2 2 700 716 b2
+2 706 2 572 716 b2
+1 746 402 472 256 * F b2
+--
+[]= tags 1
+3 2 2 700 716 b2
+2 706 2 572 716 * b2
+1 746 402 472 256 F b2
+--
+[]= tags 1
+3 0 0 1280 720 *
+1 746 402 472 256 F b2
+--'
+expect_five='[]= tags 1
+5 0 0 704 720 *
+4 704 0 576 180
+3 704 180 576 180
+2 704 360 576 180
+1 704 540 576 180
+--
+[]= tags 1
+4 0 0 704 720 *
+3 704 0 576 240
+2 704 240 576 240
+1 704 480 576 240
+--'
+
+# run_case BINARY-OR-FLAGS NAME N GAPS BORDER SCRIPT → stdout of the run
+run_wm() {
+  local n="$1" gp="$2" bw="$3" script="$4"; shift 4
+  env AXRWL_TEST_RUN=$$ LD_LIBRARY_PATH="$LIB" LIBRARY_PATH="$LIB" AXRWL_HEADLESS=1 \
+    AXRWL_TEST="$n" AXRWL_GAPS="$gp" AXRWL_BORDER="$bw" AXRWL_SCRIPT="$script" \
+    timeout -s KILL 90 "$@" 2>>"$W/err"
+}
+fail=0
+for be in "--backend cranelift" "--release"; do
+  for c in "${cases[@]}"; do
+    IFS='|' read -r name n gb script <<< "$c"
+    read -r gp bw <<< "$gb"
+    want_var="expect_$name"
+    out=$(run_wm "$n" "$gp" "$bw" "$script" "$AXIONC" $be examples/axrwl/axrwl.axi)
+    rc=$?
+    stop_terms
+    if [ $rc -eq 0 ] && [ "$out" = "${!want_var}" ]; then
+      echo "✓ $be: $name ($n terminal(s))"
+    else
+      echo "✗ $be: $name ($n terminal(s)): exit $rc"
+      diff <(echo "${!want_var}") <(echo "$out") | head -20
+      fail=1
+    fi
+  done
+done
+# memory: the busiest case (every layout and tag operation) under ASan/LSan
+if command -v "$CLANG" >/dev/null; then
+  if "$AXIONC" --emit llvm examples/axrwl/axrwl.axi > "$W/wm.ll" &&
+     "$CLANG" -fsanitize=address,leak -pthread -O1 -w "$W/wm.ll" axion-rt/target/release/libaxion_rt.a \
+       -L"$LIB" -l:libaxrwl_core.so -Wl,-rpath,"$LIB" -ldl -lm -o "$W/wm-asan"; then
+    : > "$W/err"
+    for name in layouts tags busy mouse; do
+      for c in "${cases[@]}"; do
+        IFS='|' read -r cname n gb script <<< "$c"
+        [ "$cname" = "$name" ] || continue
+        want_var="expect_$name"
+        read -r gp bw <<< "$gb"
+        out=$(run_wm "$n" "$gp" "$bw" "$script" "$W/wm-asan")
+        stop_terms
+        if grep -qE "ERROR: (Address|Leak)Sanitizer" "$W/err"; then
+          echo "✗ ASan/LSan ($name):"; grep -E "ERROR|SUMMARY" "$W/err" | head -5; fail=1
+        elif [ "$out" = "${!want_var}" ]; then
+          echo "✓ ASan + LSan clean: $name"
+        else
+          echo "✗ ASan build ($name): wrong output"; diff <(echo "${!want_var}") <(echo "$out") | head; fail=1
+        fi
+      done
+    done
+  else
+    echo "✗ ASan build failed"; fail=1
+  fi
+fi
+[ $fail -eq 0 ] && echo "OK: axrwl's layouts, tags, focus, floating, fullscreen, borders and mouse agree on every backend" || exit 1

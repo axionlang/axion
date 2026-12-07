@@ -1,0 +1,20 @@
+[package]
+name = "axrwl-core"
+version = "0.1.0"
+edition = "2024"
+description = "The Wayland/Smithay half of axrwl: a compositor core driven through a small C interface by the window manager written in Axion (../axrwl.axi)"
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# the revision rwl uses
+smithay = { git = "https://github.com/Smithay/smithay", rev = "5fb12b87407b3680135c45d94214c5f1b1d0fbea", default-features = false, features = [
+    "backend_winit",
+    "wayland_frontend",
+    "desktop",
+] }
+
+[profile.release]
+panic = "abort"
