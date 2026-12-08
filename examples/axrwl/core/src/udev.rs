@@ -1,0 +1,630 @@
+//! Running as the session on a TTY: libseat for the seat and VT switching, udev for the GPUs and
+//! their hotplug, DRM/GBM/EGL for the screens (one `DrmCompositor` per connected connector, laid
+//! out side by side), libinput for the keyboard, the mouse and the touchpad. A port of rwl's
+//! `backend/udev.rs` without its effects; the fixes it learned the hard way are kept and noted.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags};
+use smithay::backend::drm::exporter::gbm::{GbmFramebufferExporter, NodeFilter};
+use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
+use smithay::backend::egl::{EGLContext, EGLDisplay};
+use smithay::backend::input::InputEvent;
+use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
+use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
+use smithay::backend::renderer::element::solid::SolidColorRenderElement;
+use smithay::backend::renderer::element::surface::{
+    WaylandSurfaceRenderElement, render_elements_from_surface_tree,
+};
+use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::renderer::ImportDma;
+use smithay::reexports::wayland_server::Resource;
+use smithay::backend::session::libseat::LibSeatSession;
+use smithay::backend::session::{Event as SessionEvent, Session};
+use smithay::backend::udev::{UdevBackend, UdevEvent};
+use smithay::desktop::space::SpaceRenderElements;
+use smithay::input::keyboard::KeyboardSource;
+use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
+use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
+use smithay::reexports::calloop::{EventLoop, LoopHandle};
+use smithay::reexports::drm::control::{Device as _, ModeTypeFlags, connector, crtc};
+use smithay::reexports::input::{self as libinput, AccelProfile};
+use smithay::reexports::rustix::fs::OFlags;
+use smithay::reexports::wayland_server::backend::GlobalId;
+use smithay::utils::{DeviceFd, Point, Size};
+use smithay::wayland::compositor::with_states;
+use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal};
+
+use crate::Core;
+
+type GbmDrmCompositor =
+    DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+
+smithay::backend::renderer::element::render_elements! {
+    /// What a screen shows: the windows (through the space), their borders, the pointer.
+    pub ScreenElement<=GlesRenderer>;
+    Space=SpaceRenderElements<GlesRenderer, WaylandSurfaceRenderElement<GlesRenderer>>,
+    Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    Solid=SolidColorRenderElement,
+    Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
+}
+
+/// One connected connector on a GPU: its compositor, its `wl_output`.
+struct Screen {
+    compositor: GbmDrmCompositor,
+    output: Output,
+    connector: connector::Handle,
+    _global: GlobalId,
+    /// a frame was queued and its vblank has not come: no other may be queued until it does
+    flip_pending: bool,
+}
+
+/// One GPU. (`screens` first: they are dropped before the device they flip on.)
+struct Gpu {
+    screens: HashMap<crtc::Handle, Screen>,
+    drm: DrmDevice,
+    gbm: GbmDevice<DrmDeviceFd>,
+    renderer: GlesRenderer,
+}
+
+/// The session backend's state, kept in `Core::udev`. (`gpus` before `session`: their surfaces
+/// are torn down while the session still holds DRM master.)
+pub struct Udev {
+    gpus: HashMap<libc::dev_t, Gpu>,
+    /// GPUs found while the session was not active yet, opened when it is
+    pending: Vec<(libc::dev_t, PathBuf)>,
+    session: LibSeatSession,
+    libinput: libinput::Libinput,
+    /// every input device, for the config's touchpad / mouse settings on a reload
+    devices: Vec<libinput::Device>,
+    dmabuf_global: Option<DmabufGlobal>,
+    handle: LoopHandle<'static, Core>,
+}
+
+/// Starts the session: libseat, udev, libinput, registered with the event loop. The GPUs open
+/// once the session is active (`activate`).
+pub fn init(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Option<()> {
+    let (session, notifier) = LibSeatSession::new()
+        .map_err(|e| eprintln!("axrwl: no seat (libseat: is seatd or logind running?): {e}"))
+        .ok()?;
+    let seat = session.seat();
+    // (Smithay consumes the session's first Enable itself: when it is already active, no
+    // ActivateSession event follows — the GPUs are opened from an idle callback instead)
+    let active = session.is_active();
+    let udev = UdevBackend::new(&seat)
+        .map_err(|e| eprintln!("axrwl: udev: {e}"))
+        .ok()?;
+    let pending = udev.device_list().map(|(id, p)| (id, p.to_owned())).collect();
+    let mut li = libinput::Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
+    if li.udev_assign_seat(&seat).is_err() {
+        eprintln!("axrwl: libinput could not take seat {seat}");
+        return None;
+    }
+    let handle = event_loop.handle();
+    handle
+        .insert_source(LibinputInputBackend::new(li.clone()), |mut event, (), core| {
+            if let InputEvent::DeviceAdded { ref mut device } = event {
+                configure_device(core, device);
+            }
+            core.input(event);
+        })
+        .ok()?;
+    handle
+        .insert_source(notifier, |event, (), core| match event {
+            SessionEvent::PauseSession => pause(core),
+            SessionEvent::ActivateSession => activate(core),
+        })
+        .ok()?;
+    handle
+        .insert_source(udev, |event, _, core| match event {
+            UdevEvent::Added { device_id, path } => open_or_defer(core, device_id, path),
+            UdevEvent::Changed { device_id } => scan(core, device_id),
+            UdevEvent::Removed { device_id } => remove(core, device_id),
+        })
+        .ok()?;
+    if active {
+        handle.insert_idle(activate);
+    }
+    core.udev = Some(Udev {
+        gpus: HashMap::new(),
+        pending,
+        session,
+        libinput: li,
+        devices: Vec::new(),
+        dmabuf_global: None,
+        handle,
+    });
+    Some(())
+}
+
+/// Switching away (another VT, suspend): the held keys are released first — the input devices
+/// close below, so their releases would never come and the focused window would repeat them —
+/// then libinput lets its devices go, then the GPUs.
+fn pause(core: &mut Core) {
+    if let Some(kb) = core.seat.get_keyboard() {
+        kb.release_source(core, KeyboardSource::MAIN);
+    }
+    let Some(u) = core.udev.as_mut() else { return };
+    u.libinput.suspend();
+    for gpu in u.gpus.values_mut() {
+        gpu.drm.pause();
+    }
+}
+
+/// Back on our VT (or first started): DRM master again, each compositor told to redo its
+/// modeset (else it believes its last frame still shows and the screen stays black), the
+/// GPUs found meanwhile opened, input back, everything drawn.
+fn activate(core: &mut Core) {
+    let Some(u) = core.udev.as_mut() else { return };
+    let mut rescan = Vec::new();
+    for (id, gpu) in &mut u.gpus {
+        if gpu.drm.is_active() {
+            continue;
+        }
+        if let Err(e) = gpu.drm.activate(false) {
+            eprintln!("axrwl: DRM device back: {e}");
+            continue;
+        }
+        for s in gpu.screens.values_mut() {
+            let _ = s.compositor.reset_state();
+            s.compositor.reset_buffers();
+            // (the kernel drops a flip in flight when the session pauses)
+            s.flip_pending = false;
+        }
+        rescan.push(*id);
+    }
+    let pending = std::mem::take(&mut u.pending);
+    if u.libinput.resume().is_err() {
+        eprintln!("axrwl: libinput did not resume");
+    }
+    for id in rescan {
+        scan(core, id);
+    }
+    for (id, path) in pending {
+        open_or_defer(core, id, path);
+    }
+    render_all(core);
+}
+
+fn open_or_defer(core: &mut Core, id: libc::dev_t, path: PathBuf) {
+    if let Err(e) = open(core, id, &path) {
+        // (not an error while the session is inactive: opened when it is)
+        if core.udev.as_ref().is_some_and(|u| u.session.is_active()) {
+            eprintln!("axrwl: GPU {}: {e}", path.display());
+        }
+        if let Some(u) = core.udev.as_mut() {
+            u.pending.push((id, path));
+        }
+    }
+}
+
+/// Opens a GPU: its DRM node through the session, GBM, an EGL context and a GLES renderer, the
+/// dmabuf global (once: without it Mesa cannot find the GPU and clients render in software),
+/// its vblank events; then its connectors.
+fn open(core: &mut Core, id: libc::dev_t, path: &Path) -> Result<(), String> {
+    let Some(u) = core.udev.as_mut() else {
+        return Err("no session".into());
+    };
+    // (opening EGL without DRM master can hang inside the driver)
+    if !u.session.is_active() {
+        return Err("the session is not active".into());
+    }
+    let fd = u
+        .session
+        .open(path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK)
+        .map_err(|e| e.to_string())?;
+    let fd = DrmDeviceFd::new(DeviceFd::from(fd));
+    let (drm, notifier) = DrmDevice::new(fd.clone(), false).map_err(|e| e.to_string())?;
+    let gbm = GbmDevice::new(fd).map_err(|e| e.to_string())?;
+    // SAFETY: the EGL display and context are made over the GBM device held in `Gpu` for as
+    // long as the renderer lives (as rwl)
+    let renderer = unsafe {
+        let egl = EGLDisplay::new(gbm.clone()).map_err(|e| e.to_string())?;
+        let ctx = EGLContext::new(&egl).map_err(|e| e.to_string())?;
+        GlesRenderer::new(ctx).map_err(|e| e.to_string())?
+    };
+    if u.dmabuf_global.is_none() {
+        let formats: Vec<_> = renderer.dmabuf_formats().into_iter().collect();
+        let node = DrmNode::from_dev_id(id)
+            .ok()
+            .and_then(|n| n.node_with_type(NodeType::Render))
+            .and_then(Result::ok)
+            .map_or(id, |n| n.dev_id());
+        if let Ok(feedback) = DmabufFeedbackBuilder::new(node, formats).build() {
+            u.dmabuf_global = Some(
+                core.dmabuf_state
+                    .create_global_with_default_feedback::<Core>(&core.dh, &feedback),
+            );
+        }
+    }
+    let Some(u) = core.udev.as_mut() else {
+        return Err("no session".into());
+    };
+    u.gpus.insert(
+        id,
+        Gpu {
+            screens: HashMap::new(),
+            drm,
+            gbm,
+            renderer,
+        },
+    );
+    u.handle
+        .insert_source(notifier, move |event, _, core| match event {
+            DrmEvent::VBlank(crtc) => vblank(core, id, crtc),
+            DrmEvent::Error(e) => eprintln!("axrwl: DRM: {e}"),
+        })
+        .map_err(|e| e.to_string())?;
+    scan(core, id);
+    Ok(())
+}
+
+fn remove(core: &mut Core, id: libc::dev_t) {
+    let Some(u) = core.udev.as_mut() else { return };
+    if let Some(gpu) = u.gpus.remove(&id) {
+        for s in gpu.screens.values() {
+            core.space.unmap_output(&s.output);
+            output_gone(core, &s.output);
+        }
+    }
+}
+
+/// The GPU's connectors: a screen for each newly connected one (its preferred mode, a free
+/// CRTC, placed right of the others), none left for a disconnected one.
+fn scan(core: &mut Core, id: libc::dev_t) {
+    let Some(u) = core.udev.as_mut() else { return };
+    let Some(gpu) = u.gpus.get_mut(&id) else { return };
+    let Ok(res) = gpu.drm.resource_handles() else { return };
+    // disconnected: the screen goes
+    let gone: Vec<crtc::Handle> = gpu
+        .screens
+        .iter()
+        .filter(|(_, s)| {
+            gpu.drm
+                .get_connector(s.connector, false)
+                .map_or(true, |c| c.state() != connector::State::Connected)
+        })
+        .map(|(c, _)| *c)
+        .collect();
+    let mut went = Vec::new();
+    for c in gone {
+        if let Some(s) = gpu.screens.remove(&c) {
+            core.space.unmap_output(&s.output);
+            went.push(s.output);
+        }
+    }
+    for o in went {
+        output_gone(core, &o);
+    }
+    let Some(u) = core.udev.as_mut() else { return };
+    let Some(gpu) = u.gpus.get_mut(&id) else { return };
+    let mut found = Vec::new();
+    let mut claimed = std::collections::HashSet::new();
+    for &conn in res.connectors() {
+        let Ok(info) = gpu.drm.get_connector(conn, true) else { continue };
+        if info.state() != connector::State::Connected
+            || gpu.screens.values().any(|s| s.connector == conn)
+        {
+            continue;
+        }
+        let Some(mode) = info
+            .modes()
+            .iter()
+            .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
+            .or_else(|| info.modes().first())
+            .copied()
+        else {
+            continue;
+        };
+        let crtc = info
+            .encoders()
+            .iter()
+            .filter_map(|&e| gpu.drm.get_encoder(e).ok())
+            .flat_map(|e| res.filter_crtcs(e.possible_crtcs()))
+            .find(|c| !gpu.screens.contains_key(c) && !claimed.contains(c));
+        let Some(crtc) = crtc else { continue };
+        claimed.insert(crtc);
+        let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
+        found.push((conn, crtc, mode, name, info.size().unwrap_or((0, 0))));
+    }
+    for (conn, crtc, mode, name, (mm_w, mm_h)) in found {
+        let (w, h) = (i32::from(mode.size().0), i32::from(mode.size().1));
+        let wl_mode = Mode {
+            size: (w, h).into(),
+            refresh: mode.vrefresh() as i32 * 1000,
+        };
+        let output = Output::new(
+            name.clone(),
+            PhysicalProperties {
+                size: (mm_w as i32, mm_h as i32).into(),
+                subpixel: Subpixel::Unknown,
+                make: "axrwl".into(),
+                model: name.clone(),
+                serial_number: String::new(),
+            },
+        );
+        output.set_preferred(wl_mode);
+        output.change_current_state(Some(wl_mode), None, None, None);
+        let Some(u) = core.udev.as_mut() else { return };
+        let Some(gpu) = u.gpus.get_mut(&id) else { return };
+        let surface = match gpu.drm.create_surface(crtc, mode, &[conn]) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("axrwl: {name}: {e}");
+                continue;
+            }
+        };
+        let allocator = GbmAllocator::new(
+            gpu.gbm.clone(),
+            GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
+        );
+        let exporter = GbmFramebufferExporter::new(gpu.gbm.clone(), NodeFilter::All);
+        let formats: Vec<_> = gpu.renderer.dmabuf_formats().into_iter().collect();
+        let compositor = match DrmCompositor::new(
+            &output,
+            surface,
+            None,
+            allocator,
+            exporter,
+            [Fourcc::Argb8888, Fourcc::Xrgb8888],
+            formats,
+            Size::from((64u32, 64u32)),
+            Some(gpu.gbm.clone()),
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("axrwl: {name}: {e}");
+                continue;
+            }
+        };
+        let global = output.create_global::<Core>(&core.dh);
+        let Some(u) = core.udev.as_mut() else { return };
+        let Some(gpu) = u.gpus.get_mut(&id) else { return };
+        gpu.screens.insert(
+            crtc,
+            Screen {
+                compositor,
+                output: output.clone(),
+                connector: conn,
+                _global: global,
+                flip_pending: false,
+            },
+        );
+        // right of the screens already there
+        let x = core
+            .space
+            .outputs()
+            .filter_map(|o| core.space.output_geometry(o))
+            .map(|g| g.loc.x + g.size.w)
+            .max()
+            .unwrap_or(0);
+        core.space.map_output(&output, (x, 0));
+        // every screen is the window manager's (event 4); the pointer starts on the first
+        if core.output.is_none() {
+            core.output = Some(output.clone());
+            if let Some(p) = core.seat.get_pointer() {
+                p.set_location((f64::from(w) / 2.0, f64::from(h) / 2.0).into());
+            }
+        }
+        core.report_output(&output);
+        // the first frame: without it no vblank ever comes and the screen stays dark
+        render(core, id, crtc);
+    }
+}
+
+/// A screen went: the window manager is told (event 13), and it is forgotten as the first one.
+fn output_gone(core: &mut Core, output: &Output) {
+    let id = core.output_id(output);
+    core.push(13, [id, 0, 0, 0]);
+    if core.output.as_ref() == Some(output) {
+        core.output = core.space.outputs().next().cloned();
+    }
+}
+
+fn vblank(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
+    if let Some(s) = core
+        .udev
+        .as_mut()
+        .and_then(|u| u.gpus.get_mut(&id))
+        .and_then(|g| g.screens.get_mut(&crtc))
+    {
+        s.flip_pending = false;
+        if let Err(e) = s.compositor.frame_submitted() {
+            eprintln!("axrwl: frame: {e}");
+        }
+    }
+    render(core, id, crtc);
+}
+
+/// Every screen whose last frame is on the glass, after a round of events.
+pub fn render_all(core: &mut Core) {
+    let Some(u) = core.udev.as_ref() else { return };
+    let screens: Vec<(libc::dev_t, crtc::Handle)> = u
+        .gpus
+        .iter()
+        .flat_map(|(id, g)| g.screens.keys().map(|c| (*id, *c)))
+        .collect();
+    for (id, crtc) in screens {
+        render(core, id, crtc);
+    }
+}
+
+/// Draws a screen — the pointer, the borders, the windows — and queues the frame when anything
+/// changed (`render_frame` tracks the damage); the windows on it are told they were shown. Not
+/// while the GPU is paused (a DRM ioctl then can block in the kernel) nor while a flip is in
+/// flight (a second one stalls the compositor).
+fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
+    let output = {
+        let Some(gpu) = core.udev.as_ref().and_then(|u| u.gpus.get(&id)) else { return };
+        if !gpu.drm.is_active() {
+            return;
+        }
+        match gpu.screens.get(&crtc) {
+            Some(s) if !s.flip_pending => s.output.clone(),
+            _ => return,
+        }
+    };
+    let Some(geo) = core.space.output_geometry(&output) else { return };
+    let borders = core.border_elements(geo.loc);
+    let pointer = core
+        .seat
+        .get_pointer()
+        .map(|p| p.current_location())
+        .unwrap_or_default()
+        - geo.loc.to_f64();
+    if let CursorImageStatus::Surface(s) = &core.cursor_status {
+        if !s.is_alive() {
+            core.cursor_status = CursorImageStatus::default_named();
+        }
+    }
+    let status = core.cursor_status.clone();
+    let named = core.cursor_buffer();
+    let elapsed = core.start.elapsed();
+    let Core { udev, space, .. } = core;
+    let Some(gpu) = udev.as_mut().and_then(|u| u.gpus.get_mut(&id)) else { return };
+    let renderer = &mut gpu.renderer;
+    let mut elems: Vec<ScreenElement> = Vec::new();
+    // the pointer, on top: the window's own (a cursor surface), else the theme's arrow
+    match &status {
+        CursorImageStatus::Hidden => {}
+        CursorImageStatus::Surface(s) => {
+            let hotspot = with_states(s, |st| {
+                st.data_map
+                    .get::<CursorImageSurfaceData>()
+                    .and_then(|d| d.lock().ok().map(|a| a.hotspot))
+                    .unwrap_or_default()
+            });
+            let at = (pointer - hotspot.to_f64()).to_physical(1.0).to_i32_round();
+            elems.extend(
+                render_elements_from_surface_tree(renderer, s, at, 1.0, 1.0, Kind::Cursor)
+                    .into_iter()
+                    .map(ScreenElement::Surface),
+            );
+        }
+        CursorImageStatus::Named(_) => {
+            if let Some((buf, hotspot)) = &named {
+                let at = (pointer - hotspot.to_f64()).to_physical(1.0);
+                if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    at,
+                    buf,
+                    None,
+                    None,
+                    None,
+                    Kind::Cursor,
+                ) {
+                    elems.push(ScreenElement::Memory(e));
+                }
+            }
+        }
+    }
+    elems.extend(borders.into_iter().map(ScreenElement::Solid));
+    match smithay::desktop::space::space_render_elements(renderer, [&*space], &output, 1.0) {
+        Ok(es) => elems.extend(es.into_iter().map(ScreenElement::Space)),
+        Err(e) => eprintln!("axrwl: render: {e:?}"),
+    }
+    let Some(screen) = gpu.screens.get_mut(&crtc) else { return };
+    let drawn = screen.compositor.render_frame(
+        renderer,
+        &elems,
+        [0.1, 0.1, 0.12, 1.0],
+        FrameFlags::DEFAULT,
+    );
+    match drawn {
+        Ok(r) if !r.is_empty => match screen.compositor.queue_frame(()) {
+            Ok(()) => screen.flip_pending = true,
+            Err(e) => eprintln!("axrwl: queue frame: {e}"),
+        },
+        Ok(_) => {}
+        Err(e) => eprintln!("axrwl: render frame: {e}"),
+    }
+    // the windows on it (and the pointer's surface) may draw their next frame
+    space.elements().for_each(|w| {
+        w.send_frame(&output, elapsed, Some(Duration::ZERO), |_, _| Some(output.clone()));
+    });
+    if let CursorImageStatus::Surface(s) = &status {
+        smithay::desktop::utils::send_frames_surface_tree(s, &output, elapsed, None, |_, _| {
+            Some(output.clone())
+        });
+    }
+}
+
+/// A new input device: the config's touchpad or mouse settings, kept for a reload.
+fn configure_device(core: &mut Core, device: &mut libinput::Device) {
+    apply_device(device, &core.input_cfg);
+    if let Some(u) = core.udev.as_mut() {
+        u.devices.push(device.clone());
+    }
+}
+
+/// The config's settings again on every input device (after a reload).
+pub fn reconfigure_devices(core: &mut Core) {
+    let cfg = core.input_cfg.clone();
+    if let Some(u) = core.udev.as_mut() {
+        for d in &mut u.devices {
+            apply_device(d, &cfg);
+        }
+    }
+}
+
+fn apply_device(device: &mut libinput::Device, cfg: &crate::config::Input) {
+    // a touchpad taps with fingers; anything else is a mouse
+    let touchpad = device.config_tap_finger_count() > 0;
+    let p = if touchpad { &cfg.touchpad } else { &cfg.mouse };
+    if touchpad {
+        let _ = device.config_tap_set_enabled(p.tap_to_click);
+        let _ = device.config_tap_set_drag_enabled(p.tap_and_drag);
+    }
+    if device.config_scroll_has_natural_scroll() {
+        let _ = device.config_scroll_set_natural_scroll_enabled(p.natural_scrolling);
+    }
+    if device.config_left_handed_is_available() {
+        let _ = device.config_left_handed_set(p.left_handed);
+    }
+    if device.config_middle_emulation_is_available() {
+        let _ = device.config_middle_emulation_set_enabled(p.middle_button_emulation);
+    }
+    if device.config_dwt_is_available() {
+        let _ = device.config_dwt_set_enabled(p.disable_while_typing);
+    }
+    if device.config_accel_is_available() {
+        let profile = if p.accel_flat { AccelProfile::Flat } else { AccelProfile::Adaptive };
+        let _ = device.config_accel_set_profile(profile);
+        let _ = device.config_accel_set_speed(p.accel_speed);
+    }
+}
+
+/// Switches to virtual terminal `vt` (Ctrl+Alt+F`vt`, or the `chvt` action).
+pub fn change_vt(core: &mut Core, vt: i32) {
+    if let Some(u) = core.udev.as_mut() {
+        if let Err(e) = u.session.change_vt(vt) {
+            eprintln!("axrwl: VT {vt}: {e}");
+        }
+    }
+}
+
+/// A dmabuf a client made, imported on the first GPU (the one the dmabuf global names).
+pub fn import_dmabuf(core: &mut Core, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> bool {
+    core.udev
+        .as_mut()
+        .and_then(|u| u.gpus.values_mut().next())
+        .is_some_and(|g| g.renderer.import_dmabuf(dmabuf, None).is_ok())
+}
+
+/// The bounds the pointer stays in: every screen together (the outputs' bounding box).
+pub fn pointer_bounds(core: &Core) -> Option<(Point<f64, smithay::utils::Logical>, Point<f64, smithay::utils::Logical>)> {
+    let gs: Vec<_> = core.space.outputs().filter_map(|o| core.space.output_geometry(o)).collect();
+    if gs.is_empty() {
+        return None;
+    }
+    let x0 = gs.iter().map(|g| g.loc.x).min()?;
+    let y0 = gs.iter().map(|g| g.loc.y).min()?;
+    let x1 = gs.iter().map(|g| g.loc.x + g.size.w).max()?;
+    let y1 = gs.iter().map(|g| g.loc.y + g.size.h).max()?;
+    Some(((f64::from(x0), f64::from(y0)).into(), (f64::from(x1 - 1), f64::from(y1 - 1)).into()))
+}

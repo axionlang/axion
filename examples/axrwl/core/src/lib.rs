@@ -25,10 +25,22 @@ use std::time::Duration;
 
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, KeyState,
-    KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+    KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
 };
 use smithay::backend::renderer::damage::OutputDamageTracker;
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
+use smithay::input::keyboard::XkbConfig;
+use smithay::input::pointer::CursorImageStatus;
+use smithay::wayland::dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier};
+use smithay::desktop::{LayerSurface, layer_map_for_output};
+use smithay::reexports::wayland_server::protocol::wl_output;
+use smithay::wayland::shell::wlr_layer::{
+    KeyboardInteractivity, Layer as WlrLayer, LayerSurface as WlrLayerSurface, LayerSurfaceData,
+    WlrLayerShellHandler, WlrLayerShellState,
+};
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
 use smithay::input::pointer::AxisFrame;
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -85,19 +97,55 @@ pub struct Core {
     windows: HashMap<i64, Window>,
     next_id: i64,
     /// events for the Axion program: (kind, args)
-    events: VecDeque<(i64, [i64; 4])>,
+    events: VecDeque<(i64, [i64; 6])>,
     /// the arguments of the event `axrwl_next_event` returned last
-    current: [i64; 4],
-    /// key bindings the window manager takes: (mods, keysym) → binding id
-    bindings: HashMap<(u32, u32), i64>,
+    current: [i64; 6],
+    /// key bindings the window manager takes: (mods, keysym) → (app pattern, binding id) in
+    /// order: one whose pattern the focused window's app id contains wins, else one without a
+    /// pattern; none matching, the key goes to the window (rwl's per-app bindings)
+    bindings: HashMap<(u32, u32), Vec<(String, i64)>>,
+    /// passthrough: every key goes to the window but the bindings in `passthrough_keys`
+    passthrough: bool,
+    passthrough_keys: std::collections::HashSet<i64>,
     /// each window's border, as the window manager set it (`axrwl_set_border`)
     borders: HashMap<i64, Border>,
-    /// the modifier bits of Mod (`axrwl_set_mod`): Mod + a button starts a move/resize grab
-    mod_bits: u32,
+    /// mouse button bindings: (mods, evdev button code) → binding (-1 move grab, -2 resize grab,
+    /// else reported as event 11)
+    buttons: HashMap<(u32, u32), Vec<(String, i64)>>,
+    /// windows reported to the window manager (event 1, at their first commit)
+    announced: std::collections::HashSet<i64>,
     /// the window under the pointer when it last moved (0: none), to report entering another
     hovered: i64,
     /// a Mod + button grab in progress: pointer events go to the window manager, not the clients
     grabbing: bool,
+    /// started headless (the tests): no bar
+    headless: bool,
+    /// a bound button pressed: its release is not forwarded either
+    swallowed: Option<u32>,
+    /// the session on a TTY (`udev.rs`); `None` in a window or headless
+    udev: Option<udev::Udev>,
+    dmabuf_state: DmabufState,
+    /// the pointer's image as the window under it asked (drawn by us on a TTY)
+    cursor_status: CursorImageStatus,
+    /// the cursor theme's arrow and its hotspot, loaded when first drawn
+    cursor_arrow: Option<(MemoryRenderBuffer, Point<i32, Logical>)>,
+    /// the config's keyboard, touchpad, mouse and cursor settings
+    input_cfg: config::Input,
+    /// each screen's id for the window manager (by output name), the next one to give, and the
+    /// screen the pointer was last on
+    output_ids: HashMap<String, i64>,
+    /// the last place of each screen sent to the window manager (event 4)
+    reported: HashMap<i64, [i64; 6]>,
+    layer_shell_state: WlrLayerShellState,
+    /// a layer surface (the bar's prompt) holding the keyboard, and the window the window
+    /// manager focused meanwhile (it gets it back)
+    layer_focus: Option<WlSurface>,
+    wm_focus: Option<WlSurface>,
+    /// rwl's bar: its status pipe, and the last status of each screen written to it
+    bar_out: Option<std::io::PipeWriter>,
+    bar_status: HashMap<i64, String>,
+    next_output: i64,
+    pointer_output: i64,
     quit: bool,
 }
 
@@ -107,6 +155,31 @@ struct Border {
     width: i32,
     color: [f32; 4],
     sides: [SolidColorBuffer; 4],
+}
+
+mod udev;
+mod bar;
+
+/// (rwl's `actions::spawn_reparented`, which the bar calls too.)
+pub(crate) mod actions {
+    /// Spawns a child that never becomes a zombie of the compositor: it forks once more and
+    /// exits at once, reparenting the program to init, which reaps it (as rwl).
+    #[allow(unsafe_code)]
+    pub(crate) fn spawn_reparented(command: &mut std::process::Command) -> std::io::Result<()> {
+        use std::os::unix::process::CommandExt as _;
+        // SAFETY: the closure runs in the forked child before exec and calls only the
+        // async-signal-safe `fork` / `_exit`
+        unsafe {
+            command.pre_exec(|| match libc::fork() {
+                -1 => Err(std::io::Error::last_os_error()),
+                0 => Ok(()),
+                _ => libc::_exit(0),
+            });
+        }
+        let mut child = command.spawn()?;
+        let _ = child.wait();
+        Ok(())
+    }
 }
 
 thread_local! {
@@ -122,12 +195,16 @@ impl Core {
     }
 
     fn push(&mut self, kind: i64, args: [i64; 4]) {
+        self.events.push_back((kind, [args[0], args[1], args[2], args[3], 0, 0]));
+    }
+
+    fn push6(&mut self, kind: i64, args: [i64; 6]) {
         self.events.push_back((kind, args));
     }
 
     /// The borders to draw: four rectangles around each mapped window that has one, outside its
     /// geometry (the window manager leaves the room, placing the window `width` pixels in).
-    fn border_elements(&mut self) -> Vec<SolidColorRenderElement> {
+    fn border_elements(&mut self, origin: Point<i32, Logical>) -> Vec<SolidColorRenderElement> {
         let mut out = Vec::new();
         for (id, b) in &mut self.borders {
             if b.width <= 0 {
@@ -139,6 +216,8 @@ impl Core {
             let Some(loc) = self.space.element_location(w) else {
                 continue;
             };
+            // (on the screen being drawn, whose corner is `origin` in the space)
+            let loc = loc - origin;
             // the size asked of the window (where the border belongs), else the one it has
             let size = w
                 .toplevel()
@@ -159,12 +238,191 @@ impl Core {
         out
     }
 
+    /// A layer surface wanting the keyboard exclusively (the bar's prompt) takes it; letting go,
+    /// the window the window manager focused gets it back.
+    fn layer_keyboard(&mut self, layer: &LayerSurface) {
+        let wants = layer.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive;
+        let surface = layer.wl_surface().clone();
+        let Some(kb) = self.seat.get_keyboard() else { return };
+        let serial = SERIAL_COUNTER.next_serial();
+        if wants && self.layer_focus.as_ref() != Some(&surface) {
+            self.layer_focus = Some(surface.clone());
+            kb.set_focus(self, Some(surface), serial);
+        } else if !wants && self.layer_focus.as_ref() == Some(&surface) {
+            self.layer_focus = None;
+            let back = self.wm_focus.clone().filter(Resource::is_alive);
+            kb.set_focus(self, back, serial);
+        }
+    }
+
+    /// The cursor theme's arrow (the config's `cursor.cursor_theme` / `cursor_size`, else
+    /// XCURSOR_THEME / XCURSOR_SIZE, else the default theme at 24 pixels), loaded once.
+    fn cursor_buffer(&mut self) -> Option<(MemoryRenderBuffer, Point<i32, Logical>)> {
+        if self.cursor_arrow.is_none() {
+            let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+            let theme = Some(self.input_cfg.cursor_theme.clone())
+                .filter(|t| !t.is_empty())
+                .or_else(|| env("XCURSOR_THEME"))
+                .unwrap_or_else(|| "default".into());
+            let size = Some(self.input_cfg.cursor_size)
+                .filter(|s| *s > 0)
+                .or_else(|| env("XCURSOR_SIZE").and_then(|s| s.parse().ok()))
+                .unwrap_or(24);
+            self.cursor_arrow = load_cursor(&theme, size);
+        }
+        self.cursor_arrow.clone()
+    }
+
+    /// The window manager's id for `output` (given on first sight).
+    fn output_id(&mut self, output: &Output) -> i64 {
+        let name = output.name();
+        if let Some(id) = self.output_ids.get(&name) {
+            return *id;
+        }
+        let id = self.next_output;
+        self.next_output += 1;
+        self.output_ids.insert(name, id);
+        id
+    }
+
+    /// Tells the window manager where `output` is (event 4: id, x, width, height); the screens
+    /// are side by side, so y is 0.
+    /// (Event 4: id, then the part the windows may use — the screen less what a bar or another
+    /// layer surface reserves — x, y, width, height, and the screen's own height.) Sent again
+    /// only when it changed.
+    fn report_output(&mut self, output: &Output) {
+        let Some(geo) = self.space.output_geometry(output) else { return };
+        let zone = layer_map_for_output(output).non_exclusive_zone();
+        let id = self.output_id(output);
+        let area = [
+            id,
+            i64::from(geo.loc.x + zone.loc.x),
+            i64::from(geo.loc.y + zone.loc.y),
+            i64::from(zone.size.w),
+            i64::from(zone.size.h),
+            i64::from(geo.size.h),
+        ];
+        if self.reported.get(&id) == Some(&area) {
+            return;
+        }
+        self.reported.insert(id, area);
+        self.push6(4, area);
+    }
+
+    /// Every screen's layer surfaces laid out again (a bar mapped, resized, hidden) and the
+    /// window manager told where the windows go now.
+    fn layers_changed(&mut self) {
+        let outputs: Vec<Output> = self.space.outputs().cloned().collect();
+        for o in &outputs {
+            layer_map_for_output(o).arrange();
+            self.report_output(o);
+        }
+    }
+
+    /// The pointer moved to `pos` (in the space): during a grab the window manager is told; else
+    /// entering another window is reported (it may take the focus) and the window under it gets
+    /// the motion.
+    fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
+        // onto another screen: reported (with sloppy focus it becomes the selected one)
+        let under_output = self.space.output_under(pos).next().cloned();
+        if let Some(o) = under_output {
+            let id = self.output_id(&o);
+            if id != self.pointer_output {
+                self.pointer_output = id;
+                self.push(14, [id, 0, 0, 0]);
+            }
+        }
+        if self.grabbing {
+            self.push(9, [pos.x as i64, pos.y as i64, 0, 0]);
+            if let Some(pointer) = self.seat.get_pointer() {
+                let serial = SERIAL_COUNTER.next_serial();
+                pointer.motion(self, None, &MotionEvent { location: pos, serial, time });
+                pointer.frame(self);
+            }
+            return;
+        }
+        let at = self.window_at(pos);
+        if at != self.hovered {
+            self.hovered = at;
+            if at != 0 {
+                self.push(7, [at, 0, 0, 0]);
+            }
+        }
+        let under = self.surface_under(pos);
+        if let Some(pointer) = self.seat.get_pointer() {
+            let serial = SERIAL_COUNTER.next_serial();
+            pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
+            pointer.frame(self);
+        }
+    }
+
     /// The modifier bits held now (Shift 1, Ctrl 4, Alt 8, Logo 64).
     fn mods_now(&self) -> u32 {
         self.seat.get_keyboard().map_or(0, |k| {
             let m = k.modifier_state();
             u32::from(m.shift) | (u32::from(m.ctrl) << 2) | (u32::from(m.alt) << 3) | (u32::from(m.logo) << 6)
         })
+    }
+
+    /// The config's keyboard (layout, repeat) and pointer devices; the cursor reloaded.
+    fn apply_input_config(&mut self) {
+        let cfg = self.input_cfg.clone();
+        if let Some(kb) = self.seat.get_keyboard() {
+            let xkb = XkbConfig {
+                rules: "",
+                model: &cfg.xkb_model,
+                layout: &cfg.xkb_layout,
+                variant: &cfg.xkb_variant,
+                options: Some(cfg.xkb_options.clone()).filter(|o| !o.is_empty()),
+            };
+            if let Err(e) = kb.set_xkb_config(self, xkb) {
+                eprintln!("axrwl: keyboard layout '{}': {e:?}", cfg.xkb_layout);
+            }
+            kb.change_repeat_info(cfg.repeat_rate, cfg.repeat_delay);
+        }
+        udev::reconfigure_devices(self);
+        self.cursor_arrow = None;
+    }
+
+    /// The app id of the window with the keyboard focus ("" none).
+    fn focused_app(&self) -> String {
+        let f = self.seat.get_keyboard().and_then(|k| k.current_focus());
+        f.map(|s| {
+            with_states(&s, |st| {
+                st.data_map
+                    .get::<XdgToplevelSurfaceData>()
+                    .and_then(|d| d.lock().ok().and_then(|d| d.app_id.clone()))
+                    .unwrap_or_default()
+            })
+        })
+        .unwrap_or_default()
+    }
+
+    /// Taps the keys named in `names` (XKB keysym names, whitespace separated) into the window
+    /// with the keyboard focus, as if typed (rwl's `keyaction`).
+    fn send_keys(&mut self, names: &str) {
+        let Some(kb) = self.seat.get_keyboard() else { return };
+        for name in names.split_whitespace() {
+            let Some(sym) = config::keysym(name) else { continue };
+            let code = kb.with_xkb_state(self, |ctx| {
+                let xkb = ctx.xkb().lock().ok()?;
+                // SAFETY: the keymap is only read here, on the thread that owns the keyboard
+                let km = unsafe { xkb.keymap() };
+                let mut found = None;
+                km.key_for_each(|km, kc| {
+                    if found.is_none() && km.key_get_syms_by_level(kc, 0, 0).iter().any(|k| k.raw() == sym) {
+                        found = Some(kc);
+                    }
+                });
+                found
+            });
+            let Some(code) = code else { continue };
+            let time = self.start.elapsed().as_millis() as u32;
+            for state in [KeyState::Pressed, KeyState::Released] {
+                let serial = SERIAL_COUNTER.next_serial();
+                let _ = kb.input::<(), _>(self, code, state, serial, time, |_, _, _| FilterResult::Forward);
+            }
+        }
     }
 
     /// The id of the window at `pos` (0: none).
@@ -176,12 +434,31 @@ impl Core {
         hit.and_then(|s| self.id_of(&s)).unwrap_or(0)
     }
 
+    /// The surface under `pos`: a layer surface above the windows (a bar), a window, a layer
+    /// surface below them.
     fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        self.space.element_under(pos).and_then(|(window, location)| {
-            window
-                .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
-                .map(|(s, p)| (s, (p + location).to_f64()))
-        })
+        let output = self.space.output_under(pos).next();
+        let layer_at = |layer: WlrLayer| -> Option<(WlSurface, Point<f64, Logical>)> {
+            let o = output?;
+            let geo = self.space.output_geometry(o)?;
+            let map = layer_map_for_output(o);
+            let l = map.layer_under(layer, pos - geo.loc.to_f64())?;
+            let lgeo = map.layer_geometry(l)?;
+            let at = lgeo.loc + geo.loc;
+            l.surface_under(pos - at.to_f64(), WindowSurfaceType::ALL)
+                .map(|(s, p)| (s, (p + at).to_f64()))
+        };
+        layer_at(WlrLayer::Overlay)
+            .or_else(|| layer_at(WlrLayer::Top))
+            .or_else(|| {
+                self.space.element_under(pos).and_then(|(window, location)| {
+                    window
+                        .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+                        .map(|(s, p)| (s, (p + location).to_f64()))
+                })
+            })
+            .or_else(|| layer_at(WlrLayer::Bottom))
+            .or_else(|| layer_at(WlrLayer::Background))
     }
 
     fn input<I: InputBackend>(&mut self, event: InputEvent<I>) {
@@ -194,6 +471,9 @@ impl Core {
                     return;
                 };
                 let bindings = self.bindings.clone();
+                let app = self.focused_app();
+                let passthrough = self.passthrough;
+                let allowed = self.passthrough_keys.clone();
                 let hit = keyboard.input::<i64, _>(
                     self,
                     event.key_code(),
@@ -205,17 +485,35 @@ impl Core {
                             | (u32::from(mods.ctrl) << 2)
                             | (u32::from(mods.alt) << 3)
                             | (u32::from(mods.logo) << 6);
-                        let sym = handle
+                        // the keysym as typed (Shift+p is P), then the key's own (p), as rwl
+                        let modified = handle.modified_sym().raw();
+                        let base = handle
                             .raw_latin_sym_or_raw_current_sym()
-                            .unwrap_or_else(|| handle.modified_sym());
-                        match bindings.get(&(m, sym.raw())) {
-                            Some(b) if pressed => FilterResult::Intercept(*b),
+                            .map_or(modified, |k| k.raw());
+                        // Ctrl+Alt+F1…F12 (XF86Switch_VT_1…12): another virtual terminal
+                        if (0x1008_FE01..=0x1008_FE0C).contains(&modified) {
+                            return if pressed {
+                                FilterResult::Intercept(-i64::from(modified - 0x1008_FE00))
+                            } else {
+                                FilterResult::Forward
+                            };
+                        }
+                        let hit = bindings
+                            .get(&(m, modified))
+                            .and_then(|l| pick_binding(l, &app))
+                            .or_else(|| bindings.get(&(m, base)).and_then(|l| pick_binding(l, &app)));
+                        match hit {
+                            // (in passthrough only its own toggle is taken)
+                            Some(b) if passthrough && !allowed.contains(&b) => FilterResult::Forward,
+                            Some(b) if pressed => FilterResult::Intercept(b),
                             _ => FilterResult::Forward,
                         }
                     },
                 );
-                if let Some(b) = hit {
-                    self.push(3, [b, 0, 0, 0]);
+                match hit {
+                    Some(vt) if vt < 0 => udev::change_vt(self, (-vt) as i32),
+                    Some(b) => self.push(3, [b, 0, 0, 0]),
+                    None => {}
                 }
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
@@ -226,31 +524,19 @@ impl Core {
                     return;
                 };
                 let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
-                // during a Mod + button grab the window manager moves or resizes the window
-                if self.grabbing {
-                    self.push(9, [pos.x as i64, pos.y as i64, 0, 0]);
-                    if let Some(pointer) = self.seat.get_pointer() {
-                        let serial = SERIAL_COUNTER.next_serial();
-                        pointer.motion(self, None, &MotionEvent { location: pos, serial, time: event.time_msec() });
-                        pointer.frame(self);
-                    }
+                self.pointer_to(pos, event.time_msec());
+            }
+            // a mouse or touchpad on a TTY moves the pointer by a delta, kept on the screens
+            InputEvent::PointerMotion { event, .. } => {
+                let Some(pointer) = self.seat.get_pointer() else {
                     return;
-                }
-                // entering another window: reported (the window manager may focus it)
-                let at = self.window_at(pos);
-                if at != self.hovered {
-                    self.hovered = at;
-                    if at != 0 {
-                        self.push(7, [at, 0, 0, 0]);
-                    }
-                }
-                let under = self.surface_under(pos);
-                if let Some(pointer) = self.seat.get_pointer() {
-                    let serial = SERIAL_COUNTER.next_serial();
-                    let time = event.time_msec();
-                    pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
-                    pointer.frame(self);
-                }
+                };
+                let Some((lo, hi)) = udev::pointer_bounds(self) else {
+                    return;
+                };
+                let p = pointer.current_location() + event.delta();
+                let pos = (p.x.clamp(lo.x, hi.x), p.y.clamp(lo.y, hi.y)).into();
+                self.pointer_to(pos, event.time_msec());
             }
             InputEvent::PointerButton { event, .. } => {
                 let Some(pointer) = self.seat.get_pointer() else {
@@ -258,13 +544,11 @@ impl Core {
                 };
                 let serial = SERIAL_COUNTER.next_serial();
                 let pos = pointer.current_location();
-                // BTN_LEFT 0x110 → 1, BTN_RIGHT 0x111 → 3, BTN_MIDDLE 0x112 → 2
-                let which = match event.button_code() {
-                    0x110 => 1,
-                    0x111 => 3,
-                    0x112 => 2,
-                    _ => 0,
-                };
+                // the release of a button taken by a binding
+                if event.state() == ButtonState::Released && self.swallowed == Some(event.button_code()) {
+                    self.swallowed = None;
+                    return;
+                }
                 if self.grabbing {
                     // the grab ends with the button: the clients never see either
                     if event.state() == ButtonState::Released {
@@ -275,10 +559,24 @@ impl Core {
                 }
                 if event.state() == ButtonState::Pressed {
                     let id = self.window_at(pos);
-                    // Mod + left / right button on a window: a move / resize grab
-                    if id != 0 && (which == 1 || which == 3) && self.mods_now() == self.mod_bits {
-                        self.grabbing = true;
-                        self.push(8, [id, which, pos.x as i64, pos.y as i64]);
+                    let app = self.focused_app();
+                    let bound = self
+                        .buttons
+                        .get(&(self.mods_now(), event.button_code()))
+                        .and_then(|l| pick_binding(l, &app));
+                    // a move / resize grab bound to this button (Mod + left / right) on a window
+                    if let Some(g @ (-1 | -2)) = bound {
+                        if id != 0 {
+                            self.grabbing = true;
+                            let which = if g == -1 { 1 } else { 3 };
+                            self.push(8, [id, which, pos.x as i64, pos.y as i64]);
+                            return;
+                        }
+                    }
+                    // any other bound button: the window manager's (the window never sees it)
+                    if let Some(b) = bound.filter(|b| *b > 0) {
+                        self.swallowed = Some(event.button_code());
+                        self.push(11, [b, 0, 0, 0]);
                         return;
                     }
                     // otherwise the window manager decides focus: report the click
@@ -325,6 +623,8 @@ impl Core {
     fn settle(&mut self) {
         self.space.refresh();
         self.popups.cleanup();
+        // on a TTY: each screen redrawn when something on it changed
+        udev::render_all(self);
         let _ = self.dh.flush_clients();
     }
 }
@@ -347,7 +647,9 @@ impl SeatHandler for Core {
     fn seat_state(&mut self) -> &mut SeatState<Core> {
         &mut self.seat_state
     }
-    fn cursor_image(&mut self, _: &Seat<Self>, _: smithay::input::pointer::CursorImageStatus) {}
+    fn cursor_image(&mut self, _: &Seat<Self>, status: CursorImageStatus) {
+        self.cursor_status = status;
+    }
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|s| self.dh.get_client(s.id()).ok());
         set_data_device_focus(&self.dh, seat, client);
@@ -391,14 +693,10 @@ impl CompositorHandler for Core {
                 window.on_commit();
             }
         }
-        // the initial configure of a toplevel; its size comes from the window manager's
-        // `axrwl_set_geometry`, which usually arrived before this first commit
-        if let Some(window) = self
-            .space
-            .elements()
-            .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface))
-            .cloned()
-        {
+        // a toplevel's first commit: its app id and title are set, so the window manager can
+        // match its rules; its first configure waits for the window manager's
+        // `axrwl_set_geometry`, which then carries its size
+        if let Some(id) = self.id_of(surface) {
             let sent = with_states(surface, |states| {
                 states
                     .data_map
@@ -406,10 +704,31 @@ impl CompositorHandler for Core {
                     .and_then(|d| d.lock().ok().map(|d| d.initial_configure_sent))
                     .unwrap_or(true)
             });
-            if !sent {
-                if let Some(t) = window.toplevel() {
-                    t.send_configure();
+            if !sent && self.announced.insert(id) {
+                self.push(1, [id, 0, 0, 0]);
+            }
+        }
+        // a layer surface (the bar): laid out on its screen, configured the first time; one
+        // asking for the keyboard (the bar's prompt) gets it
+        let outputs: Vec<Output> = self.space.outputs().cloned().collect();
+        for o in &outputs {
+            let layer = layer_map_for_output(o)
+                .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+                .cloned();
+            if let Some(layer) = layer {
+                layer_map_for_output(o).arrange();
+                let sent = with_states(surface, |states| {
+                    states
+                        .data_map
+                        .get::<LayerSurfaceData>()
+                        .and_then(|d| d.lock().ok().map(|d| d.initial_configure_sent))
+                        .unwrap_or(true)
+                });
+                if !sent {
+                    layer.layer_surface().send_configure();
                 }
+                self.layer_keyboard(&layer);
+                self.report_output(o);
             }
         }
         self.popups.commit(surface);
@@ -441,7 +760,7 @@ impl XdgShellHandler for Core {
         // mapped off-screen until the window manager places it
         self.space.map_element(window.clone(), (-100_000, -100_000), false);
         self.windows.insert(id, window);
-        self.push(1, [id, 0, 0, 0]);
+        // reported at its first commit, when its app id and title are known (window rules)
     }
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         if let Some(id) = self.id_of(surface.wl_surface()) {
@@ -449,6 +768,7 @@ impl XdgShellHandler for Core {
                 self.space.unmap_elem(&w);
             }
             self.borders.remove(&id);
+            self.announced.remove(&id);
             if self.hovered == id {
                 self.hovered = 0;
             }
@@ -502,6 +822,56 @@ fn server_side(toplevel: &ToplevelSurface) {
     }
 }
 
+// Layer surfaces (wlr-layer-shell): rwl's bar, and any other bar, launcher or notification
+// daemon. Each goes on its screen's layer map (the screen given, else the first); what it
+// reserves (an exclusive zone) is taken from the windows' area.
+impl WlrLayerShellHandler for Core {
+    fn shell_state(&mut self) -> &mut WlrLayerShellState {
+        &mut self.layer_shell_state
+    }
+    fn new_layer_surface(&mut self, surface: WlrLayerSurface, output: Option<wl_output::WlOutput>, _: WlrLayer, namespace: String) {
+        let output = output
+            .as_ref()
+            .and_then(Output::from_resource)
+            .or_else(|| self.space.outputs().next().cloned());
+        let Some(output) = output else { return };
+        let _ = layer_map_for_output(&output).map_layer(&LayerSurface::new(surface, namespace));
+    }
+    fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
+        let outputs: Vec<Output> = self.space.outputs().cloned().collect();
+        for o in &outputs {
+            let mut map = layer_map_for_output(o);
+            let gone = map.layers().find(|l| l.layer_surface() == &surface).cloned();
+            if let Some(l) = gone {
+                map.unmap_layer(&l);
+            }
+        }
+        if self.layer_focus.as_ref() == Some(surface.wl_surface()) {
+            self.layer_focus = None;
+            if let Some(kb) = self.seat.get_keyboard() {
+                let back = self.wm_focus.clone().filter(Resource::is_alive);
+                kb.set_focus(self, back, SERIAL_COUNTER.next_serial());
+            }
+        }
+        self.layers_changed();
+    }
+}
+
+// Buffers a client renders on the GPU (on a TTY, imported on the first GPU; no GPU of ours in a
+// window or headless: refused, and the client falls back to shared memory)
+impl DmabufHandler for Core {
+    fn dmabuf_state(&mut self) -> &mut DmabufState {
+        &mut self.dmabuf_state
+    }
+    fn dmabuf_imported(&mut self, _: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
+        if udev::import_dmabuf(self, &dmabuf) {
+            let _ = notifier.successful::<Core>();
+        } else {
+            notifier.failed();
+        }
+    }
+}
+
 smithay::delegate_dispatch2!(Core);
 
 // ─── setup ──────────────────────────────────────────────────────────────────────────────────────
@@ -511,6 +881,7 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
     let compositor_state = CompositorState::new::<Core>(&dh);
     let xdg_shell_state = XdgShellState::new::<Core>(&dh);
     let shm_state = ShmState::new::<Core>(&dh, vec![]);
+    let layer_shell_state = WlrLayerShellState::new::<Core>(&dh);
     let output_manager_state = OutputManagerState::new_with_xdg_output::<Core>(&dh);
     let data_device_state = DataDeviceState::new::<Core>(&dh);
     let xdg_decoration_state = XdgDecorationState::new::<Core>(&dh);
@@ -559,19 +930,38 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         windows: HashMap::new(),
         next_id: 1,
         events: VecDeque::new(),
-        current: [0; 4],
+        current: [0; 6],
         bindings: HashMap::new(),
+        passthrough: false,
+        passthrough_keys: std::collections::HashSet::new(),
         borders: HashMap::new(),
-        mod_bits: 64,
+        buttons: HashMap::new(),
+        announced: std::collections::HashSet::new(),
         hovered: 0,
         grabbing: false,
+        swallowed: None,
+        headless: false,
+        udev: None,
+        dmabuf_state: DmabufState::new(),
+        cursor_status: CursorImageStatus::default_named(),
+        cursor_arrow: None,
+        input_cfg: config::Input::default(),
+        output_ids: HashMap::new(),
+        reported: HashMap::new(),
+        layer_shell_state,
+        layer_focus: None,
+        wm_focus: None,
+        bar_out: None,
+        bar_status: HashMap::new(),
+        next_output: 1,
+        pointer_output: 0,
         quit: false,
     })
 }
 
 /// A `w` x `h` output named `name`. `transform` is `Flipped180` for the winit window: a GL
 /// framebuffer's rows run bottom-up, so drawn unflipped the desktop shows upside down.
-fn new_output(core: &mut Core, w: i32, h: i32, name: &str, transform: Transform) -> Output {
+fn new_output(core: &mut Core, w: i32, h: i32, name: &str, transform: Transform, x: i32) -> Output {
     let mode = Mode { size: (w, h).into(), refresh: 60_000 };
     let output = Output::new(
         name.to_string(),
@@ -586,9 +976,11 @@ fn new_output(core: &mut Core, w: i32, h: i32, name: &str, transform: Transform)
     let _global = output.create_global::<Core>(&core.dh);
     output.change_current_state(Some(mode), Some(transform), None, Some((0, 0).into()));
     output.set_preferred(mode);
-    core.space.map_output(&output, (0, 0));
-    core.output = Some(output.clone());
-    core.push(4, [i64::from(w), i64::from(h), 0, 0]);
+    core.space.map_output(&output, (x, 0));
+    if core.output.is_none() {
+        core.output = Some(output.clone());
+    }
+    core.report_output(&output);
     output
 }
 
@@ -602,7 +994,7 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
         }
     };
     let size = backend.window_size();
-    let output = new_output(core, size.w, size.h, "winit", Transform::Flipped180);
+    let output = new_output(core, size.w, size.h, "winit", Transform::Flipped180, 0);
     let mut damage = OutputDamageTracker::from_output(&output);
     event_loop
         .handle()
@@ -614,12 +1006,12 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
                     None,
                     None,
                 );
-                core.push(4, [i64::from(size.w), i64::from(size.h), 0, 0]);
+                core.report_output(&output);
             }
             WinitEvent::Input(event) => core.input(event),
             WinitEvent::Redraw => {
                 let size = backend.window_size();
-                let borders = core.border_elements();
+                let borders = core.border_elements((0, 0).into());
                 if let Ok((renderer, mut fb)) = backend.bind() {
                     let _ = smithay::desktop::space::render_output::<
                         _,
@@ -688,9 +1080,26 @@ pub extern "C" fn axrwl_init(headless: i64, w: i64, h: i64) -> i64 {
         eprintln!("axrwl: no Wayland socket for the clients (XDG_RUNTIME_DIR unset or not writable?)");
         return 0;
     };
+    // headless (the tests); in a window when started inside a desktop (WAYLAND_DISPLAY or
+    // DISPLAY set); else the session itself, on a TTY
+    let env = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+    core.headless = headless == 1;
     if headless == 1 {
-        new_output(&mut core, w as i32, h as i32, "headless", Transform::Normal);
-    } else if init_winit(&mut event_loop, &mut core).is_none() {
+        // AXRWL_HEADLESS_OUTPUTS=N: N screens side by side (to test several monitors)
+        let n = std::env::var("AXRWL_HEADLESS_OUTPUTS")
+            .ok()
+            .and_then(|v| v.parse::<i32>().ok())
+            .unwrap_or(1)
+            .clamp(1, 8);
+        for i in 0..n {
+            let name = format!("headless-{}", i + 1);
+            new_output(&mut core, w as i32, h as i32, &name, Transform::Normal, i * w as i32);
+        }
+    } else if env("WAYLAND_DISPLAY") || env("DISPLAY") {
+        if init_winit(&mut event_loop, &mut core).is_none() {
+            return 0;
+        }
+    } else if udev::init(&mut event_loop, &mut core).is_none() {
         return 0;
     }
     // SAFETY: set before any thread of ours reads the environment; the Axion program is single-
@@ -715,7 +1124,8 @@ pub extern "C" fn axrwl_dispatch(timeout_ms: i64) -> i64 {
 /// 1 a window opened (id), 2 one closed (id), 3 a bound key (binding), 4 the output's size (w, h),
 /// 5 quit, 6 a click on a window (id), 7 the pointer entered a window (id), 8 Mod + a button on a
 /// window started a grab (id, button 1 left / 3 right, x, y), 9 the pointer moved during it (x, y),
-/// 10 the grab ended.
+/// 10 the grab ended, 11 a bound button (binding), 12 —, 13 a screen went (id), 14 the pointer
+/// moved onto another screen (id). Event 4 is a screen's place: (id, x, width, height).
 #[unsafe(no_mangle)]
 pub extern "C" fn axrwl_next_event() -> i64 {
     with(0, |_, core| match core.events.pop_front() {
@@ -737,8 +1147,24 @@ pub extern "C" fn axrwl_ev(i: i64) -> i64 {
 /// as event 3 with `binding`, and the focused client does not see it.
 #[unsafe(no_mangle)]
 pub extern "C" fn axrwl_bind_key(mods: i64, keysym: i64, binding: i64) -> i64 {
+    // SAFETY: an empty pattern
+    unsafe { axrwl_bind_key_app(mods, keysym, binding, c"".as_ptr()) }
+}
+
+/// `axrwl_bind_key` for the windows whose app id contains `app` ("" every window). Of several
+/// bindings of a combination for the same pattern the first wins (as rwl).
+///
+/// # Safety
+/// `app` must be a NUL-terminated string (an Axion `String` is).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_bind_key_app(mods: i64, keysym: i64, binding: i64, app: *const c_char) -> i64 {
+    // SAFETY: the caller passes a NUL-terminated string
+    let app = if app.is_null() { String::new() } else { unsafe { CStr::from_ptr(app) }.to_string_lossy().into_owned() };
     with(0, |_, core| {
-        core.bindings.insert((mods as u32, keysym as u32), binding);
+        let l = core.bindings.entry((mods as u32, keysym as u32)).or_default();
+        if !l.iter().any(|(p, _)| *p == app) {
+            l.push((app, binding));
+        }
         0
     })
 }
@@ -755,6 +1181,8 @@ pub extern "C" fn axrwl_set_geometry(id: i64, x: i64, y: i64, w: i64, h: i64) ->
             t.with_pending_state(|s| s.size = Some((w as i32, h as i32).into()));
             if t.is_initial_configure_sent() {
                 t.send_pending_configure();
+            } else {
+                t.send_configure();
             }
         }
         1
@@ -790,14 +1218,277 @@ pub extern "C" fn axrwl_border(id: i64) -> i64 {
     with(0, |_, core| core.borders.get(&id).map_or(0, |b| i64::from(b.width)))
 }
 
-/// The modifier bits of Mod (Shift 1, Ctrl 4, Alt 8, Logo 64): Mod + left / right button on a
-/// window starts a move / resize grab (events 8, 9, 10).
+/// Takes mouse button `button` (an evdev code: 0x110 left, 0x111 right, 0x112 middle, 0x113
+/// side, …) with modifiers `mods` for the window manager: binding -1 starts a move grab and -2 a
+/// resize grab on the window under the pointer (events 8, 9, 10), any other is reported as event
+/// 11. The first binding of a combination wins.
 #[unsafe(no_mangle)]
-pub extern "C" fn axrwl_set_mod(bits: i64) -> i64 {
+pub extern "C" fn axrwl_bind_button(mods: i64, button: i64, binding: i64) -> i64 {
+    // SAFETY: an empty pattern
+    unsafe { axrwl_bind_button_app(mods, button, binding, c"".as_ptr()) }
+}
+
+/// `axrwl_bind_button` for the windows whose app id contains `app` ("" every window).
+///
+/// # Safety
+/// `app` must be a NUL-terminated string (an Axion `String` is).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_bind_button_app(mods: i64, button: i64, binding: i64, app: *const c_char) -> i64 {
+    // SAFETY: the caller passes a NUL-terminated string
+    let app = if app.is_null() { String::new() } else { unsafe { CStr::from_ptr(app) }.to_string_lossy().into_owned() };
     with(0, |_, core| {
-        core.mod_bits = bits as u32;
+        let l = core.buttons.entry((mods as u32, button as u32)).or_default();
+        if !l.iter().any(|(p, _)| *p == app) {
+            l.push((app, binding));
+        }
         1
     })
+}
+
+/// The binding a key would trigger now — the same choice as a press: the focused window's app,
+/// then a binding for every window; in passthrough only the toggle (0: none, the key would go to
+/// the window). For the window manager's tests.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_lookup_key(mods: i64, keysym: i64) -> i64 {
+    with(0, |_, core| {
+        let app = core.focused_app();
+        match core.bindings.get(&(mods as u32, keysym as u32)).and_then(|l| pick_binding(l, &app)) {
+            Some(b) if core.passthrough && !core.passthrough_keys.contains(&b) => 0,
+            Some(b) => b,
+            None => 0,
+        }
+    })
+}
+
+/// Passthrough on (1) or off (0): every key goes to the window but the passthrough keys.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_set_passthrough(on: i64) -> i64 {
+    with(0, |_, core| {
+        core.passthrough = on != 0;
+        1
+    })
+}
+
+/// Binding `binding` (the passthrough toggle) is still taken in passthrough.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_passthrough_key(binding: i64) -> i64 {
+    with(0, |_, core| {
+        core.passthrough_keys.insert(binding);
+        1
+    })
+}
+
+/// Taps the keys named in `names` into the focused window (rwl's `keyaction`).
+///
+/// # Safety
+/// `names` must be a NUL-terminated string (an Axion `String` is).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_send_keys(names: *const c_char) -> i64 {
+    if names.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller passes a NUL-terminated string
+    let names = unsafe { CStr::from_ptr(names) }.to_string_lossy().into_owned();
+    with(0, |_, core| {
+        core.send_keys(&names);
+        1
+    })
+}
+
+/// Moves the pointer to (`x`, `y`) in the space (rwl's warp: onto the monitor focused).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_warp(x: i64, y: i64) -> i64 {
+    with(0, |_, core| {
+        let pos: Point<f64, Logical> = (x as f64, y as f64).into();
+        if let Some(p) = core.seat.get_pointer() {
+            p.set_location(pos);
+        }
+        core.pointer_to(pos, core.start.elapsed().as_millis() as u32);
+        1
+    })
+}
+
+/// The bar's status of screen `mon` (rwl's status lines, written to the bar): the window
+/// focused there (its title and app id; 0 none) and whether it is fullscreen / floating, the
+/// screen selected or not, its tags (occupied, viewed, the focused window's, urgent) and its
+/// layout's symbol. Written only when it changed.
+///
+/// # Safety
+/// `layout` must be a NUL-terminated string (an Axion `String` is).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn axrwl_bar_status(
+    mon: i64,
+    win: i64,
+    fullscreen: i64,
+    floating: i64,
+    selmon: i64,
+    occupied: i64,
+    viewed: i64,
+    win_tags: i64,
+    urgent: i64,
+    layout: *const c_char,
+) -> i64 {
+    let layout = if layout.is_null() {
+        String::new()
+    } else {
+        // SAFETY: the caller passes a NUL-terminated string
+        unsafe { CStr::from_ptr(layout) }.to_string_lossy().into_owned()
+    };
+    with(0, |_, core| {
+        if core.bar_out.is_none() {
+            return 0;
+        }
+        let Some(name) = core.output_ids.iter().find(|(_, id)| **id == mon).map(|(n, _)| n.clone()) else {
+            return 0;
+        };
+        let (title, app) = core
+            .windows
+            .get(&win)
+            .and_then(|w| w.toplevel().cloned())
+            .map(|t| {
+                with_states(t.wl_surface(), |st| {
+                    st.data_map
+                        .get::<XdgToplevelSurfaceData>()
+                        .and_then(|d| d.lock().ok().map(|d| (d.title.clone().unwrap_or_default(), d.app_id.clone().unwrap_or_default())))
+                        .unwrap_or_default()
+                })
+            })
+            .unwrap_or_default();
+        let text = format!(
+            "{name} title {title}\n{name} appid {app}\n{name} fullscreen {fullscreen}\n{name} floating {floating}\n{name} selmon {selmon}\n{name} tags {occupied} {viewed} {win_tags} {urgent}\n{name} layout {layout}\n"
+        );
+        if core.bar_status.get(&mon) == Some(&text) {
+            return 1;
+        }
+        let ok = core.bar_out.as_mut().is_some_and(|w| {
+            use std::io::Write as _;
+            w.write_all(text.as_bytes()).and_then(|()| w.flush()).is_ok()
+        });
+        core.bar_status.insert(mon, text);
+        i64::from(ok)
+    })
+}
+
+/// A command to the bar (rwl's: `all toggle-visibility`, `selected prompt`, …).
+///
+/// # Safety
+/// `cmd` must be a NUL-terminated string (an Axion `String` is).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_bar_command(cmd: *const c_char) -> i64 {
+    if cmd.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller passes a NUL-terminated string
+    let cmd = unsafe { CStr::from_ptr(cmd) }.to_string_lossy().into_owned();
+    bar::send_bar_command(&cmd);
+    1
+}
+
+/// Starts rwl's bar with the config's `bar` settings, once, when the config has a `bar` table
+/// (not headless: the tests have none).
+fn start_bar(core: &mut Core) {
+    if core.bar_out.is_some() || core.headless {
+        return;
+    }
+    let Some(settings) = config::get().bar.clone() else { return };
+    match std::io::pipe() {
+        Ok((reader, writer)) => {
+            core.bar_out = Some(writer);
+            let socket = core.socket.to_string_lossy().into_owned();
+            bar::start(reader, settings, socket, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)), None);
+        }
+        Err(e) => eprintln!("axrwl: no pipe for the bar: {e}"),
+    }
+}
+
+/// Switches to virtual terminal `vt` (rwl's `chvt`; only on a TTY).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_chvt(vt: i64) -> i64 {
+    with(0, |_, core| {
+        udev::change_vt(core, vt as i32);
+        1
+    })
+}
+
+/// Forgets every key and button binding (before the window manager binds a reloaded config).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_clear_bindings() -> i64 {
+    with(0, |_, core| {
+        core.bindings.clear();
+        core.buttons.clear();
+        core.passthrough_keys.clear();
+        1
+    })
+}
+
+/// Whether window `id`'s app id (`what` 0) or title (`what` 1) contains `pattern` (rwl's rules).
+///
+/// # Safety
+/// `pattern` must be a NUL-terminated string (an Axion `String` is).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_matches(id: i64, what: i64, pattern: *const c_char) -> i64 {
+    if pattern.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller passes a NUL-terminated string
+    let pattern = unsafe { CStr::from_ptr(pattern) }.to_string_lossy().into_owned();
+    with(0, |_, core| {
+        let Some(t) = core.windows.get(&id).and_then(|w| w.toplevel().cloned()) else {
+            return 0;
+        };
+        let field = with_states(t.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|d| d.lock().ok())
+                .and_then(|d| if what == 0 { d.app_id.clone() } else { d.title.clone() })
+        });
+        i64::from(field.is_some_and(|f| f.contains(&pattern)))
+    })
+}
+
+/// Runs the rwl config `path` (Lua 5.4: `dofile`, locals, helpers all work) and writes what the
+/// window manager reads of it to `out`, one item per line, fields separated by tabs (a command
+/// last, shell-quoted): `set NAME INT`, `layout KIND`, `key MODS KEYSYM ACTION ARG [CMD]`,
+/// `button MODS CODE ACTION ARG`, `rule id|title PATTERN TAGS SWITCH FLOATING`, `autospawn TAG
+/// CMD`. Returns the number of lines, or -1 (the reason on stderr).
+///
+/// # Safety
+/// `path` and `out` must be NUL-terminated strings (Axion `String`s are).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_load_config(path: *const c_char, out: *const c_char) -> i64 {
+    if path.is_null() || out.is_null() {
+        return -1;
+    }
+    // SAFETY: the caller passes NUL-terminated strings
+    let (path, out) = unsafe {
+        (
+            CStr::from_ptr(path).to_string_lossy().into_owned(),
+            CStr::from_ptr(out).to_string_lossy().into_owned(),
+        )
+    };
+    match config::dump(&path) {
+        Ok((text, input)) => match std::fs::write(&out, &text) {
+            Ok(()) => {
+                with(0, |_, core| {
+                    core.input_cfg = input;
+                    core.apply_input_config();
+                    start_bar(core);
+                    0
+                });
+                text.lines().count() as i64
+            }
+            Err(e) => {
+                eprintln!("axrwl: could not write {out}: {e}");
+                -1
+            }
+        },
+        Err(e) => {
+            eprintln!("axrwl: config {path}: {e}");
+            -1
+        }
+    }
 }
 
 /// Gives window `id` the keyboard focus and raises it (0: no window has it).
@@ -818,6 +1509,12 @@ pub extern "C" fn axrwl_focus(id: i64) -> i64 {
             core.space.raise_element(w, true);
         }
         let surface = target.and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()));
+        core.wm_focus = surface.clone();
+        // (while the bar's prompt holds the keyboard, the window gets it back afterwards)
+        if core.layer_focus.as_ref().is_some_and(Resource::is_alive) {
+            return 1;
+        }
+        core.layer_focus = None;
         if let Some(k) = core.seat.get_keyboard() {
             k.set_focus(core, surface, serial);
         }
@@ -848,10 +1545,9 @@ pub unsafe extern "C" fn axrwl_spawn(cmd: *const c_char) -> i64 {
     }
     // SAFETY: the caller passes a NUL-terminated string
     let cmd = unsafe { CStr::from_ptr(cmd) }.to_string_lossy().into_owned();
-    match std::process::Command::new("sh").arg("-c").arg(cmd).spawn() {
-        Ok(_) => 1,
-        Err(_) => 0,
-    }
+    let mut c = std::process::Command::new("sh");
+    c.arg("-c").arg(cmd);
+    i64::from(actions::spawn_reparented(&mut c).is_ok())
 }
 
 /// Component `i` of window `id`'s geometry as mapped: 0 x, 1 y, 2 width, 3 height (the size the
@@ -896,4 +1592,448 @@ pub extern "C" fn axrwl_quit() -> i64 {
         *c.borrow_mut() = None;
     });
     0
+}
+
+/// The binding of a combination for the app `app`: one whose pattern `app` contains, else one
+/// without a pattern (as rwl).
+fn pick_binding(list: &[(String, i64)], app: &str) -> Option<i64> {
+    list.iter()
+        .find(|(p, _)| !p.is_empty() && app.contains(p.as_str()))
+        .or_else(|| list.iter().find(|(p, _)| p.is_empty()))
+        .map(|(_, b)| *b)
+}
+
+/// The arrow of cursor theme `theme` at the size nearest `size`, as a buffer and its hotspot.
+fn load_cursor(theme: &str, size: u32) -> Option<(MemoryRenderBuffer, Point<i32, Logical>)> {
+    let t = xcursor::CursorTheme::load(theme);
+    let path = t.load_icon("default").or_else(|| t.load_icon("left_ptr"))?;
+    let data = std::fs::read(path).ok()?;
+    let images = xcursor::parser::parse_xcursor(&data)?;
+    let img = images
+        .iter()
+        .min_by_key(|i| (i64::from(i.size) - i64::from(size)).abs())?;
+    let buf = MemoryRenderBuffer::from_slice(
+        &img.pixels_rgba,
+        Fourcc::Abgr8888,
+        (img.width as i32, img.height as i32),
+        1,
+        Transform::Normal,
+        None,
+    );
+    Some((buf, (img.xhot as i32, img.yhot as i32).into()))
+}
+
+/// Reading rwl's `config.lua`: the Lua runs as in rwl, and the tables the window manager uses are
+/// written out as lines for it (`axrwl_load_config`). Interpreting them is the window manager's.
+mod config {
+    use mlua::{Lua, Table, Value};
+    use smithay::input::keyboard::xkb;
+    use std::fmt::Write as _;
+
+    /// A number field (an integer, a float truncated, a boolean as 0/1).
+    fn num(t: &Table, k: &str) -> Option<f64> {
+        match t.get::<Value>(k).ok()? {
+            Value::Integer(i) => Some(i as f64),
+            Value::Number(f) => Some(f),
+            Value::Boolean(b) => Some(f64::from(u8::from(b))),
+            _ => None,
+        }
+    }
+
+    fn int(t: &Table, k: &str) -> Option<i64> {
+        match t.get::<Value>(k).ok()? {
+            Value::Integer(i) => Some(i),
+            Value::Number(f) => Some(f.round() as i64),
+            Value::Boolean(b) => Some(i64::from(b)),
+            _ => None,
+        }
+    }
+
+    fn string(t: &Table, k: &str) -> Option<String> {
+        match t.get::<Value>(k).ok()? {
+            Value::String(s) => Some(s.to_string_lossy()),
+            _ => None,
+        }
+    }
+
+    /// A command — a string, or an argv table — as one shell command line.
+    fn command(v: Value) -> Option<String> {
+        match v {
+            Value::String(s) => Some(s.to_string_lossy()),
+            Value::Table(t) => {
+                let words: Vec<String> = t
+                    .sequence_values::<String>()
+                    .filter_map(Result::ok)
+                    .map(|w| quote(&w))
+                    .collect();
+                (!words.is_empty()).then(|| words.join(" "))
+            }
+            _ => None,
+        }
+    }
+
+    fn quote(w: &str) -> String {
+        let plain = !w.is_empty()
+            && w.bytes().all(|b| b.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&b));
+        if plain { w.to_string() } else { format!("'{}'", w.replace('\'', "'\\''")) }
+    }
+
+    /// rwl's modifier letters: M Super (64), C Ctrl (4), S Shift (1), A Alt (8).
+    fn mods(s: &str) -> i64 {
+        s.chars()
+            .map(|c| match c {
+                'M' => 64,
+                'C' => 4,
+                'S' => 1,
+                'A' => 8,
+                _ => 0,
+            })
+            .fold(0, |a, b| a | b)
+    }
+
+    /// A key name: one printable ASCII character is its own keysym, else an XKB name.
+    pub fn keysym(name: &str) -> Option<u32> {
+        if let [b] = name.as_bytes() {
+            if (b' '..=b'~').contains(b) {
+                return Some(u32::from(*b));
+            }
+        }
+        let k = xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS).raw();
+        (k != 0).then_some(k)
+    }
+
+    /// The one number an action takes: a direction, a step (a float delta in hundredths: mfact
+    /// in percent), a layout index (rwl's usize::MAX "toggle" → -1), a tag mask, a VT.
+    fn arg(t: &Table) -> i64 {
+        if let Some(d) = int(t, "dir") {
+            return d;
+        }
+        if let Some(d) = num(t, "delta") {
+            return if d.fract() != 0.0 { (d * 100.0).round() as i64 } else { d as i64 };
+        }
+        if let Some(i) = int(t, "index") {
+            return if i > 1_000_000 { -1 } else { i };
+        }
+        int(t, "mask").or_else(|| int(t, "vt")).unwrap_or(0)
+    }
+
+    fn button_code(v: Value) -> Option<i64> {
+        match v {
+            Value::String(s) => match s.to_string_lossy().as_str() {
+                "left" => Some(0x110),
+                "right" => Some(0x111),
+                "middle" => Some(0x112),
+                other => other.parse().ok(),
+            },
+            Value::Integer(i) => Some(i),
+            _ => None,
+        }
+    }
+
+    /// The config's input sections, the core's own (rwl's `keyboard`, `touchpad`, `mouse`,
+    /// `cursor`): applied by it, not written out.
+    #[derive(Clone, Debug)]
+    pub struct Input {
+        pub xkb_layout: String,
+        pub xkb_variant: String,
+        pub xkb_options: String,
+        pub xkb_model: String,
+        pub repeat_rate: i32,
+        pub repeat_delay: i32,
+        pub touchpad: Pointer,
+        pub mouse: Pointer,
+        pub cursor_theme: String,
+        pub cursor_size: u32,
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct Pointer {
+        pub tap_to_click: bool,
+        pub tap_and_drag: bool,
+        pub natural_scrolling: bool,
+        pub disable_while_typing: bool,
+        pub left_handed: bool,
+        pub middle_button_emulation: bool,
+        pub accel_flat: bool,
+        pub accel_speed: f64,
+    }
+
+    impl Default for Input {
+        fn default() -> Self {
+            Input {
+                xkb_layout: String::new(),
+                xkb_variant: String::new(),
+                xkb_options: String::new(),
+                xkb_model: String::new(),
+                repeat_rate: 25,
+                repeat_delay: 600,
+                touchpad: Pointer {
+                    tap_to_click: true,
+                    disable_while_typing: true,
+                    ..Pointer::default()
+                },
+                mouse: Pointer::default(),
+                cursor_theme: String::new(),
+                cursor_size: 0,
+            }
+        }
+    }
+
+    fn flag(t: &Table, k: &str, d: bool) -> bool {
+        match t.get::<Value>(k) {
+            Ok(Value::Boolean(b)) => b,
+            _ => d,
+        }
+    }
+
+    fn pointer(t: &Table, d: &Pointer) -> Pointer {
+        Pointer {
+            tap_to_click: flag(t, "tap_to_click", d.tap_to_click),
+            tap_and_drag: flag(t, "tap_and_drag", d.tap_and_drag),
+            natural_scrolling: flag(t, "natural_scrolling", d.natural_scrolling),
+            disable_while_typing: flag(t, "disable_while_typing", d.disable_while_typing),
+            left_handed: flag(t, "left_handed", d.left_handed),
+            middle_button_emulation: flag(t, "middle_button_emulation", d.middle_button_emulation),
+            accel_flat: string(t, "accel_profile").map_or(d.accel_flat, |p| p == "flat"),
+            accel_speed: num(t, "accel_speed").unwrap_or(d.accel_speed),
+        }
+    }
+
+    fn input(g: &Table) -> Input {
+        let mut i = Input::default();
+        if let Ok(k) = g.get::<Table>("keyboard") {
+            i.xkb_layout = string(&k, "xkb_layout").unwrap_or_default();
+            i.xkb_variant = string(&k, "xkb_variant").unwrap_or_default();
+            i.xkb_options = string(&k, "xkb_options").unwrap_or_default();
+            i.xkb_model = string(&k, "xkb_model").unwrap_or_default();
+            i.repeat_rate = int(&k, "repeat_rate").map_or(i.repeat_rate, |v| v as i32);
+            i.repeat_delay = int(&k, "repeat_delay").map_or(i.repeat_delay, |v| v as i32);
+        }
+        if let Ok(t) = g.get::<Table>("touchpad") {
+            i.touchpad = pointer(&t, &i.touchpad);
+        }
+        if let Ok(m) = g.get::<Table>("mouse") {
+            i.mouse = pointer(&m, &i.mouse);
+        }
+        if let Ok(c) = g.get::<Table>("cursor") {
+            i.cursor_theme = string(&c, "cursor_theme").unwrap_or_default();
+            i.cursor_size = int(&c, "cursor_size").map_or(0, |v| v.max(0) as u32);
+        }
+        i
+    }
+
+    /// What rwl's bar reads of the config (`crate::config::get()` in it): the cursor, the
+    /// corner radius, its settings (`None`: the config has no `bar` table — no bar).
+    #[derive(Default)]
+    pub struct Shared {
+        pub cursor_theme: Option<String>,
+        pub cursor_size: u32,
+        pub corner_radius: u32,
+        pub bar: Option<crate::bar::BarSettings>,
+    }
+
+    static SHARED: std::sync::OnceLock<std::sync::Mutex<Shared>> = std::sync::OnceLock::new();
+
+    /// The settings the bar reads (set by each config load).
+    pub fn get() -> std::sync::MutexGuard<'static, Shared> {
+        let m = SHARED.get_or_init(|| std::sync::Mutex::new(Shared::default()));
+        m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn u32_of(t: &Table, k: &str, d: u32) -> u32 {
+        int(t, k).map_or(d, |v| v.clamp(0, i64::from(u32::MAX)) as u32)
+    }
+
+    /// rwl's `lua_bar_settings`: the `bar` table (and `tags.names`), over the bar's defaults.
+    fn bar_settings(g: &Table) -> Option<crate::bar::BarSettings> {
+        use crate::bar::{BarSettings, BlockSettings};
+        let tbl = g.get::<Table>("bar").ok()?;
+        let d = BarSettings::default();
+        let blocks: Vec<BlockSettings> = tbl
+            .get::<Table>("blocks")
+            .ok()
+            .map(|arr| {
+                arr.sequence_values::<Table>()
+                    .filter_map(Result::ok)
+                    .map(|b| BlockSettings {
+                        icon: string(&b, "icon").unwrap_or_default(),
+                        command: string(&b, "command").unwrap_or_default(),
+                        interval: u32_of(&b, "interval", 0),
+                        signal: u8::try_from(u32_of(&b, "signal", 0)).unwrap_or(0),
+                        command_click: string(&b, "command_click").unwrap_or_default(),
+                        hover_command: string(&b, "hover_command").unwrap_or_default(),
+                    })
+                    .collect()
+            })
+            .filter(|v: &Vec<BlockSettings>| !v.is_empty())
+            .unwrap_or(d.blocks.clone());
+        let tag_names: Vec<String> = g
+            .get::<Table>("tags")
+            .ok()
+            .and_then(|t| t.get::<Table>("names").ok())
+            .map(|a| a.sequence_values::<String>().filter_map(Result::ok).collect())
+            .filter(|v: &Vec<String>| !v.is_empty())
+            .unwrap_or(d.tag_names.clone());
+        let b = |k: &str, dv: bool| flag(&tbl, k, dv);
+        let c = |k: &str, dv: u32| u32_of(&tbl, k, dv);
+        Some(BarSettings {
+            font: string(&tbl, "font").unwrap_or(d.font.clone()),
+            vertical_padding: c("vertical_padding", d.vertical_padding),
+            buffer_scale: c("buffer_scale", d.buffer_scale),
+            hidden: b("hidden", d.hidden),
+            bottom: b("bottom", d.bottom),
+            hide_vacant: b("hide_vacant", d.hide_vacant),
+            status_commands: b("status_commands", d.status_commands),
+            center_title: b("center_title", d.center_title),
+            active_color_title: b("active_color_title", d.active_color_title),
+            active_fg: c("active_fg", d.active_fg),
+            active_bg: c("active_bg", d.active_bg),
+            occupied_fg: c("occupied_fg", d.occupied_fg),
+            occupied_bg: c("occupied_bg", d.occupied_bg),
+            inactive_fg: c("inactive_fg", d.inactive_fg),
+            inactive_bg: c("inactive_bg", d.inactive_bg),
+            urgent_fg: c("urgent_fg", d.urgent_fg),
+            urgent_bg: c("urgent_bg", d.urgent_bg),
+            middle_bg: c("middle_bg", d.middle_bg),
+            middle_bg_selected: c("middle_bg_selected", d.middle_bg_selected),
+            blocks,
+            blocks_delim: string(&tbl, "blocks_delim").unwrap_or(d.blocks_delim.clone()),
+            tag_names,
+        })
+    }
+
+    pub fn dump(path: &str) -> Result<(String, Input), String> {
+        let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let lua = Lua::new();
+        lua.load(&src).set_name(path).exec().map_err(|e| e.to_string())?;
+        let g = lua.globals();
+        let mut out = String::new();
+        let table = |name: &str| g.get::<Table>(name).ok();
+        let set = |out: &mut String, name: &str, v: Option<i64>| {
+            if let Some(v) = v {
+                let _ = writeln!(out, "set\t{name}\t{v}");
+            }
+        };
+        if let Some(t) = table("tags") {
+            set(&mut out, "tags", int(&t, "number"));
+        }
+        if let Some(w) = table("windows") {
+            for k in ["follow", "border_px", "gaps_px", "smart_gaps", "border_color", "focus_color"] {
+                set(&mut out, k, int(&w, k));
+            }
+        }
+        if let Some(m) = table("monitor_rules") {
+            set(&mut out, "mfact", num(&m, "mfact").map(|f| (f * 100.0).round() as i64));
+            set(&mut out, "nmaster", int(&m, "nmaster"));
+            set(&mut out, "layout", int(&m, "layout"));
+        }
+        if let Some(c) = table("cursor") {
+            set(&mut out, "mouse_focus", int(&c, "mouse_focus"));
+        }
+        if let Some(ls) = table("layouts") {
+            for l in ls.sequence_values::<Table>().filter_map(Result::ok) {
+                let _ = writeln!(out, "layout\t{}", string(&l, "kind").unwrap_or_default());
+            }
+        }
+        if let Some(ks) = table("keys") {
+            for k in ks.sequence_values::<Table>().filter_map(Result::ok) {
+                // a `keyaction` is the action "send_keys" of those keys
+                let keyaction = string(&k, "keyaction");
+                let action = string(&k, "action").or_else(|| keyaction.as_ref().map(|_| "send_keys".into()));
+                let (Some(action), Some(name)) = (action, string(&k, "key")) else {
+                    continue;
+                };
+                // (`key = ""` is rwl's "tap Mod alone", not read here)
+                if name.is_empty() {
+                    continue;
+                }
+                let Some(sym) = keysym(&name) else {
+                    eprintln!("axrwl: config: unknown key name '{name}'");
+                    continue;
+                };
+                let m = mods(&string(&k, "mods").unwrap_or_default());
+                let cmd = keyaction.or_else(|| k.get::<Value>("cmd").ok().and_then(command)).unwrap_or_default();
+                let _ = writeln!(
+                    out,
+                    "key\t{m}\t{sym}\t{action}\t{}\t{cmd}\t{}\t{}",
+                    arg(&k),
+                    string(&k, "scratch_key").unwrap_or_default(),
+                    string(&k, "app_id").unwrap_or_default()
+                );
+            }
+        }
+        if let Some(bs) = table("buttons") {
+            for b in bs.sequence_values::<Table>().filter_map(Result::ok) {
+                let keyaction = string(&b, "keyaction");
+                let action = string(&b, "action").or_else(|| keyaction.as_ref().map(|_| "send_keys".into()));
+                let (Some(action), Some(code)) = (
+                    action,
+                    b.get::<Value>("button").ok().and_then(button_code),
+                ) else {
+                    continue;
+                };
+                let m = mods(&string(&b, "mods").unwrap_or_default());
+                let _ = writeln!(
+                    out,
+                    "button\t{m}\t{code}\t{action}\t{}\t{}\t\t{}",
+                    arg(&b),
+                    keyaction.unwrap_or_default(),
+                    string(&b, "app_id").unwrap_or_default()
+                );
+            }
+        }
+        if let Some(rs) = table("rules") {
+            for r in rs.sequence_values::<Table>().filter_map(Result::ok) {
+                let (what, pat) = match (string(&r, "id"), string(&r, "title")) {
+                    (Some(id), _) => ("id", id),
+                    (None, Some(t)) => ("title", t),
+                    (None, None) => ("id", String::new()),
+                };
+                let _ = writeln!(
+                    out,
+                    "rule\t{what}\t{pat}\t{}\t{}\t{}\t{}",
+                    int(&r, "tags").unwrap_or(0),
+                    int(&r, "switch_to_tag").unwrap_or(0),
+                    int(&r, "floating").unwrap_or(0),
+                    string(&r, "scratch_key").unwrap_or_default()
+                );
+            }
+        }
+        // rwl's per-tag layouts: a layout (a kind's name or an index), or a list by window count
+        if let Some(p) = table("pertag_layouts") {
+            let one = |v: &Value| match v {
+                Value::String(s) => Some(s.to_string_lossy()),
+                Value::Integer(i) => Some(format!("#{i}")),
+                _ => None,
+            };
+            for (tag, v) in p.pairs::<i64, Value>().filter_map(Result::ok) {
+                let names: Vec<String> = match &v {
+                    Value::Table(t) => t.sequence_values::<Value>().filter_map(Result::ok).filter_map(|x| one(&x)).collect(),
+                    other => one(other).into_iter().collect(),
+                };
+                let fixed = !matches!(v, Value::Table(_));
+                let _ = writeln!(out, "pertag\t{tag}\t{}\t{}", i64::from(fixed), names.join(","));
+            }
+        }
+        if let Some(a) = table("auto_spawn") {
+            for (tag, cmd) in a.pairs::<i64, Value>().filter_map(Result::ok) {
+                if let Some(c) = command(cmd) {
+                    let _ = writeln!(out, "autospawn\t{tag}\t{c}");
+                }
+            }
+        }
+        // what the bar reads
+        {
+            let i = input(&g);
+            let mut sh = get();
+            sh.cursor_theme = Some(i.cursor_theme.clone()).filter(|t| !t.is_empty());
+            sh.cursor_size = i.cursor_size;
+            sh.corner_radius = g
+                .get::<Table>("windows")
+                .ok()
+                .map_or(0, |w| u32_of(&w, "corner_radius", 0));
+            sh.bar = bar_settings(&g);
+        }
+        Ok((out, input(&g)))
+    }
 }

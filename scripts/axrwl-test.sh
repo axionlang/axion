@@ -29,7 +29,9 @@ if ! (cd examples/axrwl/core && nix build -o "$W/core" 2>"$W/nix.err"); then
 fi
 LIB="$W/core/lib"
 
-# ── the cases: name | terminals | gaps border | script, then the expected output ──────────────
+# ── the cases: name | terminals | gaps border (- -: unset) | script | config | one more
+# environment variable, then the expected output; without a config, AXRWL_CONFIG=none (the
+# built-in keys and settings, not the user's ~/.config/rwl/config.lua) ──────────────────────────
 LAYOUTS="report layout=1 report layout=2 report layout=3 report layout=4 report layout=5 report layout=6 report"
 cases=(
   "one|1|0 0|report"
@@ -39,6 +41,9 @@ cases=(
   "gaps|3|10 2|report layout=6 report"
   "mouse|3|0 2|report hover=1 grab=1 drag=40 release report grab=3 drag=-100 release report hover=2 report"
   "five|5|0 0|report"
+  "config|3|- -|report key=1 report key=3 report key=4 report key=2 report key=5 report view=4 report|examples/axrwl/test-config.lua"
+  "monitors|3|0 0|report tagmon=1 report focusmon=1 report view=2 report focusmon=-1 report layout=1 tagmon=-1 report||AXRWL_HEADLESS_OUTPUTS=2"
+  "scratch|2|- -|report press=6400115 report press=6400115 report press=6400121 report press=6400104 report press=6400121 report press=6400116 report press=6400114 report press=6400120 press=6400121 report press=6400120 press=6400121 report|examples/axrwl/test-config2.lua|AXRWL_TEST_EXTRA=foot -a scratchterm"
 )
 expect_one='[]= tags 1
 1 0 0 1280 720 *
@@ -218,6 +223,144 @@ expect_mouse='[]= tags 1
 3 0 0 1280 720 *
 1 746 402 472 256 F b2
 --'
+# examples/axrwl/test-config.lua: 4 tags, the foot rule (tag 3, switched to), bstack first,
+# mfact 60, gaps 6, borders 3; key=1 set_layout 1 (tile), key=3 mfact +5, key=4 toggle_gaps,
+# key=2 cycle_layout (monocle), key=5 view_tag_spawn on the empty tag 1 (runs its auto_spawn)
+expect_config='(B) tags 4
+3 9 9 1262 415 * b3
+2 9 436 625 275 b3
+1 646 436 625 275 b3
+--
+[]= tags 4
+3 9 9 751 702 * b3
+2 772 9 499 345 b3
+1 772 366 499 345 b3
+--
+[]= tags 4
+3 9 9 814 702 * b3
+2 835 9 436 345 b3
+1 835 366 436 345 b3
+--
+[]= tags 4
+3 3 3 826 714 * b3
+2 835 3 442 354 b3
+1 835 363 442 354 b3
+--
+[M] tags 4
+3 0 0 1278 718 *
+2 0 0 1278 718
+1 0 0 1278 718
+--
+[M] tags 1
+3 -
+2 -
+1 -
+--
+[M] tags 4
+3 0 0 1278 718 *
+2 0 0 1278 718
+1 0 0 1278 718
+--
+[M] tags 4
+2 0 0 1278 718 *
+1 0 0 1278 718
+--'
+# two screens side by side (AXRWL_HEADLESS_OUTPUTS=2): window 3 sent to monitor 2 (tagmon), the
+# focus staying on monitor 1; monitor 2 selected (focusmon) and its view changed alone; back to
+# monitor 1, monocle there, window 2 sent to monitor 2 onto its view (tag 2)
+expect_monitors='[]= tags 1 mon 1
+3 0 0 704 720 * m1
+2 704 0 576 360 m1
+1 704 360 576 360 m1
+--
+[]= tags 1 mon 1
+3 1280 0 1280 720 m2
+2 0 0 704 720 * m1
+1 704 0 576 720 m1
+--
+[]= tags 1 mon 2
+3 1280 0 1280 720 * m2
+2 0 0 704 720 m1
+1 704 0 576 720 m1
+--
+[]= tags 2 mon 2
+3 - m2
+2 0 0 704 720 m1
+1 704 0 576 720 m1
+--
+[]= tags 1 mon 1
+3 - m2
+2 0 0 704 720 * m1
+1 704 0 576 720 m1
+--
+[M] tags 1 mon 1
+3 - m2
+2 1280 0 1280 720 m2
+1 0 0 1278 718 * m1
+--
+[M] tags 1 mon 1
+3 - m2
+2 1280 0 1280 720 m2
+--'
+# examples/axrwl/test-config2.lua, two terminals and the scratchpad (3): tag 2 tiles its two
+# windows (pertag by count); Mod+s hides / shows the scratchpad; Mod+y with it focused is its
+# per-app binding (monocle, pinned on tag 2); Mod+h hides the focused scratchpad; Mod+y on a
+# terminal is the generic binding (bstack); Mod+t tile; Mod+r reset_layout (back to the count
+# rule: tile); in passthrough (Mod+x) Mod+y reaches the window (no change); after it, bstack
+expect_scratch='[]= tags 2
+3 320 180 640 360 * F
+2 0 0 704 720
+1 704 0 576 720
+--
+[]= tags 2
+3 - F
+2 0 0 704 720 *
+1 704 0 576 720
+--
+[]= tags 2
+3 320 180 640 360 * F
+2 0 0 704 720
+1 704 0 576 720
+--
+[M] tags 2
+3 320 180 640 360 * F
+2 0 0 1278 718
+1 0 0 1278 718
+--
+[M] tags 2
+3 - F
+2 0 0 1278 718 *
+1 0 0 1278 718
+--
+(B) tags 2
+3 - F
+2 0 0 704 720 *
+1 704 0 576 720
+--
+[]= tags 2
+3 - F
+2 0 0 704 720 *
+1 704 0 576 720
+--
+[]= tags 2
+3 - F
+2 0 0 704 720 *
+1 704 0 576 720
+--
+[]= tags 2
+3 - F
+2 0 0 704 720 *
+1 704 0 576 720
+--
+(B) tags 2
+3 - F
+2 0 0 704 720 *
+1 704 0 576 720
+--
+(B) tags 2
+3 - F
+1 0 0 1280 720 *
+--'
 expect_five='[]= tags 1
 5 0 0 704 720 *
 4 704 0 576 180
@@ -232,20 +375,24 @@ expect_five='[]= tags 1
 1 704 480 576 240
 --'
 
-# run_case BINARY-OR-FLAGS NAME N GAPS BORDER SCRIPT → stdout of the run
+# run_wm N GAPS BORDER SCRIPT CONFIG ENV COMMAND… → stdout of the run
 run_wm() {
-  local n="$1" gp="$2" bw="$3" script="$4"; shift 4
+  local n="$1" gp="$2" bw="$3" script="$4" cfg="${5:-none}" more="$6"; shift 6
+  local extra=()
+  [ -z "$more" ] || extra+=("$more")
+  [ "$gp" = "-" ] || extra+=("AXRWL_GAPS=$gp")
+  [ "$bw" = "-" ] || extra+=("AXRWL_BORDER=$bw")
   env AXRWL_TEST_RUN=$$ LD_LIBRARY_PATH="$LIB" LIBRARY_PATH="$LIB" AXRWL_HEADLESS=1 \
-    AXRWL_TEST="$n" AXRWL_GAPS="$gp" AXRWL_BORDER="$bw" AXRWL_SCRIPT="$script" \
+    AXRWL_TEST="$n" AXRWL_SCRIPT="$script" AXRWL_CONFIG="$cfg" "${extra[@]}" \
     timeout -s KILL 90 "$@" 2>>"$W/err"
 }
 fail=0
 for be in "--backend cranelift" "--release"; do
   for c in "${cases[@]}"; do
-    IFS='|' read -r name n gb script <<< "$c"
+    IFS='|' read -r name n gb script cfg more <<< "$c"
     read -r gp bw <<< "$gb"
     want_var="expect_$name"
-    out=$(run_wm "$n" "$gp" "$bw" "$script" "$AXIONC" $be examples/axrwl/axrwl.axi)
+    out=$(run_wm "$n" "$gp" "$bw" "$script" "$cfg" "$more" "$AXIONC" $be examples/axrwl/axrwl.axi)
     rc=$?
     stop_terms
     if [ $rc -eq 0 ] && [ "$out" = "${!want_var}" ]; then
@@ -263,13 +410,13 @@ if command -v "$CLANG" >/dev/null; then
      "$CLANG" -fsanitize=address,leak -pthread -O1 -w "$W/wm.ll" axion-rt/target/release/libaxion_rt.a \
        -L"$LIB" -l:libaxrwl_core.so -Wl,-rpath,"$LIB" -ldl -lm -o "$W/wm-asan"; then
     : > "$W/err"
-    for name in layouts tags busy mouse; do
+    for name in layouts tags busy mouse config monitors scratch; do
       for c in "${cases[@]}"; do
-        IFS='|' read -r cname n gb script <<< "$c"
+        IFS='|' read -r cname n gb script cfg more <<< "$c"
         [ "$cname" = "$name" ] || continue
         want_var="expect_$name"
         read -r gp bw <<< "$gb"
-        out=$(run_wm "$n" "$gp" "$bw" "$script" "$W/wm-asan")
+        out=$(run_wm "$n" "$gp" "$bw" "$script" "$cfg" "$more" "$W/wm-asan")
         stop_terms
         if grep -qE "ERROR: (Address|Leak)Sanitizer" "$W/err"; then
           echo "✗ ASan/LSan ($name):"; grep -E "ERROR|SUMMARY" "$W/err" | head -5; fail=1
@@ -284,4 +431,4 @@ if command -v "$CLANG" >/dev/null; then
     echo "✗ ASan build failed"; fail=1
   fi
 fi
-[ $fail -eq 0 ] && echo "OK: axrwl's layouts, tags, focus, floating, fullscreen, borders and mouse agree on every backend" || exit 1
+[ $fail -eq 0 ] && echo "OK: axrwl's config, monitors, scratchpads, layouts, tags, focus, floating, fullscreen, borders and mouse agree on every backend" || exit 1

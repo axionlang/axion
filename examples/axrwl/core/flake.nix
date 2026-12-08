@@ -8,8 +8,9 @@
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
-      # linked (xkbcommon) or dlopen'd at run time (wayland, EGL/GL through libglvnd, X11 for
-      # winit's fallback): on the library path of whatever loads libaxrwl_core.so
+      # linked (xkbcommon; and for the session on a TTY libseat, libudev, libdrm, libgbm,
+      # libinput) or dlopen'd at run time (wayland, EGL/GL through libglvnd, X11 for winit's
+      # fallback): on the library path of whatever loads libaxrwl_core.so
       libs = pkgs: with pkgs; [
         wayland
         libxkbcommon
@@ -19,6 +20,15 @@
         libxrandr
         libxi
         libxcb
+        seatd
+        udev
+        libdrm
+        libgbm
+        libinput
+        # rwl's bar: text through fcft (fonts found by fontconfig), drawn with pixman
+        fcft
+        pixman
+        fontconfig
       ];
       ldPath = pkgs: pkgs.lib.makeLibraryPath (libs pkgs);
     in {

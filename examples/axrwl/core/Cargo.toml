@@ -9,12 +9,42 @@ license = "GPL-3.0-or-later"
 crate-type = ["cdylib"]
 
 [dependencies]
+# the config is rwl's config.lua, evaluated with Lua 5.4 as rwl does (vendored: no system Lua)
+mlua = { version = "0.10", features = ["lua54", "vendored"] }
 # the revision rwl uses
 smithay = { git = "https://github.com/Smithay/smithay", rev = "5fb12b87407b3680135c45d94214c5f1b1d0fbea", default-features = false, features = [
     "backend_winit",
     "wayland_frontend",
     "desktop",
+    # running as the session on a TTY (as rwl): libseat, udev, DRM/GBM/EGL, libinput
+    "backend_libinput",
+    "backend_udev",
+    "backend_drm",
+    "backend_egl",
+    "backend_gbm",
+    "backend_session_libseat",
+    "renderer_gl",
 ] }
+# the pointer's image on a TTY, from the cursor theme
+xcursor = "0.3"
+# the GPUs' device numbers (udev)
+libc = "0.2"
+# rwl's embedded bar (src/bar, vendored): a Wayland client of the core, drawing text with
+# fcft + pixman (azoth-render) — the versions rwl uses
+azoth-render = { path = "azoth-render" }
+wayland-client = "0.31"
+wayland-backend = "0.3"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-scanner = "0.31"
+rustix = { version = "1", features = ["fs", "event", "pipe", "mm"] }
+tracing = "0.1"
+signal-hook = "0.4"
+bytemuck = "1"
+
+[features]
+# (rwl's rounded corners: not ported; the bar's widget checks it)
+rounded-corners = []
 
 [profile.release]
 panic = "abort"

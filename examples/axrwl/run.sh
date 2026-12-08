@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run axrwl, the window manager written in Axion (axrwl.axi) on its Smithay core (core/).
-#   examples/axrwl/run.sh                 in a window on the current desktop (winit); Mod is Super (AXRWL_MOD=alt: Alt)
+#   examples/axrwl/run.sh                 on a TTY: the session itself (DRM, libinput, Ctrl+Alt+Fn);
+#                                         inside a desktop: in a window (winit). Mod is Super
+#                                         (AXRWL_MOD=alt: Alt)
 #   AXRWL_HEADLESS=1 AXRWL_TEST=3 examples/axrwl/run.sh   headless test (see axrwl.axi)
 # The core is built with Nix (core/flake.nix) into core/result — on every run, which takes a moment
 # only when core/ changed.
