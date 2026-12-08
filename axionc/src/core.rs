@@ -15033,11 +15033,35 @@ fn copy_embedded_field_reads(
                 copy_embedded_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr, ba);
                 copy_embedded_field_reads(b, borrowed, fields_of, datas, copy_seeds, ctr, ba);
             }
-            Rhs::Case(_, arms) => {
-                for (_, a) in arms {
-                    copy_embedded_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr, ba);
+            // a `case` on a borrowed value: what it binds is a piece of it (`Cons c rest -> …
+            // name c`), a field read from it built into a new value is copied too
+            Rhs::Case(sc, arms) => {
+                let from_borrowed = matches!(sc, Atom::Var(v) if borrowed.contains(v));
+                for (p, a) in arms {
+                    if from_borrowed {
+                        let mut more = borrowed.clone();
+                        pattern_binders(p, &mut more);
+                        copy_embedded_field_reads(a, &more, fields_of, datas, copy_seeds, ctr, ba);
+                    } else {
+                        copy_embedded_field_reads(
+                            a, borrowed, fields_of, datas, copy_seeds, ctr, ba,
+                        );
+                    }
                 }
             }
+        }
+    }
+    fn pattern_binders(p: &CPat, out: &mut HashSet<String>) {
+        match p {
+            CPat::Var(n) => {
+                out.insert(n.clone());
+            }
+            CPat::Con(_, subs) | CPat::Tuple(subs) => {
+                for q in subs {
+                    pattern_binders(q, out);
+                }
+            }
+            CPat::Int(_) | CPat::Wild => {}
         }
     }
     match t {
@@ -17172,14 +17196,12 @@ fn tail_update_chunk(
                         }
                     }
                 } else if !matches!(r, Rhs::Op(_)) {
-                    // an `if`/`case` that touches neither `v` nor a read of it (`gmode = if b == 1
-                    // then 1 else 2`, bound first): nothing of `v` moves in it
-                    let ours: HashSet<String> = reads
-                        .iter()
-                        .map(|(y, _)| y.clone())
-                        .chain([v.to_string()])
-                        .collect();
-                    if rhs_mentions_any(r, &ours) {
+                    // an `if`/`case` that touches no read of `v` and `v` itself only to read a
+                    // scalar field (`gmode = if b == 1 then 1 else 2`, `if … then keyTable (modk
+                    // wm) else ks`): nothing of `v` moves in it
+                    let reads_only: HashSet<String> =
+                        reads.iter().map(|(y, _)| y.clone()).collect();
+                    if rhs_mentions_any(r, &reads_only) || !only_scalar_reads(r, v, recinfo) {
                         return None;
                     }
                 } else {
@@ -17244,9 +17266,7 @@ fn tail_update_chunk(
             skip.push(slot);
         }
     }
-    if skip.is_empty() {
-        return None;
-    }
+    // (no slot to skip: every heap field is set anew, and `v` is freed whole after the update)
     skip.sort_unstable();
     Some((key, skip))
 }
@@ -17381,6 +17401,36 @@ fn drop_after_last_use(b: Term, v: &str, key: &str, skip: &[usize], sp: Span) ->
         }
     }
     go(b, v, key, skip, sp, HashSet::from_iter([v.to_string()]))
+}
+
+/// Does `r` mention `v` only to read scalar fields of it (`field modk v`)?
+pub fn only_scalar_reads(r: &Rhs, v: &str, recinfo: &RecordInfo) -> bool {
+    fn term_ok(t: &Term, v: &str, only: &HashSet<String>, recinfo: &RecordInfo) -> bool {
+        match t {
+            Term::Let(_, r, _, b) => rhs_ok(r, v, only, recinfo) && term_ok(b, v, only, recinfo),
+            Term::Drop(d, _, _, _, b) => d != v && term_ok(b, v, only, recinfo),
+            Term::Ret(r, _) => rhs_ok(r, v, only, recinfo),
+        }
+    }
+    fn rhs_ok(r: &Rhs, v: &str, only: &HashSet<String>, recinfo: &RecordInfo) -> bool {
+        match r {
+            Rhs::Op(Op::Field {
+                name,
+                rec: Atom::Var(s),
+            }) if s == v => !recinfo.named_field_is_heap(name),
+            Rhs::Op(op) => !op_mentions_any(op, only),
+            Rhs::If(c, a, b) => {
+                !matches!(c, Atom::Var(n) if n == v)
+                    && term_ok(a, v, only, recinfo)
+                    && term_ok(b, v, only, recinfo)
+            }
+            Rhs::Case(sc, arms) => {
+                !matches!(sc, Atom::Var(n) if n == v)
+                    && arms.iter().all(|(_, a)| term_ok(a, v, only, recinfo))
+            }
+        }
+    }
+    rhs_ok(r, v, &HashSet::from_iter([v.to_string()]), recinfo)
 }
 
 /// The run `b` of [`tail_update_chunk`] with `drop v : key skip{…}` after its final `ret v { … }`:
@@ -18775,11 +18825,11 @@ fn absorb_owned_escape(
         Rhs::Case(_, arms) => arms.iter().map(|(_, a)| a).collect(),
         Rhs::Op(_) => return (rhs, None),
     };
+    // (any heap type: the arms that do not hand `v` out yield a fresh value of its type — a
+    // constructor, a call returning one — or a copy of what they yield; `let y = if length ks
+    // == 0 then [9] else ks`, a default for an empty list, was refused natively for a List)
     let found = owned.iter().find_map(|(v, key)| {
         let key = key.as_deref()?;
-        if key != "String" && key != "Integer" {
-            return None;
-        }
         let set = HashSet::from_iter([v.clone()]);
         if term_mentions_any(b, &set) {
             return None;
@@ -18805,8 +18855,11 @@ fn absorb_owned_escape(
         }
         let a = if arm_owned_key(&a, br, recinfo).as_deref() == Some(key.as_str()) {
             a
-        } else {
+        } else if key == "String" || key == "Integer" {
             wrap_tail_copy(a, &key)?
+        } else {
+            // (a container's copier is generated only when seeded earlier: not from here)
+            return None;
         };
         Some(Term::Drop(
             v.clone(),

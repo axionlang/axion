@@ -108,6 +108,8 @@ NATIVE=(
   axionc/tests/fixtures/record_field_embed.axi
   axionc/tests/fixtures/record_cond_update.axi
   axionc/tests/fixtures/record_field_consume.axi
+  axionc/tests/fixtures/cond_default.axi
+  axionc/tests/fixtures/binder_field_embed.axi
   axionc/tests/fixtures/closure_foldl.axi
   axionc/tests/fixtures/closure_record_elem.axi
   axionc/tests/fixtures/closure_nested_list.axi

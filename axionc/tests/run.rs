@@ -9426,6 +9426,70 @@ fn a_record_updated_on_one_path_and_returned_on_another_is_native() {
     );
 }
 
+/// A heap field read from what a `case` on a borrowed list brought out, built into a new value
+/// (`Cons c rest -> Just (C { name = name c })`), shared the element's String with the list the
+/// caller still frees: a double free the drop verifier missed (it tracked field reads of borrowed
+/// parameters only; found porting rwl). Now copied; with the copy off the verifier refuses it.
+#[test]
+fn a_field_of_a_borrowed_element_built_into_a_new_value_is_copied() {
+    let fx = fixture("binder_field_embed.axi");
+    let want = "132244\n8 42 4 448326\n";
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = axionc().args(flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{flags:?}");
+    }
+    let out = axionc()
+        .args(["--emit", "verify"])
+        .arg(&fx)
+        .env("AXION_NO_ALIAS_COPY", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.matches("EmbeddedBorrow").count() >= 3,
+        "the verifier must refuse the uncopied reads: {text}"
+    );
+}
+
+/// An owned value handed out by one branch of a let-bound conditional and replaced by a fresh
+/// one on the other (a default for an empty list), and a record whose every heap field is set
+/// anew from such conditionals reading a scalar field of it — refused natively before for any
+/// type but String and Integer (AX0910; found porting rwl's config reader). Every executor
+/// agrees, and the fixture compiles natively.
+#[test]
+fn a_default_for_an_owned_value_in_a_conditional_is_native() {
+    let fx = fixture("cond_default.axi");
+    let want = "34 9\n341 91\n12 9 7\n21 23 6 7\n";
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = axionc().args(flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{flags:?}");
+    }
+    let out = axionc()
+        .args(["--backend", "cranelift", "--check"])
+        .arg(&fx)
+        .output()
+        .unwrap();
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.status.success() && !all.contains("AX0910"),
+        "must compile natively: {all}"
+    );
+}
+
 /// A record's heap field handed to a function that consumes it (`w { cs = change w (cs w) }`,
 /// `change w (cs w)`), the record owned or borrowed; an update bound by `let` and handed on with
 /// no other heap field to share; a list element's heap field returned on one path and a fresh

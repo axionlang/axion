@@ -3820,6 +3820,16 @@ def gen_field_embed(rng):
     if rng.random() < 0.6:
         out.append("deep :: W -> Int -> List Int\ndeep w v = Cons v (xs (inner w))\n")
         funs.append(("deep", "D"))
+    # a field of an element a `case` on a borrowed list brings out, built into a new value
+    if rng.random() < 0.6:
+        body = rng.choice([
+            "R { xs = Cons v (xs r), s = s r, n = v }",
+            "r { n = v }",
+            "R { xs = xs r, s = s r, n = n r + v }",
+        ])
+        out.append("headR :: List R -> Int -> R\nheadR rs v = case rs of\n  Nil -> mkR v\n"
+                   f"  Cons r _ -> {body}\n")
+        funs.append(("headR", "H"))
     # main: every value stays alive to the end, where all are summed (the originals too)
     lines = ["main :: IO ()", "main = do"]
     rs = []
@@ -3831,6 +3841,15 @@ def gen_field_embed(rng):
         name, kind = rng.choice(funs)
         v = rng.randint(0, 9)
         x = f"x{j}"
+        if kind == "H":
+            # a list of fresh records, read twice and summed after (borrowed by headR)
+            lines.append(f"  let {x}l = [mkR {v}, mkR {v + 1}]")
+            lines.append(f"  let {x} = headR {x}l {v}")
+            lines.append(f"  let {x}m = headR {x}l {v + 2}")
+            rs.append(x)
+            rs.append(f"{x}m")
+            terms.append(f"sumL (map sumR {x}l)")
+            continue
         if kind == "D":
             if not ws:
                 continue
@@ -3914,6 +3933,8 @@ def gen_field_consume(rng):
         ("R", "let l = bump v (xs r) in let g = if v > 4 then 1 else 2 in setN (r { xs = l, n = g }) (v + g)"),
         ("L", "bump v (xs r)"),
         ("L", "if v > 4 then bump v (xs r) else push2 v (xs r)"),
+        ("L", "let ks = bump v (xs r) in if length ks == v then [v] else ks"),
+        ("R", "let a = bump v (xs r) in r { xs = if length a == v then [n r] else a, s = s r ++ \"!\" }"),
         ("Q", "q { ys = bump v (ys q) }"),
         ("Q", "if m q == v then q else q { ys = push2 v (ys q) }"),
         ("Q", "if m q == v then q else setM (q { ys = bump v (ys q) }) (v + 1)"),

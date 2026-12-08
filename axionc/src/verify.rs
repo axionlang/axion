@@ -1107,6 +1107,7 @@ fn run_fn(
         slots_log: Vec::new(),
         borrowed_params,
         param_field_reads: HashSet::default(),
+        borrowed_binders: HashSet::default(),
         captures: f.captures.iter().cloned().collect(),
         callee_keys: param_keys,
         callee_leaf: param_leaf,
@@ -1237,6 +1238,9 @@ struct Verifier<'a> {
     /// heap field reads from a borrowed parameter (or from such a read), and plain renames of
     /// them: aliases of the caller's value that no new value may embed (`Cat::EmbeddedBorrow`)
     param_field_reads: HashSet<String>,
+    /// the binders a `case` brought out of a borrowed (not owned) parameter or binder: pieces of
+    /// a value the caller frees (`Cons c rest -> … name c`)
+    borrowed_binders: HashSet<String>,
     /// A closure's captures (`[env …]`): the closure cell holds them across every call, so the
     /// body only ever borrows them.
     captures: HashSet<String>,
@@ -1427,10 +1431,13 @@ impl Verifier<'_> {
                                 return None;
                             }
                         }
-                        // an `if`/`case` touching neither `src` nor `x`: nothing of them in it
+                        // an `if`/`case` touching `x` nowhere and `src` only to read scalar fields
+                        // of it: nothing of them moves in it
                         _ => {
-                            let ours = HashSet::from_iter([src.to_string(), x.to_string()]);
-                            if crate::core::rhs_mentions_any(r, &ours) {
+                            let ours = HashSet::from_iter([x.to_string()]);
+                            if crate::core::rhs_mentions_any(r, &ours)
+                                || !crate::core::only_scalar_reads(r, src, self.recinfo)
+                            {
                                 return None;
                             }
                         }
@@ -1475,7 +1482,8 @@ impl Verifier<'_> {
     fn note_param_field_read(&mut self, x: &str, op: &Op, sp: Span, st: &State) {
         let from_param = |v: &str, me: &Self| {
             me.param_field_reads.contains(v)
-                || me.borrowed_params.contains(v) && !st.get(v).is_some_and(|val| val.owned)
+                || (me.borrowed_params.contains(v) || me.borrowed_binders.contains(v))
+                    && !st.get(v).is_some_and(|val| val.owned)
         };
         match op {
             Op::Field {
@@ -2615,6 +2623,32 @@ impl Verifier<'_> {
             },
             _ => (None, false),
         };
+        // a `case` on a borrowed parameter (or on a piece of one): what it binds is a piece of a
+        // value the caller frees — a heap field read from it and built into a new value shares it
+        // (`Just (C { name = name c })`, then the caller frees `c`: freed twice)
+        if let Atom::Var(sv) = scrut {
+            let borrowed = (self.borrowed_params.contains(sv)
+                || self.borrowed_binders.contains(sv))
+                && !st.get(sv).is_some_and(|v| v.owned);
+            if borrowed {
+                fn binders(p: &CPat, out: &mut HashSet<String>) {
+                    match p {
+                        CPat::Var(n) => {
+                            out.insert(n.clone());
+                        }
+                        CPat::Con(_, subs) | CPat::Tuple(subs) => {
+                            for q in subs {
+                                binders(q, out);
+                            }
+                        }
+                        CPat::Int(_) | CPat::Wild => {}
+                    }
+                }
+                for (pat, _) in arms {
+                    binders(pat, &mut self.borrowed_binders);
+                }
+            }
+        }
         // A TAIL `case` with one arm (each statement of a `do` block: `case r of _ -> rest`) has
         // nothing to reconcile: its one exit is the state, which only an enclosing join reads (for
         // the names that existed before it) or the function's end drops. Checking the arm on `st`
