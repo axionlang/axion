@@ -41,6 +41,8 @@ rustix = { version = "1", features = ["fs", "event", "pipe", "mm"] }
 tracing = "0.1"
 signal-hook = "0.4"
 bytemuck = "1"
+# the wallpaper (rwl's): png and jpeg
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [features]
 # (rwl's rounded corners: not ported; the bar's widget checks it)

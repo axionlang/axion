@@ -36,6 +36,13 @@ use smithay::input::keyboard::XkbConfig;
 use smithay::input::pointer::CursorImageStatus;
 use smithay::wayland::dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier};
 use smithay::desktop::{LayerSurface, layer_map_for_output};
+use smithay::wayland::cursor_shape::CursorShapeManagerState;
+use smithay::wayland::fractional_scale::{FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale};
+use smithay::wayland::selection::primary_selection::{PrimarySelectionHandler, PrimarySelectionState};
+use smithay::wayland::text_input::TextInputManagerState;
+use smithay::wayland::viewporter::ViewporterState;
+use smithay::wayland::xdg_activation::{XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData};
+use smithay::wayland::xdg_toplevel_icon::{XdgToplevelIconHandler, XdgToplevelIconManager};
 use smithay::reexports::wayland_server::protocol::wl_output;
 use smithay::wayland::shell::wlr_layer::{
     KeyboardInteractivity, Layer as WlrLayer, LayerSurface as WlrLayerSurface, LayerSurfaceData,
@@ -127,8 +134,21 @@ pub struct Core {
     dmabuf_state: DmabufState,
     /// the pointer's image as the window under it asked (drawn by us on a TTY)
     cursor_status: CursorImageStatus,
-    /// the cursor theme's arrow and its hotspot, loaded when first drawn
-    cursor_arrow: Option<(MemoryRenderBuffer, Point<i32, Logical>)>,
+    /// the cursor theme's images (by cursor name: "default", "text", "pointer", …) and their
+    /// hotspots, loaded when first drawn
+    cursor_images: HashMap<String, Option<(MemoryRenderBuffer, Point<i32, Logical>)>>,
+    /// rwl's wallpapers, and each screen's viewed tags (from the window manager's status)
+    wallpapers: wallpaper::Cache,
+    mon_tags: HashMap<i64, i64>,
+    // protocols clients expect (foot warns without them): middle-click paste, one app focusing
+    // another (activation), fractional scale, named cursors, viewporter, window icons, text input
+    primary_selection_state: PrimarySelectionState,
+    xdg_activation_state: XdgActivationState,
+    _fractional_scale_state: FractionalScaleManagerState,
+    _cursor_shape_state: CursorShapeManagerState,
+    _viewporter_state: ViewporterState,
+    _toplevel_icon_state: XdgToplevelIconManager,
+    _text_input_state: TextInputManagerState,
     /// the config's keyboard, touchpad, mouse and cursor settings
     input_cfg: config::Input,
     /// each screen's id for the window manager (by output name), the next one to give, and the
@@ -141,6 +161,11 @@ pub struct Core {
     /// manager focused meanwhile (it gets it back)
     layer_focus: Option<WlSurface>,
     wm_focus: Option<WlSurface>,
+    /// rwl's picture-in-picture and overview (`scene.rs`), and the windows the window manager
+    /// gave for the next overview
+    pip: Option<scene::Pip>,
+    overview: Option<scene::Overview>,
+    overview_next: Vec<i64>,
     /// rwl's bar: its status pipe, and the last status of each screen written to it
     bar_out: Option<std::io::PipeWriter>,
     bar_status: HashMap<i64, String>,
@@ -155,10 +180,85 @@ struct Border {
     width: i32,
     color: [f32; 4],
     sides: [SolidColorBuffer; 4],
+    /// as a rounded ring (with rounded corners): its element id
+    ring: smithay::backend::renderer::element::Id,
+}
+
+/// The borders as rwl's rounded rings (rounded corners in use), on the screen whose corner is
+/// `origin`: around each window's asked-for size, its radius the corner radius plus the border.
+pub(crate) fn border_rings(
+    borders: &HashMap<i64, Border>,
+    windows: &HashMap<i64, Window>,
+    space: &Space<Window>,
+    renderer: &mut GlesRenderer,
+    round: scene::Round<'_>,
+    origin: Point<i32, Logical>,
+) -> Vec<scene::ScreenElement> {
+    use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
+    let Some(program) = round.shaders.border_shader.clone() else { return Vec::new() };
+    let r = round.radius as f32;
+    let mut out = Vec::new();
+    for (id, b) in borders {
+        if b.width <= 0 {
+            continue;
+        }
+        let Some(w) = windows.get(id) else { continue };
+        let Some(loc) = space.element_location(w) else { continue };
+        let loc = loc - origin;
+        let size = w
+            .toplevel()
+            .and_then(|t| t.with_pending_state(|s| s.size))
+            .unwrap_or_else(|| w.geometry().size);
+        let bw = b.width;
+        let outer: Rectangle<i32, Logical> =
+            Rectangle::new((loc.x - bw, loc.y - bw).into(), (size.w + 2 * bw, size.h + 2 * bw).into());
+        let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            (f64::from(outer.loc.x), f64::from(outer.loc.y)),
+            &round.shaders.dummy_border_buffer,
+            None,
+            None,
+            Some(outer.size),
+            Kind::Unspecified,
+        ) else {
+            continue;
+        };
+        out.push(scene::ScreenElement::RoundedBorder(rounded::RoundedBorderElem {
+            id: b.ring.clone(),
+            commit: smithay::backend::renderer::utils::CommitCounter::default(),
+            inner,
+            outer_x: outer.loc.x as f32,
+            outer_y: outer.loc.y as f32,
+            outer_w: outer.size.w as f32,
+            outer_h: outer.size.h as f32,
+            bw: bw as f32,
+            radius_outer: r + bw as f32,
+            radius_inner: r,
+            color: b.color,
+            program: program.clone(),
+        }));
+    }
+    out
 }
 
 mod udev;
 mod bar;
+mod hintfont;
+mod scene;
+mod wallpaper;
+mod rounded;
+
+/// Frame callbacks to `output`'s layer surfaces (the bar), after a frame.
+pub(crate) fn layer_frames(output: &Output, elapsed: Duration) {
+    let map = layer_map_for_output(output);
+    for l in map.layers() {
+        l.send_frame(output, elapsed, Some(Duration::ZERO), |_, _| Some(output.clone()));
+    }
+}
+
+/// A key while the overview is open (`Intercept(OV_KEY - keysym)`), or one it swallows.
+const OV_KEY: i64 = -(1 << 40);
+const OV_SWALLOW: i64 = OV_KEY + 1;
 
 /// (rwl's `actions::spawn_reparented`, which the bar calls too.)
 pub(crate) mod actions {
@@ -238,6 +338,65 @@ impl Core {
         out
     }
 
+    /// A key in the overview (rwl's): Escape closes it, Return picks the selected cell (or the one
+    /// cell the typed hint matches), the arrows move the selection, BackSpace unsays a character,
+    /// and a hint typed whole picks its window.
+    fn overview_key(&mut self, sym: u32) {
+        let Some(ov) = self.overview.as_mut() else { return };
+        let n = ov.cells.len();
+        match sym {
+            0xff1b => {
+                self.overview = None;
+                self.push(16, [0; 4]);
+            }
+            0xff0d => {
+                let matches: Vec<i64> = ov.cells.iter().filter(|c| c.hint.starts_with(&ov.typed)).map(|c| c.window).collect();
+                let pick = if !ov.typed.is_empty() && matches.len() == 1 {
+                    matches.first().copied()
+                } else {
+                    ov.selected.or(ov.hovered).and_then(|i| ov.cells.get(i)).map(|c| c.window)
+                };
+                if let Some(w) = pick {
+                    self.overview_pick(w);
+                }
+            }
+            0xff51..=0xff54 if n > 0 => {
+                let fwd = sym == 0xff53 || sym == 0xff54;
+                ov.typed.clear();
+                ov.selected = Some(match (ov.selected, fwd) {
+                    (None, true) => 0,
+                    (None, false) => n - 1,
+                    (Some(c), true) => (c + 1) % n,
+                    (Some(c), false) => (c + n - 1) % n,
+                });
+                ov.hovered = None;
+                ov.changed();
+            }
+            0xff08 => {
+                ov.typed.pop();
+                ov.changed();
+            }
+            _ => {
+                let Some(c) = char::from_u32(sym).filter(char::is_ascii_graphic) else { return };
+                ov.typed.push(c.to_ascii_lowercase());
+                if ov.cells.iter().all(|cell| !cell.hint.starts_with(&ov.typed)) {
+                    ov.typed.pop();
+                }
+                let whole = ov.cells.iter().find(|cell| cell.hint == ov.typed).map(|cell| cell.window);
+                ov.changed();
+                if let Some(w) = whole {
+                    self.overview_pick(w);
+                }
+            }
+        }
+    }
+
+    /// The overview closes on window `w`: the window manager is told (event 15), it shows it.
+    fn overview_pick(&mut self, w: i64) {
+        self.overview = None;
+        self.push(15, [w, 0, 0, 0]);
+    }
+
     /// A layer surface wanting the keyboard exclusively (the bar's prompt) takes it; letting go,
     /// the window the window manager focused gets it back.
     fn layer_keyboard(&mut self, layer: &LayerSurface) {
@@ -257,8 +416,8 @@ impl Core {
 
     /// The cursor theme's arrow (the config's `cursor.cursor_theme` / `cursor_size`, else
     /// XCURSOR_THEME / XCURSOR_SIZE, else the default theme at 24 pixels), loaded once.
-    fn cursor_buffer(&mut self) -> Option<(MemoryRenderBuffer, Point<i32, Logical>)> {
-        if self.cursor_arrow.is_none() {
+    fn cursor_buffer(&mut self, name: &str) -> Option<(MemoryRenderBuffer, Point<i32, Logical>)> {
+        if !self.cursor_images.contains_key(name) {
             let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
             let theme = Some(self.input_cfg.cursor_theme.clone())
                 .filter(|t| !t.is_empty())
@@ -268,9 +427,11 @@ impl Core {
                 .filter(|s| *s > 0)
                 .or_else(|| env("XCURSOR_SIZE").and_then(|s| s.parse().ok()))
                 .unwrap_or(24);
-            self.cursor_arrow = load_cursor(&theme, size);
+            // the cursor named (a client's cursor shape), else the theme's arrow
+            let img = load_cursor(&theme, size, name).or_else(|| load_cursor(&theme, size, "default"));
+            self.cursor_images.insert(name.to_string(), img);
         }
-        self.cursor_arrow.clone()
+        self.cursor_images.get(name).cloned().flatten()
     }
 
     /// The window manager's id for `output` (given on first sight).
@@ -283,6 +444,12 @@ impl Core {
         self.next_output += 1;
         self.output_ids.insert(name, id);
         id
+    }
+
+    /// The screen the window manager calls `id`.
+    fn output_by_id(&self, id: i64) -> Option<Output> {
+        let name = self.output_ids.iter().find(|(_, v)| **v == id).map(|(n, _)| n.clone())?;
+        self.space.outputs().find(|o| o.name() == name).cloned()
     }
 
     /// Tells the window manager where `output` is (event 4: id, x, width, height); the screens
@@ -331,6 +498,26 @@ impl Core {
                 self.pointer_output = id;
                 self.push(14, [id, 0, 0, 0]);
             }
+        }
+        // the overview: the cell under the pointer is highlighted (nothing else sees the pointer)
+        if self.overview.is_some() {
+            let out = self.overview.as_ref().map(|o| o.output.clone());
+            let origin = out.and_then(|o| self.space.output_geometry(&o)).map(|g| g.loc).unwrap_or_default();
+            if let Some(p) = self.seat.get_pointer() {
+                p.set_location(pos);
+            }
+            if let Some(ov) = self.overview.as_mut() {
+                let at = (pos.x as i32 - origin.x, pos.y as i32 - origin.y).into();
+                let hit = ov.cell_at(at);
+                if hit != ov.hovered {
+                    ov.hovered = hit;
+                    if hit.is_some() {
+                        ov.selected = hit;
+                    }
+                    ov.changed();
+                }
+            }
+            return;
         }
         if self.grabbing {
             self.push(9, [pos.x as i64, pos.y as i64, 0, 0]);
@@ -381,7 +568,7 @@ impl Core {
             kb.change_repeat_info(cfg.repeat_rate, cfg.repeat_delay);
         }
         udev::reconfigure_devices(self);
-        self.cursor_arrow = None;
+        self.cursor_images.clear();
     }
 
     /// The app id of the window with the keyboard focus ("" none).
@@ -474,6 +661,7 @@ impl Core {
                 let app = self.focused_app();
                 let passthrough = self.passthrough;
                 let allowed = self.passthrough_keys.clone();
+                let overview_open = self.overview.is_some();
                 let hit = keyboard.input::<i64, _>(
                     self,
                     event.key_code(),
@@ -502,6 +690,16 @@ impl Core {
                             .get(&(m, modified))
                             .and_then(|l| pick_binding(l, &app))
                             .or_else(|| bindings.get(&(m, base)).and_then(|l| pick_binding(l, &app)));
+                        // the overview takes the keys: arrows always, then a binding (Mod+key
+                        // closes it), then any other key (a hint, Return, Escape, BackSpace)
+                        if overview_open {
+                            let arrow = (0xff51..=0xff54).contains(&modified);
+                            return match hit {
+                                _ if !pressed => FilterResult::Intercept(OV_SWALLOW),
+                                Some(b) if !arrow => FilterResult::Intercept(b),
+                                _ => FilterResult::Intercept(OV_KEY - i64::from(modified)),
+                            };
+                        }
                         match hit {
                             // (in passthrough only its own toggle is taken)
                             Some(b) if passthrough && !allowed.contains(&b) => FilterResult::Forward,
@@ -511,6 +709,8 @@ impl Core {
                     },
                 );
                 match hit {
+                    Some(OV_SWALLOW) => {}
+                    Some(k) if k <= OV_KEY => self.overview_key((OV_KEY - k) as u32),
                     Some(vt) if vt < 0 => udev::change_vt(self, (-vt) as i32),
                     Some(b) => self.push(3, [b, 0, 0, 0]),
                     None => {}
@@ -547,6 +747,16 @@ impl Core {
                 // the release of a button taken by a binding
                 if event.state() == ButtonState::Released && self.swallowed == Some(event.button_code()) {
                     self.swallowed = None;
+                    return;
+                }
+                // the overview: a click picks the window under it
+                if self.overview.is_some() {
+                    if event.state() == ButtonState::Pressed {
+                        let pick = self.overview.as_ref().and_then(|o| o.hovered.and_then(|i| o.cells.get(i)).map(|c| c.window));
+                        if let Some(w) = pick {
+                            self.overview_pick(w);
+                        }
+                    }
                     return;
                 }
                 if self.grabbing {
@@ -769,6 +979,15 @@ impl XdgShellHandler for Core {
             }
             self.borders.remove(&id);
             self.announced.remove(&id);
+            if self.pip.as_ref().is_some_and(|p| p.window == id) {
+                self.pip = None;
+            }
+            if let Some(ov) = self.overview.as_mut() {
+                ov.cells.retain(|c| c.window != id);
+                ov.hovered = None;
+                ov.selected = None;
+                ov.changed();
+            }
             if self.hovered == id {
                 self.hovered = 0;
             }
@@ -857,6 +1076,64 @@ impl WlrLayerShellHandler for Core {
     }
 }
 
+impl PrimarySelectionHandler for Core {
+    fn primary_selection_state(&mut self) -> &mut PrimarySelectionState {
+        &mut self.primary_selection_state
+    }
+}
+
+impl FractionalScaleHandler for Core {
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        // every screen is at scale 1
+        with_states(&surface, |states| {
+            with_fractional_scale(states, |fs| fs.set_preferred_scale(1.0));
+        });
+    }
+}
+
+impl XdgToplevelIconHandler for Core {}
+
+// (cursor shapes need it: a drawing tablet's tool is not given images of its own)
+impl smithay::input::tablet::TabletSeatHandler for Core {
+    type ToolFocus = WlSurface;
+}
+
+// One app focusing another (a link clicked in a terminal opening in the browser): rwl's rules —
+// a token counts only with the serial of an input event; it may take the focus only when made by
+// the focused app from an input no older than the keyboard's entering it (else the window is
+// only marked urgent). The window manager decides (event 17: window, may focus).
+impl XdgActivationHandler for Core {
+    fn activation_state(&mut self) -> &mut XdgActivationState {
+        &mut self.xdg_activation_state
+    }
+    fn token_created(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData) -> bool {
+        let Some((serial, _)) = data.serial else { return false };
+        let focused = self
+            .seat
+            .get_keyboard()
+            .and_then(|kb| {
+                let fresh = kb.last_enter().is_some_and(|le| serial.is_no_older_than(&le));
+                if fresh { kb.current_focus() } else { None }
+            })
+            .and_then(|s| s.client())
+            .map(|c| c.id());
+        if focused.is_some() && focused == data.client_id {
+            data.user_data.insert_if_missing_threadsafe(|| FocusAllowed);
+        }
+        true
+    }
+    fn request_activation(&mut self, token: XdgActivationToken, data: XdgActivationTokenData, surface: WlSurface) {
+        self.xdg_activation_state.remove_token(&token);
+        let Some(id) = self.id_of(&surface) else { return };
+        let may = data.user_data.get::<FocusAllowed>().is_some()
+            && data.timestamp.elapsed() < std::time::Duration::from_secs(10);
+        self.push(17, [id, i64::from(may), 0, 0]);
+    }
+}
+
+/// A token made from an input in the focused app: it may take the focus.
+struct FocusAllowed;
+
 // Buffers a client renders on the GPU (on a TTY, imported on the first GPU; no GPU of ours in a
 // window or headless: refused, and the client falls back to shared memory)
 impl DmabufHandler for Core {
@@ -882,6 +1159,13 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
     let xdg_shell_state = XdgShellState::new::<Core>(&dh);
     let shm_state = ShmState::new::<Core>(&dh, vec![]);
     let layer_shell_state = WlrLayerShellState::new::<Core>(&dh);
+    let primary_selection_state = PrimarySelectionState::new::<Core>(&dh);
+    let xdg_activation_state = XdgActivationState::new::<Core>(&dh);
+    let fractional_scale_state = FractionalScaleManagerState::new::<Core>(&dh);
+    let cursor_shape_state = CursorShapeManagerState::new::<Core>(&dh);
+    let viewporter_state = ViewporterState::new::<Core>(&dh);
+    let toplevel_icon_state = XdgToplevelIconManager::new::<Core>(&dh);
+    let text_input_state = TextInputManagerState::new::<Core>(&dh);
     let output_manager_state = OutputManagerState::new_with_xdg_output::<Core>(&dh);
     let data_device_state = DataDeviceState::new::<Core>(&dh);
     let xdg_decoration_state = XdgDecorationState::new::<Core>(&dh);
@@ -944,7 +1228,16 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         udev: None,
         dmabuf_state: DmabufState::new(),
         cursor_status: CursorImageStatus::default_named(),
-        cursor_arrow: None,
+        cursor_images: HashMap::new(),
+        wallpapers: wallpaper::Cache::default(),
+        mon_tags: HashMap::new(),
+        primary_selection_state,
+        xdg_activation_state,
+        _fractional_scale_state: fractional_scale_state,
+        _cursor_shape_state: cursor_shape_state,
+        _viewporter_state: viewporter_state,
+        _toplevel_icon_state: toplevel_icon_state,
+        _text_input_state: text_input_state,
         input_cfg: config::Input::default(),
         output_ids: HashMap::new(),
         reported: HashMap::new(),
@@ -952,6 +1245,9 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         layer_focus: None,
         wm_focus: None,
         bar_out: None,
+        pip: None,
+        overview: None,
+        overview_next: Vec::new(),
         bar_status: HashMap::new(),
         next_output: 1,
         pointer_output: 0,
@@ -996,6 +1292,7 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
     let size = backend.window_size();
     let output = new_output(core, size.w, size.h, "winit", Transform::Flipped180, 0);
     let mut damage = OutputDamageTracker::from_output(&output);
+    let rounded_state = rounded::RoundedCornerState::init(backend.renderer());
     event_loop
         .handle()
         .insert_source(winit, move |event, _, core| match event {
@@ -1012,29 +1309,31 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
             WinitEvent::Redraw => {
                 let size = backend.window_size();
                 let borders = core.border_elements((0, 0).into());
+                let lsize = core.space.output_geometry(&output).map(|g| g.size).unwrap_or_default();
+                let mon = core.output_id(&output);
+                let tags = core.mon_tags.get(&mon).copied().unwrap_or(1);
                 if let Ok((renderer, mut fb)) = backend.bind() {
-                    let _ = smithay::desktop::space::render_output::<
-                        _,
-                        SolidColorRenderElement,
-                        _,
-                        _,
-                    >(
-                        &output,
-                        renderer,
-                        &mut fb,
-                        1.0,
-                        0,
-                        [&core.space],
-                        &borders,
-                        &mut damage,
-                        [0.1, 0.1, 0.12, 1.0],
+                    let Core { space, windows, pip, overview, input_cfg, wallpapers, borders: rings, .. } = &mut *core;
+                    let round = (input_cfg.corner_radius > 0)
+                        .then_some(scene::Round { shaders: &rounded_state, radius: input_cfg.corner_radius });
+                    let mut elems = scene::extras(renderer, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, lsize, round);
+                    match round {
+                        Some(r) => elems.extend(border_rings(rings, windows, space, renderer, r, (0, 0).into())),
+                        None => elems.extend(borders.into_iter().map(scene::ScreenElement::Solid)),
+                    }
+                    elems.extend(scene::windows_and_layers(renderer, space, &output, round));
+                    elems.extend(
+                        wallpaper::element(renderer, &input_cfg.wallpaper, wallpapers, tags, lsize)
+                            .map(scene::ScreenElement::Memory),
                     );
+                    let _ = damage.render_output(renderer, &mut fb, 0, &elems, [0.1, 0.1, 0.12, 1.0]);
                 }
                 let _ = backend.submit(Some(&[Rectangle::from_size(size)]));
                 let elapsed = core.start.elapsed();
                 core.space.elements().for_each(|w| {
                     w.send_frame(&output, elapsed, Some(Duration::ZERO), |_, _| Some(output.clone()));
                 });
+                layer_frames(&output, elapsed);
                 core.settle();
                 backend.window().request_redraw();
             }
@@ -1080,6 +1379,7 @@ pub extern "C" fn axrwl_init(headless: i64, w: i64, h: i64) -> i64 {
         eprintln!("axrwl: no Wayland socket for the clients (XDG_RUNTIME_DIR unset or not writable?)");
         return 0;
     };
+    wallpaper::init(&event_loop.handle(), &mut core);
     // headless (the tests); in a window when started inside a desktop (WAYLAND_DISPLAY or
     // DISPLAY set); else the session itself, on a TTY
     let env = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
@@ -1205,6 +1505,7 @@ pub extern "C" fn axrwl_set_border(id: i64, width: i64, rgba: i64) -> i64 {
             width: 0,
             color,
             sides: Default::default(),
+            ring: smithay::backend::renderer::element::Id::new(),
         });
         b.width = width.max(0) as i32;
         b.color = color;
@@ -1336,6 +1637,8 @@ pub unsafe extern "C" fn axrwl_bar_status(
         unsafe { CStr::from_ptr(layout) }.to_string_lossy().into_owned()
     };
     with(0, |_, core| {
+        // (each screen's view also picks its wallpaper)
+        core.mon_tags.insert(mon, viewed);
         if core.bar_out.is_none() {
             return 0;
         }
@@ -1367,6 +1670,67 @@ pub unsafe extern "C" fn axrwl_bar_status(
         });
         core.bar_status.insert(mon, text);
         i64::from(ok)
+    })
+}
+
+/// Picture-in-picture of window `id` on monitor `mon` (rwl's toggle_pip): on, or off when it is.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_pip_toggle(id: i64, mon: i64) -> i64 {
+    with(0, |_, core| {
+        if core.pip.take().is_some() || id == 0 {
+            return 0;
+        }
+        let Some(output) = core.output_by_id(mon) else { return 0 };
+        if !core.windows.contains_key(&id) {
+            return 0;
+        }
+        let corner = core.input_cfg.pip.corner;
+        core.pip = Some(scene::Pip::new(id, output, corner));
+        1
+    })
+}
+
+/// The pip to the next corner, clockwise (rwl's move_pip).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_pip_move() -> i64 {
+    with(0, |_, core| {
+        if let Some(p) = core.pip.as_mut() {
+            p.next_corner();
+        }
+        1
+    })
+}
+
+/// Window `id` goes in the next overview, in this order.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_overview_add(id: i64) -> i64 {
+    with(0, |_, core| {
+        core.overview_next.push(id);
+        1
+    })
+}
+
+/// The overview (rwl's) of the windows given on monitor `mon`, or closed when it is open (1 open,
+/// 0 closed). A pick is event 15 (the window); Escape, event 16.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_overview_toggle(mon: i64) -> i64 {
+    with(0, |_, core| {
+        let ws = std::mem::take(&mut core.overview_next);
+        if core.overview.take().is_some() {
+            return 0;
+        }
+        let Some(output) = core.output_by_id(mon) else { return 0 };
+        core.overview = scene::Overview::new(&ws, output, &core.input_cfg);
+        i64::from(core.overview.is_some())
+    })
+}
+
+/// A key typed while the overview is open (for the window manager's tests).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_overview_key(sym: i64) -> i64 {
+    with(0, |_, core| {
+        core.overview_key(sym as u32);
+        1
     })
 }
 
@@ -1475,6 +1839,7 @@ pub unsafe extern "C" fn axrwl_load_config(path: *const c_char, out: *const c_ch
                     core.input_cfg = input;
                     core.apply_input_config();
                     start_bar(core);
+                    wallpaper::preload(core);
                     0
                 });
                 text.lines().count() as i64
@@ -1604,9 +1969,11 @@ fn pick_binding(list: &[(String, i64)], app: &str) -> Option<i64> {
 }
 
 /// The arrow of cursor theme `theme` at the size nearest `size`, as a buffer and its hotspot.
-fn load_cursor(theme: &str, size: u32) -> Option<(MemoryRenderBuffer, Point<i32, Logical>)> {
+fn load_cursor(theme: &str, size: u32, name: &str) -> Option<(MemoryRenderBuffer, Point<i32, Logical>)> {
     let t = xcursor::CursorTheme::load(theme);
-    let path = t.load_icon("default").or_else(|| t.load_icon("left_ptr"))?;
+    let path = t
+        .load_icon(name)
+        .or_else(|| (name == "default").then(|| t.load_icon("left_ptr")).flatten())?;
     let data = std::fs::read(path).ok()?;
     let images = xcursor::parser::parse_xcursor(&data)?;
     let img = images
@@ -1744,6 +2111,62 @@ mod config {
         pub mouse: Pointer,
         pub cursor_theme: String,
         pub cursor_size: u32,
+        pub pip: Pip,
+        pub overview: Overview,
+        pub wallpaper: crate::wallpaper::Settings,
+        /// rwl's `windows.corner_radius` (0: square corners)
+        pub corner_radius: u32,
+    }
+
+    /// rwl's `pip` table: the box's width (its height follows the window), its margin from the
+    /// screen's edges, its border, its corner (0 top-left, 1 top-right, 2 bottom-right, 3
+    /// bottom-left).
+    #[derive(Clone, Debug)]
+    pub struct Pip {
+        pub width: u32,
+        pub margin: u32,
+        pub border_px: u32,
+        pub border_color: [f32; 4],
+        pub corner: u8,
+    }
+
+    /// rwl's `overview` table.
+    #[derive(Clone, Debug)]
+    pub struct Overview {
+        pub hint_keys: String,
+        pub dim: [f32; 4],
+        pub padding: u32,
+        pub highlight_color: [f32; 4],
+        pub highlight_px: u32,
+        pub border_color: [f32; 4],
+        pub border_px: u32,
+    }
+
+    /// 0xRRGGBBAA as premultiplied RGBA.
+    pub fn rgba(c: i64) -> [f32; 4] {
+        let f = |shift: u32| ((c >> shift) & 0xff) as f32 / 255.0;
+        let a = f(0);
+        [f(24) * a, f(16) * a, f(8) * a, a]
+    }
+
+    impl Default for Pip {
+        fn default() -> Self {
+            Pip { width: 480, margin: 24, border_px: 2, border_color: rgba(0xffff_ffff), corner: 2 }
+        }
+    }
+
+    impl Default for Overview {
+        fn default() -> Self {
+            Overview {
+                hint_keys: "asdfghjkl".into(),
+                dim: rgba(0x0000_0099),
+                padding: 40,
+                highlight_color: rgba(0xdf73_ffff),
+                highlight_px: 2,
+                border_color: rgba(0x8888_88aa),
+                border_px: 1,
+            }
+        }
     }
 
     #[derive(Clone, Debug, Default)]
@@ -1775,6 +2198,10 @@ mod config {
                 mouse: Pointer::default(),
                 cursor_theme: String::new(),
                 cursor_size: 0,
+                pip: Pip::default(),
+                overview: Overview::default(),
+                wallpaper: crate::wallpaper::Settings::default(),
+                corner_radius: 0,
             }
         }
     }
@@ -1818,6 +2245,55 @@ mod config {
         if let Ok(c) = g.get::<Table>("cursor") {
             i.cursor_theme = string(&c, "cursor_theme").unwrap_or_default();
             i.cursor_size = int(&c, "cursor_size").map_or(0, |v| v.max(0) as u32);
+        }
+        if let Ok(p) = g.get::<Table>("pip") {
+            let d = Pip::default();
+            i.pip = Pip {
+                width: u32_of(&p, "width", d.width),
+                margin: u32_of(&p, "margin", d.margin),
+                border_px: u32_of(&p, "border_px", d.border_px),
+                border_color: int(&p, "border_color").map_or(d.border_color, rgba),
+                corner: match string(&p, "corner").as_deref() {
+                    Some("top-left" | "top_left") => 0,
+                    Some("top-right" | "top_right") => 1,
+                    Some("bottom-left" | "bottom_left") => 3,
+                    _ => 2,
+                },
+            };
+        }
+        if let Ok(w) = g.get::<Table>("windows") {
+            i.corner_radius = u32_of(&w, "corner_radius", 0);
+        }
+        if let Ok(w) = g.get::<Table>("wallpaper") {
+            let mut tags: Vec<Option<String>> = Vec::new();
+            if let Ok(t) = w.get::<Table>("tags") {
+                for (k, v) in t.pairs::<i64, String>().filter_map(Result::ok) {
+                    if (1..=62).contains(&k) {
+                        let i = (k - 1) as usize;
+                        if tags.len() <= i {
+                            tags.resize(i + 1, None);
+                        }
+                        tags[i] = Some(v);
+                    }
+                }
+            }
+            i.wallpaper = crate::wallpaper::Settings {
+                tags,
+                default: string(&w, "default"),
+                mode: crate::wallpaper::Mode::parse(&string(&w, "mode").unwrap_or_default()),
+            };
+        }
+        if let Ok(o) = g.get::<Table>("overview") {
+            let d = Overview::default();
+            i.overview = Overview {
+                hint_keys: string(&o, "hint_keys").unwrap_or(d.hint_keys),
+                dim: int(&o, "dim").map_or(d.dim, rgba),
+                padding: u32_of(&o, "padding", d.padding),
+                highlight_color: int(&o, "highlight_color").map_or(d.highlight_color, rgba),
+                highlight_px: u32_of(&o, "highlight_px", d.highlight_px),
+                border_color: int(&o, "border_color").map_or(d.border_color, rgba),
+                border_px: u32_of(&o, "border_px", d.border_px),
+            };
         }
         i
     }
@@ -1918,7 +2394,7 @@ mod config {
             set(&mut out, "tags", int(&t, "number"));
         }
         if let Some(w) = table("windows") {
-            for k in ["follow", "border_px", "gaps_px", "smart_gaps", "border_color", "focus_color"] {
+            for k in ["follow", "border_px", "gaps_px", "smart_gaps", "border_color", "focus_color", "auto_back_empty_tag"] {
                 set(&mut out, k, int(&w, k));
             }
         }

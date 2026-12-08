@@ -31,12 +31,12 @@ rules = {
 }
 
 -- the test presses them by their place in the table: key=1 … key=5 (an action axrwl does not
--- have is left out of the numbering, as it is left unbound)
+-- know is left out of the numbering, as it is left unbound)
 keys = {
     { mods = M,     key = "t",   action = "set_layout", index = 1 },        -- 1
     { mods = M,     key = "Tab", action = "cycle_layout" },                 -- 2
     { mods = M..C,  key = "+",   action = "set_mfact", delta = 0.05 },      -- 3
-    { mods = M,     key = "p",   action = "toggle_pip" },                   -- (not ported)
+    { mods = M,     key = "p",   action = "no_such_action" },               -- (unknown)
     { mods = M,     key = "g",   action = "toggle_gaps" },                  -- 4
     { mods = M,     key = "1",   action = "view_tag_spawn", mask = tag(1) }, -- 5
 }

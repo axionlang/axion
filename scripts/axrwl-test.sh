@@ -44,6 +44,7 @@ cases=(
   "config|3|- -|report key=1 report key=3 report key=4 report key=2 report key=5 report view=4 report|examples/axrwl/test-config.lua"
   "monitors|3|0 0|report tagmon=1 report focusmon=1 report view=2 report focusmon=-1 report layout=1 tagmon=-1 report||AXRWL_HEADLESS_OUTPUTS=2"
   "scratch|2|- -|report press=6400115 report press=6400115 report press=6400121 report press=6400104 report press=6400121 report press=6400116 report press=6400114 report press=6400120 press=6400121 report press=6400120 press=6400121 report|examples/axrwl/test-config2.lua|AXRWL_TEST_EXTRA=foot -a scratchterm"
+  "overview|3|0 0|tag=2 report overviewall ovkey=100 events report overviewall ovkey=65307 events report||"
 )
 expect_one='[]= tags 1
 1 0 0 1280 720 *
@@ -361,6 +362,28 @@ expect_scratch='[]= tags 2
 3 - F
 1 0 0 1280 720 *
 --'
+# the overview of every window (hints a, s, d by lowest tag: 2, 1 on tag 1, then 3 moved to tag
+# 2): typing d picks 3 — its tag viewed, it focused; opened again, Escape changes nothing; then 3,
+# alone on tag 2, closes: auto_back_empty_tag takes the view back to tag 1 (the history)
+expect_overview='[]= tags 1
+3 -
+2 0 0 704 720 *
+1 704 0 576 720
+--
+[]= tags 2
+3 0 0 1280 720 *
+2 -
+1 -
+--
+[]= tags 2
+3 0 0 1280 720 *
+2 -
+1 -
+--
+[]= tags 1
+2 0 0 704 720 *
+1 704 0 576 720
+--'
 expect_five='[]= tags 1
 5 0 0 704 720 *
 4 704 0 576 180
@@ -410,7 +433,7 @@ if command -v "$CLANG" >/dev/null; then
      "$CLANG" -fsanitize=address,leak -pthread -O1 -w "$W/wm.ll" axion-rt/target/release/libaxion_rt.a \
        -L"$LIB" -l:libaxrwl_core.so -Wl,-rpath,"$LIB" -ldl -lm -o "$W/wm-asan"; then
     : > "$W/err"
-    for name in layouts tags busy mouse config monitors scratch; do
+    for name in layouts tags busy mouse config monitors scratch overview; do
       for c in "${cases[@]}"; do
         IFS='|' read -r cname n gb script cfg more <<< "$c"
         [ "$cname" = "$name" ] || continue

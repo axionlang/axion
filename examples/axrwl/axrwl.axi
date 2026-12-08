@@ -61,14 +61,21 @@ foreign "libaxrwl_core.so" coreSendKeys = "axrwl_send_keys" :: String -> Int
 foreign "libaxrwl_core.so" coreLookupKey = "axrwl_lookup_key" :: Int -> Int -> Int
 foreign "libaxrwl_core.so" coreBarStatus = "axrwl_bar_status" :: Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> String -> Int
 foreign "libaxrwl_core.so" coreBarCommand = "axrwl_bar_command" :: String -> Int
+foreign "libaxrwl_core.so" corePipToggle = "axrwl_pip_toggle" :: Int -> Int -> Int
+foreign "libaxrwl_core.so" corePipMove = "axrwl_pip_move" :: Int
+foreign "libaxrwl_core.so" coreOverviewAdd = "axrwl_overview_add" :: Int -> Int
+foreign "libaxrwl_core.so" coreOverviewToggle = "axrwl_overview_toggle" :: Int -> Int
+foreign "libaxrwl_core.so" coreOverviewKey = "axrwl_overview_key" :: Int -> Int
 
 -- ─── the window manager's state ─────────────────────────────────────────────────────────────────
 -- A window: its id (from the core), its monitor, its tags (a bit mask), floating, fullscreen,
 -- where it floats (`fw` 0: centred at half its monitor's size, until it is moved or resized), and
--- its scratchpad key ("" not a scratchpad; a hidden scratchpad has no tags).
+-- its scratchpad key ("" not a scratchpad; a hidden scratchpad has no tags), urgent (it asked for
+-- the focus — activation — and has not had it since), and the view its rule's switch_to_tag left
+-- (`cback`, 0 none: closing it goes back there — auto_back_empty_tag).
 data Client = Client
   { cid :: Int, cmon :: Int, ctags :: Int, cfloat :: Bool, cfull :: Bool
-  , fx :: Int, fy :: Int, fw :: Int, fh :: Int, cscratch :: String }
+  , fx :: Int, fy :: Int, fw :: Int, fh :: Int, cscratch :: String, curgent :: Bool, cback :: Int }
 
 -- A monitor (a screen, as dwl's): its id (from the core), its place and size in the space, and
 -- its own view, layout, master count and width.
@@ -92,7 +99,8 @@ data Mon = Mon
 -- `autos` (rwl's auto_spawn), `lays` the layouts in order (`layout` is an index into it; a kind
 -- is 0 tile … 6 centeredmaster); `gapsOn` (toggle_gaps); `unported` the config's actions not
 -- ported yet (each named once); `pertags` rwl's pertag_layouts and `pins` the layouts set by hand
--- on a tag of a monitor; `passthrough`: every key goes to the window but its toggle.
+-- on a tag of a monitor; `passthrough`: every key goes to the window but its toggle; `autoBack`
+-- (auto_back_empty_tag) and `hist` each monitor's past views, newest first.
 data Wm = Wm
   { clients :: List Client, focus :: Int, mid :: Int, mx :: Int, my :: Int, ow :: Int, oh :: Int
   , mons :: List Mon, defNm :: Int, defMf :: Int, defLay :: Int
@@ -102,6 +110,7 @@ data Wm = Wm
   , borderColor :: Int, focusColor :: Int, sloppy :: Bool, gapsOn :: Bool
   , keys :: List Key, buttons :: List Key, rules :: List Rule, autos :: List Auto, lays :: List Int
   , unported :: List String, pertags :: List Pertag, pins :: List Pin, passthrough :: Bool
+  , autoBack :: Bool, hist :: List Hist
   , gmode :: Int, gid :: Int, gpx :: Int, gpy :: Int, gwx :: Int, gwy :: Int, gww :: Int, gwh :: Int
   , quit :: Bool, test :: Int, phase :: Int, rounds :: Int }
 
@@ -280,7 +289,7 @@ tagsOf w cs = case cs of
   Cons c rest -> if cid c == w then ctags c else tagsOf w rest
 
 -- a change to one window (`Float x y w h`: floating there)
-data Change = SetTags Int | FlipFloat | FlipFull | Float Int Int Int Int
+data Change = SetTags Int | FlipFloat | FlipFull | Float Int Int Int Int | Urgent Bool | Back Int
 
 change :: Int -> Change -> List Client -> List Client
 change w ch cs = case cs of
@@ -293,6 +302,8 @@ applyChange ch c = case ch of
   FlipFloat -> c { cfloat = not (cfloat c) }
   FlipFull -> c { cfull = not (cfull c) }
   Float x y w h -> c { cfloat = True, fx = x, fy = y, fw = w, fh = h }
+  Urgent u -> c { curgent = u }
+  Back t -> c { cback = t }
 
 dropClient :: Int -> List Client -> List Client
 dropClient w cs = case cs of
@@ -311,7 +322,8 @@ pick w cs = case cs of
   Cons c rest ->
     if cid c == w then
       Just (Client { cid = cid c, cmon = cmon c, ctags = ctags c, cfloat = cfloat c, cfull = cfull c
-                   , fx = fx c, fy = fy c, fw = fw c, fh = fh c, cscratch = cscratch c })
+                   , fx = fx c, fy = fy c, fw = fw c, fh = fh c, cscratch = cscratch c
+                   , curgent = curgent c, cback = cback c })
     else pick w rest
 
 -- ─── layouts (rwl's src/features/layout) ────────────────────────────────────────────────────────
@@ -559,6 +571,55 @@ placeOthers wm cs = case cs of
           else 0 in
     done + placeOthers wm rest
 
+-- ─── rwl's overview ────────────────────────────────────────────────────────────────────────────
+-- The windows shown on this monitor, or (`all`) every window by its lowest tag, scratchpads left
+-- out, laid out by the core as a grid to pick from (again: closed). A pick (event 15) is shown:
+-- its monitor selected, its tags viewed unless they are, the focus.
+overview :: Wm -> Bool -> Wm
+overview wm all =
+  let ws = if all then byTag wm 0 else visibleIds (mid wm) (tagset wm) (noScratch (clients wm)) in
+  do
+    _ <- addAll ws
+    _ <- coreOverviewToggle (mid wm)
+    wm
+
+addAll :: List Int -> Int
+addAll ws = case ws of
+  Nil -> 0
+  Cons w rest -> coreOverviewAdd w + addAll rest
+
+-- every window whose lowest tag is `i`, then `i + 1`, …
+byTag :: Wm -> Int -> List Int
+byTag wm i = if i >= ntags wm then Nil else lowestTag i (clients wm) ++ byTag wm (i + 1)
+
+lowestTag :: Int -> List Client -> List Int
+lowestTag i cs = case cs of
+  Nil -> Nil
+  Cons c rest ->
+    if ctags c /= 0 && strLen (cscratch c) == 0 && lowBit (ctags c) 0 == i then Cons (cid c) (lowestTag i rest)
+    else lowestTag i rest
+
+noScratch :: List Client -> List Client
+noScratch cs = case cs of
+  Nil -> Nil
+  Cons c rest -> if strLen (cscratch c) == 0 then Cons c (noScratch rest) else noScratch rest
+
+-- An app asked for window `w` to be focused (xdg-activation): marked urgent; shown and focused
+-- when the request came from an input in the focused app (rwl's, as dwl's urgent).
+activated :: Wm -> Int -> Bool -> Wm
+activated wm w may =
+  if w == focus wm then wm
+  else
+    let wm2 = wm { clients = change w (Urgent True) (clients wm) } in
+    if may then picked wm2 w else wm2
+
+picked :: Wm -> Int -> Wm
+picked wm w =
+  let wm2 = selectMon wm (monOfClient w (clients wm)) in
+  let t = tagsOf w (clients wm2) in
+  let wm3 = if t == 0 || (t .&. tagset wm2) /= 0 then wm2 else view wm2 t in
+  focusOn wm3 w
+
 -- ─── rwl's bar ─────────────────────────────────────────────────────────────────────────────────
 -- Each monitor's status for the bar (the core writes rwl's status lines; only what changed): the
 -- window focused there — the focus on the selected monitor, the first one shown on another — its
@@ -578,8 +639,15 @@ monStatus wm m =
   let vis = visibleIds (mmid m) (mtags m) (clients wm) in
   let w = if here && elem (focus wm) vis then focus wm else headOr 0 vis in
   coreBarStatus (mmid m) w (flagOf w True (clients wm)) (flagOf w False (clients wm))
-    (if here then 1 else 0) (occupied (mmid m) (clients wm)) (mtags m) (tagsOf w (clients wm)) 0
+    (if here then 1 else 0) (occupied (mmid m) (clients wm)) (mtags m) (tagsOf w (clients wm))
+    (urgentTags (mmid m) (clients wm))
     (layoutSymbol (nth (mlay m) (lays wm)))
+
+-- the tags of monitor `m`'s urgent windows
+urgentTags :: Int -> List Client -> Int
+urgentTags m cs = case cs of
+  Nil -> 0
+  Cons c rest -> (if cmon c == m && curgent c then ctags c else 0) .|. urgentTags m rest
 
 -- window `w`'s fullscreen (`full`) or floating flag, as 0 / 1
 flagOf :: Int -> Bool -> List Client -> Int
@@ -633,6 +701,7 @@ data Act
   | FocusMon Int | TagMon Int
   | ToggleScratch String String | FocusScratch String String | FocusMatchScratch String String
   | ResetLayout | TogglePassthrough | SendKeys String | ToggleBar | BarPrompt
+  | TogglePip | MovePip | ToggleOverview Bool
 
 act :: Wm -> Act -> Wm
 act wm a = case a of
@@ -684,6 +753,14 @@ act wm a = case a of
   BarPrompt -> do
     _ <- coreBarCommand "selected prompt"
     wm
+  -- rwl's pip: the focused window shown small in a corner of this monitor (again: off)
+  TogglePip -> do
+    _ <- corePipToggle (focus wm) (mid wm)
+    wm
+  MovePip -> do
+    _ <- corePipMove
+    wm
+  ToggleOverview all -> overview wm all
 
 -- rwl's view_tag_spawn: view tags `m`; when no window is on them, run the first tag's auto_spawn
 viewTagSpawn :: Wm -> Int -> Wm
@@ -866,13 +943,13 @@ view :: Wm -> Int -> Wm
 view wm m =
   let mm = m .&. allTags wm in
   if mm == tagset wm then wm
-  else if mm == 0 then pertagView (refocus (wm { tagset = prevTags wm, prevTags = tagset wm }))
-  else pertagView (refocus (wm { tagset = mm, prevTags = tagset wm }))
+  else if mm == 0 then pertagView (refocus (remember (wm { tagset = prevTags wm, prevTags = tagset wm }) (tagset wm)))
+  else pertagView (refocus (remember (wm { tagset = mm, prevTags = tagset wm }) (tagset wm)))
 
 toggleView :: Wm -> Int -> Wm
 toggleView wm m =
   let t = xor (tagset wm) (m .&. allTags wm) in
-  if t == 0 then wm else refocus (wm { tagset = t })
+  if t == 0 then wm else refocus (remember (wm { tagset = t }) (tagset wm))
 
 -- the focused window to the tags `m` (and the view with it when `follow`)
 tagTo :: Wm -> Int -> Wm
@@ -925,7 +1002,8 @@ focusOn wm w =
   if w == focus wm2 then wm2
   else do
     _ <- coreFocus w
-    wm2 { focus = w }
+    -- (focused, a window is no longer urgent; `w` 0 matches none)
+    wm2 { focus = w, clients = change w (Urgent False) (clients wm2) }
 
 spawnTerm :: Wm -> Wm
 spawnTerm wm = do
@@ -1038,9 +1116,12 @@ opened wm w =
   let rt = ruleTags w (rules wm) .&. allTags wm in
   let tags = if rt == 0 then tagset wm else rt in
   let c = Client { cid = w, cmon = mid wm, ctags = tags, cfloat = ruleFloat w (rules wm), cfull = False
-                 , fx = 0, fy = 0, fw = 0, fh = 0, cscratch = ruleScratch w (rules wm) } in
+                 , fx = 0, fy = 0, fw = 0, fh = 0, cscratch = ruleScratch w (rules wm), curgent = False
+                 , cback = 0 } in
   let wm1 = wm { clients = Cons c (clients wm) } in
-  let wm2 = if rt /= 0 && ruleSwitch w (rules wm1) then view wm1 tags else wm1 in
+  let switched = rt /= 0 && ruleSwitch w (rules wm1) && tags /= tagset wm1 in
+  -- (the view left behind is remembered: closing the window goes back there)
+  let wm2 = if switched then view (wm1 { clients = change w (Back (tagset wm1)) (clients wm1) }) tags else wm1 in
   let wm3 = if (tags .&. tagset wm2) /= 0 then focusOn wm2 w else wm2 in
   if test wm3 > 0 then wm3 { test = test wm3 - 1 } else wm3
 
@@ -1184,6 +1265,7 @@ setting wm name v = case name of
   "nmaster" -> wm { nmaster = imax 0 v, defNm = imax 0 v }
   "layout" -> wm { layout = imax 0 v, prevLayout = imax 0 v, defLay = imax 0 v }
   "mouse_focus" -> wm { sloppy = v /= 0 }
+  "auto_back_empty_tag" -> wm { autoBack = v /= 0 }
   _ -> wm
 
 -- rwl's action names (the step of set_mfact in percent, set_layout's "toggle" as -1)
@@ -1217,6 +1299,10 @@ actionOf name a cmd skey = case name of
   "toggle_passthrough" -> Just TogglePassthrough
   "send_keys" -> Just (SendKeys cmd)
   "toggle_bar" -> Just ToggleBar
+  "toggle_pip" -> Just TogglePip
+  "move_pip" -> Just MovePip
+  "toggle_overview" -> Just (ToggleOverview False)
+  "toggle_overview_all" -> Just (ToggleOverview True)
   "bar_prompt" -> Just BarPrompt
   "focus_mon" -> Just (FocusMon a)
   "tag_mon" -> Just (TagMon a)
@@ -1236,8 +1322,95 @@ reload wm = do
 -- A closed window leaves the list; the focus goes to the first window shown.
 closed :: Wm -> Int -> Wm
 closed wm w =
+  let m = monOfClient w (clients wm) in
+  let back = backOf w (clients wm) in
+  -- (a closing floating window — a dialog — or one not shown does not move the view)
+  let trigger = autoBack wm && isShown wm w (clients wm) && not (isFloat w (clients wm)) in
   let wm2 = wm { clients = dropClient w (clients wm), phase = if phase wm == 1 then 2 else phase wm } in
-  if focus wm2 == w then refocus (wm2 { focus = 0 }) else wm2
+  let wm3 = if focus wm2 == w then refocus (wm2 { focus = 0 }) else wm2 in
+  if trigger then autoBackOn wm3 m back else wm3
+
+-- ─── auto_back_empty_tag (rwl's) ───────────────────────────────────────────────────────────────
+-- A view's change remembered: the view left, `old`, at the head of the monitor's history (once;
+-- 16 kept).
+data Hist = Hist { hmon :: Int, htags :: Int }
+
+remember :: Wm -> Int -> Wm
+remember wm old =
+  if old == tagset wm || old == 0 then wm
+  else wm { hist = Cons (Hist { hmon = mid wm, htags = old }) (takeHist 15 (forget (mid wm) old (hist wm))) }
+
+forget :: Int -> Int -> List Hist -> List Hist
+forget m t hs = case hs of
+  Nil -> Nil
+  Cons h rest -> if hmon h == m && htags h == t then forget m t rest else Cons h (forget m t rest)
+
+takeHist :: Int -> List Hist -> List Hist
+takeHist n hs = if n <= 0 then Nil else case hs of
+  Nil -> Nil
+  Cons h rest -> Cons h (takeHist (n - 1) rest)
+
+-- a window of monitor `m` on the tags `t`
+hasWindows :: Int -> Int -> List Client -> Bool
+hasWindows m t cs = case cs of
+  Nil -> False
+  Cons c rest -> (cmon c == m && (ctags c .&. t) /= 0) || hasWindows m t rest
+
+-- the newest view of monitor `m`'s history, other than `cur`, with a window on it (0 none)
+histTarget :: Int -> Int -> List Hist -> List Client -> Int
+histTarget m cur hs cs = case hs of
+  Nil -> 0
+  Cons h rest ->
+    if hmon h == m && htags h /= cur && hasWindows m (htags h) cs then htags h else histTarget m cur rest cs
+
+-- the tags of monitor `m`'s first window (0 none)
+firstTags :: Int -> List Client -> Int
+firstTags m cs = case cs of
+  Nil -> 0
+  Cons c rest -> if cmon c == m && ctags c /= 0 then ctags c else firstTags m rest
+
+backOf :: Int -> List Client -> Int
+backOf w cs = case cs of
+  Nil -> 0
+  Cons c rest -> if cid c == w then cback c else backOf w rest
+
+isFloat :: Int -> List Client -> Bool
+isFloat w cs = case cs of
+  Nil -> False
+  Cons c rest -> if cid c == w then cfloat c else isFloat w rest
+
+isShown :: Wm -> Int -> List Client -> Bool
+isShown wm w cs = case cs of
+  Nil -> False
+  Cons c rest -> if cid c == w then shown wm c else isShown wm w rest
+
+-- Monitor `m`'s view left empty by a close: it goes to the view the window's rule switched away
+-- from, else the newest view of its history with windows, else its previous view, else its first
+-- window's tags (rwl's order); the view replaces the empty one (the previous view stays).
+autoBackOn :: Wm -> Int -> Int -> Wm
+autoBackOn wm m back =
+  if m == 0 then wm
+  else if m /= mid wm then
+    let here = mid wm in
+    selectMon (autoBackOn (selectMon wm m) m back) here
+  else
+    let cur = tagset wm in
+    if cur == 0 || hasWindows m cur (clients wm) then wm
+    else
+      let t = backTarget wm m back cur in
+      let wm2 = wm { hist = forget m cur (hist wm) } in
+      if t == 0 then wm2 else refocus (pertagView (wm2 { tagset = t }))
+
+-- the view to go back to from the empty view `cur` of monitor `m` (0 none), in rwl's order
+backTarget :: Wm -> Int -> Int -> Int -> Int
+backTarget wm m back cur =
+  let p = prevTags wm in
+  if back /= 0 && back /= cur && hasWindows m back (clients wm) then back
+  else
+    let h = histTarget m cur (hist wm) (clients wm) in
+    if h /= 0 then h
+    else if p /= 0 && p /= cur && hasWindows m p (clients wm) then p
+    else firstTags m (clients wm)
 
 -- One event (its kind `k`, its arguments from `coreEv`), traced on stderr with AXRWL_DEBUG=1.
 event :: Wm -> Int -> Wm
@@ -1262,6 +1435,8 @@ react wm k =
   else if k == 10 then wm { gmode = 0 }
   else if k == 11 then act wm (keyAct (coreEv 0) (buttons wm))
   else if k == 13 then outputGone wm (coreEv 0)
+  else if k == 15 then picked wm (coreEv 0)
+  else if k == 17 then activated wm (coreEv 0) (coreEv 1 /= 0)
   else if k == 14 then (if sloppy wm && gmode wm == 0 then selectMon wm (coreEv 0) else wm)
   else wm
 
@@ -1363,6 +1538,13 @@ script wm ws = case ws of
     else if name == "release" then script (wm { gmode = 0 }) rest
     else if name == "hover" then script (hovered wm arg) rest
     else if name == "key" then script (act wm (keyAct arg (keys wm))) rest
+    else if name == "overviewall" then script (act wm (ToggleOverview True)) rest
+    else if name == "ovkey" then do
+      _ <- coreOverviewKey arg
+      script wm rest
+    else if name == "events" then script (drain wm) rest
+    else if name == "pip" then script (act wm TogglePip) rest
+    else if name == "wait" then script (waitRounds wm arg) rest
     else if name == "press" then script (pressed wm (coreLookupKey (arg / 100000) (mod arg 100000))) rest
     else script (act wm (scriptAct w)) rest
 
@@ -1424,6 +1606,12 @@ testStep wm =
     wm { quit = True }
   else wm
 
+-- `n` rounds of the core's event loop (frames drawn meanwhile: pip, the overview)
+waitRounds :: Wm -> Int -> Wm
+waitRounds wm n = if n <= 0 then wm else do
+  _ <- coreDispatch 16
+  waitRounds (drain wm) (n - 1)
+
 scriptText :: Int -> String
 scriptText d = let s = getEnv "AXRWL_SCRIPT" in if strLen s == 0 then "report" else s
 
@@ -1471,7 +1659,7 @@ main = do
               , follow = False, modk = m
               , borderColor = 0x99999955, focusColor = 0xdf73ffff, sloppy = True, gapsOn = True
               , keys = Nil, buttons = Nil, rules = Nil, autos = Nil, lays = Nil, unported = Nil
-              , pertags = Nil, pins = Nil, passthrough = False
+              , pertags = Nil, pins = Nil, passthrough = False, autoBack = True, hist = Nil
               , gmode = 0, gid = 0, gpx = 0, gpy = 0, gwx = 0, gwy = 0, gww = 0, gwh = 0
               , quit = False, test = n, phase = if n > 0 then 0 else 0 - 1, rounds = 20 })
       bindAll wm

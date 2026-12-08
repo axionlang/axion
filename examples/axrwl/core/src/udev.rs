@@ -16,9 +16,8 @@ use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::input::InputEvent;
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
 use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
-use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::surface::{
-    WaylandSurfaceRenderElement, render_elements_from_surface_tree,
+    render_elements_from_surface_tree,
 };
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -27,7 +26,6 @@ use smithay::reexports::wayland_server::Resource;
 use smithay::backend::session::libseat::LibSeatSession;
 use smithay::backend::session::{Event as SessionEvent, Session};
 use smithay::backend::udev::{UdevBackend, UdevEvent};
-use smithay::desktop::space::SpaceRenderElements;
 use smithay::input::keyboard::KeyboardSource;
 use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
 use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
@@ -45,14 +43,7 @@ use crate::Core;
 type GbmDrmCompositor =
     DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
 
-smithay::backend::renderer::element::render_elements! {
-    /// What a screen shows: the windows (through the space), their borders, the pointer.
-    pub ScreenElement<=GlesRenderer>;
-    Space=SpaceRenderElements<GlesRenderer, WaylandSurfaceRenderElement<GlesRenderer>>,
-    Surface=WaylandSurfaceRenderElement<GlesRenderer>,
-    Solid=SolidColorRenderElement,
-    Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
-}
+use crate::scene::ScreenElement;
 
 /// One connected connector on a GPU: its compositor, its `wl_output`.
 struct Screen {
@@ -70,6 +61,8 @@ struct Gpu {
     drm: DrmDevice,
     gbm: GbmDevice<DrmDeviceFd>,
     renderer: GlesRenderer,
+    /// the rounded-corner shaders, compiled on this GPU
+    rounded: crate::rounded::RoundedCornerState,
 }
 
 /// The session backend's state, kept in `Core::udev`. (`gpus` before `session`: their surfaces
@@ -223,7 +216,7 @@ fn open(core: &mut Core, id: libc::dev_t, path: &Path) -> Result<(), String> {
     let gbm = GbmDevice::new(fd).map_err(|e| e.to_string())?;
     // SAFETY: the EGL display and context are made over the GBM device held in `Gpu` for as
     // long as the renderer lives (as rwl)
-    let renderer = unsafe {
+    let mut renderer = unsafe {
         let egl = EGLDisplay::new(gbm.clone()).map_err(|e| e.to_string())?;
         let ctx = EGLContext::new(&egl).map_err(|e| e.to_string())?;
         GlesRenderer::new(ctx).map_err(|e| e.to_string())?
@@ -251,6 +244,7 @@ fn open(core: &mut Core, id: libc::dev_t, path: &Path) -> Result<(), String> {
             screens: HashMap::new(),
             drm,
             gbm,
+            rounded: crate::rounded::RoundedCornerState::init(&mut renderer),
             renderer,
         },
     );
@@ -483,11 +477,20 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
         }
     }
     let status = core.cursor_status.clone();
-    let named = core.cursor_buffer();
+    let name = match &status {
+        CursorImageStatus::Named(icon) => icon.name().to_string(),
+        _ => "default".into(),
+    };
+    let named = core.cursor_buffer(&name);
+    let mon = core.output_id(&output);
+    let tags = core.mon_tags.get(&mon).copied().unwrap_or(1);
     let elapsed = core.start.elapsed();
-    let Core { udev, space, .. } = core;
+    let size = geo.size;
+    let Core { udev, space, windows, pip, overview, input_cfg, wallpapers, borders: rings, .. } = core;
     let Some(gpu) = udev.as_mut().and_then(|u| u.gpus.get_mut(&id)) else { return };
-    let renderer = &mut gpu.renderer;
+    let Gpu { renderer, rounded, screens, .. } = gpu;
+    let round = (input_cfg.corner_radius > 0)
+        .then_some(crate::scene::Round { shaders: rounded, radius: input_cfg.corner_radius });
     let mut elems: Vec<ScreenElement> = Vec::new();
     // the pointer, on top: the window's own (a cursor surface), else the theme's arrow
     match &status {
@@ -523,12 +526,19 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
             }
         }
     }
-    elems.extend(borders.into_iter().map(ScreenElement::Solid));
-    match smithay::desktop::space::space_render_elements(renderer, [&*space], &output, 1.0) {
-        Ok(es) => elems.extend(es.into_iter().map(ScreenElement::Space)),
-        Err(e) => eprintln!("axrwl: render: {e:?}"),
+    elems.extend(crate::scene::extras(renderer, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, size, round));
+    // the borders: rwl's rounded rings with rounded corners, else four strips each
+    match round {
+        Some(r) => elems.extend(crate::border_rings(rings, windows, space, renderer, r, geo.loc)),
+        None => elems.extend(borders.into_iter().map(ScreenElement::Solid)),
     }
-    let Some(screen) = gpu.screens.get_mut(&crtc) else { return };
+    elems.extend(crate::scene::windows_and_layers(renderer, space, &output, round));
+    // the wallpaper, at the bottom
+    elems.extend(
+        crate::wallpaper::element(renderer, &input_cfg.wallpaper, wallpapers, tags, size)
+            .map(ScreenElement::Memory),
+    );
+    let Some(screen) = screens.get_mut(&crtc) else { return };
     let drawn = screen.compositor.render_frame(
         renderer,
         &elems,
@@ -552,6 +562,7 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
             Some(output.clone())
         });
     }
+    crate::layer_frames(&output, elapsed);
 }
 
 /// A new input device: the config's touchpad or mouse settings, kept for a reload.
