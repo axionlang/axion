@@ -2393,12 +2393,16 @@ doUserCmdTty cwd sel marked prog hidden rows raw cmd = do
   runStatus (userCmdTty cwd raw sel cmd)
   putStr setupSeq
   reloop cwd sel marked prog hidden rows
--- Like `userCmd` but NO `>/dev/null 2>&1` redirect (and no `{ }` wrapper) — the child inherits the tty.
+-- Like `userCmd` but NO `>/dev/null 2>&1` redirect — the child inherits the tty. axfm keeps the
+-- terminal `-echo -icanon` for its whole session, so the tty is put back to `stty sane` for the command
+-- (else a script's `read -p` takes input it never echoes, and Enter does not end the line) and axfm's
+-- mode is restored after; the command runs in a subshell so an `exit` in it cannot skip the restore.
 userCmdTty :: String -> String -> Int -> String -> String
 userCmdTty cwd raw sel cmd =
   strAppend "cd " (strAppend (shQuote cwd)
     (strAppend " && f=" (strAppend (shQuote (selPathOf cwd raw sel))
-      (strAppend "; " (substPct cmd "\"$f\"")))))
+      (strAppend "; m=$(stty -g 2>/dev/null); stty sane 2>/dev/null; ( " (strAppend (substPct cmd "\"$f\"")
+        " ); [ -n \"$m\" ] && stty \"$m\" 2>/dev/null")))))
 
 ------------------------------------------------------------------- multi-action bindings (lists / named functions)
 
