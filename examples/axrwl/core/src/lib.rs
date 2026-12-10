@@ -1197,7 +1197,8 @@ impl Core {
 
     /// rwl's render gate: whether `output` keeps its last frame a little longer because a tiled
     /// window on it has not yet drawn at the size it was last sent — a new one (nothing drawn yet:
-    /// up to 100 ms) or one resized by the layout (up to 32 ms). Without it the frames in between
+    /// up to 250 ms, rwl's 100 too short for an SDL program starting OpenGL) or one resized by the
+    /// layout (up to 32 ms). Without it the frames in between
     /// show a new window's empty cell, its neighbours at their old sizes, a view sliding in
     /// without it; with it the new layout shows at once. (Behind = its last acked and drawn
     /// configure is not the size asked: a terminal rounding to whole cells has caught up too.)
@@ -1211,15 +1212,21 @@ impl Core {
                 continue;
             }
             let Some(t) = w.toplevel() else { continue };
-            let on_screen = self.space.element_location(w).is_some_and(|l| l.x > -50_000)
-                && self.space.outputs_for_element(w).contains(output);
+            // (from its place, not the space's screens of it: those are as of the last refresh,
+            // and a window just placed is in none yet)
+            let screen = self.space.output_geometry(output);
+            let on_screen = self
+                .space
+                .element_geometry(w)
+                .filter(|g| g.loc.x > -50_000)
+                .is_some_and(|g| screen.is_some_and(|o| o.overlaps(g)));
             if !on_screen {
                 continue;
             }
             let asked = t.with_pending_state(|s| s.size);
             let drawn = t.with_committed_state(|c| c.and_then(|c| c.size));
             if asked.is_some() && asked != drawn {
-                budget = budget.max(if w.geometry().size.w > 0 { 32 } else { 100 });
+                budget = budget.max(if w.geometry().size.w > 0 { 32 } else { 250 });
             }
         }
         let name = output.name();

@@ -544,6 +544,9 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
         }
     };
     let Some(geo) = core.space.output_geometry(&output) else { return };
+    // (a frame can come between the window manager placing windows and the round's end: the
+    // space's windows-per-screen brought up to date first, as rwl does before drawing)
+    core.space.refresh();
     // rwl's render gate: the last frame kept while a tiled window catches up with its new size
     // (the windows still get their frame callbacks: some draw their resize only on one)
     if core.hold_frame(&output) {

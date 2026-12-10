@@ -219,6 +219,54 @@ fn ring(ids: &[Id; 4], rect: Rectangle<i32, Logical>, bw: i32, color: [f32; 4], 
         .collect()
 }
 
+/// A `bw`-wide ring around a thumbnail's box `rect` (pip, an overview cell): with rounded corners
+/// rwl's rounded ring (its inner corners the thumbnail's radius, rwl's `rounded_thumb_ring`), else
+/// the four strips.
+fn thumb_ring(
+    renderer: &mut GlesRenderer,
+    round: Option<Round<'_>>,
+    ids: &[Id; 4],
+    rect: Rectangle<i32, Logical>,
+    bw: i32,
+    color: [f32; 4],
+    counter: CommitCounter,
+) -> Vec<ScreenElement> {
+    if bw <= 0 || color[3] <= 0.001 {
+        return Vec::new();
+    }
+    let Some((program, r)) = round.and_then(|r| r.shaders.border_shader.clone().map(|p| (p, r))) else {
+        return ring(ids, rect, bw, color, counter);
+    };
+    let outer: Rectangle<i32, Logical> =
+        Rectangle::new((rect.loc.x - bw, rect.loc.y - bw).into(), (rect.size.w + 2 * bw, rect.size.h + 2 * bw).into());
+    let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        (f64::from(outer.loc.x), f64::from(outer.loc.y)),
+        &r.shaders.dummy_border_buffer,
+        None,
+        None,
+        Some(outer.size),
+        Kind::Unspecified,
+    ) else {
+        return ring(ids, rect, bw, color, counter);
+    };
+    let radius = r.radius as f32;
+    vec![ScreenElement::RoundedBorder(RoundedBorderElem {
+        id: ids[0].clone(),
+        commit: counter,
+        inner,
+        outer_x: outer.loc.x as f32,
+        outer_y: outer.loc.y as f32,
+        outer_w: outer.size.w as f32,
+        outer_h: outer.size.h as f32,
+        bw: bw as f32,
+        radius_outer: radius + bw as f32,
+        radius_inner: radius,
+        color,
+        program,
+    })]
+}
+
 fn fit() -> ConstrainBehavior {
     ConstrainBehavior {
         reference: ConstrainReference::BoundingBox,
@@ -255,7 +303,7 @@ pub fn extras(
             } else {
                 (o.border_color, o.border_px as i32)
             };
-            out.extend(ring(&cell.ids, cell.target, px, color, ov.counter));
+            out.extend(thumb_ring(renderer, round, &cell.ids, cell.target, px, color, ov.counter));
             if !cell.hint.is_empty() {
                 let faded = !ov.typed.is_empty() && !cell.hint.starts_with(&ov.typed);
                 let k = if faded { 0.4 } else { 1.0 };
@@ -303,7 +351,7 @@ pub fn extras(
                     _ => (l, b),
                 };
                 let rect: Rectangle<i32, Logical> = Rectangle::new((x, y).into(), (bw, bh).into());
-                out.extend(ring(&p.ids, rect, c.border_px as i32, c.border_color, p.counter));
+                out.extend(thumb_ring(renderer, round, &p.ids, rect, c.border_px as i32, c.border_color, p.counter));
                 out.extend(
                     constrain_space_element(renderer, w, rect.loc, 1.0, 1.0, rect, fit())
                         .map(|t| round_thumb(t, rect, round)),

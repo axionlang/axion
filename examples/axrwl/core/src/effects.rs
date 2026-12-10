@@ -159,15 +159,12 @@ impl Fx {
         });
     }
 
-    /// Window `id`, at `was` before (hidden: `x` ≤ −50 000; none: never placed), is placed at
-    /// `rect`: during a view change on that screen, a hidden one that has shown before slides in,
-    /// and so does a new one (a rule's switch_to_tag: it comes with its view — nothing is drawn
-    /// of it before its first buffer, so no empty box slides).
+    /// Window `id`, at `was` before (hidden: `x` ≤ −50 000), is placed at `rect`: during a view
+    /// change on that screen, a hidden one that has shown before slides in.
     pub fn placing(&mut self, id: i64, was: Option<Point<i32, Logical>>, rect: Rectangle<i32, Logical>, shown_before: bool) {
         self.ghosts.retain(|g| g.id != id);
         let Some(p) = &self.pending else { return };
-        let back = shown_before && was.is_some_and(|l| l.x <= -50_000);
-        if !(back || was.is_none()) || !p.screen.overlaps(rect) {
+        if !shown_before || !was.is_some_and(|l| l.x <= -50_000) || !p.screen.overlaps(rect) {
             return;
         }
         self.slides.insert(id, Slide { start: p.start, from: p.in_from, to: 0.0 });
@@ -298,13 +295,10 @@ mod tests {
         fx.placing(1, hidden, rect, true);
         fx.placing(2, Some((10, 10).into()), rect, true);
         fx.placing(3, hidden, rect, false);
-        // a new window (never placed: a rule's switch_to_tag) comes with its view
-        fx.placing(6, None, rect, false);
         fx.advance(&cfg, |_| true);
         assert!(fx.of(1).1 < 0);
         assert_eq!(fx.of(2).1, 0);
         assert_eq!(fx.of(3).1, 0);
-        assert_eq!(fx.of(6).1, fx.of(1).1);
         fx.settled();
         fx.placing(4, hidden, rect, true);
         let off = Settings { tag_transition: false, ..Settings::default() };

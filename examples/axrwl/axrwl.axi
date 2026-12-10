@@ -1083,12 +1083,18 @@ changeFocused wm ch = if focus wm == 0 then wm else wm { clients = change (focus
 -- dwl's view: the tags `m` (0: the previous view), the current view remembered
 -- (rwl's tag transition: the core slides the windows of the view left out, the new ones in)
 view :: Wm -> Int -> Wm
-view wm m =
+view wm m = viewing True wm m
+
+-- (`slide`: the core told, for rwl's tag transition; a view a new window's rule switches to
+-- shows at once instead — the core keeps the old frame until the window has drawn, so it opens
+-- straight on its tag, in its place)
+viewing :: Bool -> Wm -> Int -> Wm
+viewing slide wm m =
   let mm = m .&. allTags wm in
   let nt = if mm == 0 then prevTags wm else mm in
   if mm == tagset wm then wm
   else do
-    _ <- coreTagSwitch (mid wm) (tagset wm) nt
+    _ <- if slide then coreTagSwitch (mid wm) (tagset wm) nt else 0
     pertagView (refocus (remember (wm { tagset = nt, prevTags = tagset wm }) (tagset wm)))
 
 toggleView :: Wm -> Int -> Wm
@@ -1289,7 +1295,7 @@ opened wm w =
   let sw = if osw >= 0 then osw == 1 else ruleSwitch w (rules wm1) in
   let switched = om == mid wm1 && rt /= 0 && sw && tags /= tagset wm1 in
   -- (the view left behind is remembered: closing the window goes back there)
-  let wm2 = if switched then view (wm1 { clients = change w (Back (tagset wm1)) (clients wm1) }) tags else wm1 in
+  let wm2 = if switched then viewing False (wm1 { clients = change w (Back (tagset wm1)) (clients wm1) }) tags else wm1 in
   let wm3 = if om == mid wm2 && (tags .&. tagset wm2) /= 0 then focusOn wm2 w else wm2 in
   do
     -- rwl's on_window_open runs now: what it asks comes as events this round, before the layout
