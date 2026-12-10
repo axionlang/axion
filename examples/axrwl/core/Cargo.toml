@@ -43,6 +43,10 @@ rustix = { version = "1", features = ["fs", "event", "pipe", "mm"] }
 tracing = "0.1"
 signal-hook = "0.4"
 bytemuck = "1"
+# rwl's screen locker: the password checked by PAM (service rwl-lock, as rwl), held in memory that
+# is wiped
+pam = "0.7"
+zeroize = "1"
 # the wallpaper (rwl's): png and jpeg
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 

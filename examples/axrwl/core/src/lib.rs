@@ -216,6 +216,21 @@ pub struct Core {
     fx: effects::Fx,
     /// rwl's command socket (`rwl msg`, `ipc.rs`)
     ipc: ipc::Server,
+    /// rwl's screen locker (`lock.rs`): its state while up; the session locked (by it or a
+    /// locker client), the client's surfaces and their screens
+    lock: Option<lock::LockState>,
+    locked: bool,
+    lock_surfaces: Vec<(smithay::wayland::session_lock::LockSurface, Output)>,
+    session_lock_state: smithay::wayland::session_lock::SessionLockManagerState,
+    /// wlr gamma control (`gamma.rs`): each screen's client, and the ramps it set
+    gamma: HashMap<Output, smithay::reexports::wayland_protocols_wlr::gamma_control::v1::server::zwlr_gamma_control_v1::ZwlrGammaControlV1>,
+    gamma_ramps: HashMap<Output, Vec<u16>>,
+    /// rwl's Lua hooks: what they saw last (`hooks.rs`)
+    hooks: hooks::Seen,
+    /// rwl's startup_cmds were run (they run once)
+    started_cmds: bool,
+    /// rwl's render gate: since when each screen (by name) has held its last frame
+    gate_since: HashMap<String, std::time::Instant>,
 }
 
 /// A window's surface (an X11 window has one once XWayland associates it).
@@ -357,10 +372,27 @@ mod scene;
 mod wallpaper;
 mod effects;
 mod ipc;
+mod lock;
+mod gamma;
+mod hooks;
 mod rounded;
 mod screencopy;
 
 /// Frame callbacks to `output`'s layer surfaces (the bar), after a frame.
+/// Every surface on `output` told a frame went out (also when a frame is held: a client waiting
+/// for one before drawing its resize would wait for ever).
+pub(crate) fn frame_callbacks(core: &Core, output: &Output) {
+    let elapsed = core.start.elapsed();
+    core.space.elements().for_each(|w| {
+        w.send_frame(output, elapsed, Some(Duration::ZERO), |_, _| Some(output.clone()));
+    });
+    if let CursorImageStatus::Surface(s) = &core.cursor_status {
+        smithay::desktop::utils::send_frames_surface_tree(s, output, elapsed, None, |_, _| Some(output.clone()));
+    }
+    layer_frames(output, elapsed);
+    lock::frames(&core.lock_surfaces, output, elapsed);
+}
+
 pub(crate) fn layer_frames(output: &Output, elapsed: Duration) {
     let map = layer_map_for_output(output);
     for l in map.layers() {
@@ -416,6 +448,7 @@ impl Core {
     /// A window gone (its toplevel destroyed, its X11 window unmapped): forgotten, and the
     /// window manager told (event 2).
     fn window_gone(&mut self, id: i64) {
+        let last = hooks::last_state(self, id);
         ipc::window_closed(self, id);
         if let Some(w) = self.windows.remove(&id) {
             self.space.unmap_elem(&w);
@@ -442,6 +475,7 @@ impl Core {
         }
         if was_announced {
             self.push(2, [id, 0, 0, 0]);
+            hooks::window_closed(self, id, last);
         }
     }
 
@@ -573,6 +607,9 @@ impl Core {
     /// A layer surface wanting the keyboard exclusively (the bar's prompt) takes it; letting go,
     /// the window the window manager focused gets it back.
     fn layer_keyboard(&mut self, layer: &LayerSurface) {
+        if self.locked {
+            return;
+        }
         // (rwl's bar asks OnDemand for its prompt; Exclusive takes it as well)
         let wants = layer.cached_state().keyboard_interactivity != KeyboardInteractivity::None
             && matches!(layer.layer(), WlrLayer::Top | WlrLayer::Overlay);
@@ -672,6 +709,17 @@ impl Core {
     /// entering another window is reported (it may take the focus) and the window under it gets
     /// the motion.
     fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
+        // locked: the pointer moves, over a locker's surface or nothing; nothing else is told
+        if self.locked {
+            let under = self.under_or_lock(pos);
+            self.pointer_under = under.clone();
+            if let Some(pointer) = self.seat.get_pointer() {
+                let serial = SERIAL_COUNTER.next_serial();
+                pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
+                pointer.frame(self);
+            }
+            return;
+        }
         // onto another screen: reported (with sloppy focus it becomes the selected one)
         let under_output = self.space.output_under(pos).next().cloned();
         if let Some(o) = under_output {
@@ -768,7 +816,7 @@ impl Core {
         }
         let Some(pointer) = self.seat.get_pointer() else { return };
         let pos = pointer.current_location();
-        let under = self.surface_under(pos);
+        let under = self.under_or_lock(pos);
         if under == self.pointer_under {
             return;
         }
@@ -780,6 +828,27 @@ impl Core {
         let time = self.start.elapsed().as_millis() as u32;
         pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
         pointer.frame(self);
+    }
+
+    /// The pointer sent again to what is under it (now: a lock came or went).
+    fn repoint(&mut self) {
+        self.pointer_under = None;
+        let (g, o) = (self.grabbing, self.overview.take());
+        self.grabbing = false;
+        self.refresh_pointer();
+        self.grabbing = g;
+        self.overview = o;
+    }
+
+    /// What the pointer at `pos` is over: while locked, only a locker's surface on that screen
+    /// (the native lock: nothing).
+    fn under_or_lock(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if !self.locked {
+            return self.surface_under(pos);
+        }
+        let o = self.space.output_under(pos).next()?;
+        let geo = self.space.output_geometry(o)?;
+        lock::surface_for(self, o).map(|s| (s, geo.loc.to_f64()))
     }
 
     /// The modifier bits held now (Shift 1, Ctrl 4, Alt 8, Logo 64).
@@ -896,6 +965,8 @@ impl Core {
                 let passthrough = self.passthrough;
                 let allowed = self.passthrough_keys.clone();
                 let overview_open = self.overview.is_some();
+                let (locked, native_lock) = (self.locked, self.lock.is_some());
+                let mut lock_key: Option<(u32, Option<char>)> = None;
                 let mut after = self.mod_bits;
                 let hit = keyboard.input::<i64, _>(
                     self,
@@ -921,6 +992,17 @@ impl Core {
                             } else {
                                 FilterResult::Forward
                             };
+                        }
+                        // locked: the native lock takes every key (the password), a locker
+                        // client gets them as the keyboard's focus; no binding runs
+                        if native_lock {
+                            if pressed {
+                                lock_key = Some((modified, handle.modified_sym().key_char()));
+                            }
+                            return FilterResult::Intercept(OV_SWALLOW);
+                        }
+                        if locked {
+                            return FilterResult::Forward;
                         }
                         // (keysym 0 is the mod-tap's, never a key's own)
                         let hit = bindings
@@ -953,6 +1035,14 @@ impl Core {
                     Some(b) => self.push(3, [b, 0, 0, 0]),
                     None => {}
                 }
+                if let Some((sym, ch)) = lock_key {
+                    lock::key(self, sym, ch);
+                }
+                if self.locked {
+                    self.mod_bits = after;
+                    self.mod_tap = None;
+                    return;
+                }
                 self.mod_tap_key(pressed, after, &app);
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
@@ -983,6 +1073,13 @@ impl Core {
                 };
                 let serial = SERIAL_COUNTER.next_serial();
                 let pos = pointer.current_location();
+                // locked: the button to a locker's surface (the pointer's focus), no binding
+                if self.locked {
+                    let (button, state) = (event.button_code(), event.state());
+                    pointer.button(self, &ButtonEvent { button, state, serial, time: event.time_msec() });
+                    pointer.frame(self);
+                    return;
+                }
                 // the release of a button taken by a binding
                 if event.state() == ButtonState::Released && self.swallowed == Some(event.button_code()) {
                     self.swallowed = None;
@@ -1074,12 +1171,17 @@ impl Core {
     fn settle(&mut self) {
         // (a view change the window manager announced is laid out by now)
         self.fx.settled();
+        lock::tick(self);
         ipc::settle(self);
+        hooks::drain(self);
+        hooks::settle(self);
         self.space.refresh();
         self.restack();
         self.refresh_pointer();
         self.popups.cleanup();
-        // on a TTY: each screen redrawn when something on it changed
+        // on a TTY: back from a suspend (gamma ramps put back), each screen redrawn when something
+        // on it changed
+        udev::after_round(self);
         udev::render_all(self);
         let _ = self.dh.flush_clients();
     }
@@ -1091,6 +1193,47 @@ impl Core {
     fn advance_fx(&mut self) -> bool {
         let Core { fx, windows, input_cfg, .. } = self;
         fx.advance(&input_cfg.effects, |id| windows.get(&id).is_some_and(|w| w.geometry().size.w > 0))
+    }
+
+    /// rwl's render gate: whether `output` keeps its last frame a little longer because a tiled
+    /// window on it has not yet drawn at the size it was last sent — a new one (nothing drawn yet:
+    /// up to 100 ms) or one resized by the layout (up to 32 ms). Without it the frames in between
+    /// show a new window's empty cell, its neighbours at their old sizes, a view sliding in
+    /// without it; with it the new layout shows at once. (Behind = its last acked and drawn
+    /// configure is not the size asked: a terminal rounding to whole cells has caught up too.)
+    fn hold_frame(&mut self, output: &Output) -> bool {
+        if self.locked {
+            return false;
+        }
+        let mut budget = 0u64;
+        for (id, w) in &self.windows {
+            if self.modes.get(id) != Some(&0) {
+                continue;
+            }
+            let Some(t) = w.toplevel() else { continue };
+            let on_screen = self.space.element_location(w).is_some_and(|l| l.x > -50_000)
+                && self.space.outputs_for_element(w).contains(output);
+            if !on_screen {
+                continue;
+            }
+            let asked = t.with_pending_state(|s| s.size);
+            let drawn = t.with_committed_state(|c| c.and_then(|c| c.size));
+            if asked.is_some() && asked != drawn {
+                budget = budget.max(if w.geometry().size.w > 0 { 32 } else { 100 });
+            }
+        }
+        let name = output.name();
+        if budget == 0 {
+            self.gate_since.remove(&name);
+            return false;
+        }
+        let since = *self.gate_since.entry(name.clone()).or_insert_with(std::time::Instant::now);
+        if since.elapsed() < Duration::from_millis(budget) {
+            return true;
+        }
+        // (too long: the best frame there is, and a fresh budget for the next change)
+        self.gate_since.remove(&name);
+        false
     }
 
     /// dwl's layers: tiled windows at the bottom, floating ones above, fullscreen on top — a
@@ -1193,7 +1336,7 @@ impl CompositorHandler for Core {
                 }
             }
             // the window the window manager focused, now that it has a surface (an X11 window)
-            if self.wm_focus_id != 0 && self.layer_focus.is_none() {
+            if self.wm_focus_id != 0 && self.layer_focus.is_none() && !self.locked {
                 let target = self.windows.get(&self.wm_focus_id).and_then(surface_of);
                 if let (Some(kb), Some(t)) = (self.seat.get_keyboard(), target) {
                     if kb.current_focus().as_ref() != Some(&t) {
@@ -1220,6 +1363,7 @@ impl CompositorHandler for Core {
             });
             if !sent && self.announced.insert(id) {
                 self.fx.opened(&self.input_cfg.effects, id);
+                hooks::window_rule(self, id);
                 self.push(1, [id, 0, 0, 0]);
             }
         }
@@ -1384,9 +1528,11 @@ impl PrimarySelectionHandler for Core {
 
 impl FractionalScaleHandler for Core {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        // every screen is at scale 1
+        // the first screen's scale (a monitor rule's); a window placed is told its own screen's
+        // (`axrwl_place`)
+        let scale = self.output.as_ref().map_or(1.0, |o| o.current_scale().fractional_scale());
         with_states(&surface, |states| {
-            with_fractional_scale(states, |fs| fs.set_preferred_scale(1.0));
+            with_fractional_scale(states, |fs| fs.set_preferred_scale(scale));
         });
     }
 }
@@ -1488,6 +1634,7 @@ impl XwmHandler for Core {
         // its class and title are known: the window manager can match its rules
         self.announced.insert(id);
         self.fx.opened(&self.input_cfg.effects, id);
+        hooks::window_rule(self, id);
         self.push(1, [id, 0, 0, 0]);
     }
     fn mapped_override_redirect_window(&mut self, _: XwmId, x: X11Surface) {
@@ -1670,6 +1817,12 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
     let wlr_data_control_state = WlrDataControlState::new::<Core, _>(&dh, Some(&primary_selection_state), |_| true);
     let ext_data_control_state = ExtDataControlState::new::<Core, _>(&dh, Some(&primary_selection_state), |_| true);
     let xwayland_shell_state = XWaylandShellState::new::<Core>(&dh);
+    // screen lockers (swaylock), as rwl; gamma (gammastep), on a TTY
+    let session_lock_state = smithay::wayland::session_lock::SessionLockManagerState::new::<Core, _>(&dh, |_| true);
+    dh.create_global::<Core, smithay::reexports::wayland_protocols_wlr::gamma_control::v1::server::zwlr_gamma_control_manager_v1::ZwlrGammaControlManagerV1, _>(
+        1,
+        gamma::GammaManagerData,
+    );
     // (grim, as on rwl)
     dh.create_global::<Core, smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1, _>(
         3,
@@ -1741,6 +1894,15 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         wallpapers: wallpaper::Cache::default(),
         fx: effects::Fx::default(),
         ipc: ipc::Server::default(),
+        lock: None,
+        locked: false,
+        lock_surfaces: Vec::new(),
+        session_lock_state,
+        gamma: HashMap::new(),
+        gamma_ramps: HashMap::new(),
+        hooks: hooks::Seen::default(),
+        started_cmds: false,
+        gate_since: HashMap::new(),
         mon_tags: HashMap::new(),
         primary_selection_state,
         xdg_activation_state,
@@ -1828,6 +1990,13 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
             }
             WinitEvent::Input(event) => core.input(event),
             WinitEvent::Redraw => {
+                // rwl's render gate (`hold_frame`): the window keeps its last frame meanwhile
+                if core.hold_frame(&output) {
+                    frame_callbacks(core, &output);
+                    core.settle();
+                    backend.window().request_redraw();
+                    return;
+                }
                 let size = backend.window_size();
                 let borders = core.border_elements((0, 0).into());
                 let lsize = core.space.output_geometry(&output).map(|g| g.size).unwrap_or_default();
@@ -1836,38 +2005,47 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
                 core.advance_fx();
                 let zoom = core.fx.zoom(&core.input_cfg.effects);
                 if let Ok((renderer, mut fb)) = backend.bind() {
-                    let Core { space, windows, pip, overview, input_cfg, wallpapers, borders: rings, fx, pending_screencopy_frames, .. } = &mut *core;
+                    let Core { space, windows, pip, overview, input_cfg, wallpapers, borders: rings, fx, pending_screencopy_frames, lock, locked, lock_surfaces, .. } = &mut *core;
                     let round = (input_cfg.corner_radius > 0)
                         .then_some(scene::Round { shaders: &rounded_state, radius: input_cfg.corner_radius });
-                    let mut elems = scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, lsize, round, fx, |renderer, round| match round {
-                        Some(r) => border_rings(rings, windows, space, renderer, r, (0, 0).into(), fx),
-                        None => borders.into_iter().map(scene::ScreenElement::Solid).collect(),
-                    });
-                    elems.extend(
-                        wallpaper::element(renderer, &input_cfg.wallpaper, wallpapers, tags, lsize)
-                            .map(scene::ScreenElement::Memory),
-                    );
-                    let bg = input_cfg.fullscreen_bg;
-                    let _ = match zoom {
-                        // rwl's startup zoom: everything scaled about the screen's centre
-                        Some(z) => {
-                            let centre = Point::from((size.w / 2, size.h / 2));
-                            let zoomed: Vec<_> = elems
+                    let elems = if *locked {
+                        lock::scene(renderer, lock.as_ref(), lock_surfaces, &output, lsize)
+                    } else {
+                        let mut elems = scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, lsize, round, fx, |renderer, round| match round {
+                            Some(r) => border_rings(rings, windows, space, renderer, r, (0, 0).into(), fx),
+                            None => borders.into_iter().map(scene::ScreenElement::Solid).collect(),
+                        });
+                        elems.extend(
+                            wallpaper::element(renderer, &input_cfg.wallpaper, wallpapers, tags, lsize)
+                                .map(scene::ScreenElement::Memory),
+                        );
+                        elems
+                    };
+                    let bg = if *locked { [0.0, 0.0, 0.0, 1.0] } else { input_cfg.fullscreen_bg };
+                    // the scale (a monitor rule) and rwl's startup zoom, as one rescale
+                    let _ = match scene::rescale(zoom, output.current_scale().fractional_scale(), lsize) {
+                        Some((origin, k)) => {
+                            let scaled: Vec<_> = elems
                                 .into_iter()
-                                .map(|e| RescaleRenderElement::from_element(e, centre, z))
+                                .map(|e| RescaleRenderElement::from_element(e, origin, k))
                                 .collect();
-                            damage.render_output(renderer, &mut fb, 0, &zoomed, bg).map(|_| ())
+                            damage.render_output(renderer, &mut fb, 0, &scaled, bg).map(|_| ())
                         }
                         None => damage.render_output(renderer, &mut fb, 0, &elems, bg).map(|_| ()),
                     };
                     // screenshots of the window's output (grim inside it), from the frame drawn
-                    screencopy::submit_screencopy_frames(
-                        renderer,
-                        &fb,
-                        &output,
-                        pending_screencopy_frames,
-                        smithay::utils::Clock::<smithay::utils::Monotonic>::new().now(),
-                    );
+                    // (none while locked)
+                    if *locked {
+                        screencopy::fail_screencopy_frames(&output, pending_screencopy_frames);
+                    } else {
+                        screencopy::submit_screencopy_frames(
+                            renderer,
+                            &fb,
+                            &output,
+                            pending_screencopy_frames,
+                            smithay::utils::Clock::<smithay::utils::Monotonic>::new().now(),
+                        );
+                    }
                 }
                 let _ = backend.submit(Some(&[Rectangle::from_size(size)]));
                 let elapsed = core.start.elapsed();
@@ -1875,6 +2053,7 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
                     w.send_frame(&output, elapsed, Some(Duration::ZERO), |_, _| Some(output.clone()));
                 });
                 layer_frames(&output, elapsed);
+                lock::frames(&core.lock_surfaces, &output, elapsed);
                 core.settle();
                 backend.window().request_redraw();
             }
@@ -1990,7 +2169,10 @@ pub extern "C" fn axrwl_dispatch(timeout_ms: i64) -> i64 {
 /// 5 quit, 6 a click on a window (id), 7 the pointer entered a window (id), 8 Mod + a button on a
 /// window started a grab (id, button 1 left / 3 right, x, y), 9 the pointer moved during it (x, y),
 /// 10 the grab ended, 11 a bound button (binding), 12 —, 13 a screen went (id), 14 the pointer
-/// moved onto another screen (id). Event 4 is a screen's place: (id, x, width, height).
+/// moved onto another screen (id), 15 the overview's pick (id), 17 an activation (id, allowed),
+/// 18 a fullscreen request (id, on), 19 a command (`axrwl msg`, a Lua hook: code, argument,
+/// monitor or -1), 20 a Lua hook's action on a window (code, id, argument). Event 4 is a
+/// screen's place: (id, x, y, width, height, screen height).
 #[unsafe(no_mangle)]
 pub extern "C" fn axrwl_next_event() -> i64 {
     with(0, |_, core| match core.events.pop_front() {
@@ -2095,6 +2277,12 @@ pub extern "C" fn axrwl_place(id: i64, x: i64, y: i64, w: i64, h: i64, mode: i64
         }
         if mode == 2 {
             core.centre(id);
+        }
+        // the scale of the screen it is on (a monitor rule's), for a client drawing at it
+        let centre = Point::<f64, Logical>::from((rect.loc.x as f64 + rect.size.w as f64 / 2.0, rect.loc.y as f64 + rect.size.h as f64 / 2.0));
+        if let (Some(o), Some(surface)) = (core.space.output_under(centre).next().cloned(), surface_of(&window)) {
+            let scale = o.current_scale().fractional_scale();
+            with_states(&surface, |states| with_fractional_scale(states, |fs| fs.set_preferred_scale(scale)));
         }
         // (placing maps the window on top: floating ones put back above it before any frame)
         core.restack();
@@ -2281,7 +2469,7 @@ pub unsafe extern "C" fn axrwl_bar_status(
             "{name} title {title}\n{name} appid {app}\n{name} fullscreen {fullscreen}\n{name} floating {floating}\n{name} selmon {selmon}\n{name} tags {occupied} {viewed} {win_tags} {urgent}\n{name} layout {layout}\n"
         );
         // (`axrwl msg status`, `subscribe`, `watch` read it too)
-        core.ipc.mons.insert(mon, ipc::Mon { text: text.clone(), viewed, occupied, layout: layout.clone() });
+        core.ipc.mons.insert(mon, ipc::Mon { text: text.clone(), selected: selmon != 0, viewed, occupied, layout: layout.clone() });
         if core.bar_out.is_none() {
             return 0;
         }
@@ -2496,12 +2684,21 @@ pub unsafe extern "C" fn axrwl_load_config(path: *const c_char, out: *const c_ch
         )
     };
     match config::dump(&path) {
-        Ok((text, input)) => match std::fs::write(&out, &text) {
+        Ok((text, input, lua)) => match std::fs::write(&out, &text) {
             Ok(()) => {
+                hooks::install(lua, input.layouts.clone());
                 with(0, |_, core| {
                     core.input_cfg = input;
                     core.apply_input_config();
+                    apply_monitor_rules(core);
                     start_bar(core);
+                    // rwl's startup_cmds: once, after the bar (not again on a reload)
+                    if !core.started_cmds {
+                        core.started_cmds = true;
+                        for c in core.input_cfg.startup_cmds.clone() {
+                            spawn(core, &c);
+                        }
+                    }
                     wallpaper::preload(core);
                     0
                 });
@@ -2514,9 +2711,188 @@ pub unsafe extern "C" fn axrwl_load_config(path: *const c_char, out: *const c_ch
         },
         Err(e) => {
             eprintln!("axrwl: config {path}: {e}");
+            // (the hooks of the config loaded before, if any, are told)
+            with((), |_, core| hooks::config_error(core, &format!("{path}: {e}")));
             -1
         }
     }
+}
+
+/// rwl's `monitor_rules` on the screens (after a config load; a screen found later gets its
+/// rule as it comes, `place_output`): each one's scale and rotation, then the places — the
+/// screens a rule puts at x, y first, then the others right of them, left to right as they were.
+fn apply_monitor_rules(core: &mut Core) {
+    let mut outputs: Vec<Output> = core.space.outputs().cloned().collect();
+    outputs.sort_by_key(|o| core.space.output_geometry(o).map_or(0, |g| g.loc.x));
+    for o in &outputs {
+        core.space.unmap_output(o);
+    }
+    let fixed = |o: &Output| config::rule_for(&core.input_cfg.monitor_rules, &o.name()).is_some_and(|r| r.x >= 0 && r.y >= 0);
+    let (first, rest): (Vec<Output>, Vec<Output>) = outputs.into_iter().partition(|o| fixed(o));
+    for o in first.iter().chain(rest.iter()) {
+        place_output(core, o);
+    }
+    core.layers_changed();
+    udev::apply_vrr(core);
+}
+
+/// A screen given its rule's scale and rotation (not the window's own screen: its rotation is
+/// GL's) and put at the rule's place, else right of the screens placed.
+fn place_output(core: &mut Core, output: &Output) {
+    let rule = config::rule_for(&core.input_cfg.monitor_rules, &output.name()).cloned();
+    let windowed = output.name() == "winit";
+    if let Some(r) = &rule {
+        let transform = (!windowed).then_some(r.transform);
+        output.change_current_state(None, transform, Some(smithay::output::Scale::Fractional(r.scale)), None);
+    }
+    let loc = match rule.filter(|r| r.x >= 0 && r.y >= 0) {
+        Some(r) => Point::from((r.x, r.y)),
+        None => {
+            let x = core
+                .space
+                .outputs()
+                .filter(|o| *o != output)
+                .filter_map(|o| core.space.output_geometry(o))
+                .map(|g| g.loc.x + g.size.w)
+                .max()
+                .unwrap_or(0);
+            Point::from((x, 0))
+        }
+    };
+    output.change_current_state(None, None, None, Some(loc));
+    core.space.map_output(output, loc);
+    core.report_output(output);
+}
+
+/// Monitor `mon`'s rule for the window manager: 0 its master width (percent), 1 its master
+/// count, 2 its layout's index; -1 when the config has no rules.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_mon_rule(mon: i64, field: i64) -> i64 {
+    with(-1, |_, core| {
+        let Some(o) = core.output_by_id(mon) else { return -1 };
+        let Some(r) = config::rule_for(&core.input_cfg.monitor_rules, &o.name()) else { return -1 };
+        match field {
+            0 => (r.mfact * 100.0).round() as i64,
+            1 => r.nmaster,
+            2 => r.layout,
+            _ => -1,
+        }
+    })
+}
+
+/// Window `id` taken in by the window manager, its rules applied — on monitor `mon`, its
+/// `tags`, floating or not: rwl's `on_window_open` hook runs now (its actions come back as
+/// events this same round).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_window_opened(id: i64, mon: i64, tags: i64, floating: i64) -> i64 {
+    with(0, |_, core| {
+        if !core.windows.contains_key(&id) {
+            return 0;
+        }
+        let c = ipc::Client { mon, tags, floating: floating != 0, fullscreen: false, urgent: false };
+        core.ipc.clients.insert(id, c);
+        hooks::window_open(core, id, c);
+        1
+    })
+}
+
+/// rwl's screen locker (the `lock` action).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_lock() -> i64 {
+    with(0, |_, core| {
+        lock::lock(core);
+        1
+    })
+}
+
+/// The tests' `lockkey=SYM`: a key pressed during the native lock (its keysym; a printable one
+/// types its character).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_test_lock_key(sym: i64) -> i64 {
+    with(0, |_, core| {
+        let ch = char::from_u32(sym as u32).filter(|c| (' '..='~').contains(c));
+        lock::key(core, sym as u32, ch);
+        1
+    })
+}
+
+/// Whether the session is locked (1), for the tests.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_locked() -> i64 {
+    with(0, |_, core| i64::from(core.locked))
+}
+
+/// A `call` key: the config's Lua function `name` (rwl's key-triggered macros).
+///
+/// # Safety
+/// `name` must be a NUL-terminated string (an Axion `String` is).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_call(name: *const c_char) -> i64 {
+    if name.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller passes a NUL-terminated string
+    let name = unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned();
+    with(0, |_, core| {
+        hooks::call(core, &name);
+        1
+    })
+}
+
+/// `on_window_rule`'s override for window `id`, the window manager placing it: 0 tags (0 none),
+/// 1 floating, 2 switch_to_tag (-1 none, 0 no, 1 yes), 3 the monitor's index (-1 none), 4 the
+/// scratch key's character (0 none).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_rule_override(id: i64, field: i64) -> i64 {
+    with(-1, |_, core| {
+        let Some(r) = core.hooks.rules.get(&id) else { return if field == 0 || field == 4 { 0 } else { -1 } };
+        match field {
+            0 => r.tags.unwrap_or(0),
+            1 => r.floating.map_or(-1, i64::from),
+            2 => r.switch_to_tag.map_or(-1, i64::from),
+            3 => r.monitor.unwrap_or(-1),
+            4 => r.scratch_key.map_or(0, |c| i64::from(u32::from(c))),
+            _ => -1,
+        }
+    })
+}
+
+/// The "lua" layout (rwl's `on_arrange`): the cells of `n` tiled windows in the area at `x`,
+/// `y`, `w` x `h` of a monitor with master width `mfact` percent and `nmaster`, its layout's
+/// `symbol`, border `bw`; read back with `axrwl_arranged`. The number of cells.
+///
+/// # Safety
+/// `symbol` must be a NUL-terminated string (an Axion `String` is).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn axrwl_lua_arrange(n: i64, x: i64, y: i64, w: i64, h: i64, mfact: i64, nmaster: i64, symbol: *const c_char, bw: i64) -> i64 {
+    let symbol = if symbol.is_null() {
+        String::new()
+    } else {
+        // SAFETY: the caller passes a NUL-terminated string
+        unsafe { CStr::from_ptr(symbol) }.to_string_lossy().into_owned()
+    };
+    let cells = hooks::arrange(n, (x, y, w, h), mfact as f64 / 100.0, nmaster, &symbol, bw);
+    let len = cells.len() as i64;
+    ARRANGED.with(|a| *a.borrow_mut() = cells);
+    len
+}
+
+thread_local! {
+    static ARRANGED: RefCell<Vec<(i64, i64, i64, i64)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Cell `i` of the last `axrwl_lua_arrange`: field 0 x, 1 y, 2 width, 3 height.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_arranged(i: i64, field: i64) -> i64 {
+    ARRANGED.with(|a| {
+        a.borrow().get(i as usize).map_or(0, |c| match field {
+            0 => c.0,
+            1 => c.1,
+            2 => c.2,
+            _ => c.3,
+        })
+    })
 }
 
 /// Gives window `id` the keyboard focus and raises it (0: no window has it).
@@ -2548,8 +2924,9 @@ pub extern "C" fn axrwl_focus(id: i64) -> i64 {
         core.wm_focus_id = if target.is_some() { id } else { 0 };
         let surface = target.as_ref().and_then(surface_of);
         core.wm_focus = surface.clone();
-        // (while the bar's prompt holds the keyboard, the window gets it back afterwards)
-        if core.layer_focus.as_ref().is_some_and(Resource::is_alive) {
+        // (while the bar's prompt holds the keyboard, the window gets it back afterwards; while
+        // locked, as the lock goes)
+        if core.locked || core.layer_focus.as_ref().is_some_and(Resource::is_alive) {
             return 1;
         }
         core.layer_focus = None;
@@ -2614,16 +2991,19 @@ pub extern "C" fn axrwl_test_tap(mods: i64) -> i64 {
 /// Asks window `id` to close.
 #[unsafe(no_mangle)]
 pub extern "C" fn axrwl_close(id: i64) -> i64 {
-    with(0, |_, core| {
-        let Some(w) = core.windows.get(&id) else { return 0 };
-        core.fx.closing(&core.input_cfg.effects, id);
-        if let Some(t) = w.toplevel() {
-            t.send_close();
-        } else if let Some(x) = w.x11_surface() {
-            let _ = x.close();
-        }
-        1
-    })
+    with(0, |_, core| i64::from(close_window(core, id)))
+}
+
+/// Window `id` asked to close (it fades out meanwhile; it may refuse: a "save changes?").
+pub(crate) fn close_window(core: &mut Core, id: i64) -> bool {
+    let Some(w) = core.windows.get(&id) else { return false };
+    core.fx.closing(&core.input_cfg.effects, id);
+    if let Some(t) = w.toplevel() {
+        t.send_close();
+    } else if let Some(x) = w.x11_surface() {
+        let _ = x.close();
+    }
+    true
 }
 
 /// Runs `cmd` with `sh -c`, connected to this compositor.
@@ -2803,7 +3183,7 @@ mod config {
         }
     }
 
-    fn quote(w: &str) -> String {
+    pub(crate) fn quote(w: &str) -> String {
         let plain = !w.is_empty()
             && w.bytes().all(|b| b.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&b));
         if plain { w.to_string() } else { format!("'{}'", w.replace('\'', "'\\''")) }
@@ -2884,6 +3264,94 @@ mod config {
         pub fullscreen_bg: [f32; 4],
         /// rwl's `effects` table
         pub effects: crate::effects::Settings,
+        /// rwl's `monitor_rules` (a list, or one rule as a flat table)
+        pub monitor_rules: Vec<MonitorRule>,
+        /// the config's `layouts`: (symbol, kind)
+        pub layouts: Vec<(String, String)>,
+        /// rwl's `startup_cmds`, as shell command lines
+        pub startup_cmds: Vec<String>,
+    }
+
+    /// rwl's VRR setting of a screen: off, on, on while a window is fullscreen there.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+    pub enum Vrr {
+        #[default]
+        Off,
+        On,
+        OnDemand,
+    }
+
+    /// One of rwl's `monitor_rules`: the screens whose names start with `name` (none: every
+    /// other screen) — their master width and count and first layout (the window manager's,
+    /// `axrwl_mon_rule`), and their scale, rotation, place (x, y; -1: right of the others) and
+    /// VRR (the core's).
+    #[derive(Clone, Debug)]
+    pub struct MonitorRule {
+        pub name: Option<String>,
+        pub mfact: f64,
+        pub nmaster: i64,
+        pub scale: f64,
+        pub layout: i64,
+        pub transform: smithay::utils::Transform,
+        pub x: i32,
+        pub y: i32,
+        pub vrr: Vrr,
+    }
+
+    impl Default for MonitorRule {
+        fn default() -> Self {
+            MonitorRule {
+                name: None,
+                mfact: 0.55,
+                nmaster: 1,
+                scale: 1.0,
+                layout: 0,
+                transform: smithay::utils::Transform::Normal,
+                x: -1,
+                y: -1,
+                vrr: Vrr::Off,
+            }
+        }
+    }
+
+    /// rwl's matching: the first rule whose name `name` starts with, else the last one without
+    /// a name, else the first one (none: no rules).
+    pub fn rule_for<'a>(rules: &'a [MonitorRule], name: &str) -> Option<&'a MonitorRule> {
+        rules
+            .iter()
+            .find(|r| r.name.as_deref().is_some_and(|p| name.starts_with(p)))
+            .or_else(|| rules.iter().rev().find(|r| r.name.is_none()))
+            .or_else(|| rules.first())
+    }
+
+    fn monitor_rule(t: &Table) -> MonitorRule {
+        let d = MonitorRule::default();
+        use smithay::utils::Transform as T;
+        let transform = match string(t, "transform").as_deref() {
+            Some("90") => T::_90,
+            Some("180") => T::_180,
+            Some("270") => T::_270,
+            Some("flipped") => T::Flipped,
+            Some("flipped90") => T::Flipped90,
+            Some("flipped180") => T::Flipped180,
+            Some("flipped270") => T::Flipped270,
+            _ => T::Normal,
+        };
+        MonitorRule {
+            name: string(t, "name").filter(|n| !n.is_empty()),
+            mfact: num(t, "mfact").unwrap_or(d.mfact),
+            nmaster: int(t, "nmaster").unwrap_or(d.nmaster),
+            scale: num(t, "scale").filter(|s| *s > 0.0).unwrap_or(d.scale),
+            layout: int(t, "layout").unwrap_or(d.layout).max(0),
+            transform,
+            x: int(t, "x").map_or(d.x, |v| v as i32),
+            y: int(t, "y").map_or(d.y, |v| v as i32),
+            vrr: match string(t, "vrr").as_deref() {
+                Some("on") => Vrr::On,
+                Some("ondemand") => Vrr::OnDemand,
+                _ => Vrr::Off,
+            },
+        }
     }
 
     /// rwl's `pip` table: the box's width (its height follows the window), its margin from the
@@ -2972,6 +3440,9 @@ mod config {
                 corner_radius: 0,
                 fullscreen_bg: [0.0, 0.0, 0.0, 1.0],
                 effects: crate::effects::Settings::default(),
+                monitor_rules: Vec::new(),
+                layouts: Vec::new(),
+                startup_cmds: Vec::new(),
             }
         }
     }
@@ -3051,6 +3522,22 @@ mod config {
         if let Ok(w) = g.get::<Table>("windows") {
             i.corner_radius = u32_of(&w, "corner_radius", 0);
             i.fullscreen_bg = color(&w, "fullscreen_bg", i.fullscreen_bg);
+        }
+        // rwl's startup_cmds: each a command line or an argv table
+        if let Ok(t) = g.get::<Table>("startup_cmds") {
+            i.startup_cmds = t.sequence_values::<Value>().filter_map(Result::ok).filter_map(command).collect();
+        }
+        // rwl's two shapes: a list of rules, or one rule as a flat table
+        if let Ok(m) = g.get::<Table>("monitor_rules") {
+            let list: Vec<MonitorRule> = m.sequence_values::<Table>().filter_map(Result::ok).map(|t| monitor_rule(&t)).collect();
+            i.monitor_rules = if list.is_empty() { vec![monitor_rule(&m)] } else { list };
+        }
+        if let Ok(ls) = g.get::<Table>("layouts") {
+            i.layouts = ls
+                .sequence_values::<Table>()
+                .filter_map(Result::ok)
+                .map(|l| (string(&l, "symbol").unwrap_or_default(), string(&l, "kind").unwrap_or_default()))
+                .collect();
         }
         // rwl's effects; `enable = false` turns every one off whatever the others say
         if let Ok(e) = g.get::<Table>("effects") {
@@ -3180,9 +3667,11 @@ mod config {
         })
     }
 
-    pub fn dump(path: &str) -> Result<(String, Input), String> {
+    pub fn dump(path: &str) -> Result<(String, Input, Lua), String> {
         let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         let lua = Lua::new();
+        // (rwl's hook helpers, which the config's functions may name)
+        crate::hooks::setup(&lua).map_err(|e| e.to_string())?;
         lua.load(&src).set_name(path).exec().map_err(|e| e.to_string())?;
         let g = lua.globals();
         let mut out = String::new();
@@ -3200,17 +3689,20 @@ mod config {
                 set(&mut out, k, int(&w, k));
             }
         }
-        if let Some(m) = table("monitor_rules") {
-            set(&mut out, "mfact", num(&m, "mfact").map(|f| (f * 100.0).round() as i64));
-            set(&mut out, "nmaster", int(&m, "nmaster"));
-            set(&mut out, "layout", int(&m, "layout"));
+        // the rule of a screen no rule names: the window manager's defaults (each screen's own
+        // through `axrwl_mon_rule`)
+        let parsed = input(&g);
+        if let Some(r) = rule_for(&parsed.monitor_rules, "\u{0}") {
+            set(&mut out, "mfact", Some((r.mfact * 100.0).round() as i64));
+            set(&mut out, "nmaster", Some(r.nmaster));
+            set(&mut out, "layout", Some(r.layout));
         }
         if let Some(c) = table("cursor") {
             set(&mut out, "mouse_focus", int(&c, "mouse_focus"));
         }
         if let Some(ls) = table("layouts") {
             for l in ls.sequence_values::<Table>().filter_map(Result::ok) {
-                let _ = writeln!(out, "layout\t{}", string(&l, "kind").unwrap_or_default());
+                let _ = writeln!(out, "layout\t{}\t{}", string(&l, "kind").unwrap_or_default(), string(&l, "symbol").unwrap_or_default());
             }
         }
         if let Some(ks) = table("keys") {
@@ -3227,7 +3719,11 @@ mod config {
                     continue;
                 };
                 let m = mods(&string(&k, "mods").unwrap_or_default());
-                let cmd = keyaction.or_else(|| k.get::<Value>("cmd").ok().and_then(command)).unwrap_or_default();
+                // (a `call` key's function name, `fn`, goes as its command)
+                let cmd = keyaction
+                    .or_else(|| k.get::<Value>("cmd").ok().and_then(command))
+                    .or_else(|| string(&k, "fn"))
+                    .unwrap_or_default();
                 let _ = writeln!(
                     out,
                     "key\t{m}\t{sym}\t{action}\t{}\t{cmd}\t{}\t{}",
@@ -3252,7 +3748,7 @@ mod config {
                     out,
                     "button\t{m}\t{code}\t{action}\t{}\t{}\t\t{}",
                     arg(&b),
-                    keyaction.unwrap_or_default(),
+                    keyaction.or_else(|| string(&b, "fn")).unwrap_or_default(),
                     string(&b, "app_id").unwrap_or_default()
                 );
             }
@@ -3309,6 +3805,7 @@ mod config {
                 .map_or(0, |w| u32_of(&w, "corner_radius", 0));
             sh.bar = bar_settings(&g);
         }
-        Ok((out, input(&g)))
+        drop(g);
+        Ok((out, parsed, lua))
     }
 }

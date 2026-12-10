@@ -466,3 +466,48 @@ fn layers(renderer: &mut GlesRenderer, output: &Output, kinds: &[Layer]) -> Vec<
     }
     out
 }
+
+/// How a frame's elements — laid out in the screen's logical space, at scale 1 — reach its
+/// pixels: scaled by the screen's `scale` (rwl's monitor_rules; a client told the scale draws a
+/// buffer that large, sampled as is) and by rwl's startup `zoom` about the screen's centre, as
+/// one rescale (the origin and factor); none when there is nothing to scale.
+pub fn rescale(zoom: Option<f64>, scale: f64, size: Size<i32, Logical>) -> Option<(Point<i32, Physical>, f64)> {
+    let k = zoom.unwrap_or(1.0) * scale;
+    if zoom.is_none() && (scale - 1.0).abs() < 1e-9 {
+        return None;
+    }
+    if zoom.is_none() || (1.0 - k).abs() < 1e-6 {
+        return Some((Point::from((0, 0)), k));
+    }
+    // the centre C lands where the scale alone puts it: o + k (C - o) = scale C
+    let f = (scale - k) / (1.0 - k);
+    let (cx, cy) = (f64::from(size.w) / 2.0, f64::from(size.h) / 2.0);
+    Some((Point::from(((cx * f).round() as i32, (cy * f).round() as i32)), k))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A point `p` through a rescale (as `RescaleRenderElement` moves an element's corner).
+    fn through(r: (Point<i32, Physical>, f64), p: (f64, f64)) -> (f64, f64) {
+        let (o, k) = r;
+        (f64::from(o.x) + k * (p.0 - f64::from(o.x)), f64::from(o.y) + k * (p.1 - f64::from(o.y)))
+    }
+
+    #[test]
+    fn scale_and_zoom() {
+        let size = Size::from((1000, 500));
+        assert!(rescale(None, 1.0, size).is_none());
+        // a screen at 2: everything doubled from the corner
+        let r = rescale(None, 2.0, size).unwrap();
+        assert_eq!(through(r, (100.0, 50.0)), (200.0, 100.0));
+        // the zoom alone: about the centre
+        let r = rescale(Some(1.2), 1.0, size).unwrap();
+        assert_eq!(through(r, (500.0, 250.0)), (500.0, 250.0));
+        // both: the centre where the scale puts it, the rest zoomed about it
+        let r = rescale(Some(1.2), 1.5, size).unwrap();
+        let c = through(r, (500.0, 250.0));
+        assert!((c.0 - 750.0).abs() < 1.0 && (c.1 - 375.0).abs() < 1.0, "{c:?}");
+    }
+}

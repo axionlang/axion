@@ -39,6 +39,8 @@ pub struct Client {
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Mon {
     pub text: String,
+    /// the selected monitor
+    pub selected: bool,
     pub viewed: i64,
     pub occupied: i64,
     pub layout: String,
@@ -246,24 +248,36 @@ fn command(cmd: &str, args: &[&str], core: &mut Core) {
         }
         // rwl's: a wallpaper over the config's, on every tag (`off`: the config's again)
         "wallpaper" => match args.first().copied() {
-            Some("off" | "none" | "clear") => {
-                if let Some(w) = core.ipc.saved_wallpaper.take() {
-                    core.input_cfg.wallpaper = w;
-                }
-            }
-            Some(path) => {
-                if core.ipc.saved_wallpaper.is_none() {
-                    core.ipc.saved_wallpaper = Some(core.input_cfg.wallpaper.clone());
-                }
-                let mode = args.get(1).map_or(core.input_cfg.wallpaper.mode, |m| crate::wallpaper::Mode::parse(m));
-                core.input_cfg.wallpaper = crate::wallpaper::Settings { tags: Vec::new(), default: Some(path.to_owned()), mode };
-                crate::wallpaper::preload(core);
-            }
+            Some("off" | "none" | "clear") => set_wallpaper(core, None, None),
+            Some(path) => set_wallpaper(core, Some(path), args.get(1).copied()),
             None => {}
         },
-        // (OpenBSD's apm resume in rwl; the session's input resumes with the seat here)
-        "resume" => {}
+        // rwl's native screen locker
+        "lock" => crate::lock::lock(core),
+        // (OpenBSD's apm resume in rwl; here the core notices a resume itself, but the gamma
+        // ramps are put back on asking too)
+        "resume" => crate::udev::resumed(core),
         _ => eprintln!("axrwl: msg: unknown or not ported: {cmd}"),
+    }
+}
+
+/// rwl's wallpaper override: `path` on every tag (in `mode`, else the config's), over the
+/// config's; none: the config's again.
+pub fn set_wallpaper(core: &mut Core, path: Option<&str>, mode: Option<&str>) {
+    match path {
+        None => {
+            if let Some(w) = core.ipc.saved_wallpaper.take() {
+                core.input_cfg.wallpaper = w;
+            }
+        }
+        Some(path) => {
+            if core.ipc.saved_wallpaper.is_none() {
+                core.ipc.saved_wallpaper = Some(core.input_cfg.wallpaper.clone());
+            }
+            let mode = mode.map_or(core.input_cfg.wallpaper.mode, crate::wallpaper::Mode::parse);
+            core.input_cfg.wallpaper = crate::wallpaper::Settings { tags: Vec::new(), default: Some(path.to_owned()), mode };
+            crate::wallpaper::preload(core);
+        }
     }
 }
 
@@ -299,7 +313,7 @@ fn esc(s: &str) -> String {
 }
 
 /// A monitor's index, left to right (rwl numbers its monitors so).
-fn mon_index(core: &Core, mon: i64) -> usize {
+pub(crate) fn mon_index(core: &Core, mon: i64) -> usize {
     let mut ids: Vec<(i64, i64)> = core.reported.iter().map(|(id, a)| (a[1], *id)).collect();
     ids.sort_unstable();
     ids.iter().position(|(_, id)| *id == mon).unwrap_or(0)
@@ -335,7 +349,11 @@ fn window_obj(core: &Core, id: i64, focused: i64) -> String {
 }
 
 /// rwl's layout names, from the window manager's symbols.
-fn layout_name(symbol: &str) -> &'static str {
+pub(crate) fn layout_name(core: &Core, symbol: &str) -> String {
+    // (the config's layouts by their symbols, else the built-in symbols)
+    if let Some((_, kind)) = core.input_cfg.layouts.iter().find(|(s, _)| s == symbol) {
+        return kind.clone();
+    }
     match symbol {
         "[]=" => "tile",
         "[M]" => "monocle",
@@ -346,6 +364,7 @@ fn layout_name(symbol: &str) -> &'static str {
         "|-|" => "centeredmaster",
         _ => "",
     }
+    .to_owned()
 }
 
 /// A line to every `watch` connection that wants `kind`; those gone are dropped.
@@ -448,7 +467,7 @@ pub fn settle(core: &mut Core) {
         if let Some(o) = old.filter(|o| o.layout != m.layout) {
             lines.push((
                 "layout",
-                format!("{{\"event\":\"layout\",\"monitor\":{i},\"old\":\"{}\",\"new\":\"{}\"}}", layout_name(&o.layout), layout_name(&m.layout)),
+                format!("{{\"event\":\"layout\",\"monitor\":{i},\"old\":\"{}\",\"new\":\"{}\"}}", layout_name(core, &o.layout), layout_name(core, &m.layout)),
             ));
         }
     }
@@ -521,6 +540,7 @@ fn usage() -> i64 {
        axrwl msg viewtag_spawn <tagmask>
        axrwl msg info [title|class|appid|tags|fullscreen|floating]
        axrwl msg togglebar|barprompt|togglegaps
+       axrwl msg lock
        axrwl msg wallpaper <path> [fill|fit|stretch|center] | wallpaper off
        axrwl msg -prompt <output>
        axrwl msg -status <output> <text>
@@ -550,7 +570,7 @@ pub fn run(args: &[String]) -> i64 {
             wm_send(&line, false, false)
         }
         "cyclelayout" | "zoom" | "viewprev" | "killclient" | "togglefloating" | "togglefullscreen" | "togglepassthrough"
-        | "reloadconfig" | "focusurgent" | "resume" | "quit" | "togglebar" | "barprompt" | "togglegaps" => {
+        | "reloadconfig" | "focusurgent" | "resume" | "quit" | "togglebar" | "barprompt" | "togglegaps" | "lock" => {
             wm_send(cmd, false, false)
         }
         _ => {

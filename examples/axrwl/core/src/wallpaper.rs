@@ -96,6 +96,11 @@ pub fn preload(core: &mut Core) {
     }
 }
 
+/// One image decoded ahead (rwl's `rwl.preload` from a hook).
+pub fn preload_path(core: &mut Core, path: &str) {
+    request(&mut core.wallpapers, path.to_owned());
+}
+
 fn request(c: &mut Cache, path: String) {
     if c.loaded.contains_key(&path) || c.pending.contains(&path) || c.failed.contains(&path) {
         return;

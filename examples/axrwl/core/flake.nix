@@ -29,6 +29,8 @@
         fcft
         pixman
         fontconfig
+        # rwl's screen locker: the password checked through PAM (libpam has no .pc file)
+        pam
       ];
       ldPath = pkgs: pkgs.lib.makeLibraryPath (libs pkgs);
     in {

@@ -47,6 +47,9 @@ cases=(
   "scratch|2|- -|wait=10 report press=6400115 wait=10 report press=6400115 wait=10 report press=6400121 wait=10 report press=6400104 wait=10 report press=6400121 wait=10 report press=6400116 wait=10 report press=6400114 wait=10 report press=6400120 press=6400121 wait=10 report press=6400120 press=6400121 wait=10 report|examples/axrwl/test-config2.lua|AXRWL_TEST_EXTRA=foot -a scratchterm"
   "overview|3|0 0|tag=2 report overviewall ovkey=100 events report overviewall ovkey=65307 events report||"
   "modtap|3|0 0|tag=2 report tap=64 events ovkey=100 events report view=1 tap=65 events ovkey=115 events report|examples/axrwl/test-config3.lua|"
+  "rules|3|0 0|report tagmon=1 report focusmon=1 report|examples/axrwl/test-config4.lua|AXRWL_HEADLESS_OUTPUTS=2"
+  "hooks|3|0 0|wait=20 report key=1 events report|examples/axrwl/test-config5.lua|"
+  "lock|3|0 0|report lock locked report lockkey=120 lockkey=65293 wait=30 locked lockkey=112 lockkey=119 lockkey=65293 wait=30 locked report||AXRWL_LOCK_TEST=pw"
 )
 expect_one='[]= tags 1
 1 0 0 1280 720 *
@@ -434,6 +437,68 @@ expect_modtap='[]= tags 1
 3 -
 2 0 0 1280 720 *
 --'
+# examples/axrwl/test-config4.lua: rwl's monitor_rules — headless-2 placed at 0 with scale 2
+# (640x360), monocle; headless-1 right of it at 640, master 60%
+expect_rules='[]= tags 1 mon 1
+3 640 0 768 720 * m1
+2 1408 0 512 360 m1
+1 1408 360 512 360 m1
+--
+[]= tags 1 mon 1
+3 0 0 638 358 m2
+2 640 0 768 720 * m1
+1 1408 0 512 720 m1
+--
+[M] tags 1 mon 2
+3 0 0 638 358 * m2
+2 640 0 768 720 m1
+1 1408 0 512 720 m1
+--
+[M] tags 1 mon 2
+2 640 0 768 720 m1
+1 1408 0 512 720 m1
+--'
+# examples/axrwl/test-config5.lua: rwl's Lua hooks — on_window_open sends the second window to
+# tag 2, on_window_rule floats the third, on_arrange gives the tiled one half the width; Mod+g
+# (`call` go): tile, the focused window to tag 3; the last closed, the view goes where one is left
+expect_hooks='[L] tags 1
+3 290 112 700 496 * F
+2 -
+1 0 0 640 720
+--
+[]= tags 1
+3 - F
+2 -
+1 0 0 1280 720 *
+--
+[]= tags 4
+3 290 112 700 496 * F
+2 -
+--'
+# rwl's lock: the keyboard taken from the focused window (kb!), a wrong password keeps it, the
+# right one (AXRWL_LOCK_TEST, headless only) lifts it, the keyboard back
+expect_lock='[]= tags 1
+3 0 0 704 720 *
+2 704 0 576 360
+1 704 360 576 360
+--
+locked 1
+[]= tags 1
+3 0 0 704 720 * kb!
+2 704 0 576 360
+1 704 360 576 360
+--
+locked 1
+locked 0
+[]= tags 1
+3 0 0 704 720 *
+2 704 0 576 360
+1 704 360 576 360
+--
+[]= tags 1
+2 0 0 704 720 *
+1 704 0 576 720
+--'
 expect_five='[]= tags 1
 5 0 0 704 720 *
 4 704 0 576 180
@@ -523,7 +588,7 @@ if command -v "$CLANG" >/dev/null; then
      "$CLANG" -fsanitize=address,leak -pthread -O1 -w "$W/wm.ll" axion-rt/target/release/libaxion_rt.a \
        -L"$LIB" -l:libaxrwl_core.so -Wl,-rpath,"$LIB" -ldl -lm -o "$W/wm-asan"; then
     : > "$W/err"
-    for name in layouts tags busy mouse cols config monitors scratch overview modtap; do
+    for name in layouts tags busy mouse cols config monitors scratch overview modtap rules hooks lock; do
       for c in "${cases[@]}"; do
         IFS='|' read -r cname n gb script cfg more <<< "$c"
         [ "$cname" = "$name" ] || continue
@@ -544,4 +609,4 @@ if command -v "$CLANG" >/dev/null; then
     echo "✗ ASan build failed"; fail=1
   fi
 fi
-[ $fail -eq 0 ] && echo "OK: axrwl's config, monitors, scratchpads, layouts, tags, focus, floating, fullscreen, borders, mouse, column resizing, the mod-tap and the command socket agree on every backend" || exit 1
+[ $fail -eq 0 ] && echo "OK: axrwl's config, monitors, scratchpads, layouts, tags, focus, floating, fullscreen, borders, mouse, column resizing, the mod-tap, the command socket, monitor rules, the Lua hooks and the lock agree on every backend" || exit 1

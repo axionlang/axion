@@ -76,6 +76,10 @@ pub struct Udev {
     /// every input device, for the config's touchpad / mouse settings on a reload
     devices: Vec<libinput::Device>,
     dmabuf_global: Option<DmabufGlobal>,
+    /// time spent suspended so far (the boot clock less the monotonic one), to notice a resume
+    slept: Duration,
+    /// when the gamma ramps are put back again (after a resume or a VT switch)
+    regamma: Vec<std::time::Instant>,
     handle: LoopHandle<'static, Core>,
 }
 
@@ -130,6 +134,8 @@ pub fn init(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Optio
         libinput: li,
         devices: Vec::new(),
         dmabuf_global: None,
+        slept: slept(),
+        regamma: Vec::new(),
         handle,
     });
     Some(())
@@ -181,7 +187,86 @@ fn activate(core: &mut Core) {
     for (id, path) in pending {
         open_or_defer(core, id, path);
     }
+    // (the modeset wiped the colour ramps a gamma client set: put back, and again a little later,
+    // once the first frames are out)
+    reapply_gamma(core);
+    schedule_regamma(core);
     render_all(core);
+}
+
+/// The CRTC showing `output`, and its GPU's DRM device.
+fn crtc_of<'a>(core: &'a Core, output: &Output) -> Option<(&'a DrmDevice, crtc::Handle)> {
+    core.udev.as_ref()?.gpus.values().find_map(|g| {
+        g.screens.iter().find(|(_, s)| &s.output == output).map(|(c, _)| (&g.drm, *c))
+    })
+}
+
+/// The size of `output`'s gamma ramps (none: not a screen of ours on a TTY, or no ramps).
+pub fn gamma_size(core: &Core, output: &Output) -> Option<u32> {
+    let (drm, crtc) = crtc_of(core, output)?;
+    drm.get_crtc(crtc).ok().map(|i| i.gamma_length()).filter(|n| *n > 0)
+}
+
+/// `output`'s ramps (red, green, blue one after the other) put on its CRTC.
+pub fn set_gamma(core: &Core, output: &Output, ramp: &[u16]) -> Option<()> {
+    let (drm, crtc) = crtc_of(core, output)?;
+    let n = ramp.len() / 3;
+    drm.set_gamma(crtc, &ramp[..n], &ramp[n..2 * n], &ramp[2 * n..3 * n]).ok()
+}
+
+/// A straight ramp again (the gamma client went).
+pub fn restore_gamma(core: &Core, output: &Output) {
+    let Some(n) = gamma_size(core, output).map(|n| n as usize) else { return };
+    let line: Vec<u16> = (0..n).map(|i| if n == 1 { 0xffff } else { (i * 0xffff / (n - 1)) as u16 }).collect();
+    let ramp = [line.as_slice(), line.as_slice(), line.as_slice()].concat();
+    let _ = set_gamma(core, output, &ramp);
+}
+
+/// The time the machine spent suspended since it booted.
+fn slept() -> Duration {
+    let read = |clock| {
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `t` is a valid timespec to write; the clocks exist on Linux
+        unsafe { libc::clock_gettime(clock, &mut t) };
+        Duration::new(t.tv_sec.max(0) as u64, t.tv_nsec.clamp(0, 999_999_999) as u32)
+    };
+    read(libc::CLOCK_BOOTTIME).saturating_sub(read(libc::CLOCK_MONOTONIC))
+}
+
+fn schedule_regamma(core: &mut Core) {
+    let Some(u) = core.udev.as_mut() else { return };
+    let now = std::time::Instant::now();
+    u.regamma = vec![now + Duration::from_secs(1), now + Duration::from_secs(3)];
+}
+
+/// After each round: back from a suspend (the boot clock moved on without the monotonic one) —
+/// no VT switch tells of it, and the GPU comes back with a straight ramp — the gamma clients'
+/// ramps put back (gammastep's tint), now and twice more as the screens settle.
+pub fn after_round(core: &mut Core) {
+    let Some(u) = core.udev.as_mut() else { return };
+    let now_slept = slept();
+    let resumed = now_slept > u.slept + Duration::from_secs(1);
+    u.slept = now_slept;
+    let due = u.regamma.iter().any(|t| *t <= std::time::Instant::now());
+    u.regamma.retain(|t| *t > std::time::Instant::now());
+    if resumed {
+        reapply_gamma(core);
+        schedule_regamma(core);
+    } else if due {
+        reapply_gamma(core);
+    }
+}
+
+/// `axrwl msg resume`: as after a suspend.
+pub fn resumed(core: &mut Core) {
+    reapply_gamma(core);
+    schedule_regamma(core);
+}
+
+fn reapply_gamma(core: &Core) {
+    for (output, ramp) in &core.gamma_ramps {
+        let _ = set_gamma(core, output, ramp);
+    }
 }
 
 fn open_or_defer(core: &mut Core, id: libc::dev_t, path: PathBuf) {
@@ -389,15 +474,10 @@ fn scan(core: &mut Core, id: libc::dev_t) {
                 flip_pending: false,
             },
         );
-        // right of the screens already there
-        let x = core
-            .space
-            .outputs()
-            .filter_map(|o| core.space.output_geometry(o))
-            .map(|g| g.loc.x + g.size.w)
-            .max()
-            .unwrap_or(0);
-        core.space.map_output(&output, (x, 0));
+        // where its monitor rule puts it, else right of the screens already there; its scale and
+        // rotation (`place_output` reports it)
+        crate::place_output(core, &output);
+        apply_vrr(core);
         // every screen is the window manager's (event 4); the pointer starts on the first
         if core.output.is_none() {
             core.output = Some(output.clone());
@@ -464,6 +544,12 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
         }
     };
     let Some(geo) = core.space.output_geometry(&output) else { return };
+    // rwl's render gate: the last frame kept while a tiled window catches up with its new size
+    // (the windows still get their frame callbacks: some draw their resize only on one)
+    if core.hold_frame(&output) {
+        crate::frame_callbacks(core, &output);
+        return;
+    }
     let borders = core.border_elements(geo.loc);
     let pointer = core
         .seat
@@ -490,7 +576,12 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
     // differs from the last, so one more comes with the vblank)
     core.advance_fx();
     let zoom = core.fx.zoom(&core.input_cfg.effects);
-    let Core { udev, space, windows, pip, overview, input_cfg, wallpapers, borders: rings, pending_screencopy_frames: screencopy, fx, .. } = core;
+    // rwl's VRR "ondemand": on while a window is fullscreen on this screen
+    let fullscreen_here = core.modes.iter().any(|(id, m)| {
+        *m == 3 && core.windows.get(id).is_some_and(|w| core.space.outputs_for_element(w).contains(&output))
+    });
+    let Core { udev, space, windows, pip, overview, input_cfg, wallpapers, borders: rings, pending_screencopy_frames: screencopy, fx, lock, locked, lock_surfaces, .. } = core;
+    let locked = *locked;
     let Some(gpu) = udev.as_mut().and_then(|u| u.gpus.get_mut(&id)) else { return };
     let Gpu { renderer, rounded, screens, .. } = gpu;
     let round = (input_cfg.corner_radius > 0)
@@ -532,20 +623,32 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
             }
         }
     }
-    elems.extend(crate::scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, size, round, fx, |renderer, round| match round {
-        // the borders: rwl's rounded rings with rounded corners, else four strips each
-        Some(r) => crate::border_rings(rings, windows, space, renderer, r, geo.loc, fx),
-        None => borders.into_iter().map(ScreenElement::Solid).collect(),
-    }));
-    // the wallpaper, at the bottom
-    elems.extend(
-        crate::wallpaper::element(renderer, &input_cfg.wallpaper, wallpapers, tags, size)
-            .map(ScreenElement::Memory),
-    );
+    if locked {
+        // locked: the lock alone (no window, no bar, no wallpaper)
+        elems.extend(crate::lock::scene(renderer, lock.as_ref(), lock_surfaces, &output, size));
+    } else {
+        elems.extend(crate::scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, size, round, fx, |renderer, round| match round {
+            // the borders: rwl's rounded rings with rounded corners, else four strips each
+            Some(r) => crate::border_rings(rings, windows, space, renderer, r, geo.loc, fx),
+            None => borders.into_iter().map(ScreenElement::Solid).collect(),
+        }));
+        // the wallpaper, at the bottom
+        elems.extend(
+            crate::wallpaper::element(renderer, &input_cfg.wallpaper, wallpapers, tags, size)
+                .map(ScreenElement::Memory),
+        );
+    }
     let Some(screen) = screens.get_mut(&crtc) else { return };
-    // under everything rwl's fullscreen_bg (what the startup zoom shows at the edges)
-    let bg = input_cfg.fullscreen_bg;
-    let want_shot = screencopy.iter().any(|f| f.output == output);
+    if crate::config::rule_for(&input_cfg.monitor_rules, &output.name()).is_some_and(|r| r.vrr == crate::config::Vrr::OnDemand)
+        && screen.compositor.vrr_enabled() != fullscreen_here
+        && vrr_ok(&screen.compositor, screen.connector)
+    {
+        let _ = screen.compositor.use_vrr(fullscreen_here);
+    }
+    // under everything rwl's fullscreen_bg (what the startup zoom shows at the edges); black
+    // while locked, and no screenshot then
+    let bg = if locked { [0.0, 0.0, 0.0, 1.0] } else { input_cfg.fullscreen_bg };
+    let want_shot = !locked && screencopy.iter().any(|f| f.output == output);
     // the frame drawn: whether it is unchanged, and (screenshots of this screen, rwl's) its
     // buffer to read back
     macro_rules! draw {
@@ -568,16 +671,14 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
             }
         };
     }
-    let (empty, shot) = match zoom {
-        // rwl's startup zoom: every element scaled about the screen's centre
-        Some(z) => {
-            let mode = output.current_mode().map(|m| m.size).unwrap_or_default();
-            let centre = smithay::utils::Point::<i32, smithay::utils::Physical>::from((mode.w / 2, mode.h / 2));
-            let zoomed: Vec<_> = elems
+    // the screen's scale (its monitor rule) and rwl's startup zoom, as one rescale
+    let (empty, shot) = match crate::scene::rescale(zoom, output.current_scale().fractional_scale(), size) {
+        Some((origin, k)) => {
+            let scaled: Vec<_> = elems
                 .into_iter()
-                .map(|e| smithay::backend::renderer::element::utils::RescaleRenderElement::from_element(e, centre, z))
+                .map(|e| smithay::backend::renderer::element::utils::RescaleRenderElement::from_element(e, origin, k))
                 .collect();
-            draw!(&zoomed)
+            draw!(&scaled)
         }
         None => draw!(&elems),
     };
@@ -612,6 +713,33 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
         });
     }
     crate::layer_frames(&output, elapsed);
+    crate::lock::frames(lock_surfaces, &output, elapsed);
+}
+
+/// Whether VRR can be switched on this screen without a modeset.
+fn vrr_ok(c: &GbmDrmCompositor, conn: connector::Handle) -> bool {
+    matches!(c.vrr_supported(conn), Ok(smithay::backend::drm::VrrSupport::Supported))
+}
+
+/// rwl's VRR per screen (its monitor rule): on, off; "ondemand" follows fullscreen windows as
+/// each frame is drawn.
+pub fn apply_vrr(core: &mut Core) {
+    let rules = core.input_cfg.monitor_rules.clone();
+    let Some(u) = core.udev.as_mut() else { return };
+    for gpu in u.gpus.values_mut() {
+        for s in gpu.screens.values_mut() {
+            let want = match crate::config::rule_for(&rules, &s.output.name()).map(|r| r.vrr) {
+                Some(crate::config::Vrr::On) => true,
+                Some(crate::config::Vrr::OnDemand) => continue,
+                _ => false,
+            };
+            if s.compositor.vrr_enabled() != want && vrr_ok(&s.compositor, s.connector) {
+                if let Err(e) = s.compositor.use_vrr(want) {
+                    eprintln!("axrwl: {}: VRR: {e}", s.output.name());
+                }
+            }
+        }
+    }
 }
 
 /// A new input device: the config's touchpad or mouse settings, kept for a reload.

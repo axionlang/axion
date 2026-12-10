@@ -185,8 +185,8 @@ impl Dispatch2<ZwlrScreencopyFrameV1, Rwl> for ScreencopyFrameData {
         };
 
         // (headless, nothing is drawn: a copy fails; on a TTY and in a window the frame drawn
-        // next is read back)
-        if state.headless {
+        // next is read back; never while the session is locked)
+        if state.headless || state.locked {
             resource.failed();
             return;
         }
