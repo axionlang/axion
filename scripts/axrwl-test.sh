@@ -31,7 +31,7 @@ LIB="$W/core/lib"
 
 # ── the cases: name | terminals | gaps border (- -: unset) | script | config | one more
 # environment variable, then the expected output; without a config, AXRWL_CONFIG=none (the
-# built-in keys and settings, not the user's ~/.config/rwl/config.lua) ──────────────────────────
+# built-in keys and settings, not the user's ~/.config/axrwl/config.lua) ─────────────────────────
 LAYOUTS="report layout=1 report layout=2 report layout=3 report layout=4 report layout=5 report layout=6 report"
 cases=(
   "one|1|0 0|report"
@@ -479,6 +479,44 @@ for be in "--backend cranelift" "--release"; do
     fi
   done
 done
+# rwl's command socket: a session (not test mode, two screens) driven from outside by `axrwl msg`
+# — commands, the queries (status, clients, info) and a `watch` stream — then `msg quit`. In a
+# private XDG_RUNTIME_DIR: its Wayland and command sockets are its own.
+ipc_check() {  # NAME EXPECTED ACTUAL
+  if [ "$2" = "$3" ]; then echo "✓ ipc: $1"; else echo "✗ ipc: $1"; diff <(echo "$2") <(echo "$3") | head; fail=1; fi
+}
+if env LIBRARY_PATH="$LIB" LD_LIBRARY_PATH="$LIB" "$AXIONC" --release examples/axrwl/axrwl.axi -o "$W/axrwl" >/dev/null 2>>"$W/err"; then
+  R="$W/run"; mkdir -m 700 "$R"
+  msg() { env XDG_RUNTIME_DIR="$R" AXRWL_SOCK="$(ls "$R"/axrwl-*.sock 2>/dev/null | head -1)" \
+            LD_LIBRARY_PATH="$LIB" timeout 5 "$W/axrwl" msg "$@"; }
+  env AXRWL_TEST_RUN=$$ XDG_RUNTIME_DIR="$R" LD_LIBRARY_PATH="$LIB" AXRWL_HEADLESS=1 AXRWL_CONFIG=none \
+    AXRWL_HEADLESS_OUTPUTS=2 WAYLAND_DISPLAY= timeout -s KILL 60 "$W/axrwl" >/dev/null 2>>"$W/err" &
+  wm=$!
+  for _ in $(seq 50); do ls "$R"/axrwl-*.sock >/dev/null 2>&1 && break; sleep 0.1; done
+  msg spawn foot
+  for _ in $(seq 100); do [ "$(msg info class)" = foot ] && break; sleep 0.1; done
+  msg view 2; msg view headless-2 4; msg setlayout 1; sleep 0.3
+  ipc_check "view, view on another output, setlayout" "headless-1 tags 1 2 0 0
+headless-1 layout [M]
+headless-2 tags 0 4 0 0" "$(msg status | grep -E ' (tags|layout) ' | grep -v 'headless-2 layout')"
+  msg view 1; sleep 0.3
+  ipc_check "info" "foot
+1
+0" "$(msg info class; msg info tags; msg info floating)"
+  ipc_check "clients" '"app_id":"foot" "tags":1 "monitor":0 "focused":true ' \
+    "$(msg clients | grep -o '"app_id":"[^"]*"\|"tags":[0-9]*\|"monitor":[0-9]*\|"focused":[a-z]*' | tr '\n' ' ')"
+  msg watch window > "$W/watch" & watch=$!
+  sleep 0.3; msg killclient
+  for _ in $(seq 50); do [ "$(msg clients)" = "[]" ] && break; sleep 0.1; done
+  sleep 0.3; kill "$watch" 2>/dev/null
+  ipc_check "killclient, watch" '{"event":"window","action":"close"' "$(grep -o '{"event":"window","action":"close"' "$W/watch")"
+  msg quit
+  for _ in $(seq 50); do kill -0 "$wm" 2>/dev/null || break; sleep 0.1; done
+  ipc_check "quit (socket removed)" "gone" "$(kill -0 "$wm" 2>/dev/null && echo running; ls "$R"/axrwl-*.sock >/dev/null 2>&1 && echo socket || echo gone)"
+  kill -9 "$wm" 2>/dev/null; stop_terms
+else
+  echo "✗ ipc: the window manager did not build"; fail=1
+fi
 # memory: the busiest case (every layout and tag operation) under ASan/LSan
 if command -v "$CLANG" >/dev/null; then
   if "$AXIONC" --emit llvm examples/axrwl/axrwl.axi > "$W/wm.ll" &&
@@ -506,4 +544,4 @@ if command -v "$CLANG" >/dev/null; then
     echo "✗ ASan build failed"; fail=1
   fi
 fi
-[ $fail -eq 0 ] && echo "OK: axrwl's config, monitors, scratchpads, layouts, tags, focus, floating, fullscreen, borders, mouse, column resizing and the mod-tap agree on every backend" || exit 1
+[ $fail -eq 0 ] && echo "OK: axrwl's config, monitors, scratchpads, layouts, tags, focus, floating, fullscreen, borders, mouse, column resizing, the mod-tap and the command socket agree on every backend" || exit 1

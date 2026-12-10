@@ -11,7 +11,8 @@
 -- examples/axrwl/run.sh — on a TTY as the session itself (DRM, libinput, VT switching), in a
 -- window on the current desktop (winit), or headless for the tests.
 --
--- CONFIG: rwl's own ~/.config/rwl/config.lua (or AXRWL_CONFIG) — its keys, buttons, rules,
+-- CONFIG: ~/.config/axrwl/config.lua, else rwl's own ~/.config/rwl/config.lua (or AXRWL_CONFIG;
+-- $XDG_CONFIG_HOME over ~/.config), in rwl's format — its keys, buttons, rules,
 -- auto_spawn, layouts, tags, gaps, borders and colours (see `configure`). Without one, or with
 -- AXRWL_CONFIG=none, the built-in keys below.
 --
@@ -25,6 +26,14 @@
 --   Mod+Shift+1…9  move the window to a tag    Mod+Ctrl+Shift+1…9  toggle it on the window
 --   Mod+\       the previous view    Mod+Escape / Mod+Shift+Escape  the next / previous busy tag
 --   Mod+Shift+e quit
+--
+-- EFFECTS (rwl's `effects` table, drawn by the core, core/src/effects.rs): windows fading in and
+-- out, the view's windows sliding as it changes (`view` tells the core), the startup zoom.
+--
+-- COMMANDS (rwl's `rwl msg`, core/src/ipc.rs): `axrwl msg view 2`, `axrwl msg status`,
+-- `axrwl msg watch`, `axrwl msg -title eDP-1 2 "#00ff88" text`, … — the running axrwl's socket is
+-- in AXRWL_SOCK (and RWL_SOCK, so rwl's own `rwl msg` reaches it); its commands come here as event
+-- 19 (`msgCommand`), its queries read what `barStatus` and `clientStates` report every round.
 --
 -- MOUSE: the focus follows the pointer; Mod + left button drags a window, Mod + right button
 -- resizes it (it floats from then on, as in dwl).
@@ -71,6 +80,9 @@ foreign "libaxrwl_core.so" coreOverviewKey = "axrwl_overview_key" :: Int -> Int
 foreign "libaxrwl_core.so" corePlace = "axrwl_place" :: Int -> Int -> Int -> Int -> Int -> Int -> Int
 foreign "libaxrwl_core.so" coreHide = "axrwl_hide" :: Int -> Int
 foreign "libaxrwl_core.so" coreWantsFloat = "axrwl_wants_float" :: Int -> Int
+foreign "libaxrwl_core.so" coreClientState = "axrwl_client_state" :: Int -> Int -> Int -> Int -> Int -> Int -> Int
+foreign "libaxrwl_core.so" coreTagSwitch = "axrwl_tag_switch" :: Int -> Int -> Int -> Int
+foreign "libaxrwl_core.so" coreMsg = "axrwl_msg" :: String -> Int
 
 -- ─── the window manager's state ─────────────────────────────────────────────────────────────────
 -- A window: its id (from the core), its monitor, its tags (a bit mask), floating, fullscreen,
@@ -748,7 +760,7 @@ data Act
   | FocusMon Int | TagMon Int
   | ToggleScratch String String | FocusScratch String String | FocusMatchScratch String String
   | ResetLayout | TogglePassthrough | SendKeys String | ToggleBar | BarPrompt
-  | TogglePip | MovePip | ToggleOverview Bool
+  | TogglePip | MovePip | ToggleOverview Bool | FocusUrgent
 
 act :: Wm -> Act -> Wm
 act wm a = case a of
@@ -808,6 +820,23 @@ act wm a = case a of
     _ <- corePipMove
     wm
   ToggleOverview all -> overview wm all
+  FocusUrgent -> focusUrgent wm
+
+-- rwl's focus_urgent: the urgent window most recently focused (else the first), its monitor
+-- selected, its tags viewed there, focused
+focusUrgent :: Wm -> Wm
+focusUrgent wm =
+  let u = latestIn (recent wm) (urgentIds (clients wm)) (headOr 0 (urgentIds (clients wm))) in
+  if u == 0 then wm
+  else
+    let wm2 = selectMon wm (monOfClient u (clients wm)) in
+    let t = tagsOf u (clients wm2) in
+    focusOn (if t == 0 then wm2 else view wm2 t) u
+
+urgentIds :: List Client -> List Int
+urgentIds cs = case cs of
+  Nil -> Nil
+  Cons c rest -> if curgent c then Cons (cid c) (urgentIds rest) else urgentIds rest
 
 -- rwl's view_tag_spawn: view tags `m`; when no window is on them, run the first tag's auto_spawn
 viewTagSpawn :: Wm -> Int -> Wm
@@ -986,12 +1015,15 @@ changeFocused :: Wm -> Change -> Wm
 changeFocused wm ch = if focus wm == 0 then wm else wm { clients = change (focus wm) ch (clients wm) }
 
 -- dwl's view: the tags `m` (0: the previous view), the current view remembered
+-- (rwl's tag transition: the core slides the windows of the view left out, the new ones in)
 view :: Wm -> Int -> Wm
 view wm m =
   let mm = m .&. allTags wm in
+  let nt = if mm == 0 then prevTags wm else mm in
   if mm == tagset wm then wm
-  else if mm == 0 then pertagView (refocus (remember (wm { tagset = prevTags wm, prevTags = tagset wm }) (tagset wm)))
-  else pertagView (refocus (remember (wm { tagset = mm, prevTags = tagset wm }) (tagset wm)))
+  else do
+    _ <- coreTagSwitch (mid wm) (tagset wm) nt
+    pertagView (refocus (remember (wm { tagset = nt, prevTags = tagset wm }) (tagset wm)))
 
 toggleView :: Wm -> Int -> Wm
 toggleView wm m =
@@ -1218,7 +1250,8 @@ data Auto = Auto { atag :: Int, acmd :: String }
 
 -- ─── the config: rwl's config.lua ──────────────────────────────────────────────────────────────
 -- The core runs it (Lua 5.4, as rwl) and writes what is read here as lines of tab-separated fields
--- (`axrwl_load_config`). AXRWL_CONFIG names the file (default ~/.config/rwl/config.lua; `none`:
+-- (`axrwl_load_config`). AXRWL_CONFIG names the file (default ~/.config/axrwl/config.lua, else
+-- rwl's ~/.config/rwl/config.lua, under $XDG_CONFIG_HOME when set; `none`:
 -- the built-in keys and settings). Read: the keys and buttons, the rules, auto_spawn, the layouts'
 -- order, tags.number, windows.{follow, border_px, gaps_px, smart_gaps, border_color,
 -- focus_color}, monitor_rules.{mfact, nmaster, layout}, cursor.mouse_focus. The actions not
@@ -1226,7 +1259,15 @@ data Auto = Auto { atag :: Int, acmd :: String }
 configPath :: Int -> String
 configPath d =
   let p = getEnv "AXRWL_CONFIG" in
-  if strLen p > 0 then p else getEnv "HOME" ++ "/.config/rwl/config.lua"
+  if strLen p > 0 then p
+  else
+    let mine = configHome 0 ++ "/axrwl/config.lua" in
+    if fileExists mine == 1 then mine else configHome 0 ++ "/rwl/config.lua"
+
+configHome :: Int -> String
+configHome d =
+  let x = getEnv "XDG_CONFIG_HOME" in
+  if strLen x > 0 then x else getEnv "HOME" ++ "/.config"
 
 -- `wm` with the config's tables and settings, or the built-in ones; then AXRWL_GAPS and
 -- AXRWL_BORDER, when set, over the config's
@@ -1495,12 +1536,47 @@ react wm k =
   else if k == 9 then grabMotion wm (coreEv 0) (coreEv 1)
   else if k == 10 then grabEnd wm
   else if k == 18 then fullRequest wm (coreEv 0) (coreEv 1 /= 0)
+  else if k == 19 then msgCommand wm (coreEv 0) (coreEv 1) (coreEv 2)
   else if k == 11 then act wm (keyAct (coreEv 0) (buttons wm))
   else if k == 13 then outputGone wm (coreEv 0)
   else if k == 15 then picked wm (coreEv 0)
   else if k == 17 then activated wm (coreEv 0) (coreEv 1 /= 0)
   else if k == 14 then (if sloppy wm && gmode wm == 0 then selectMon wm (coreEv 0) else wm)
   else wm
+
+-- ─── rwl's command socket (`axrwl msg`, the core's ipc.rs) ────────────────────────────────────────
+-- A command for monitor `m` (-1: the selected one): done there, the selection then put back.
+msgCommand :: Wm -> Int -> Int -> Int -> Wm
+msgCommand wm code arg m =
+  if m >= 0 && m /= mid wm && hasMon m (mons wm) then
+    let here = mid wm in
+    -- (the focus, moved by the command there, back to a window shown here)
+    refocus (selectMon (act (selectMon wm m) (msgAct code arg)) here)
+  else act wm (msgAct code arg)
+
+-- the core's command codes (ipc.rs `command`)
+msgAct :: Int -> Int -> Act
+msgAct code a =
+  if code == 1 then View a else if code == 2 then ToggleView a else if code == 3 then SetLayout a
+  else if code == 4 then TagTo a else if code == 5 then ToggleTag a
+  else if code == 6 then FocusStack a else if code == 7 then IncNmaster a
+  else if code == 8 then SetMfact a else if code == 9 then ViewNextOcc a
+  else if code == 10 then FocusMon a else if code == 11 then TagMon a
+  else if code == 12 then ViewTagSpawn a else if code == 13 then CycleLayout
+  else if code == 14 then Zoom else if code == 15 then ViewPrev else if code == 16 then Kill
+  else if code == 17 then ToggleFloating else if code == 18 then ToggleFullscreen
+  else if code == 19 then TogglePassthrough else if code == 20 then Reload
+  else if code == 21 then Quit else if code == 22 then FocusUrgent
+  else if code == 23 then ToggleBar else if code == 24 then BarPrompt
+  else if code == 25 then ToggleGaps else NoAct
+
+-- each window's state for the core's queries (`clients`, `info`, `watch`)
+clientStates :: List Client -> Int
+clientStates cs = case cs of
+  Nil -> 0
+  Cons c rest ->
+    coreClientState (cid c) (cmon c) (ctags c) (if cfloat c then 1 else 0) (if cfull c then 1 else 0)
+      (if curgent c then 1 else 0) + clientStates rest
 
 -- ─── the mouse: Mod + left button moves a window, Mod + right button resizes it (dwl) ──────────
 -- The pointer entered window `w`: it takes the focus (unless a grab is under way).
@@ -1586,6 +1662,7 @@ drain wm = do
       let wm2 = pertagCount wm
       _ <- arrange wm2
       _ <- barStatus wm2
+      _ <- clientStates (clients wm2)
       wm2
     else drain (event wm k)
 
@@ -1756,6 +1833,14 @@ envInt name d = fromMaybe d (readInt (getEnv name))
 
 main :: IO ()
 main = do
+  -- `axrwl msg …`: a command to the running axrwl (rwl's `rwl msg`), the arguments one per line
+  let args = getArgs 0
+  if args == "msg" || hasPrefix "msg\n" args
+    then exitWith (coreMsg (substr 4 (imax 0 (strLen args - 4)) args))
+    else session 0
+
+session :: Int -> IO ()
+session d = do
   let headless = if getEnv "AXRWL_HEADLESS" == "1" then 1 else 0
   let n = envInt "AXRWL_TEST" 0
   let m = modBits 0

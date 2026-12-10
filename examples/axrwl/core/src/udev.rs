@@ -486,7 +486,11 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
     let tags = core.mon_tags.get(&mon).copied().unwrap_or(1);
     let elapsed = core.start.elapsed();
     let size = geo.size;
-    let Core { udev, space, windows, pip, overview, input_cfg, wallpapers, borders: rings, pending_screencopy_frames: screencopy, .. } = core;
+    // rwl's effects, a frame on (the slides, fades and zoom draw their next frame: a frame
+    // differs from the last, so one more comes with the vblank)
+    core.advance_fx();
+    let zoom = core.fx.zoom(&core.input_cfg.effects);
+    let Core { udev, space, windows, pip, overview, input_cfg, wallpapers, borders: rings, pending_screencopy_frames: screencopy, fx, .. } = core;
     let Some(gpu) = udev.as_mut().and_then(|u| u.gpus.get_mut(&id)) else { return };
     let Gpu { renderer, rounded, screens, .. } = gpu;
     let round = (input_cfg.corner_radius > 0)
@@ -528,9 +532,9 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
             }
         }
     }
-    elems.extend(crate::scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, size, round, |renderer, round| match round {
+    elems.extend(crate::scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, size, round, fx, |renderer, round| match round {
         // the borders: rwl's rounded rings with rounded corners, else four strips each
-        Some(r) => crate::border_rings(rings, windows, space, renderer, r, geo.loc),
+        Some(r) => crate::border_rings(rings, windows, space, renderer, r, geo.loc, fx),
         None => borders.into_iter().map(ScreenElement::Solid).collect(),
     }));
     // the wallpaper, at the bottom
@@ -539,33 +543,43 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
             .map(ScreenElement::Memory),
     );
     let Some(screen) = screens.get_mut(&crtc) else { return };
-    let drawn = screen.compositor.render_frame(
-        renderer,
-        &elems,
-        [0.1, 0.1, 0.12, 1.0],
-        FrameFlags::DEFAULT,
-    );
-    // screenshots of this screen (rwl's): the frame just drawn, read back from its buffer
-    let shot = if screencopy.iter().any(|f| f.output == output) {
-        match &drawn {
-            Ok(r) => match &r.primary_element {
-                smithay::backend::drm::compositor::PrimaryPlaneElement::Swapchain(e) => {
-                    use smithay::backend::allocator::dmabuf::AsDmabuf as _;
-                    e.buffer().export().ok()
+    // under everything rwl's fullscreen_bg (what the startup zoom shows at the edges)
+    let bg = input_cfg.fullscreen_bg;
+    let want_shot = screencopy.iter().any(|f| f.output == output);
+    // the frame drawn: whether it is unchanged, and (screenshots of this screen, rwl's) its
+    // buffer to read back
+    macro_rules! draw {
+        ($elems:expr) => {
+            match screen.compositor.render_frame(renderer, $elems, bg, FrameFlags::DEFAULT) {
+                Ok(r) => {
+                    let shot = match &r.primary_element {
+                        smithay::backend::drm::compositor::PrimaryPlaneElement::Swapchain(e) if want_shot => {
+                            use smithay::backend::allocator::dmabuf::AsDmabuf as _;
+                            e.buffer().export().ok()
+                        }
+                        _ => None,
+                    };
+                    (r.is_empty, shot)
                 }
-                _ => None,
-            },
-            Err(_) => None,
+                Err(e) => {
+                    eprintln!("axrwl: render frame: {e}");
+                    (true, None)
+                }
+            }
+        };
+    }
+    let (empty, shot) = match zoom {
+        // rwl's startup zoom: every element scaled about the screen's centre
+        Some(z) => {
+            let mode = output.current_mode().map(|m| m.size).unwrap_or_default();
+            let centre = smithay::utils::Point::<i32, smithay::utils::Physical>::from((mode.w / 2, mode.h / 2));
+            let zoomed: Vec<_> = elems
+                .into_iter()
+                .map(|e| smithay::backend::renderer::element::utils::RescaleRenderElement::from_element(e, centre, z))
+                .collect();
+            draw!(&zoomed)
         }
-    } else {
-        None
-    };
-    let empty = match drawn {
-        Ok(r) => r.is_empty,
-        Err(e) => {
-            eprintln!("axrwl: render frame: {e}");
-            true
-        }
+        None => draw!(&elems),
     };
     if !empty {
         match screen.compositor.queue_frame(()) {

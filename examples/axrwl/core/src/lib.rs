@@ -31,6 +31,7 @@ use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::input::keyboard::XkbConfig;
 use smithay::input::pointer::CursorImageStatus;
@@ -211,6 +212,10 @@ pub struct Core {
     x11_or: Vec<Window>,
     /// screenshots (rwl's wlr screencopy): copies waiting for their screen's next frame
     pending_screencopy_frames: Vec<screencopy::PendingFrame>,
+    /// rwl's effects: fades, tag slides, the startup zoom (`effects.rs`)
+    fx: effects::Fx,
+    /// rwl's command socket (`rwl msg`, `ipc.rs`)
+    ipc: ipc::Server,
 }
 
 /// A window's surface (an X11 window has one once XWayland associates it).
@@ -296,6 +301,7 @@ pub(crate) fn border_rings(
     renderer: &mut GlesRenderer,
     round: scene::Round<'_>,
     origin: Point<i32, Logical>,
+    fx: &effects::Fx,
 ) -> Vec<scene::ScreenElement> {
     use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
     let Some(program) = round.shaders.border_shader.clone() else { return Vec::new() };
@@ -307,9 +313,12 @@ pub(crate) fn border_rings(
         }
         let Some(w) = windows.get(id) else { continue };
         let Some(loc) = space.element_location(w) else { continue };
-        let loc = loc - origin;
+        let (alpha, dx) = fx.of(*id);
+        let loc = loc - origin + Point::from((dx, 0));
         let size = frame_size(w);
         let bw = b.width;
+        let mut color = b.color;
+        color[3] *= alpha;
         let outer: Rectangle<i32, Logical> =
             Rectangle::new((loc.x - bw, loc.y - bw).into(), (size.w + 2 * bw, size.h + 2 * bw).into());
         let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
@@ -334,7 +343,7 @@ pub(crate) fn border_rings(
             bw: bw as f32,
             radius_outer: r + bw as f32,
             radius_inner: r,
-            color: b.color,
+            color,
             program: program.clone(),
         }));
     }
@@ -346,6 +355,8 @@ mod bar;
 mod hintfont;
 mod scene;
 mod wallpaper;
+mod effects;
+mod ipc;
 mod rounded;
 mod screencopy;
 
@@ -405,6 +416,7 @@ impl Core {
     /// A window gone (its toplevel destroyed, its X11 window unmapped): forgotten, and the
     /// window manager told (event 2).
     fn window_gone(&mut self, id: i64) {
+        ipc::window_closed(self, id);
         if let Some(w) = self.windows.remove(&id) {
             self.space.unmap_elem(&w);
         }
@@ -412,6 +424,7 @@ impl Core {
         self.modes.remove(&id);
         self.centred.remove(&id);
         let was_announced = self.announced.remove(&id);
+        self.fx.gone(id);
         if self.pip.as_ref().is_some_and(|p| p.window == id) {
             self.pip = None;
         }
@@ -477,8 +490,10 @@ impl Core {
             let Some(loc) = self.space.element_location(w) else {
                 continue;
             };
-            // (on the screen being drawn, whose corner is `origin` in the space)
-            let loc = loc - origin;
+            // (on the screen being drawn, whose corner is `origin` in the space; where the window
+            // is drawn, sliding, and as opaque)
+            let (alpha, dx) = self.fx.of(*id);
+            let loc = loc - origin + Point::from((dx, 0));
             // the size asked of a tiled window (where the border belongs), else the one it has
             let size = frame_size(w);
             let bw = b.width;
@@ -490,7 +505,7 @@ impl Core {
             ];
             for (side, (at, sz)) in b.sides.iter_mut().zip(rects) {
                 side.update(sz, b.color);
-                out.push(SolidColorRenderElement::from_buffer(side, at, 1.0, 1.0, Kind::Unspecified));
+                out.push(SolidColorRenderElement::from_buffer(side, at, 1.0, alpha, Kind::Unspecified));
             }
         }
         out
@@ -1057,6 +1072,9 @@ impl Core {
 
     /// Housekeeping after a round of events: space bookkeeping, popups, flush to clients.
     fn settle(&mut self) {
+        // (a view change the window manager announced is laid out by now)
+        self.fx.settled();
+        ipc::settle(self);
         self.space.refresh();
         self.restack();
         self.refresh_pointer();
@@ -1068,6 +1086,13 @@ impl Core {
 }
 
 impl Core {
+    /// rwl's effects moved on a frame (a window fades in from its first buffer); whether any
+    /// still moves.
+    fn advance_fx(&mut self) -> bool {
+        let Core { fx, windows, input_cfg, .. } = self;
+        fx.advance(&input_cfg.effects, |id| windows.get(&id).is_some_and(|w| w.geometry().size.w > 0))
+    }
+
     /// dwl's layers: tiled windows at the bottom, floating ones above, fullscreen on top — a
     /// focused tiled window (raised as it is focused) never covers a floating one. Stable: each
     /// kind keeps its own order.
@@ -1194,6 +1219,7 @@ impl CompositorHandler for Core {
                     .unwrap_or(true)
             });
             if !sent && self.announced.insert(id) {
+                self.fx.opened(&self.input_cfg.effects, id);
                 self.push(1, [id, 0, 0, 0]);
             }
         }
@@ -1461,6 +1487,7 @@ impl XwmHandler for Core {
         self.windows.insert(id, window);
         // its class and title are known: the window manager can match its rules
         self.announced.insert(id);
+        self.fx.opened(&self.input_cfg.effects, id);
         self.push(1, [id, 0, 0, 0]);
     }
     fn mapped_override_redirect_window(&mut self, _: XwmId, x: X11Surface) {
@@ -1712,6 +1739,8 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         cursor_status: CursorImageStatus::default_named(),
         cursor_images: HashMap::new(),
         wallpapers: wallpaper::Cache::default(),
+        fx: effects::Fx::default(),
+        ipc: ipc::Server::default(),
         mon_tags: HashMap::new(),
         primary_selection_state,
         xdg_activation_state,
@@ -1804,19 +1833,41 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
                 let lsize = core.space.output_geometry(&output).map(|g| g.size).unwrap_or_default();
                 let mon = core.output_id(&output);
                 let tags = core.mon_tags.get(&mon).copied().unwrap_or(1);
+                core.advance_fx();
+                let zoom = core.fx.zoom(&core.input_cfg.effects);
                 if let Ok((renderer, mut fb)) = backend.bind() {
-                    let Core { space, windows, pip, overview, input_cfg, wallpapers, borders: rings, .. } = &mut *core;
+                    let Core { space, windows, pip, overview, input_cfg, wallpapers, borders: rings, fx, pending_screencopy_frames, .. } = &mut *core;
                     let round = (input_cfg.corner_radius > 0)
                         .then_some(scene::Round { shaders: &rounded_state, radius: input_cfg.corner_radius });
-                    let mut elems = scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, lsize, round, |renderer, round| match round {
-                        Some(r) => border_rings(rings, windows, space, renderer, r, (0, 0).into()),
+                    let mut elems = scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, lsize, round, fx, |renderer, round| match round {
+                        Some(r) => border_rings(rings, windows, space, renderer, r, (0, 0).into(), fx),
                         None => borders.into_iter().map(scene::ScreenElement::Solid).collect(),
                     });
                     elems.extend(
                         wallpaper::element(renderer, &input_cfg.wallpaper, wallpapers, tags, lsize)
                             .map(scene::ScreenElement::Memory),
                     );
-                    let _ = damage.render_output(renderer, &mut fb, 0, &elems, [0.1, 0.1, 0.12, 1.0]);
+                    let bg = input_cfg.fullscreen_bg;
+                    let _ = match zoom {
+                        // rwl's startup zoom: everything scaled about the screen's centre
+                        Some(z) => {
+                            let centre = Point::from((size.w / 2, size.h / 2));
+                            let zoomed: Vec<_> = elems
+                                .into_iter()
+                                .map(|e| RescaleRenderElement::from_element(e, centre, z))
+                                .collect();
+                            damage.render_output(renderer, &mut fb, 0, &zoomed, bg).map(|_| ())
+                        }
+                        None => damage.render_output(renderer, &mut fb, 0, &elems, bg).map(|_| ()),
+                    };
+                    // screenshots of the window's output (grim inside it), from the frame drawn
+                    screencopy::submit_screencopy_frames(
+                        renderer,
+                        &fb,
+                        &output,
+                        pending_screencopy_frames,
+                        smithay::utils::Clock::<smithay::utils::Monotonic>::new().now(),
+                    );
                 }
                 let _ = backend.submit(Some(&[Rectangle::from_size(size)]));
                 let elapsed = core.start.elapsed();
@@ -1917,6 +1968,8 @@ pub extern "C" fn axrwl_init(headless: i64, w: i64, h: i64) -> i64 {
         std::env::set_var("XDG_CURRENT_DESKTOP", "rwl");
         std::env::remove_var("DISPLAY");
     }
+    // rwl's command socket (`axrwl msg`)
+    ipc::register(&event_loop.handle(), &mut core);
     CORE.with(|c| *c.borrow_mut() = Some((event_loop, core)));
     1
 }
@@ -1998,6 +2051,8 @@ pub extern "C" fn axrwl_place(id: i64, x: i64, y: i64, w: i64, h: i64, mode: i64
             return 0;
         };
         let rect = Rectangle::new((x as i32, y as i32).into(), (w as i32, h as i32).into());
+        let was = core.space.element_location(&window);
+        core.fx.placing(id, was, rect, window.geometry().size.w > 0);
         core.modes.insert(id, mode);
         if mode == 2 {
             core.centred.insert(id, rect);
@@ -2053,6 +2108,7 @@ pub extern "C" fn axrwl_hide(id: i64) -> i64 {
     with(0, |_, core| {
         let Some(window) = core.windows.get(&id).cloned() else { return 0 };
         core.centred.remove(&id);
+        core.fx.hiding(id, &window, core.space.element_location(&window));
         if core.space.element_location(&window).is_none_or(|l| l.x > -50_000) {
             core.space.map_element(window, (-100_000, -100_000), false);
         }
@@ -2217,9 +2273,6 @@ pub unsafe extern "C" fn axrwl_bar_status(
     with(0, |_, core| {
         // (each screen's view also picks its wallpaper)
         core.mon_tags.insert(mon, viewed);
-        if core.bar_out.is_none() {
-            return 0;
-        }
         let Some(name) = core.output_ids.iter().find(|(_, id)| **id == mon).map(|(n, _)| n.clone()) else {
             return 0;
         };
@@ -2227,6 +2280,11 @@ pub unsafe extern "C" fn axrwl_bar_status(
         let text = format!(
             "{name} title {title}\n{name} appid {app}\n{name} fullscreen {fullscreen}\n{name} floating {floating}\n{name} selmon {selmon}\n{name} tags {occupied} {viewed} {win_tags} {urgent}\n{name} layout {layout}\n"
         );
+        // (`axrwl msg status`, `subscribe`, `watch` read it too)
+        core.ipc.mons.insert(mon, ipc::Mon { text: text.clone(), viewed, occupied, layout: layout.clone() });
+        if core.bar_out.is_none() {
+            return 0;
+        }
         if core.bar_status.get(&mon) == Some(&text) {
             return 1;
         }
@@ -2237,6 +2295,50 @@ pub unsafe extern "C" fn axrwl_bar_status(
         core.bar_status.insert(mon, text);
         i64::from(ok)
     })
+}
+
+/// Window `id` as the window manager has it (for `axrwl msg clients`, `info`, `watch`): its
+/// monitor, tags, and whether floating, fullscreen, urgent (1 yes).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_client_state(id: i64, mon: i64, tags: i64, floating: i64, fullscreen: i64, urgent: i64) -> i64 {
+    with(0, |_, core| {
+        if !core.windows.contains_key(&id) {
+            return 0;
+        }
+        let c = ipc::Client { mon, tags, floating: floating != 0, fullscreen: fullscreen != 0, urgent: urgent != 0 };
+        core.ipc.clients.insert(id, c);
+        1
+    })
+}
+
+/// Monitor `mon`'s view changes from tags `old` to `new` (rwl's tag transition): the windows the
+/// window manager hides and places on it before this round of events ends slide out and in.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_tag_switch(mon: i64, old: i64, new: i64) -> i64 {
+    with(0, |_, core| {
+        let Some(name) = core.output_ids.iter().find(|(_, id)| **id == mon).map(|(n, _)| n.clone()) else { return 0 };
+        let Some(geo) = core.space.outputs().find(|o| o.name() == name).and_then(|o| core.space.output_geometry(o)) else {
+            return 0;
+        };
+        core.fx.tag_switch(&core.input_cfg.effects, geo, old, new);
+        1
+    })
+}
+
+/// `axrwl msg ARGS…` (rwl's `rwl msg`; `args` one per line): sent to the running axrwl; the exit
+/// status. Needs no compositor here.
+///
+/// # Safety
+/// `args` must be a NUL-terminated string (an Axion `String` is).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_msg(args: *const c_char) -> i64 {
+    if args.is_null() {
+        return 1;
+    }
+    // SAFETY: the caller passes a NUL-terminated string
+    let text = unsafe { CStr::from_ptr(args) }.to_string_lossy().into_owned();
+    let args: Vec<String> = text.lines().map(str::to_owned).collect();
+    ipc::run(&args)
 }
 
 /// Picture-in-picture of window `id` on monitor `mon` (rwl's toggle_pip): on, or off when it is.
@@ -2514,6 +2616,7 @@ pub extern "C" fn axrwl_test_tap(mods: i64) -> i64 {
 pub extern "C" fn axrwl_close(id: i64) -> i64 {
     with(0, |_, core| {
         let Some(w) = core.windows.get(&id) else { return 0 };
+        core.fx.closing(&core.input_cfg.effects, id);
         if let Some(t) = w.toplevel() {
             t.send_close();
         } else if let Some(x) = w.x11_surface() {
@@ -2534,20 +2637,23 @@ pub unsafe extern "C" fn axrwl_spawn(cmd: *const c_char) -> i64 {
     }
     // SAFETY: the caller passes a NUL-terminated string
     let cmd = unsafe { CStr::from_ptr(cmd) }.to_string_lossy().into_owned();
+    with(0, |_, core| spawn(core, &cmd))
+}
+
+/// Runs `cmd` with `sh -c` (rwl's configure_child: XWayland's display once it runs; the
+/// config's cursor). 1 when it started.
+pub(crate) fn spawn(core: &Core, cmd: &str) -> i64 {
     let mut c = std::process::Command::new("sh");
     c.arg("-c").arg(cmd);
-    with((), |_, core| {
-        // (rwl's configure_child: XWayland's display once it runs; the config's cursor)
-        if let Some(n) = core.xdisplay {
-            c.env("DISPLAY", format!(":{n}"));
-        }
-        if !core.input_cfg.cursor_theme.is_empty() {
-            c.env("XCURSOR_THEME", &core.input_cfg.cursor_theme);
-        }
-        if core.input_cfg.cursor_size > 0 {
-            c.env("XCURSOR_SIZE", core.input_cfg.cursor_size.to_string());
-        }
-    });
+    if let Some(n) = core.xdisplay {
+        c.env("DISPLAY", format!(":{n}"));
+    }
+    if !core.input_cfg.cursor_theme.is_empty() {
+        c.env("XCURSOR_THEME", &core.input_cfg.cursor_theme);
+    }
+    if core.input_cfg.cursor_size > 0 {
+        c.env("XCURSOR_SIZE", core.input_cfg.cursor_size.to_string());
+    }
     i64::from(actions::spawn_reparented(&mut c).is_ok())
 }
 
@@ -2589,6 +2695,7 @@ pub extern "C" fn axrwl_quit() -> i64 {
     CORE.with(|c| {
         if let Some((_, core)) = c.borrow_mut().as_mut() {
             core.signal.stop();
+            ipc::unregister(core);
         }
         *c.borrow_mut() = None;
     });
@@ -2773,6 +2880,10 @@ mod config {
         pub wallpaper: crate::wallpaper::Settings,
         /// rwl's `windows.corner_radius` (0: square corners)
         pub corner_radius: u32,
+        /// rwl's `windows.fullscreen_bg`: the colour under everything (straight RGBA)
+        pub fullscreen_bg: [f32; 4],
+        /// rwl's `effects` table
+        pub effects: crate::effects::Settings,
     }
 
     /// rwl's `pip` table: the box's width (its height follows the window), its margin from the
@@ -2859,7 +2970,26 @@ mod config {
                 overview: Overview::default(),
                 wallpaper: crate::wallpaper::Settings::default(),
                 corner_radius: 0,
+                fullscreen_bg: [0.0, 0.0, 0.0, 1.0],
+                effects: crate::effects::Settings::default(),
             }
+        }
+    }
+
+    /// rwl's colours: 0xRRGGBBAA, or {r, g, b, a} in 0–1 (straight)
+    fn color(t: &Table, k: &str, d: [f32; 4]) -> [f32; 4] {
+        match t.get::<Value>(k) {
+            Ok(Value::Integer(n)) => {
+                let f = |shift: u32| ((n >> shift) & 0xff) as f32 / 255.0;
+                [f(24), f(16), f(8), f(0)]
+            }
+            Ok(Value::Table(a)) => [
+                a.get::<f32>(1).unwrap_or(d[0]),
+                a.get::<f32>(2).unwrap_or(d[1]),
+                a.get::<f32>(3).unwrap_or(d[2]),
+                a.get::<f32>(4).unwrap_or(d[3]),
+            ],
+            _ => d,
         }
     }
 
@@ -2920,6 +3050,21 @@ mod config {
         }
         if let Ok(w) = g.get::<Table>("windows") {
             i.corner_radius = u32_of(&w, "corner_radius", 0);
+            i.fullscreen_bg = color(&w, "fullscreen_bg", i.fullscreen_bg);
+        }
+        // rwl's effects; `enable = false` turns every one off whatever the others say
+        if let Ok(e) = g.get::<Table>("effects") {
+            let d = crate::effects::Settings::default();
+            let on = flag(&e, "enable", true);
+            i.effects = crate::effects::Settings {
+                fade_in_ms: if on { u32_of(&e, "fade_in_ms", d.fade_in_ms) } else { 0 },
+                fade_out_ms: if on { u32_of(&e, "fade_out_ms", d.fade_out_ms) } else { 0 },
+                tag_transition: on && flag(&e, "tag_transition", d.tag_transition),
+                tag_transition_ms: u32_of(&e, "tag_transition_ms", d.tag_transition_ms),
+                startup_zoom_ms: if on { u32_of(&e, "startup_zoom_ms", d.startup_zoom_ms) } else { 0 },
+                startup_zoom_amount: num(&e, "startup_zoom_amount").unwrap_or(d.startup_zoom_amount),
+                zoom_out: string(&e, "startup_zoom_direction").map_or(d.zoom_out, |s| s == "out"),
+            };
         }
         if let Ok(w) = g.get::<Table>("wallpaper") {
             let mut tags: Vec<Option<String>> = Vec::new();

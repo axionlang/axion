@@ -23,6 +23,7 @@ use smithay::output::Output;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Size};
 
 use crate::config::Input;
+use crate::effects::Fx;
 use crate::rounded::{RoundedBorderElem, RoundedCornerState, RoundedElem};
 use smithay::backend::renderer::element::surface::render_elements_from_surface_tree;
 use smithay::desktop::PopupManager;
@@ -342,6 +343,7 @@ pub fn screen_body<'a>(
     output: &Output,
     size: Size<i32, Logical>,
     round: Option<Round<'a>>,
+    fx: &Fx,
     borders: impl FnOnce(&mut GlesRenderer, Option<Round<'a>>) -> Vec<ScreenElement>,
 ) -> Vec<ScreenElement> {
     if overview.is_some_and(|o| &o.output == output) {
@@ -352,53 +354,79 @@ pub fn screen_body<'a>(
     }
     let mut elems = extras(renderer, windows, pip, overview, cfg, output, size, round);
     elems.extend(borders(renderer, round));
-    elems.extend(windows_and_layers(renderer, space, output, round));
+    elems.extend(windows_and_layers(renderer, space, windows, output, round, fx));
     elems
 }
 
-/// The windows and layer surfaces on `output`, front first: with rounded corners, each window
-/// drawn on its own (its popups over it, square) and clipped to its rounded geometry — a window
-/// covering the whole screen (fullscreen) stays square — between the layers above the windows
-/// (overlay, top: the bar) and those below (bottom, background); without, as the space draws them.
+/// The windows and layer surfaces on `output`, front first: with rounded corners or an effect
+/// under way (rwl's fades and slides, `effects.rs`), each window drawn on its own — its popups
+/// over it, square, at its alpha and offset; with rounded corners clipped to its rounded geometry
+/// (a window covering the whole screen, fullscreen, stays square) — then the windows sliding out
+/// of a view left, between the layers above the windows (overlay, top: the bar) and those below
+/// (bottom, background); else as the space draws them.
 pub fn windows_and_layers(
     renderer: &mut GlesRenderer,
     space: &Space<Window>,
+    windows: &std::collections::HashMap<i64, Window>,
     output: &Output,
     round: Option<Round<'_>>,
+    fx: &Fx,
 ) -> Vec<ScreenElement> {
-    let Some((program, radius)) = round.and_then(|r| r.corner().map(|p| (p.clone(), r.radius))) else {
+    let corner = round.and_then(|r| r.corner().map(|p| (p.clone(), r.radius)));
+    if corner.is_none() && !fx.active() {
         return space_elements(renderer, space, output);
-    };
+    }
     let Some(out) = space.output_geometry(output) else { return Vec::new() };
+    let id_of = |w: &Window| windows.iter().find(|(_, x)| *x == w).map(|(i, _)| *i);
     let mut elems = Vec::new();
     elems.extend(layers(renderer, output, &[Layer::Overlay, Layer::Top]));
-    for w in space.elements().rev() {
+    // the fading windows' damage markers: their alpha is not damage the renderer sees
+    for (id, eid, counter) in fx.fading() {
+        let Some(w) = windows.get(&id) else { continue };
         let Some(geo) = space.element_geometry(w) else { continue };
-        if !geo.overlaps(out) {
+        if geo.overlaps(out) && geo.size.w > 0 && geo.size.h > 0 {
+            let rect = Rectangle::new((geo.loc - out.loc).to_physical(1), geo.size.to_physical(1));
+            elems.push(ScreenElement::Solid(SolidColorRenderElement::new(eid, rect, counter, [0.0; 4], Kind::Unspecified)));
+        }
+    }
+    let shown: Vec<(Window, Point<i32, Logical>, f32, i32)> = space
+        .elements()
+        .rev()
+        .filter_map(|w| {
+            let loc = space.element_location(w)?;
+            let (alpha, dx) = id_of(w).map_or((1.0, 0), |i| fx.of(i));
+            Some((w.clone(), loc, alpha, dx))
+        })
+        .chain(fx.ghosts.iter().map(|g| (g.window.clone(), g.loc, fx.of(g.id).0, g.dx)))
+        .collect();
+    for (w, loc, alpha, dx) in shown {
+        let geo = Rectangle::new(loc, w.geometry().size);
+        let moved = Rectangle::new(loc + Point::from((dx, 0)), geo.size);
+        if !moved.overlaps(out) || alpha <= 0.0 {
             continue;
         }
         let Some(surface) = w.wl_surface().map(|s| s.into_owned()) else { continue };
-        let rel = geo.loc - out.loc;
+        let rel = moved.loc - out.loc;
         let render_loc: Point<i32, Physical> = (rel - w.geometry().loc).to_physical(1);
         for (popup, offset) in PopupManager::popups_for_surface(&surface) {
             let at = render_loc + (w.geometry().loc + offset - popup.geometry().loc).to_physical(1);
             elems.extend(
                 render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<GlesRenderer>>(
-                    renderer, popup.wl_surface(), at, 1.0, 1.0, Kind::Unspecified,
+                    renderer, popup.wl_surface(), at, 1.0, alpha, Kind::Unspecified,
                 )
                 .into_iter()
                 .map(ScreenElement::Surface),
             );
         }
         let surfaces: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-            render_elements_from_surface_tree(renderer, &surface, render_loc, 1.0, 1.0, Kind::Unspecified);
-        if geo.size == out.size {
+            render_elements_from_surface_tree(renderer, &surface, render_loc, 1.0, alpha, Kind::Unspecified);
+        let Some((program, radius)) = corner.as_ref().filter(|_| geo.size != out.size) else {
             elems.extend(surfaces.into_iter().map(ScreenElement::Surface));
             continue;
-        }
+        };
         // the size asked of a tiled window (its committed one can lag during a resize, and the
         // clip would cut the window short), else the one it has
-        let size = crate::frame_size(w);
+        let size = crate::frame_size(&w);
         elems.extend(surfaces.into_iter().map(|inner| {
             ScreenElement::Rounded(RoundedElem {
                 inner,
@@ -406,7 +434,7 @@ pub fn windows_and_layers(
                 corner_y: rel.y as f32,
                 corner_w: size.w as f32,
                 corner_h: size.h as f32,
-                corner_r: radius as f32,
+                corner_r: *radius as f32,
                 program: program.clone(),
             })
         }));

@@ -184,8 +184,9 @@ impl Dispatch2<ZwlrScreencopyFrameV1, Rwl> for ScreencopyFrameData {
             return;
         };
 
-        // (only the TTY backend reads its frames back; elsewhere a copy fails)
-        if state.udev.is_none() {
+        // (headless, nothing is drawn: a copy fails; on a TTY and in a window the frame drawn
+        // next is read back)
+        if state.headless {
             resource.failed();
             return;
         }
