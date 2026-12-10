@@ -49,6 +49,9 @@
             patchelf --add-rpath "${ldPath pkgs}" $out/lib/libaxrwl_core.so
           '';
           doCheck = false;
+          # the X server the core starts for X11 programs (rwl's XWayland), found there rather
+          # than on PATH
+          AXRWL_XWAYLAND = "${pkgs.xwayland}/bin/Xwayland";
         };
         default = axrwl-core;
       });
@@ -59,6 +62,7 @@
         default = pkgs.mkShell {
           name = "axrwl-core";
           packages = [ pkgs.cargo pkgs.rustc pkgs.pkg-config ] ++ libs pkgs;
+          AXRWL_XWAYLAND = "${pkgs.xwayland}/bin/Xwayland";
           shellHook = ''
             export LD_LIBRARY_PATH="${ldPath pkgs}:''${LD_LIBRARY_PATH:-}"
           '';

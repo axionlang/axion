@@ -486,13 +486,15 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
     let tags = core.mon_tags.get(&mon).copied().unwrap_or(1);
     let elapsed = core.start.elapsed();
     let size = geo.size;
-    let Core { udev, space, windows, pip, overview, input_cfg, wallpapers, borders: rings, .. } = core;
+    let Core { udev, space, windows, pip, overview, input_cfg, wallpapers, borders: rings, pending_screencopy_frames: screencopy, .. } = core;
     let Some(gpu) = udev.as_mut().and_then(|u| u.gpus.get_mut(&id)) else { return };
     let Gpu { renderer, rounded, screens, .. } = gpu;
     let round = (input_cfg.corner_radius > 0)
         .then_some(crate::scene::Round { shaders: rounded, radius: input_cfg.corner_radius });
     let mut elems: Vec<ScreenElement> = Vec::new();
-    // the pointer, on top: the window's own (a cursor surface), else the theme's arrow
+    // the pointer, on top: the window's own (a cursor surface), else the theme's arrow. Drawn
+    // into the frame (Kind::Unspecified), not put on the GPU's cursor plane: on NVIDIA's driver
+    // a cursor plane can take the image and show nothing
     match &status {
         CursorImageStatus::Hidden => {}
         CursorImageStatus::Surface(s) => {
@@ -504,7 +506,7 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
             });
             let at = (pointer - hotspot.to_f64()).to_physical(1.0).to_i32_round();
             elems.extend(
-                render_elements_from_surface_tree(renderer, s, at, 1.0, 1.0, Kind::Cursor)
+                render_elements_from_surface_tree(renderer, s, at, 1.0, 1.0, Kind::Unspecified)
                     .into_iter()
                     .map(ScreenElement::Surface),
             );
@@ -519,20 +521,18 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
                     None,
                     None,
                     None,
-                    Kind::Cursor,
+                    Kind::Unspecified,
                 ) {
                     elems.push(ScreenElement::Memory(e));
                 }
             }
         }
     }
-    elems.extend(crate::scene::extras(renderer, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, size, round));
-    // the borders: rwl's rounded rings with rounded corners, else four strips each
-    match round {
-        Some(r) => elems.extend(crate::border_rings(rings, windows, space, renderer, r, geo.loc)),
-        None => elems.extend(borders.into_iter().map(ScreenElement::Solid)),
-    }
-    elems.extend(crate::scene::windows_and_layers(renderer, space, &output, round));
+    elems.extend(crate::scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, size, round, |renderer, round| match round {
+        // the borders: rwl's rounded rings with rounded corners, else four strips each
+        Some(r) => crate::border_rings(rings, windows, space, renderer, r, geo.loc),
+        None => borders.into_iter().map(ScreenElement::Solid).collect(),
+    }));
     // the wallpaper, at the bottom
     elems.extend(
         crate::wallpaper::element(renderer, &input_cfg.wallpaper, wallpapers, tags, size)
@@ -545,13 +545,48 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
         [0.1, 0.1, 0.12, 1.0],
         FrameFlags::DEFAULT,
     );
-    match drawn {
-        Ok(r) if !r.is_empty => match screen.compositor.queue_frame(()) {
+    // screenshots of this screen (rwl's): the frame just drawn, read back from its buffer
+    let shot = if screencopy.iter().any(|f| f.output == output) {
+        match &drawn {
+            Ok(r) => match &r.primary_element {
+                smithay::backend::drm::compositor::PrimaryPlaneElement::Swapchain(e) => {
+                    use smithay::backend::allocator::dmabuf::AsDmabuf as _;
+                    e.buffer().export().ok()
+                }
+                _ => None,
+            },
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
+    let empty = match drawn {
+        Ok(r) => r.is_empty,
+        Err(e) => {
+            eprintln!("axrwl: render frame: {e}");
+            true
+        }
+    };
+    if !empty {
+        match screen.compositor.queue_frame(()) {
             Ok(()) => screen.flip_pending = true,
             Err(e) => eprintln!("axrwl: queue frame: {e}"),
-        },
-        Ok(_) => {}
-        Err(e) => eprintln!("axrwl: render frame: {e}"),
+        }
+    }
+    if let Some(mut dmabuf) = shot {
+        use smithay::backend::renderer::Bind as _;
+        match renderer.bind(&mut dmabuf) {
+            Ok(target) => crate::screencopy::submit_screencopy_frames(
+                renderer,
+                &target,
+                &output,
+                screencopy,
+                smithay::utils::Clock::<smithay::utils::Monotonic>::new().now(),
+            ),
+            Err(_) => crate::screencopy::fail_screencopy_frames(&output, screencopy),
+        }
+    } else {
+        crate::screencopy::fail_screencopy_frames(&output, screencopy);
     }
     // the windows on it (and the pointer's surface) may draw their next frame
     space.elements().for_each(|w| {

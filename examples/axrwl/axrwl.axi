@@ -41,6 +41,8 @@ foreign "libaxrwl_core.so" coreEv = "axrwl_ev" :: Int -> Int
 foreign "libaxrwl_core.so" coreBindKey = "axrwl_bind_key" :: Int -> Int -> Int -> Int
 foreign "libaxrwl_core.so" coreSetGeometry = "axrwl_set_geometry" :: Int -> Int -> Int -> Int -> Int -> Int
 foreign "libaxrwl_core.so" coreFocus = "axrwl_focus" :: Int -> Int
+foreign "libaxrwl_core.so" coreKeyboardFocus = "axrwl_keyboard_focus" :: Int -> Int
+foreign "libaxrwl_core.so" coreTestTap = "axrwl_test_tap" :: Int -> Int
 foreign "libaxrwl_core.so" coreClose = "axrwl_close" :: Int -> Int
 foreign "libaxrwl_core.so" coreSpawn = "axrwl_spawn" :: String -> Int
 foreign "libaxrwl_core.so" coreGeometry = "axrwl_geometry" :: Int -> Int -> Int
@@ -66,6 +68,9 @@ foreign "libaxrwl_core.so" corePipMove = "axrwl_pip_move" :: Int
 foreign "libaxrwl_core.so" coreOverviewAdd = "axrwl_overview_add" :: Int -> Int
 foreign "libaxrwl_core.so" coreOverviewToggle = "axrwl_overview_toggle" :: Int -> Int
 foreign "libaxrwl_core.so" coreOverviewKey = "axrwl_overview_key" :: Int -> Int
+foreign "libaxrwl_core.so" corePlace = "axrwl_place" :: Int -> Int -> Int -> Int -> Int -> Int -> Int
+foreign "libaxrwl_core.so" coreHide = "axrwl_hide" :: Int -> Int
+foreign "libaxrwl_core.so" coreWantsFloat = "axrwl_wants_float" :: Int -> Int
 
 -- ─── the window manager's state ─────────────────────────────────────────────────────────────────
 -- A window: its id (from the core), its monitor, its tags (a bit mask), floating, fullscreen,
@@ -81,7 +86,7 @@ data Client = Client
 -- its own view, layout, master count and width.
 data Mon = Mon
   { mmid :: Int, mmx :: Int, mmy :: Int, mmw :: Int, mmh :: Int
-  , mtags :: Int, mprev :: Int, mlay :: Int, mplay :: Int, mnm :: Int, mmf :: Int }
+  , mtags :: Int, mprev :: Int, mlay :: Int, mplay :: Int, mnm :: Int, mmf :: Int, mcols :: List Int }
 
 -- `clients`: every window in tiling order (the first visible tiled ones are the master area);
 -- `focus`: the focused window (0: none). The selected monitor is held in the fields below — `mid`
@@ -94,7 +99,10 @@ data Mon = Mon
 -- done); `modk`: the modifier bits of Mod; `borderColor` / `focusColor` (0xRRGGBBAA) the
 -- borders of the other windows and of the focused one; `sloppy`: the focus follows the pointer.
 -- A Mod + button grab: `gmode` (0 none, 1 moving, 2 resizing) of window `gid`, which was at
--- `gwx`,`gwy` `gww` x `gwh` when the pointer was at `gpx`,`gpy`. From the config (or built in):
+-- `gwx`,`gwy` `gww` x `gwh` when the pointer was at `gpx`,`gpy`; `gfloat` whether it floated
+-- before (a tiled window moved floats only until the button is let go, as rwl) and `gmf` the
+-- master width then (resizing a tiled window resizes the master area); `recent` the windows
+-- focused, the latest first (the focus goes back there when one closes or hides). From the config (or built in):
 -- `keys` and `buttons` (a binding's id is its place in the list, from 1), the window `rules`,
 -- `autos` (rwl's auto_spawn), `lays` the layouts in order (`layout` is an index into it; a kind
 -- is 0 tile … 6 centeredmaster); `gapsOn` (toggle_gaps); `unported` the config's actions not
@@ -112,6 +120,7 @@ data Wm = Wm
   , unported :: List String, pertags :: List Pertag, pins :: List Pin, passthrough :: Bool
   , autoBack :: Bool, hist :: List Hist
   , gmode :: Int, gid :: Int, gpx :: Int, gpy :: Int, gwx :: Int, gwy :: Int, gww :: Int, gwh :: Int
+  , gfloat :: Bool, gmf :: Int, recent :: List Int, cols :: List Int, gcols :: List Int, gci :: Int
   , quit :: Bool, test :: Int, phase :: Int, rounds :: Int }
 
 allTags :: Wm -> Int
@@ -150,7 +159,7 @@ curMon :: Wm -> Mon
 curMon wm =
   Mon { mmid = mid wm, mmx = mx wm, mmy = my wm, mmw = ow wm, mmh = oh wm, mtags = tagset wm
       , mprev = prevTags wm, mlay = layout wm, mplay = prevLayout wm, mnm = nmaster wm
-      , mmf = mfact wm }
+      , mmf = mfact wm, mcols = cols wm }
 
 -- monitor `m` (the selected one when there is no such monitor)
 monOf :: Wm -> Int -> Mon
@@ -162,7 +171,8 @@ findMon m ms d = case ms of
   Cons x rest ->
     if mmid x == m then
       Mon { mmid = mmid x, mmx = mmx x, mmy = mmy x, mmw = mmw x, mmh = mmh x, mtags = mtags x
-          , mprev = mprev x, mlay = mlay x, mplay = mplay x, mnm = mnm x, mmf = mmf x }
+          , mprev = mprev x, mlay = mlay x, mplay = mplay x, mnm = mnm x, mmf = mmf x
+          , mcols = mcols x }
     else findMon m rest d
 
 hasMon :: Int -> List Mon -> Bool
@@ -192,7 +202,8 @@ selectMon wm m =
     let t = findMon m (mons wm) (curMon wm) in
     wm { mons = Cons (curMon wm) (dropMon m (mons wm)), mid = mmid t, mx = mmx t, my = mmy t
        , ow = mmw t, oh = mmh t, tagset = mtags t, prevTags = mprev t, layout = mlay t
-       , prevLayout = mplay t, nmaster = mnm t, mfact = mmf t }
+       , prevLayout = mplay t, nmaster = mnm t, mfact = mmf t
+       , cols = mcols t }
 
 -- every monitor's id, left to right
 monIds :: Wm -> List Int
@@ -225,7 +236,8 @@ outputAt wm m x y w h =
   else if hasMon m (mons wm) then wm { mons = moveMon m x y w h (mons wm) }
   else
     let n = Mon { mmid = m, mmx = x, mmy = y, mmw = w, mmh = h, mtags = 1, mprev = 1
-                , mlay = defLay wm, mplay = defLay wm, mnm = defNm wm, mmf = defMf wm } in
+                , mlay = defLay wm, mplay = defLay wm, mnm = defNm wm, mmf = defMf wm
+                , mcols = Nil } in
     wm { mons = Cons n (mons wm) }
 
 moveMon :: Int -> Int -> Int -> Int -> Int -> List Mon -> List Mon
@@ -289,7 +301,7 @@ tagsOf w cs = case cs of
   Cons c rest -> if cid c == w then ctags c else tagsOf w rest
 
 -- a change to one window (`Float x y w h`: floating there)
-data Change = SetTags Int | FlipFloat | FlipFull | Float Int Int Int Int | Urgent Bool | Back Int
+data Change = SetTags Int | FlipFloat | FlipFull | Float Int Int Int Int | Urgent Bool | Back Int | Keep
 
 change :: Int -> Change -> List Client -> List Client
 change w ch cs = case cs of
@@ -304,6 +316,7 @@ applyChange ch c = case ch of
   Float x y w h -> c { cfloat = True, fx = x, fy = y, fw = w, fh = h }
   Urgent u -> c { curgent = u }
   Back t -> c { cback = t }
+  Keep -> c
 
 dropClient :: Int -> List Client -> List Client
 dropClient w cs = case cs of
@@ -364,7 +377,7 @@ layoutRects wm m n sc =
     let mf = imax 5 (imin 95 (mmf m)) in
     let l = nth (mlay m) (lays wm) in
     if l == 1 then monocleL n (mmw m) (mmh m)
-    else if l == 2 then colL n gp bw aw ah
+    else if l == 2 then colL n gp bw aw ah (mcols m)
     else if l == 3 then scrollL n mf gp bw aw ah sc
     else if l == 4 then dwindleL n mf gp bw aw ah
     else if l == 5 then bstackL n nm mf gp bw aw ah
@@ -411,18 +424,48 @@ monocleL n w h =
   if n <= 0 then Nil
   else Cons (Rect { rx = 0, ry = 0, rw = imax 1 (w - 2), rh = imax 1 (h - 2) }) (monocleL (n - 1) w h)
 
--- `||` side-by-side columns of equal width, the last taking what is left
-colL :: Int -> Int -> Int -> Int -> Int -> List Rect
-colL n gp bw aw ah = colStep n 0 0 gp bw (imax 1 (aw - (n - 1) * gp)) (imax 1 (ah - 2 * bw))
+-- `||` side-by-side columns, the last taking what is left: each `fs` thousandths of the width
+-- (rwl's col_facts, set by resizing a column), of equal width when `fs` is not one per column
+colL :: Int -> Int -> Int -> Int -> Int -> List Int -> List Rect
+colL n gp bw aw ah fs =
+  colStep n 0 0 gp bw (imax 1 (aw - (n - 1) * gp)) (imax 1 (ah - 2 * bw)) (length fs == n) fs
 
-colStep :: Int -> Int -> Int -> Int -> Int -> Int -> Int -> List Rect
-colStep n i xoff gp bw usable colh =
+colStep :: Int -> Int -> Int -> Int -> Int -> Int -> Int -> Bool -> List Int -> List Rect
+colStep n i xoff gp bw usable colh byF fs =
   if i >= n then Nil
   else
-    let ww = if i + 1 == n then usable - xoff else rdiv usable n in
+    let ww = if i + 1 == n then usable - xoff else if byF then rdiv (usable * nth i fs) 1000 else rdiv usable n in
     let next = xoff + ww + (if i + 1 < n then gp else 0) in
     Cons (Rect { rx = gp + xoff + bw, ry = gp + bw, rw = imax 1 (ww - 2 * bw), rh = colh })
-      (colStep n (i + 1) next gp bw usable colh)
+      (colStep n (i + 1) next gp bw usable colh byF fs)
+
+-- the column widths a resize starts from: the monitor's, else equal ones (thousandths)
+colSnap :: List Int -> Int -> List Int
+colSnap fs n = if length fs == n then copyInts fs else evenCols n n
+
+copyInts :: List Int -> List Int
+copyInts xs = case xs of
+  Nil -> Nil
+  Cons x rest -> Cons x (copyInts rest)
+
+evenCols :: Int -> Int -> List Int
+evenCols k n = if k <= 0 then Nil else Cons (1000 / imax 1 n) (evenCols (k - 1) n)
+
+-- rwl's col resize: the boundary right of column `i` moved by `d` thousandths, the column and
+-- its right neighbour sharing what they had, neither under 5% of the width
+colDrag :: List Int -> Int -> Int -> List Int
+colDrag fs i d =
+  let a = nth i fs in
+  let b = nth (i + 1) fs in
+  let mn = imin 50 ((a + b) / 2) in
+  let d2 = imax (mn - a) (imin (b - mn) d) in
+  colSet fs i 0 (a + d2) (a + b - (a + d2))
+
+colSet :: List Int -> Int -> Int -> Int -> Int -> List Int
+colSet fs i j l r = case fs of
+  Nil -> Nil
+  Cons f rest ->
+    Cons (if j == i then l else if j == i + 1 then r else f) (colSet rest i (j + 1) l r)
 
 -- `>>>` columns `mf` percent wide on a strip that scrolls to keep column `sc` (the focused
 -- window's) centred
@@ -553,7 +596,7 @@ place ox oy ws rs = case ws of
   Nil -> 0
   Cons w restW -> case rs of
     Nil -> 0
-    Cons r restR -> coreSetGeometry w (ox + rx r) (oy + ry r) (rw r) (rh r) + place ox oy restW restR
+    Cons r restR -> corePlace w (ox + rx r) (oy + ry r) (rw r) (rh r) 0 + place ox oy restW restR
 
 placeOthers :: Wm -> List Client -> Int
 placeOthers wm cs = case cs of
@@ -562,12 +605,11 @@ placeOthers wm cs = case cs of
     let w = cid c in
     let m = monOf wm (cmon c) in
     let done =
-          if not (shown wm c) then
-            coreSetGeometry w (0 - 100000) (0 - 100000) (coreGeometry w 2) (coreGeometry w 3)
-          else if cfull c then coreSetGeometry w (mmx m) (mmy m) (mmw m) (mmh m)
-          else if cfloat c && fw c > 0 then coreSetGeometry w (fx c) (fy c) (fw c) (fh c)
-          else if cfloat c then
-            coreSetGeometry w (mmx m + mmw m / 4) (mmy m + mmh m / 4) (mmw m / 2) (mmh m / 2)
+          if not (shown wm c) then coreHide w
+          else if cfull c then corePlace w (mmx m) (mmy m) (mmw m) (mmh m) 3
+          else if cfloat c && fw c > 0 then corePlace w (fx c) (fy c) (fw c) (fh c) 1
+          -- (rwl's: a floating window — a scratchpad, a dialog — at the size it chooses, centred)
+          else if cfloat c then corePlace w (mmx m) (mmy m) (mmw m) (mmh m) 2
           else 0 in
     done + placeOthers wm rest
 
@@ -577,7 +619,7 @@ placeOthers wm cs = case cs of
 -- its monitor selected, its tags viewed unless they are, the focus.
 overview :: Wm -> Bool -> Wm
 overview wm all =
-  let ws = if all then byTag wm 0 else visibleIds (mid wm) (tagset wm) (noScratch (clients wm)) in
+  let ws = if all then byTag wm 0 else shownNoScratch (mid wm) (tagset wm) (clients wm) in
   do
     _ <- addAll ws
     _ <- coreOverviewToggle (mid wm)
@@ -599,10 +641,15 @@ lowestTag i cs = case cs of
     if ctags c /= 0 && strLen (cscratch c) == 0 && lowBit (ctags c) 0 == i then Cons (cid c) (lowestTag i rest)
     else lowestTag i rest
 
-noScratch :: List Client -> List Client
-noScratch cs = case cs of
+-- the windows of monitor `m` visible on `tags`, scratchpads left out (read from the list, not a
+-- list of clients rebuilt from it: one built from a field of `wm`, as `wm` is handed back, was
+-- freed under it: an Axion compiler bug its drop verifier let through)
+shownNoScratch :: Int -> Int -> List Client -> List Int
+shownNoScratch m tags cs = case cs of
   Nil -> Nil
-  Cons c rest -> if strLen (cscratch c) == 0 then Cons c (noScratch rest) else noScratch rest
+  Cons c rest ->
+    if visibleOn m tags c && strLen (cscratch c) == 0 then Cons (cid c) (shownNoScratch m tags rest)
+    else shownNoScratch m tags rest
 
 -- An app asked for window `w` to be focused (xdg-activation): marked urgent; shown and focused
 -- when the request came from an input in the focused app (rwl's, as dwl's urgent).
@@ -983,7 +1030,14 @@ stepOccupied occ start j d n =
 refocus :: Wm -> Wm
 refocus wm =
   let vis = visibleIds (mid wm) (tagset wm) (clients wm) in
-  if focus wm /= 0 && elem (focus wm) vis then wm else focusOn wm (headOr 0 vis)
+  if focus wm /= 0 && elem (focus wm) vis then wm
+  else focusOn wm (latestIn (recent wm) vis (headOr 0 vis))
+
+-- the window focused most recently among `vis` (dwl's focus stack), else `d`
+latestIn :: List Int -> List Int -> Int -> Int
+latestIn rs vis d = case rs of
+  Nil -> d
+  Cons r rest -> if elem r vis then r else latestIn rest vis d
 
 -- dwl's zoom: the focused tiled window becomes the master; the master gives way to the next one
 zoom :: Wm -> Wm
@@ -1003,7 +1057,12 @@ focusOn wm w =
   else do
     _ <- coreFocus w
     -- (focused, a window is no longer urgent; `w` 0 matches none)
-    wm2 { focus = w, clients = change w (Urgent False) (clients wm2) }
+    wm2 { focus = w, clients = change w (Urgent False) (clients wm2)
+        , recent = bump w (recent wm2) }
+
+-- `w` first in the focus history (0: none, the history as it was)
+bump :: Int -> List Int -> List Int
+bump w rs = let rest = filter (\r -> r /= w) rs in if w == 0 then rest else Cons w rest
 
 spawnTerm :: Wm -> Wm
 spawnTerm wm = do
@@ -1115,7 +1174,8 @@ opened :: Wm -> Int -> Wm
 opened wm w =
   let rt = ruleTags w (rules wm) .&. allTags wm in
   let tags = if rt == 0 then tagset wm else rt in
-  let c = Client { cid = w, cmon = mid wm, ctags = tags, cfloat = ruleFloat w (rules wm), cfull = False
+  let floats = ruleFloat w (rules wm) || coreWantsFloat w == 1 in
+  let c = Client { cid = w, cmon = mid wm, ctags = tags, cfloat = floats, cfull = False
                  , fx = 0, fy = 0, fw = 0, fh = 0, cscratch = ruleScratch w (rules wm), curgent = False
                  , cback = 0 } in
   let wm1 = wm { clients = Cons c (clients wm) } in
@@ -1326,7 +1386,8 @@ closed wm w =
   let back = backOf w (clients wm) in
   -- (a closing floating window — a dialog — or one not shown does not move the view)
   let trigger = autoBack wm && isShown wm w (clients wm) && not (isFloat w (clients wm)) in
-  let wm2 = wm { clients = dropClient w (clients wm), phase = if phase wm == 1 then 2 else phase wm } in
+  let wm2 = wm { clients = dropClient w (clients wm), phase = if phase wm == 1 then 2 else phase wm
+               , recent = filter (\r -> r /= w) (recent wm) } in
   let wm3 = if focus wm2 == w then refocus (wm2 { focus = 0 }) else wm2 in
   if trigger then autoBackOn wm3 m back else wm3
 
@@ -1432,7 +1493,8 @@ react wm k =
   else if k == 7 then hovered wm (coreEv 0)
   else if k == 8 then grabStart wm (coreEv 0) (coreEv 1) (coreEv 2) (coreEv 3)
   else if k == 9 then grabMotion wm (coreEv 0) (coreEv 1)
-  else if k == 10 then wm { gmode = 0 }
+  else if k == 10 then grabEnd wm
+  else if k == 18 then fullRequest wm (coreEv 0) (coreEv 1 /= 0)
   else if k == 11 then act wm (keyAct (coreEv 0) (buttons wm))
   else if k == 13 then outputGone wm (coreEv 0)
   else if k == 15 then picked wm (coreEv 0)
@@ -1445,8 +1507,12 @@ react wm k =
 hovered :: Wm -> Int -> Wm
 hovered wm w = if sloppy wm && gmode wm == 0 then focusOn wm w else wm
 
--- The window floats from the grab on, where it was (a tiled one leaves the layout), and takes the
--- focus; a fullscreen one stays put.
+-- rwl's grabs. Moving: the window floats where it was (a tiled one leaves the layout until the
+-- button is let go) and follows the pointer. Resizing: a floating window's bottom-right corner
+-- follows the pointer (down to 50 x 50); a tiled one resizes the master area instead, by the
+-- pointer's way across the screen (down for bstack; in col the boundary right of the grabbed
+-- column moves, as rwl; monocle has nothing to resize). The window takes the focus; a fullscreen
+-- one stays put.
 grabStart :: Wm -> Int -> Int -> Int -> Int -> Wm
 grabStart wm w b x y =
   if isFull w (clients wm) then wm
@@ -1455,22 +1521,61 @@ grabStart wm w b x y =
     let gy = coreGeometry w 1
     let gw = coreGeometry w 2
     let gh = coreGeometry w 3
-    let wm2 = wm { clients = change w (Float gx gy gw gh) (clients wm)
-                 , gmode = if b == 1 then 1 else 2, gid = w, gpx = x, gpy = y
-                 , gwx = gx, gwy = gy, gww = gw, gwh = gh }
-    focusOn wm2 w
+    let wasFloat = isFloat w (clients wm)
+    let moving = b == 1
+    let ch = if moving || wasFloat then Float gx gy gw gh else Keep
+    let wm2 = wm { clients = change w ch (clients wm), gmode = if moving then 1 else 2, gid = w
+                 , gpx = x, gpy = y, gwx = gx, gwy = gy, gww = gw, gwh = gh, gfloat = wasFloat }
+    grabCols (grabMf (focusOn wm2 w)) w
 
--- the pointer at `x`,`y` during a grab: the window follows it (moving) or its bottom-right corner
--- does (resizing, down to 50 x 50)
+-- (the master width when the grab starts, on the window's monitor)
+grabMf :: Wm -> Wm
+grabMf wm = wm { gmf = mfact wm }
+
+-- (the column widths then, and the window's column — rwl's col resize)
+grabCols :: Wm -> Int -> Wm
+grabCols wm w =
+  let ids = tiledIds (mid wm) (tagset wm) (clients wm) in
+  wm { gci = indexOf w ids 0, gcols = colSnap (cols wm) (length ids) }
+
+-- the pointer at `x`,`y` during a grab
 grabMotion :: Wm -> Int -> Int -> Wm
 grabMotion wm x y =
   let dx = x - gpx wm in
   let dy = y - gpy wm in
   if gmode wm == 1 then
     wm { clients = change (gid wm) (Float (gwx wm + dx) (gwy wm + dy) (gww wm) (gwh wm)) (clients wm) }
-  else if gmode wm == 2 then
+  else if gmode wm == 2 && gfloat wm then
     wm { clients = change (gid wm) (Float (gwx wm) (gwy wm) (imax 50 (gww wm + dx)) (imax 50 (gwh wm + dy))) (clients wm) }
+  else if gmode wm == 2 then
+    let k = kindOf wm in
+    let d = if k == 5 then dy * 100 / imax 1 (oh wm) else dx * 100 / imax 1 (ow wm) in
+    if k == 2 then colMotion wm dx
+    else if k == 1 then wm else wm { mfact = imax 5 (imin 95 (gmf wm + d)) }
   else wm
+
+colMotion :: Wm -> Int -> Wm
+colMotion wm dx =
+  if gci wm + 1 >= length (gcols wm) then wm
+  else wm { cols = colDrag (gcols wm) (gci wm) (dx * 1000 / imax 1 (ow wm)) }
+
+-- the button let go: a tiled window that was moved goes back to the layout (rwl's end_grab)
+grabEnd :: Wm -> Wm
+grabEnd wm =
+  if gmode wm == 1 && not (gfloat wm) && isFloat (gid wm) (clients wm)
+  then wm { gmode = 0, clients = change (gid wm) FlipFloat (clients wm) }
+  else wm { gmode = 0 }
+
+-- a window asked to be fullscreen (`on`) or not any more (a video player's `f`)
+fullRequest :: Wm -> Int -> Bool -> Wm
+fullRequest wm w on =
+  if not (hasClient w (clients wm)) || isFull w (clients wm) == on then wm
+  else wm { clients = change w FlipFull (clients wm) }
+
+hasClient :: Int -> List Client -> Bool
+hasClient w cs = case cs of
+  Nil -> False
+  Cons c rest -> cid c == w || hasClient w rest
 
 -- Every event queued, then the layout once.
 drain :: Wm -> Wm
@@ -1506,7 +1611,11 @@ clientLine :: Wm -> Client -> String
 clientLine wm c =
   let w = cid c in
   let bw = coreBorder w in
+  -- (`kb!`: the keyboard is not where the focus is — on this window though unfocused, or away
+  -- from this focused one)
+  let kb = coreKeyboardFocus 0 in
   let flags = (if w == focus wm then " *" else "") ++ (if cfloat c then " F" else "")
+        ++ (if (w == focus wm) /= (kb == w) && kb >= 0 then " kb!" else "")
         ++ (if cfull c then " U" else "") ++ (if bw > 0 then " b" ++ showInt bw else "")
         ++ (if length (mons wm) > 0 then " m" ++ showInt (cmon c) else "") in
   if not (shown wm c) then showInt w ++ " -" ++ flags
@@ -1535,7 +1644,7 @@ script wm ws = case ws of
       _ <- arrange wm
       script (grabStart wm (focus wm) arg 0 0) rest
     else if name == "drag" then script (grabMotion wm arg arg) rest
-    else if name == "release" then script (wm { gmode = 0 }) rest
+    else if name == "release" then script (grabEnd wm) rest
     else if name == "hover" then script (hovered wm arg) rest
     else if name == "key" then script (act wm (keyAct arg (keys wm))) rest
     else if name == "overviewall" then script (act wm (ToggleOverview True)) rest
@@ -1543,6 +1652,9 @@ script wm ws = case ws of
       _ <- coreOverviewKey arg
       script wm rest
     else if name == "events" then script (drain wm) rest
+    else if name == "tap" then do
+      _ <- coreTestTap arg
+      script wm rest
     else if name == "pip" then script (act wm TogglePip) rest
     else if name == "wait" then script (waitRounds wm arg) rest
     else if name == "press" then script (pressed wm (coreLookupKey (arg / 100000) (mod arg 100000))) rest
@@ -1661,6 +1773,7 @@ main = do
               , keys = Nil, buttons = Nil, rules = Nil, autos = Nil, lays = Nil, unported = Nil
               , pertags = Nil, pins = Nil, passthrough = False, autoBack = True, hist = Nil
               , gmode = 0, gid = 0, gpx = 0, gpy = 0, gwx = 0, gwy = 0, gww = 0, gwh = 0
+              , gfloat = False, gmf = 55, recent = Nil, cols = Nil, gcols = Nil, gci = 0
               , quit = False, test = n, phase = if n > 0 then 0 else 0 - 1, rounds = 20 })
       bindAll wm
       startTerms n

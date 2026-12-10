@@ -82,6 +82,18 @@ use smithay::wayland::shell::xdg::{
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 use smithay::wayland::socket::ListeningSocketSource;
+use smithay::wayland::seat::WaylandFocus;
+use smithay::wayland::selection::wlr_data_control::{
+    DataControlHandler as WlrDataControlHandler, DataControlState as WlrDataControlState,
+};
+use smithay::wayland::selection::ext_data_control::{
+    DataControlHandler as ExtDataControlHandler, DataControlState as ExtDataControlState,
+};
+use smithay::wayland::xwayland_shell::{XWaylandShellHandler, XWaylandShellState};
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::utils::Size;
+use smithay::xwayland::xwm::{Reorder, ResizeEdge as X11ResizeEdge, XwmId};
+use smithay::xwayland::{X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler};
 
 /// The compositor state Smithay's handlers work on.
 pub struct Core {
@@ -111,6 +123,11 @@ pub struct Core {
     /// order: one whose pattern the focused window's app id contains wins, else one without a
     /// pattern; none matching, the key goes to the window (rwl's per-app bindings)
     bindings: HashMap<(u32, u32), Vec<(String, i64)>>,
+    /// rwl's mod-tap (a binding with `key = ""`, keysym 0): the modifiers held when the last
+    /// one was pressed, and when — armed by the Mod key, cancelled by any other key or a click
+    mod_tap: Option<(std::time::Instant, u32)>,
+    /// the modifiers held after the last key
+    mod_bits: u32,
     /// passthrough: every key goes to the window but the bindings in `passthrough_keys`
     passthrough: bool,
     passthrough_keys: std::collections::HashSet<i64>,
@@ -123,6 +140,9 @@ pub struct Core {
     announced: std::collections::HashSet<i64>,
     /// the window under the pointer when it last moved (0: none), to report entering another
     hovered: i64,
+    /// the surface the pointer was last sent to, and its corner (to notice a window appearing
+    /// or moving under a pointer that stays still)
+    pointer_under: Option<(WlSurface, Point<f64, Logical>)>,
     /// a Mod + button grab in progress: pointer events go to the window manager, not the clients
     grabbing: bool,
     /// started headless (the tests): no bar
@@ -172,10 +192,93 @@ pub struct Core {
     next_output: i64,
     pointer_output: i64,
     quit: bool,
+    /// clipboard managers and `wl-copy` (without these, wl-copy maps a window of its own to get
+    /// the keyboard, and the focus moves when it closes)
+    _wlr_data_control_state: WlrDataControlState,
+    _ext_data_control_state: ExtDataControlState,
+    /// how each window was last placed (`axrwl_place`: 0 tiled, 1 floating at a set size, 2
+    /// floating at its own size, centred in `centred`'s rectangle, 3 fullscreen)
+    modes: HashMap<i64, i64>,
+    centred: HashMap<i64, Rectangle<i32, Logical>>,
+    /// the window the window manager focused last (it gets the keyboard once its surface exists:
+    /// an X11 window's is associated a moment after it maps)
+    wm_focus_id: i64,
+    /// XWayland (rwl's): its shell global, its window manager, its display, and the
+    /// override-redirect windows (menus, tooltips) shown as the X client places them
+    xwayland_shell_state: XWaylandShellState,
+    xwm: Option<X11Wm>,
+    xdisplay: Option<u32>,
+    x11_or: Vec<Window>,
+    /// screenshots (rwl's wlr screencopy): copies waiting for their screen's next frame
+    pending_screencopy_frames: Vec<screencopy::PendingFrame>,
 }
 
-/// A window's border: `width` pixels around it, outside its geometry, in `color` (premultiplied
-/// RGBA); four solid-colour buffers, one per side, kept so unchanged sides are not redrawn.
+/// A window's surface (an X11 window has one once XWayland associates it).
+fn surface_of(w: &Window) -> Option<WlSurface> {
+    w.wl_surface().map(|s| s.into_owned())
+}
+
+/// A window's app id and title (an X11 window's WM_CLASS class and WM_NAME).
+pub(crate) fn app_and_title(w: &Window) -> (String, String) {
+    if let Some(t) = w.toplevel() {
+        return with_states(t.wl_surface(), |st| {
+            st.data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|d| d.lock().ok().map(|d| (d.app_id.clone().unwrap_or_default(), d.title.clone().unwrap_or_default())))
+                .unwrap_or_default()
+        });
+    }
+    w.x11_surface().map(|x| (x.class(), x.title())).unwrap_or_default()
+}
+
+/// The size a window's frame (border, rounded clip) goes around: the size the layout asked of
+/// a tiled or fullscreen window (its buffer can lag during a resize), else the one the window
+/// has — a floating window chooses (a terminal rounds to whole cells).
+pub(crate) fn frame_size(w: &Window) -> Size<i32, Logical> {
+    if let Some(t) = w.toplevel() {
+        let asked = t.with_pending_state(|s| {
+            s.size.filter(|_| {
+                s.states.contains(xdg_toplevel::State::TiledLeft) || s.states.contains(xdg_toplevel::State::Fullscreen)
+            })
+        });
+        if let Some(sz) = asked {
+            return sz;
+        }
+    }
+    w.geometry().size
+}
+
+/// Whether a new window asks to float (rwl's): a dialog (a toplevel with a parent; an X11
+/// transient or dialog, utility, splash, … window) or one of a fixed size.
+fn wants_float(w: &Window) -> bool {
+    if let Some(t) = w.toplevel() {
+        if t.parent().is_some() {
+            return true;
+        }
+        return with_states(t.wl_surface(), |st| {
+            let mut c = st.cached_state.get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
+            let s = c.current();
+            s.min_size.w > 0 && s.min_size == s.max_size
+        });
+    }
+    if let Some(x) = w.x11_surface() {
+        use smithay::xwayland::xwm::WmWindowType as T;
+        if x.is_transient_for().is_some() {
+            return true;
+        }
+        if matches!(
+            x.window_type(),
+            Some(T::Dialog | T::Utility | T::Toolbar | T::Splash | T::Menu | T::DropdownMenu | T::PopupMenu | T::Tooltip | T::Notification)
+        ) {
+            return true;
+        }
+        return matches!((x.min_size(), x.max_size()), (Some(a), Some(b)) if a == b && a.w > 0);
+    }
+    false
+}
+
+/// A window's border: `width` pixels around it, outside its geometry, in `color` (straight
+/// RGBA, as rwl); four solid-colour buffers, one per side, kept so unchanged sides are not redrawn.
 struct Border {
     width: i32,
     color: [f32; 4],
@@ -205,10 +308,7 @@ pub(crate) fn border_rings(
         let Some(w) = windows.get(id) else { continue };
         let Some(loc) = space.element_location(w) else { continue };
         let loc = loc - origin;
-        let size = w
-            .toplevel()
-            .and_then(|t| t.with_pending_state(|s| s.size))
-            .unwrap_or_else(|| w.geometry().size);
+        let size = frame_size(w);
         let bw = b.width;
         let outer: Rectangle<i32, Logical> =
             Rectangle::new((loc.x - bw, loc.y - bw).into(), (size.w + 2 * bw, size.h + 2 * bw).into());
@@ -247,6 +347,7 @@ mod hintfont;
 mod scene;
 mod wallpaper;
 mod rounded;
+mod screencopy;
 
 /// Frame callbacks to `output`'s layer surfaces (the bar), after a frame.
 pub(crate) fn layer_frames(output: &Output, elapsed: Duration) {
@@ -290,8 +391,68 @@ impl Core {
     fn id_of(&self, surface: &WlSurface) -> Option<i64> {
         self.windows
             .iter()
-            .find(|(_, w)| w.toplevel().is_some_and(|t| t.wl_surface() == surface))
+            .find(|(_, w)| w.wl_surface().is_some_and(|s| *s == *surface))
             .map(|(id, _)| *id)
+    }
+
+    fn id_of_x11(&self, x: &X11Surface) -> Option<i64> {
+        self.windows
+            .iter()
+            .find(|(_, w)| w.x11_surface() == Some(x))
+            .map(|(id, _)| *id)
+    }
+
+    /// A window gone (its toplevel destroyed, its X11 window unmapped): forgotten, and the
+    /// window manager told (event 2).
+    fn window_gone(&mut self, id: i64) {
+        if let Some(w) = self.windows.remove(&id) {
+            self.space.unmap_elem(&w);
+        }
+        self.borders.remove(&id);
+        self.modes.remove(&id);
+        self.centred.remove(&id);
+        let was_announced = self.announced.remove(&id);
+        if self.pip.as_ref().is_some_and(|p| p.window == id) {
+            self.pip = None;
+        }
+        if let Some(ov) = self.overview.as_mut() {
+            ov.cells.retain(|c| c.window != id);
+            ov.hovered = None;
+            ov.selected = None;
+            ov.changed();
+        }
+        if self.hovered == id {
+            self.hovered = 0;
+        }
+        if self.wm_focus_id == id {
+            self.wm_focus_id = 0;
+        }
+        if was_announced {
+            self.push(2, [id, 0, 0, 0]);
+        }
+    }
+
+    /// A floating window at its own size, centred in the rectangle the window manager gave
+    /// (again whenever its size changes, until it is placed otherwise).
+    fn centre(&mut self, id: i64) {
+        let (Some(w), Some(r)) = (self.windows.get(&id).cloned(), self.centred.get(&id).copied()) else { return };
+        let size = match w.x11_surface() {
+            Some(x) => match (x.min_size(), x.max_size()) {
+                (Some(a), Some(b)) if a == b && a.w > 0 => a,
+                _ => x.geometry().size,
+            },
+            None => w.geometry().size,
+        };
+        let size = if size.w > 0 && size.h > 0 { size } else { Size::from((r.size.w / 2, r.size.h / 2)) };
+        let loc = Point::from((r.loc.x + (r.size.w - size.w) / 2, r.loc.y + (r.size.h - size.h) / 2));
+        if self.space.element_location(&w) != Some(loc) {
+            self.space.map_element(w.clone(), loc, false);
+        }
+        if let Some(x) = w.x11_surface() {
+            if x.geometry() != Rectangle::new(loc, size) {
+                let _ = x.configure(Rectangle::new(loc, size));
+            }
+        }
     }
 
     fn push(&mut self, kind: i64, args: [i64; 4]) {
@@ -318,11 +479,8 @@ impl Core {
             };
             // (on the screen being drawn, whose corner is `origin` in the space)
             let loc = loc - origin;
-            // the size asked of the window (where the border belongs), else the one it has
-            let size = w
-                .toplevel()
-                .and_then(|t| t.with_pending_state(|s| s.size))
-                .unwrap_or_else(|| w.geometry().size);
+            // the size asked of a tiled window (where the border belongs), else the one it has
+            let size = frame_size(w);
             let bw = b.width;
             let rects: [((i32, i32), (i32, i32)); 4] = [
                 ((loc.x - bw, loc.y - bw), (size.w + 2 * bw, bw)),
@@ -400,7 +558,9 @@ impl Core {
     /// A layer surface wanting the keyboard exclusively (the bar's prompt) takes it; letting go,
     /// the window the window manager focused gets it back.
     fn layer_keyboard(&mut self, layer: &LayerSurface) {
-        let wants = layer.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive;
+        // (rwl's bar asks OnDemand for its prompt; Exclusive takes it as well)
+        let wants = layer.cached_state().keyboard_interactivity != KeyboardInteractivity::None
+            && matches!(layer.layer(), WlrLayer::Top | WlrLayer::Overlay);
         let surface = layer.wl_surface().clone();
         let Some(kb) = self.seat.get_keyboard() else { return };
         let serial = SERIAL_COUNTER.next_serial();
@@ -427,8 +587,15 @@ impl Core {
                 .filter(|s| *s > 0)
                 .or_else(|| env("XCURSOR_SIZE").and_then(|s| s.parse().ok()))
                 .unwrap_or(24);
-            // the cursor named (a client's cursor shape), else the theme's arrow
-            let img = load_cursor(&theme, size, name).or_else(|| load_cursor(&theme, size, "default"));
+            // the cursor named (a client's cursor shape), else the theme's arrow, else (no theme
+            // found) a plain arrow drawn here, as rwl
+            let img = load_cursor(&theme, size, name)
+                .or_else(|| load_cursor(&theme, size, "default"))
+                .or_else(|| ["Adwaita", "default", "breeze_cursors"].iter().find_map(|t| load_cursor(t, size, "default")))
+                .or_else(|| {
+                    eprintln!("axrwl: no cursor theme '{theme}' (XCURSOR_PATH?): a plain arrow instead");
+                    Some(builtin_arrow())
+                });
             self.cursor_images.insert(name.to_string(), img);
         }
         self.cursor_images.get(name).cloned().flatten()
@@ -536,11 +703,68 @@ impl Core {
             }
         }
         let under = self.surface_under(pos);
+        // over no surface (the wallpaper, a gap): the theme's arrow, not the last window's
+        // cursor (it may have hidden it)
+        if under.is_none() && !matches!(self.cursor_status, CursorImageStatus::Named(_)) {
+            self.cursor_status = CursorImageStatus::default_named();
+        }
+        self.pointer_under = under.clone();
         if let Some(pointer) = self.seat.get_pointer() {
             let serial = SERIAL_COUNTER.next_serial();
             pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
             pointer.frame(self);
         }
+    }
+
+    /// rwl's mod-tap gesture, after each key (`after` the modifiers it left held): pressing Mod
+    /// arms it, a modifier pressed while Mod is held joins it (and restarts its 250 ms), any other
+    /// key cancels it; letting go of Mod within 250 ms runs the binding of `key = ""` with the
+    /// modifiers gathered (`M` a tap of Mod alone, `M..S` Mod held while Shift is tapped).
+    fn mod_tap_key(&mut self, pressed: bool, after: u32, app: &str) {
+        let modkey = if std::env::var("AXRWL_MOD").is_ok_and(|v| v == "alt") { 8 } else { 64 };
+        let before = std::mem::replace(&mut self.mod_bits, after);
+        if pressed {
+            let newly = after & !before;
+            if newly == 0 {
+                self.mod_tap = None;
+            } else if newly & modkey != 0 {
+                self.mod_tap = Some((std::time::Instant::now(), after));
+            } else if let Some((_, peak)) = self.mod_tap {
+                self.mod_tap = Some((std::time::Instant::now(), peak | after));
+            }
+        } else if before & modkey != 0 && after & modkey == 0 {
+            if let Some((start, peak)) = self.mod_tap.take() {
+                if start.elapsed() <= Duration::from_millis(250) {
+                    let hit = self.bindings.get(&(peak, 0)).and_then(|l| pick_binding(l, app));
+                    if let Some(b) = hit {
+                        self.push(3, [b, 0, 0, 0]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// dwl's motionnotify(0) after a change of layout: a window opened, closed, moved or resized
+    /// under a pointer that stays still gets the pointer (scrolling it needs no move first). The
+    /// focus is not changed (sloppy focus waits for the pointer to move, as dwl).
+    fn refresh_pointer(&mut self) {
+        if self.grabbing || self.overview.is_some() {
+            return;
+        }
+        let Some(pointer) = self.seat.get_pointer() else { return };
+        let pos = pointer.current_location();
+        let under = self.surface_under(pos);
+        if under == self.pointer_under {
+            return;
+        }
+        if under.is_none() && !matches!(self.cursor_status, CursorImageStatus::Named(_)) {
+            self.cursor_status = CursorImageStatus::default_named();
+        }
+        self.pointer_under = under.clone();
+        let serial = SERIAL_COUNTER.next_serial();
+        let time = self.start.elapsed().as_millis() as u32;
+        pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
+        pointer.frame(self);
     }
 
     /// The modifier bits held now (Shift 1, Ctrl 4, Alt 8, Logo 64).
@@ -574,15 +798,10 @@ impl Core {
     /// The app id of the window with the keyboard focus ("" none).
     fn focused_app(&self) -> String {
         let f = self.seat.get_keyboard().and_then(|k| k.current_focus());
-        f.map(|s| {
-            with_states(&s, |st| {
-                st.data_map
-                    .get::<XdgToplevelSurfaceData>()
-                    .and_then(|d| d.lock().ok().and_then(|d| d.app_id.clone()))
-                    .unwrap_or_default()
-            })
-        })
-        .unwrap_or_default()
+        f.and_then(|s| self.id_of(&s))
+            .and_then(|id| self.windows.get(&id))
+            .map(|w| app_and_title(w).0)
+            .unwrap_or_default()
     }
 
     /// Taps the keys named in `names` (XKB keysym names, whitespace separated) into the window
@@ -617,7 +836,7 @@ impl Core {
         let hit = self
             .space
             .element_under(pos)
-            .and_then(|(w, _)| w.toplevel().map(|t| t.wl_surface().clone()));
+            .and_then(|(w, _)| surface_of(w));
         hit.and_then(|s| self.id_of(&s)).unwrap_or(0)
     }
 
@@ -662,6 +881,7 @@ impl Core {
                 let passthrough = self.passthrough;
                 let allowed = self.passthrough_keys.clone();
                 let overview_open = self.overview.is_some();
+                let mut after = self.mod_bits;
                 let hit = keyboard.input::<i64, _>(
                     self,
                     event.key_code(),
@@ -673,6 +893,7 @@ impl Core {
                             | (u32::from(mods.ctrl) << 2)
                             | (u32::from(mods.alt) << 3)
                             | (u32::from(mods.logo) << 6);
+                        after = m;
                         // the keysym as typed (Shift+p is P), then the key's own (p), as rwl
                         let modified = handle.modified_sym().raw();
                         let base = handle
@@ -686,10 +907,12 @@ impl Core {
                                 FilterResult::Forward
                             };
                         }
+                        // (keysym 0 is the mod-tap's, never a key's own)
                         let hit = bindings
                             .get(&(m, modified))
+                            .filter(|_| modified != 0)
                             .and_then(|l| pick_binding(l, &app))
-                            .or_else(|| bindings.get(&(m, base)).and_then(|l| pick_binding(l, &app)));
+                            .or_else(|| bindings.get(&(m, base)).filter(|_| base != 0).and_then(|l| pick_binding(l, &app)));
                         // the overview takes the keys: arrows always, then a binding (Mod+key
                         // closes it), then any other key (a hint, Return, Escape, BackSpace)
                         if overview_open {
@@ -715,6 +938,7 @@ impl Core {
                     Some(b) => self.push(3, [b, 0, 0, 0]),
                     None => {}
                 }
+                self.mod_tap_key(pressed, after, &app);
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
                 let Some(output) = self.space.outputs().next().cloned() else {
@@ -768,6 +992,8 @@ impl Core {
                     return;
                 }
                 if event.state() == ButtonState::Pressed {
+                    // (Mod used with a button is no tap)
+                    self.mod_tap = None;
                     let id = self.window_at(pos);
                     let app = self.focused_app();
                     let bound = self
@@ -832,10 +1058,39 @@ impl Core {
     /// Housekeeping after a round of events: space bookkeeping, popups, flush to clients.
     fn settle(&mut self) {
         self.space.refresh();
+        self.restack();
+        self.refresh_pointer();
         self.popups.cleanup();
         // on a TTY: each screen redrawn when something on it changed
         udev::render_all(self);
         let _ = self.dh.flush_clients();
+    }
+}
+
+impl Core {
+    /// dwl's layers: tiled windows at the bottom, floating ones above, fullscreen on top — a
+    /// focused tiled window (raised as it is focused) never covers a floating one. Stable: each
+    /// kind keeps its own order.
+    fn restack(&mut self) {
+        let rank = |core: &Core, w: &Window| {
+            let id = core.windows.iter().find(|(_, x)| *x == w).map(|(i, _)| *i);
+            match id.and_then(|i| core.modes.get(&i)) {
+                Some(3) => 2,
+                Some(1 | 2) => 1,
+                _ => 0,
+            }
+        };
+        let order: Vec<(u8, Window)> = self.space.elements().map(|w| (rank(self, w), w.clone())).collect();
+        if order.windows(2).all(|p| p[0].0 <= p[1].0) {
+            return;
+        }
+        for r in 1..=2 {
+            for (k, w) in &order {
+                if *k == r {
+                    self.space.raise_element(w, false);
+                }
+            }
+        }
     }
 }
 
@@ -883,9 +1138,13 @@ impl CompositorHandler for Core {
         &mut self.compositor_state
     }
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        // (XWayland is a client Smithay inserts with its own data)
+        if let Some(x) = client.get_data::<smithay::xwayland::XWaylandClientData>() {
+            return &x.compositor_state;
+        }
         &client
             .get_data::<ClientState>()
-            .expect("every client is inserted with a ClientState")
+            .expect("every client is inserted with a ClientState or XWayland's data")
             .compositor_state
     }
     fn commit(&mut self, surface: &WlSurface) {
@@ -898,9 +1157,29 @@ impl CompositorHandler for Core {
             if let Some(window) = self
                 .space
                 .elements()
-                .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == &root))
+                .find(|w| w.wl_surface().is_some_and(|s| *s == root))
             {
                 window.on_commit();
+            }
+            // a floating window at its own size: centred again as its size settles
+            if let Some(id) = self.id_of(&root) {
+                if self.centred.contains_key(&id) {
+                    self.centre(id);
+                }
+            }
+            // the window the window manager focused, now that it has a surface (an X11 window)
+            if self.wm_focus_id != 0 && self.layer_focus.is_none() {
+                let target = self.windows.get(&self.wm_focus_id).and_then(surface_of);
+                if let (Some(kb), Some(t)) = (self.seat.get_keyboard(), target) {
+                    if kb.current_focus().as_ref() != Some(&t) {
+                        self.wm_focus = Some(t.clone());
+                        let serial = SERIAL_COUNTER.next_serial();
+                        kb.set_focus(self, Some(t), serial);
+                        if let Some(w) = self.windows.get(&self.wm_focus_id).cloned() {
+                            x11_input_focus(self, &w, serial);
+                        }
+                    }
+                }
             }
         }
         // a toplevel's first commit: its app id and title are set, so the window manager can
@@ -974,24 +1253,19 @@ impl XdgShellHandler for Core {
     }
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         if let Some(id) = self.id_of(surface.wl_surface()) {
-            if let Some(w) = self.windows.remove(&id) {
-                self.space.unmap_elem(&w);
-            }
-            self.borders.remove(&id);
-            self.announced.remove(&id);
-            if self.pip.as_ref().is_some_and(|p| p.window == id) {
-                self.pip = None;
-            }
-            if let Some(ov) = self.overview.as_mut() {
-                ov.cells.retain(|c| c.window != id);
-                ov.hovered = None;
-                ov.selected = None;
-                ov.changed();
-            }
-            if self.hovered == id {
-                self.hovered = 0;
-            }
-            self.push(2, [id, 0, 0, 0]);
+            self.window_gone(id);
+        }
+    }
+    // a window asking for fullscreen (a video player's `f`): the window manager decides
+    // (event 18: window, on)
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, _: Option<wl_output::WlOutput>) {
+        if let Some(id) = self.id_of(surface.wl_surface()) {
+            self.push(18, [id, 1, 0, 0]);
+        }
+    }
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        if let Some(id) = self.id_of(surface.wl_surface()) {
+            self.push(18, [id, 0, 0, 0]);
         }
     }
     fn new_popup(&mut self, surface: PopupSurface, _: PositionerState) {
@@ -1149,6 +1423,203 @@ impl DmabufHandler for Core {
     }
 }
 
+impl WlrDataControlHandler for Core {
+    fn data_control_state(&mut self) -> &mut WlrDataControlState {
+        &mut self._wlr_data_control_state
+    }
+}
+impl ExtDataControlHandler for Core {
+    fn data_control_state(&mut self) -> &mut ExtDataControlState {
+        &mut self._ext_data_control_state
+    }
+}
+
+impl XWaylandShellHandler for Core {
+    fn xwayland_shell_state(&mut self) -> &mut XWaylandShellState {
+        &mut self.xwayland_shell_state
+    }
+}
+
+// X11 windows (rwl's XWayland): a managed one is a window like any other — reported to the
+// window manager, placed by it (`axrwl_place` configures it), focused, closed; an
+// override-redirect one (a menu, a tooltip) is shown where the X client puts it.
+impl XwmHandler for Core {
+    fn xwm_state(&mut self, _: XwmId) -> &mut X11Wm {
+        // (only called while a window manager is running)
+        self.xwm.as_mut().expect("an X11 event without the X11 window manager")
+    }
+    fn new_window(&mut self, _: XwmId, _: X11Surface) {}
+    fn new_override_redirect_window(&mut self, _: XwmId, _: X11Surface) {}
+    fn map_window_request(&mut self, _: XwmId, x: X11Surface) {
+        if x.set_mapped(true).is_err() || self.id_of_x11(&x).is_some() {
+            return;
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        let window = Window::new_x11_window(x);
+        self.space.map_element(window.clone(), (-100_000, -100_000), false);
+        self.windows.insert(id, window);
+        // its class and title are known: the window manager can match its rules
+        self.announced.insert(id);
+        self.push(1, [id, 0, 0, 0]);
+    }
+    fn mapped_override_redirect_window(&mut self, _: XwmId, x: X11Surface) {
+        let loc = x.geometry().loc;
+        let w = Window::new_x11_window(x);
+        self.space.map_element(w.clone(), loc, true);
+        self.x11_or.push(w);
+    }
+    fn unmapped_window(&mut self, _: XwmId, x: X11Surface) {
+        self.x11_gone(&x);
+        if !x.is_override_redirect() {
+            let _ = x.set_mapped(false);
+        }
+    }
+    fn destroyed_window(&mut self, _: XwmId, x: X11Surface) {
+        self.x11_gone(&x);
+    }
+    // a tiled (or fullscreen) window keeps the place the layout gave it; a floating one moves
+    // and resizes as it asks
+    fn configure_request(
+        &mut self,
+        _: XwmId,
+        x: X11Surface,
+        nx: Option<i32>,
+        ny: Option<i32>,
+        nw: Option<u32>,
+        nh: Option<u32>,
+        _: Option<Reorder>,
+    ) {
+        let id = self.id_of_x11(&x);
+        let mode = id.and_then(|i| self.modes.get(&i).copied());
+        let w = id.and_then(|i| self.windows.get(&i).cloned());
+        let mut geo = x.geometry();
+        if let Some(loc) = w.as_ref().and_then(|w| self.space.element_location(w)) {
+            geo.loc = loc;
+        }
+        if matches!(mode, Some(0 | 3)) {
+            let _ = x.configure(geo);
+            return;
+        }
+        if let Some(v) = nx {
+            geo.loc.x = v;
+        }
+        if let Some(v) = ny {
+            geo.loc.y = v;
+        }
+        if let Some(v) = nw {
+            geo.size.w = i32::try_from(v).unwrap_or(geo.size.w);
+        }
+        if let Some(v) = nh {
+            geo.size.h = i32::try_from(v).unwrap_or(geo.size.h);
+        }
+        let _ = x.configure(geo);
+        // (centred at its own size by the window manager: centred again at the new size)
+        if let Some(i) = id {
+            if self.centred.contains_key(&i) {
+                self.centre(i);
+            } else if let Some(w) = w {
+                if self.space.element_location(&w).is_some_and(|l| l.x > -50_000) {
+                    self.space.map_element(w, geo.loc, false);
+                }
+            }
+        }
+    }
+    fn configure_notify(&mut self, _: XwmId, x: X11Surface, geometry: Rectangle<i32, Logical>, _: Option<u32>) {
+        // a menu or tooltip moving itself
+        if let Some(w) = self.x11_or.iter().find(|w| w.x11_surface() == Some(&x)).cloned() {
+            self.space.map_element(w, geometry.loc, false);
+        }
+    }
+    fn resize_request(&mut self, _: XwmId, _: X11Surface, _: u32, _: X11ResizeEdge) {}
+    fn move_request(&mut self, _: XwmId, _: X11Surface, _: u32) {}
+    fn fullscreen_request(&mut self, _: XwmId, x: X11Surface) {
+        if let Some(id) = self.id_of_x11(&x) {
+            self.push(18, [id, 1, 0, 0]);
+        }
+    }
+    fn unfullscreen_request(&mut self, _: XwmId, x: X11Surface) {
+        if let Some(id) = self.id_of_x11(&x) {
+            self.push(18, [id, 0, 0, 0]);
+        }
+    }
+    fn disconnected(&mut self, _: XwmId) {
+        self.xwm = None;
+        self.xdisplay = None;
+        let dead: Vec<i64> = self.windows.iter().filter(|(_, w)| w.x11_surface().is_some()).map(|(i, _)| *i).collect();
+        for id in dead {
+            self.window_gone(id);
+        }
+        for w in std::mem::take(&mut self.x11_or) {
+            self.space.unmap_elem(&w);
+        }
+    }
+}
+
+impl Core {
+    /// An X11 window unmapped or destroyed: a managed one is gone (event 2); a menu leaves.
+    fn x11_gone(&mut self, x: &X11Surface) {
+        if let Some(id) = self.id_of_x11(x) {
+            self.window_gone(id);
+            // (menus a closing window leaves behind would stay on screen)
+            for w in std::mem::take(&mut self.x11_or) {
+                self.space.unmap_elem(&w);
+            }
+            return;
+        }
+        if let Some(i) = self.x11_or.iter().position(|w| w.x11_surface() == Some(x)) {
+            let w = self.x11_or.remove(i);
+            self.space.unmap_elem(&w);
+        }
+    }
+}
+
+/// Starts XWayland (rwl's): X11 programs started afterwards get its DISPLAY (`axrwl_spawn`).
+/// The server is the one the core was built with (AXRWL_XWAYLAND), else `Xwayland` on PATH;
+/// AXRWL_NO_XWAYLAND=1 turns it off.
+fn start_xwayland(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) {
+    if std::env::var_os("AXRWL_NO_XWAYLAND").is_some_and(|v| !v.is_empty()) {
+        return;
+    }
+    let mut path = std::env::var("PATH").unwrap_or_default();
+    if let Some(dir) = option_env!("AXRWL_XWAYLAND").and_then(|p| std::path::Path::new(p).parent()) {
+        path = format!("{}:{path}", dir.display());
+    }
+    let spawned = XWayland::spawn(
+        &core.dh,
+        None,
+        [("PATH", path)],
+        std::iter::empty::<String>(),
+        false,
+        std::process::Stdio::null(),
+        std::process::Stdio::null(),
+        |_| {},
+    );
+    let (xwayland, client) = match spawned {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("axrwl: XWayland did not start (X11 programs will not open): {e}");
+            return;
+        }
+    };
+    let handle = event_loop.handle();
+    let res = event_loop.handle().insert_source(xwayland, move |event, (), core| match event {
+        XWaylandEvent::Ready { x11_socket, display_number } => {
+            match X11Wm::start_wm(handle.clone(), &core.dh, x11_socket, client.clone()) {
+                Ok(wm) => {
+                    core.xwm = Some(wm);
+                    core.xdisplay = Some(display_number);
+                }
+                Err(e) => eprintln!("axrwl: the X11 window manager did not start: {e}"),
+            }
+        }
+        XWaylandEvent::Error => eprintln!("axrwl: XWayland stopped at its start"),
+    });
+    if let Err(e) = res {
+        eprintln!("axrwl: XWayland: {e}");
+    }
+}
+
 smithay::delegate_dispatch2!(Core);
 
 // ─── setup ──────────────────────────────────────────────────────────────────────────────────────
@@ -1169,6 +1640,14 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
     let output_manager_state = OutputManagerState::new_with_xdg_output::<Core>(&dh);
     let data_device_state = DataDeviceState::new::<Core>(&dh);
     let xdg_decoration_state = XdgDecorationState::new::<Core>(&dh);
+    let wlr_data_control_state = WlrDataControlState::new::<Core, _>(&dh, Some(&primary_selection_state), |_| true);
+    let ext_data_control_state = ExtDataControlState::new::<Core, _>(&dh, Some(&primary_selection_state), |_| true);
+    let xwayland_shell_state = XWaylandShellState::new::<Core>(&dh);
+    // (grim, as on rwl)
+    dh.create_global::<Core, smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1, _>(
+        3,
+        screencopy::ScreencopyManagerData,
+    );
     let mut seat_state = SeatState::new();
     let mut seat: Seat<Core> = seat_state.new_wl_seat(&dh, "axrwl");
     seat.add_keyboard(Default::default(), 200, 25).ok()?;
@@ -1216,12 +1695,15 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         events: VecDeque::new(),
         current: [0; 6],
         bindings: HashMap::new(),
+        mod_tap: None,
+        mod_bits: 0,
         passthrough: false,
         passthrough_keys: std::collections::HashSet::new(),
         borders: HashMap::new(),
         buttons: HashMap::new(),
         announced: std::collections::HashSet::new(),
         hovered: 0,
+        pointer_under: None,
         grabbing: false,
         swallowed: None,
         headless: false,
@@ -1252,6 +1734,16 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         next_output: 1,
         pointer_output: 0,
         quit: false,
+        _wlr_data_control_state: wlr_data_control_state,
+        _ext_data_control_state: ext_data_control_state,
+        modes: HashMap::new(),
+        centred: HashMap::new(),
+        wm_focus_id: 0,
+        xwayland_shell_state,
+        xwm: None,
+        xdisplay: None,
+        x11_or: Vec::new(),
+        pending_screencopy_frames: Vec::new(),
     })
 }
 
@@ -1316,12 +1808,10 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
                     let Core { space, windows, pip, overview, input_cfg, wallpapers, borders: rings, .. } = &mut *core;
                     let round = (input_cfg.corner_radius > 0)
                         .then_some(scene::Round { shaders: &rounded_state, radius: input_cfg.corner_radius });
-                    let mut elems = scene::extras(renderer, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, lsize, round);
-                    match round {
-                        Some(r) => elems.extend(border_rings(rings, windows, space, renderer, r, (0, 0).into())),
-                        None => elems.extend(borders.into_iter().map(scene::ScreenElement::Solid)),
-                    }
-                    elems.extend(scene::windows_and_layers(renderer, space, &output, round));
+                    let mut elems = scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, lsize, round, |renderer, round| match round {
+                        Some(r) => border_rings(rings, windows, space, renderer, r, (0, 0).into()),
+                        None => borders.into_iter().map(scene::ScreenElement::Solid).collect(),
+                    });
                     elems.extend(
                         wallpaper::element(renderer, &input_cfg.wallpaper, wallpapers, tags, lsize)
                             .map(scene::ScreenElement::Memory),
@@ -1402,9 +1892,31 @@ pub extern "C" fn axrwl_init(headless: i64, w: i64, h: i64) -> i64 {
     } else if udev::init(&mut event_loop, &mut core).is_none() {
         return 0;
     }
+    // X11 programs, through XWayland (not in the tests)
+    if headless != 1 {
+        start_xwayland(&mut event_loop, &mut core);
+        // (as rwl: the programs started at once — auto_spawn, a terminal — should get DISPLAY;
+        // XWayland is ready a few hundred milliseconds on; waited for 3 seconds at most)
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        while core.xdisplay.is_none() && core.xwm.is_none() && std::time::Instant::now() < until {
+            if event_loop.dispatch(Some(Duration::from_millis(20)), &mut core).is_err() {
+                break;
+            }
+            // (XWayland is a client: it is ready only once our replies reach it; the screens
+            // drawn meanwhile — the wallpaper)
+            core.settle();
+        }
+    }
     // SAFETY: set before any thread of ours reads the environment; the Axion program is single-
-    // threaded at this point (its scheduler is not running)
-    unsafe { std::env::set_var("WAYLAND_DISPLAY", &core.socket) };
+    // threaded at this point (its scheduler is not running). The programs started from here
+    // inherit them (rwl's configure_child): a Wayland session — on a TTY logind says `tty`, and
+    // Electron and Qt programs then look for an X server — and the desktop's name (portals)
+    unsafe {
+        std::env::set_var("WAYLAND_DISPLAY", &core.socket);
+        std::env::set_var("XDG_SESSION_TYPE", "wayland");
+        std::env::set_var("XDG_CURRENT_DESKTOP", "rwl");
+        std::env::remove_var("DISPLAY");
+    }
     CORE.with(|c| *c.borrow_mut() = Some((event_loop, core)));
     1
 }
@@ -1469,24 +1981,90 @@ pub unsafe extern "C" fn axrwl_bind_key_app(mods: i64, keysym: i64, binding: i64
     })
 }
 
-/// Places window `id` at (`x`, `y`) with size `w` × `h` (the client is asked to resize).
+/// Places window `id` at (`x`, `y`) with size `w` × `h`, tiled (`axrwl_place` mode 0).
 #[unsafe(no_mangle)]
 pub extern "C" fn axrwl_set_geometry(id: i64, x: i64, y: i64, w: i64, h: i64) -> i64 {
+    axrwl_place(id, x, y, w, h, 0)
+}
+
+/// Places window `id` (as rwl's arrange): `mode` 0 tiled at (`x`, `y`) `w` × `h` (told it is
+/// tiled: no shadows or rounded corners of its own, a terminal fills the size exactly), 1
+/// floating there at that size, 2 floating at the size it chooses, centred in that rectangle
+/// (again as its size changes), 3 fullscreen there.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_place(id: i64, x: i64, y: i64, w: i64, h: i64, mode: i64) -> i64 {
     with(0, |_, core| {
         let Some(window) = core.windows.get(&id).cloned() else {
             return 0;
         };
-        core.space.map_element(window.clone(), (x as i32, y as i32), false);
+        let rect = Rectangle::new((x as i32, y as i32).into(), (w as i32, h as i32).into());
+        core.modes.insert(id, mode);
+        if mode == 2 {
+            core.centred.insert(id, rect);
+        } else {
+            core.centred.remove(&id);
+            core.space.map_element(window.clone(), rect.loc, false);
+        }
         if let Some(t) = window.toplevel() {
-            t.with_pending_state(|s| s.size = Some((w as i32, h as i32).into()));
+            t.with_pending_state(|s| {
+                s.size = if mode == 2 { None } else { Some(rect.size) };
+                for st in [
+                    xdg_toplevel::State::TiledLeft,
+                    xdg_toplevel::State::TiledRight,
+                    xdg_toplevel::State::TiledTop,
+                    xdg_toplevel::State::TiledBottom,
+                ] {
+                    if mode == 0 {
+                        s.states.set(st);
+                    } else {
+                        s.states.unset(st);
+                    }
+                }
+                if mode == 3 {
+                    s.states.set(xdg_toplevel::State::Fullscreen);
+                } else {
+                    s.states.unset(xdg_toplevel::State::Fullscreen);
+                }
+            });
             if t.is_initial_configure_sent() {
                 t.send_pending_configure();
             } else {
                 t.send_configure();
             }
         }
+        if let Some(xs) = window.x11_surface() {
+            let _ = xs.set_fullscreen(mode == 3);
+            if mode != 2 && xs.geometry() != rect {
+                let _ = xs.configure(rect);
+            }
+        }
+        if mode == 2 {
+            core.centre(id);
+        }
+        // (placing maps the window on top: floating ones put back above it before any frame)
+        core.restack();
         1
     })
+}
+
+/// Hides window `id` (off every screen), its size and state kept.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_hide(id: i64) -> i64 {
+    with(0, |_, core| {
+        let Some(window) = core.windows.get(&id).cloned() else { return 0 };
+        core.centred.remove(&id);
+        if core.space.element_location(&window).is_none_or(|l| l.x > -50_000) {
+            core.space.map_element(window, (-100_000, -100_000), false);
+        }
+        core.restack();
+        1
+    })
+}
+
+/// Whether window `id` asks to float (rwl's): a dialog, or a window of a fixed size (1 yes).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_wants_float(id: i64) -> i64 {
+    with(0, |_, core| i64::from(core.windows.get(&id).is_some_and(wants_float)))
 }
 
 /// Draws a border `width` pixels wide around window `id`, outside its geometry, in `rgba`
@@ -1498,9 +2076,9 @@ pub extern "C" fn axrwl_set_border(id: i64, width: i64, rgba: i64) -> i64 {
             return 0;
         }
         let c = |shift: u32| ((rgba >> shift) & 0xff) as f32 / 255.0;
-        let a = c(0);
-        // premultiplied, as the renderer blends
-        let color = [c(24) * a, c(16) * a, c(8) * a, a];
+        // as rwl hands it to the renderer: straight, not premultiplied (the ring shader
+        // premultiplies; a strip draws 0x99999955 as a light grey, rwl's unfocused border)
+        let color = [c(24), c(16), c(8), c(0)];
         let b = core.borders.entry(id).or_insert_with(|| Border {
             width: 0,
             color,
@@ -1645,19 +2223,7 @@ pub unsafe extern "C" fn axrwl_bar_status(
         let Some(name) = core.output_ids.iter().find(|(_, id)| **id == mon).map(|(n, _)| n.clone()) else {
             return 0;
         };
-        let (title, app) = core
-            .windows
-            .get(&win)
-            .and_then(|w| w.toplevel().cloned())
-            .map(|t| {
-                with_states(t.wl_surface(), |st| {
-                    st.data_map
-                        .get::<XdgToplevelSurfaceData>()
-                        .and_then(|d| d.lock().ok().map(|d| (d.title.clone().unwrap_or_default(), d.app_id.clone().unwrap_or_default())))
-                        .unwrap_or_default()
-                })
-            })
-            .unwrap_or_default();
+        let (app, title) = core.windows.get(&win).map(app_and_title).unwrap_or_default();
         let text = format!(
             "{name} title {title}\n{name} appid {app}\n{name} fullscreen {fullscreen}\n{name} floating {floating}\n{name} selmon {selmon}\n{name} tags {occupied} {viewed} {win_tags} {urgent}\n{name} layout {layout}\n"
         );
@@ -1798,17 +2364,12 @@ pub unsafe extern "C" fn axrwl_matches(id: i64, what: i64, pattern: *const c_cha
     // SAFETY: the caller passes a NUL-terminated string
     let pattern = unsafe { CStr::from_ptr(pattern) }.to_string_lossy().into_owned();
     with(0, |_, core| {
-        let Some(t) = core.windows.get(&id).and_then(|w| w.toplevel().cloned()) else {
+        let Some(w) = core.windows.get(&id) else {
             return 0;
         };
-        let field = with_states(t.wl_surface(), |states| {
-            states
-                .data_map
-                .get::<XdgToplevelSurfaceData>()
-                .and_then(|d| d.lock().ok())
-                .and_then(|d| if what == 0 { d.app_id.clone() } else { d.title.clone() })
-        });
-        i64::from(field.is_some_and(|f| f.contains(&pattern)))
+        let (app, title) = app_and_title(w);
+        let field = if what == 0 { app } else { title };
+        i64::from(field.contains(&pattern))
     })
 }
 
@@ -1863,17 +2424,27 @@ pub extern "C" fn axrwl_focus(id: i64) -> i64 {
         let serial = SERIAL_COUNTER.next_serial();
         let target = core.windows.get(&id).cloned();
         for w in core.space.elements() {
-            w.set_activated(target.as_ref() == Some(w));
-            if let Some(t) = w.toplevel() {
-                if t.is_initial_configure_sent() {
-                    t.send_pending_configure();
+            let on = target.as_ref() == Some(w);
+            if w.set_activated(on) {
+                if let Some(t) = w.toplevel() {
+                    if t.is_initial_configure_sent() {
+                        t.send_pending_configure();
+                    }
                 }
+            }
+            if let Some(x) = w.x11_surface() {
+                let _ = x.set_activated(on);
             }
         }
         if let Some(w) = &target {
             core.space.raise_element(w, true);
+            if let (Some(x), Some(xwm)) = (w.x11_surface(), core.xwm.as_mut()) {
+                let _ = xwm.raise_window(x);
+            }
         }
-        let surface = target.and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()));
+        core.restack();
+        core.wm_focus_id = if target.is_some() { id } else { 0 };
+        let surface = target.as_ref().and_then(surface_of);
         core.wm_focus = surface.clone();
         // (while the bar's prompt holds the keyboard, the window gets it back afterwards)
         if core.layer_focus.as_ref().is_some_and(Resource::is_alive) {
@@ -1883,6 +2454,57 @@ pub extern "C" fn axrwl_focus(id: i64) -> i64 {
         if let Some(k) = core.seat.get_keyboard() {
             k.set_focus(core, surface, serial);
         }
+        if let Some(w) = &target {
+            x11_input_focus(core, w, serial);
+        }
+        1
+    })
+}
+
+/// An X11 window focused: the X server's input focus put on it too (and WM_TAKE_FOCUS sent, as
+/// its input model asks). The keyboard's focus is a Wayland surface, which XWayland is told
+/// about, but the X server sends the keys to its own input focus — left where it was, an X11
+/// program's keys went to the X11 window focused before (two image viewers: `q` in one closed
+/// the other). Smithay does both through the X11 window's keyboard target, whose Wayland half
+/// repeats the enter the keyboard just sent (harmless to XWayland).
+fn x11_input_focus(core: &mut Core, w: &Window, serial: smithay::utils::Serial) {
+    use smithay::input::keyboard::KeyboardTarget as _;
+    let Some(x) = w.x11_surface().cloned() else { return };
+    let seat = core.seat.clone();
+    x.enter(&seat, core, Vec::new(), serial);
+}
+
+/// The window holding the keyboard (0: none; -1 a layer surface, the bar's prompt), for the
+/// window manager's test reports.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_keyboard_focus(_: i64) -> i64 {
+    with(0, |_, core| {
+        let Some(s) = core.seat.get_keyboard().and_then(|k| k.current_focus()) else { return 0 };
+        if core.layer_focus.as_ref() == Some(&s) {
+            return -1;
+        }
+        core.windows
+            .iter()
+            .find(|(_, w)| surface_of(w).as_ref() == Some(&s))
+            .map_or(0, |(id, _)| *id)
+    })
+}
+
+/// The test scripts' `tap=MODS`: the keys of rwl's mod-tap gesture as a keyboard sends them —
+/// Mod pressed, the other modifiers of `mods` tapped while it is held, Mod let go.
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_test_tap(mods: i64) -> i64 {
+    with(0, |_, core| {
+        let modkey = if std::env::var("AXRWL_MOD").is_ok_and(|v| v == "alt") { 8 } else { 64 };
+        let extra = (mods as u32) & !modkey;
+        let app = core.focused_app();
+        core.mod_bits = 0;
+        core.mod_tap_key(true, modkey, &app);
+        if extra != 0 {
+            core.mod_tap_key(true, modkey | extra, &app);
+            core.mod_tap_key(false, modkey, &app);
+        }
+        core.mod_tap_key(false, 0, &app);
         1
     })
 }
@@ -1890,12 +2512,14 @@ pub extern "C" fn axrwl_focus(id: i64) -> i64 {
 /// Asks window `id` to close.
 #[unsafe(no_mangle)]
 pub extern "C" fn axrwl_close(id: i64) -> i64 {
-    with(0, |_, core| match core.windows.get(&id).and_then(|w| w.toplevel()) {
-        Some(t) => {
+    with(0, |_, core| {
+        let Some(w) = core.windows.get(&id) else { return 0 };
+        if let Some(t) = w.toplevel() {
             t.send_close();
-            1
+        } else if let Some(x) = w.x11_surface() {
+            let _ = x.close();
         }
-        None => 0,
+        1
     })
 }
 
@@ -1912,6 +2536,18 @@ pub unsafe extern "C" fn axrwl_spawn(cmd: *const c_char) -> i64 {
     let cmd = unsafe { CStr::from_ptr(cmd) }.to_string_lossy().into_owned();
     let mut c = std::process::Command::new("sh");
     c.arg("-c").arg(cmd);
+    with((), |_, core| {
+        // (rwl's configure_child: XWayland's display once it runs; the config's cursor)
+        if let Some(n) = core.xdisplay {
+            c.env("DISPLAY", format!(":{n}"));
+        }
+        if !core.input_cfg.cursor_theme.is_empty() {
+            c.env("XCURSOR_THEME", &core.input_cfg.cursor_theme);
+        }
+        if core.input_cfg.cursor_size > 0 {
+            c.env("XCURSOR_SIZE", core.input_cfg.cursor_size.to_string());
+        }
+    });
     i64::from(actions::spawn_reparented(&mut c).is_ok())
 }
 
@@ -1927,7 +2563,7 @@ pub extern "C" fn axrwl_geometry(id: i64, i: i64) -> i64 {
         let size = w
             .toplevel()
             .and_then(|t| t.with_pending_state(|s| s.size))
-            .unwrap_or_default();
+            .unwrap_or_else(|| w.geometry().size);
         match i {
             0 => i64::from(loc.x),
             1 => i64::from(loc.y),
@@ -1966,6 +2602,27 @@ fn pick_binding(list: &[(String, i64)], app: &str) -> Option<i64> {
         .find(|(p, _)| !p.is_empty() && app.contains(p.as_str()))
         .or_else(|| list.iter().find(|(p, _)| p.is_empty()))
         .map(|(_, b)| *b)
+}
+
+/// A plain 12 x 19 arrow (black, white outline), when no cursor theme is found.
+fn builtin_arrow() -> (MemoryRenderBuffer, Point<i32, Logical>) {
+    const ROWS: [&str; 19] = [
+        "B...........", "BB..........", "BWB.........", "BWWB........", "BWWWB.......", "BWWWWB......",
+        "BWWWWWB.....", "BWWWWWWB....", "BWWWWWWWB...", "BWWWWWWWWB..", "BWWWWWWWWWB.", "BWWWWWWBBBBB",
+        "BWWWBWWB....", "BWWBBWWB....", "BWB..BWWB...", "BB...BWWB...", "B.....BWWB..", "......BWWB..",
+        ".......BB...",
+    ];
+    let mut px = Vec::with_capacity(12 * 19 * 4);
+    for row in ROWS {
+        for c in row.bytes() {
+            px.extend_from_slice(match c {
+                b'B' => &[0, 0, 0, 255],
+                b'W' => &[255, 255, 255, 255],
+                _ => &[0, 0, 0, 0],
+            });
+        }
+    }
+    (MemoryRenderBuffer::from_slice(&px, Fourcc::Abgr8888, (12, 19), 1, Transform::Normal, None), (0, 0).into())
 }
 
 /// The arrow of cursor theme `theme` at the size nearest `size`, as a buffer and its hotspot.
@@ -2419,11 +3076,8 @@ mod config {
                 let (Some(action), Some(name)) = (action, string(&k, "key")) else {
                     continue;
                 };
-                // (`key = ""` is rwl's "tap Mod alone", not read here)
-                if name.is_empty() {
-                    continue;
-                }
-                let Some(sym) = keysym(&name) else {
+                // (`key = ""` is rwl's mod-tap, "tap Mod alone": keysym 0)
+                let Some(sym) = (if name.is_empty() { Some(0) } else { keysym(&name) }) else {
                     eprintln!("axrwl: config: unknown key name '{name}'");
                     continue;
                 };

@@ -3,6 +3,7 @@
 //! the layer surfaces (the bar) as the space lays them out. Pip and the overview are rwl's
 //! (`features/windows/pip.rs`, `overview/`), placed relative to the screen being drawn.
 
+use smithay::wayland::seat::WaylandFocus;
 use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
@@ -327,6 +328,34 @@ pub fn space_elements(renderer: &mut GlesRenderer, space: &Space<Window>, output
     }
 }
 
+/// A screen's elements above the wallpaper, front first. Normally: pip and the borders over the
+/// windows and layers. With the overview open on it (rwl's): its grid replaces the windows, their
+/// borders and pip — the bar stays over it, the bottom and background layers under it.
+#[allow(clippy::too_many_arguments)]
+pub fn screen_body<'a>(
+    renderer: &mut GlesRenderer,
+    space: &Space<Window>,
+    windows: &std::collections::HashMap<i64, Window>,
+    pip: Option<&Pip>,
+    overview: Option<&Overview>,
+    cfg: &Input,
+    output: &Output,
+    size: Size<i32, Logical>,
+    round: Option<Round<'a>>,
+    borders: impl FnOnce(&mut GlesRenderer, Option<Round<'a>>) -> Vec<ScreenElement>,
+) -> Vec<ScreenElement> {
+    if overview.is_some_and(|o| &o.output == output) {
+        let mut elems = layers(renderer, output, &[Layer::Overlay, Layer::Top]);
+        elems.extend(extras(renderer, windows, None, overview, cfg, output, size, round));
+        elems.extend(layers(renderer, output, &[Layer::Bottom, Layer::Background]));
+        return elems;
+    }
+    let mut elems = extras(renderer, windows, pip, overview, cfg, output, size, round);
+    elems.extend(borders(renderer, round));
+    elems.extend(windows_and_layers(renderer, space, output, round));
+    elems
+}
+
 /// The windows and layer surfaces on `output`, front first: with rounded corners, each window
 /// drawn on its own (its popups over it, square) and clipped to its rounded geometry — a window
 /// covering the whole screen (fullscreen) stays square — between the layers above the windows
@@ -348,8 +377,7 @@ pub fn windows_and_layers(
         if !geo.overlaps(out) {
             continue;
         }
-        let Some(t) = w.toplevel() else { continue };
-        let surface = t.wl_surface().clone();
+        let Some(surface) = w.wl_surface().map(|s| s.into_owned()) else { continue };
         let rel = geo.loc - out.loc;
         let render_loc: Point<i32, Physical> = (rel - w.geometry().loc).to_physical(1);
         for (popup, offset) in PopupManager::popups_for_surface(&surface) {
@@ -368,9 +396,9 @@ pub fn windows_and_layers(
             elems.extend(surfaces.into_iter().map(ScreenElement::Surface));
             continue;
         }
-        // the size asked of the window (its committed one can lag during a resize, and the clip
-        // would cut the window short)
-        let size = t.with_pending_state(|s| s.size).unwrap_or(geo.size);
+        // the size asked of a tiled window (its committed one can lag during a resize, and the
+        // clip would cut the window short), else the one it has
+        let size = crate::frame_size(w);
         elems.extend(surfaces.into_iter().map(|inner| {
             ScreenElement::Rounded(RoundedElem {
                 inner,

@@ -24,6 +24,8 @@ smithay = { git = "https://github.com/Smithay/smithay", rev = "5fb12b87407b36801
     "backend_gbm",
     "backend_session_libseat",
     "renderer_gl",
+    # X11 programs (Electron apps without Wayland, Steam, games) through XWayland, as rwl
+    "xwayland",
 ] }
 # the pointer's image on a TTY, from the cursor theme
 xcursor = "0.3"

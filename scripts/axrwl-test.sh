@@ -36,15 +36,17 @@ LAYOUTS="report layout=1 report layout=2 report layout=3 report layout=4 report 
 cases=(
   "one|1|0 0|report"
   "layouts|3|0 0|$LAYOUTS"
-  "tags|3|0 0|layout=0 nmaster=1 report nmaster=-1 mfact=10 report focus=1 zoom report tag=2 report view=2 report viewprev report toggleview=2 report float report full report"
+  "tags|3|0 0|layout=0 nmaster=1 report nmaster=-1 mfact=10 report focus=1 zoom report tag=2 report view=2 report viewprev report toggleview=2 report wait=20 float wait=20 report full report"
   "busy|3|0 0|focus=-1 report occ=1 report tag=4 report occ=-1 report occ=1 report toggletag=1 report view=-1 report cycle report"
   "gaps|3|10 2|report layout=6 report"
   "mouse|3|0 2|report hover=1 grab=1 drag=40 release report grab=3 drag=-100 release report hover=2 report"
+  "cols|3|0 2|layout=2 report hover=3 grab=3 drag=128 release report hover=2 grab=3 drag=-1000 release report"
   "five|5|0 0|report"
   "config|3|- -|report key=1 report key=3 report key=4 report key=2 report key=5 report view=4 report|examples/axrwl/test-config.lua"
   "monitors|3|0 0|report tagmon=1 report focusmon=1 report view=2 report focusmon=-1 report layout=1 tagmon=-1 report||AXRWL_HEADLESS_OUTPUTS=2"
-  "scratch|2|- -|report press=6400115 report press=6400115 report press=6400121 report press=6400104 report press=6400121 report press=6400116 report press=6400114 report press=6400120 press=6400121 report press=6400120 press=6400121 report|examples/axrwl/test-config2.lua|AXRWL_TEST_EXTRA=foot -a scratchterm"
+  "scratch|2|- -|wait=10 report press=6400115 wait=10 report press=6400115 wait=10 report press=6400121 wait=10 report press=6400104 wait=10 report press=6400121 wait=10 report press=6400116 wait=10 report press=6400114 wait=10 report press=6400120 press=6400121 wait=10 report press=6400120 press=6400121 wait=10 report|examples/axrwl/test-config2.lua|AXRWL_TEST_EXTRA=foot -a scratchterm"
   "overview|3|0 0|tag=2 report overviewall ovkey=100 events report overviewall ovkey=65307 events report||"
+  "modtap|3|0 0|tag=2 report tap=64 events ovkey=100 events report view=1 tap=65 events ovkey=115 events report|examples/axrwl/test-config3.lua|"
 )
 expect_one='[]= tags 1
 1 0 0 1280 720 *
@@ -90,6 +92,8 @@ expect_layouts='[]= tags 1
 2 0 0 704 720 *
 1 704 0 576 720
 --'
+# (a tiled window floated keeps the size it had, centred, as rwl: sent no size, foot keeps its own —
+# so the terminals are left to settle before the float)
 expect_tags='[]= tags 1
 3 0 0 704 360 *
 2 0 360 704 360
@@ -127,7 +131,7 @@ expect_tags='[]= tags 1
 --
 []= tags 3
 2 0 0 832 720
-3 320 180 640 360 * F
+3 416 180 448 360 * F
 1 832 0 448 720
 --
 []= tags 3
@@ -180,8 +184,8 @@ expect_busy='[]= tags 1
 1 0 0 1278 718
 --
 [M] tags 511
-2 0 0 1278 718 *
-1 0 0 1278 718
+2 0 0 1278 718
+1 0 0 1278 718 *
 --'
 expect_gaps='[]= tags 1
 3 12 12 684 696 * b2
@@ -197,9 +201,10 @@ expect_gaps='[]= tags 1
 2 12 12 684 696 * b2
 1 710 12 558 696 b2
 --'
-# the mouse (2px borders): window 1 hovered (focused), moved by 40,40 with Mod + left button
-# (it floats from there, the two others re-tile), resized by -100,-100 with Mod + right button,
-# window 2 hovered; after the close, window 3 is alone (no border) and 1 still floats
+# the mouse (2px borders), as rwl's grabs: window 1 hovered (focused), moved by 40,40 with Mod +
+# left button (it floats while the button is held, and goes back to the layout when let go),
+# Mod + right button dragged 100 pixels left on it (tiled: the master area narrows, 55% → 48%),
+# window 2 hovered; after it closes the focus goes back to window 1 (dwl's focus stack)
 expect_mouse='[]= tags 1
 3 2 2 700 716 * b2
 2 706 2 572 356 b2
@@ -207,22 +212,44 @@ expect_mouse='[]= tags 1
 --
 []= tags 1
 3 2 2 700 716 b2
-2 706 2 572 716 b2
-1 746 402 572 356 * F b2
+2 706 2 572 356 b2
+1 706 362 572 356 * b2
 --
 []= tags 1
-3 2 2 700 716 b2
-2 706 2 572 716 b2
-1 746 402 472 256 * F b2
+3 2 2 610 716 b2
+2 616 2 662 356 b2
+1 616 362 662 356 * b2
 --
 []= tags 1
-3 2 2 700 716 b2
-2 706 2 572 716 * b2
-1 746 402 472 256 F b2
+3 2 2 610 716 b2
+2 616 2 662 356 * b2
+1 616 362 662 356 b2
 --
 []= tags 1
-3 0 0 1280 720 *
-1 746 402 472 256 F b2
+3 2 2 610 716 b2
+1 616 2 662 716 * b2
+--'
+# col resize (rwl's col_facts): Mod + right button on column 1 dragged 128 px right moves its right
+# boundary 10% (333 → 433 thousandths, column 2 333 → 233); on column 2 dragged far left it stops
+# at 5% of the width (50 thousandths); when one closes, the columns are even again
+expect_cols='|| tags 1
+3 2 2 423 716 * b2
+2 429 2 423 716 b2
+1 856 2 422 716 b2
+--
+|| tags 1
+3 2 2 550 716 * b2
+2 556 2 294 716 b2
+1 854 2 424 716 b2
+--
+|| tags 1
+3 2 2 550 716 b2
+2 556 2 60 716 * b2
+1 620 2 658 716 b2
+--
+|| tags 1
+3 2 2 636 716 * b2
+1 642 2 636 716 b2
 --'
 # examples/axrwl/test-config.lua: 4 tags, the foot rule (tag 3, switched to), bstack first,
 # mfact 60, gaps 6, borders 3; key=1 set_layout 1 (tile), key=3 mfact +5, key=4 toggle_gaps,
@@ -303,13 +330,14 @@ expect_monitors='[]= tags 1 mon 1
 3 - m2
 2 1280 0 1280 720 m2
 --'
-# examples/axrwl/test-config2.lua, two terminals and the scratchpad (3): tag 2 tiles its two
+# examples/axrwl/test-config2.lua, two terminals and the scratchpad (3, floating at the size foot
+# chooses — 700 x 496, its default 700 x 500 in whole cells — centred, as rwl): tag 2 tiles its two
 # windows (pertag by count); Mod+s hides / shows the scratchpad; Mod+y with it focused is its
 # per-app binding (monocle, pinned on tag 2); Mod+h hides the focused scratchpad; Mod+y on a
 # terminal is the generic binding (bstack); Mod+t tile; Mod+r reset_layout (back to the count
 # rule: tile); in passthrough (Mod+x) Mod+y reaches the window (no change); after it, bstack
 expect_scratch='[]= tags 2
-3 320 180 640 360 * F
+3 290 112 700 496 * F
 2 0 0 704 720
 1 704 0 576 720
 --
@@ -319,12 +347,12 @@ expect_scratch='[]= tags 2
 1 704 0 576 720
 --
 []= tags 2
-3 320 180 640 360 * F
+3 290 112 700 496 * F
 2 0 0 704 720
 1 704 0 576 720
 --
 [M] tags 2
-3 320 180 640 360 * F
+3 290 112 700 496 * F
 2 0 0 1278 718
 1 0 0 1278 718
 --
@@ -384,6 +412,28 @@ expect_overview='[]= tags 1
 2 0 0 704 720 *
 1 704 0 576 720
 --'
+# rwl's mod-tap (examples/axrwl/test-config3.lua: `key = ""`): Mod tapped alone opens the overview
+# of every window (d picks 3, on tag 2); Mod held while Shift is tapped opens the current view's
+# (tag 1: a for 2, s for 1 — s picks 1)
+expect_modtap='[]= tags 1
+3 -
+2 0 0 704 720 *
+1 704 0 576 720
+--
+[]= tags 2
+3 0 0 1280 720 *
+2 -
+1 -
+--
+[]= tags 1
+3 -
+2 0 0 704 720
+1 704 0 576 720 *
+--
+[]= tags 1
+3 -
+2 0 0 1280 720 *
+--'
 expect_five='[]= tags 1
 5 0 0 704 720 *
 4 704 0 576 180
@@ -418,6 +468,8 @@ for be in "--backend cranelift" "--release"; do
     out=$(run_wm "$n" "$gp" "$bw" "$script" "$cfg" "$more" "$AXIONC" $be examples/axrwl/axrwl.axi)
     rc=$?
     stop_terms
+    # AXRWL_TEST_SAVE=DIR: each case's output written there (to update an expected output)
+    [ -z "${AXRWL_TEST_SAVE:-}" ] || echo "$out" > "$AXRWL_TEST_SAVE/$name"
     if [ $rc -eq 0 ] && [ "$out" = "${!want_var}" ]; then
       echo "✓ $be: $name ($n terminal(s))"
     else
@@ -433,7 +485,7 @@ if command -v "$CLANG" >/dev/null; then
      "$CLANG" -fsanitize=address,leak -pthread -O1 -w "$W/wm.ll" axion-rt/target/release/libaxion_rt.a \
        -L"$LIB" -l:libaxrwl_core.so -Wl,-rpath,"$LIB" -ldl -lm -o "$W/wm-asan"; then
     : > "$W/err"
-    for name in layouts tags busy mouse config monitors scratch overview; do
+    for name in layouts tags busy mouse cols config monitors scratch overview modtap; do
       for c in "${cases[@]}"; do
         IFS='|' read -r cname n gb script cfg more <<< "$c"
         [ "$cname" = "$name" ] || continue
@@ -454,4 +506,4 @@ if command -v "$CLANG" >/dev/null; then
     echo "✗ ASan build failed"; fail=1
   fi
 fi
-[ $fail -eq 0 ] && echo "OK: axrwl's config, monitors, scratchpads, layouts, tags, focus, floating, fullscreen, borders and mouse agree on every backend" || exit 1
+[ $fail -eq 0 ] && echo "OK: axrwl's config, monitors, scratchpads, layouts, tags, focus, floating, fullscreen, borders, mouse, column resizing and the mod-tap agree on every backend" || exit 1
