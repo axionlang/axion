@@ -535,6 +535,7 @@
 
 
 
+
                                                                                                     ret ""  ; Δ{}
                                                                                                     ret "K"  ; Δ{}
                                                                                                   else
@@ -3196,11 +3197,14 @@
     drop c : String
     drop c : String
     drop c : String
+    drop c : String
+    drop c : String
     drop cc : String
     drop cc : String
     drop cc : String
     drop cc : String
     drop comp : String
+    drop d : String
     drop e : String
     drop e : String
     drop fav : String
@@ -3313,6 +3317,7 @@
     let _d1000000 = call bulkRun cwd marked _t2  ; Δ{_t2}
     let _d1000000 = call doUserCmdTty cwd sel marked prog hidden rows raw _t3  ; Δ{_t3}
     let _d1000000 = call drawPreview _t0 _t1 _t2 mx mime poff hidden  ; Δ{_t0} · makes String
+    let _d1000000 = call dup c  ; Δ{c} · makes String
     let _d1000000 = call dup c  ; Δ{c} · makes String
     let _d1000000 = call dup c  ; Δ{c} · makes String
     let _d1000000 = call dup c  ; Δ{c} · makes String
@@ -3508,6 +3513,7 @@
     let _t2 = call >=$Int _t1 n  ; Δ{}
     let _t2 = call absPath dest  ; Δ{} · makes String
     let _t2 = call bulkTmp 0  ; Δ{} · makes String
+    let _t2 = call colorForExt ext  ; Δ{} · makes String
     let _t2 = call dup mime  ; Δ{_t1} · makes String
     let _t2 = call entryColor lsc ty nm  ; Δ{nm ty} · makes String
     let _t2 = call entryIcon icfg ty nm  ; Δ{ic} · makes String
@@ -3860,11 +3866,7 @@
     ret "."  ; Δ{}
     ret "."  ; Δ{}
     ret "/"  ; Δ{}
-    ret "1;31"  ; Δ{}
-    ret "1;32"  ; Δ{}
-    ret "1;34"  ; Δ{}
     ret "1;35"  ; Δ{}
-    ret "1;36"  ; Δ{}
     ret "38;2;158;206;106"  ; Δ{}
     ret "\u{f07b}"  ; Δ{}
     ret "\u{f0c1}"  ; Δ{}
@@ -3994,6 +3996,7 @@
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
@@ -4044,7 +4047,6 @@
     ret call catOrBuiltin lsc ext  ; Δ{} · makes String
     ret call catOrBuiltinIcon icfg ext  ; Δ{} · makes String
     ret call clip plain listW  ; Δ{} · makes String
-    ret call colorForExt ext  ; Δ{} · makes String
     ret call confirm "overwrite existing file(s)? [y/N] " rows  ; Δ{}
     ret call consLine s i n _t1  ; Δ{} · makes List$String
     ret call consWord s i n _t3  ; Δ{} · makes List$String
@@ -4119,6 +4121,11 @@
     ret call resolveSeq km _t2  ; Δ{_t2} · moves{_t2} · makes String
     ret call settleStart cwd sel marked prog hidden rows cols raw poff  ; Δ{}
     ret call settledFull cwd sel marked prog hidden rows cols raw poff  ; Δ{}
+    ret call starOr lsc "1;31"  ; Δ{} · makes String
+    ret call starOr lsc "1;32"  ; Δ{} · makes String
+    ret call starOr lsc "1;34"  ; Δ{} · makes String
+    ret call starOr lsc "1;36"  ; Δ{} · makes String
+    ret call starOr lsc _t2  ; Δ{_t2} · moves{_t2} · makes String
     ret call step cwd sel marked prog hidden rows cols raw k  ; Δ{}
     ret call stepAt cwd sel marked prog hidden rows cols raw poff key  ; Δ{}
     ret call stepAt cwd sel marked prog hidden rows cols raw poff key  ; Δ{}
@@ -4152,6 +4159,7 @@
     ret con Nil  ; Δ{} · makes List$String
     ret con Nil  ; Δ{} · makes List$String
     ret con Nothing  ; Δ{} · makes Maybe$Int
+    ret d  ; Δ{}
     ret dflt  ; Δ{}
     ret dflt  ; Δ{}
     ret div cols 2  ; Δ{}
@@ -4271,6 +4279,7 @@
   ; Δ{a}
   ; Δ{cc}
   ; Δ{cc}
+  ; Δ{c}
   ; Δ{c}
   ; Δ{c}
   ; Δ{c}
@@ -5772,6 +5781,7 @@
   else
   else
   else
+  else
   let $aliascopy0 = call axion_copy_List$String x  ; Δ{} · makes List$String
   let $aliascopy0 = call axion_copy_List$String x  ; Δ{} · makes List$String
   let _d1000000 = call </> cwd _t0  ; Δ{_t0} · makes String
@@ -6245,6 +6255,7 @@
   let _t0 = rtcall axion_str_len c  ; Δ{c}
   let _t0 = rtcall axion_str_len c  ; Δ{c}
   let _t0 = rtcall axion_str_len c  ; Δ{c}
+  let _t0 = rtcall axion_str_len c  ; Δ{c}
   let _t0 = rtcall axion_str_len cc  ; Δ{cc}
   let _t0 = rtcall axion_str_len cmd  ; Δ{}
   let _t0 = rtcall axion_str_len comp  ; Δ{}
@@ -6389,6 +6400,7 @@
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 1  ; Δ{}
   let _t1 = > _t0 0  ; Δ{cc}
+  let _t1 = > _t0 0  ; Δ{c}
   let _t1 = > _t0 0  ; Δ{c}
   let _t1 = > _t0 0  ; Δ{c}
   let _t1 = > _t0 0  ; Δ{c}
@@ -7224,6 +7236,7 @@
   let c = call lscVal icfg "or"  ; Δ{} · makes String
   let c = call lscVal icfg _t0  ; Δ{_t0} · makes String
   let c = call lscVal icfg _t0  ; Δ{_t0} · makes String
+  let c = call lscVal lsc "*"  ; Δ{} · makes String
   let c = call lscVal lsc "di"  ; Δ{} · makes String
   let c = call lscVal lsc "ex"  ; Δ{} · makes String
   let c = call lscVal lsc "ln"  ; Δ{} · makes String
@@ -7684,6 +7697,7 @@
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then
+  ret if _t1 then
   ret if _t1 then
   ret if _t1 then
   ret if _t1 then
@@ -8283,6 +8297,7 @@ stPos sel total  =
 stPosSgr  =
 stTabSgr  =
 stTabsC info  =
+starOr lsc d  =
 startDir a  =
 startDirRaw a  =
 statusLine cwd total sel marked prog rows info  =

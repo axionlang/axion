@@ -351,16 +351,20 @@ entryColor lsc ty raw =
   else if ty == "x" then exColor lsc
   else fileColor lsc (extOf raw)
 dirColor :: String -> String
-dirColor lsc = let c = lscVal lsc "di" in if strLen c > 0 then dup c else "1;34"
+dirColor lsc = let c = lscVal lsc "di" in if strLen c > 0 then dup c else starOr lsc "1;34"
 lnColor :: String -> String
-lnColor lsc = let c = lscVal lsc "ln" in if strLen c > 0 then dup c else "1;36"
+lnColor lsc = let c = lscVal lsc "ln" in if strLen c > 0 then dup c else starOr lsc "1;36"
 orColor :: String -> String
-orColor lsc = let c = lscVal lsc "or" in if strLen c > 0 then dup c else "1;31"
+orColor lsc = let c = lscVal lsc "or" in if strLen c > 0 then dup c else starOr lsc "1;31"
 exColor :: String -> String
-exColor lsc = let c = lscVal lsc "ex" in if strLen c > 0 then dup c else "1;32"
+exColor lsc = let c = lscVal lsc "ex" in if strLen c > 0 then dup c else starOr lsc "1;32"
+-- The config's catch-all `{ match = "*", color = … }` (yazi's `mime = "*"`), else the built-in `d`:
+-- whatever no more specific rule colours takes it.
+starOr :: String -> String -> String
+starOr lsc d = let c = lscVal lsc "*" in if strLen c > 0 then dup c else d
 -- Colour for a plain file by extension, most-specific first: an exact `*.ext` config/LS_COLORS rule →
 -- a CATEGORY rule `image/*`/`video/*`/`audio/*`/`archive/*`/`doc/*`/`code/*` (colours every extension in
--- that built-in bucket at once) → the built-in palette. The dup/literal keeps each owned temp borrow-only.
+-- that built-in bucket at once) → the catch-all `*` rule → the built-in palette. The dup/literal keeps each owned temp borrow-only.
 fileColor :: String -> String -> String
 fileColor lsc ext =
   let c = lscVal lsc (strAppend "*." ext) in
@@ -368,7 +372,7 @@ fileColor lsc ext =
 catOrBuiltin :: String -> String -> String
 catOrBuiltin lsc ext =
   let cc = catColor lsc ext in
-  if strLen cc > 0 then dup cc else colorForExt ext
+  if strLen cc > 0 then dup cc else starOr lsc (colorForExt ext)
 -- The config/LS_COLORS value for this extension's CATEGORY key (`<cat>/*`), or "" — a non-categorised
 -- extension yields `/*`, which is never a configured key, so the lookup is empty and we fall through.
 catColor :: String -> String -> String

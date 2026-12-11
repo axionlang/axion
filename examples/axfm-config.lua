@@ -84,6 +84,8 @@ local keys = {
 --         = "image/*" / "video/*" / "audio/*" / "archive/*" / "doc/*" / "code/*" — a whole CATEGORY
 --           (colours every extension in that built-in bucket at once). Precedence: an exact "*.ext"
 --           rule wins over its category rule, which wins over the built-in palette.
+--         = "*" the catch-all (yazi's `mime = "*"`): anything no other rule colours (before the
+--           built-in palette; directories, executables and links without their own rule too)
 --   color = "#RRGGBB"  a hex colour (needs a truecolor terminal — foot has it), OR
 --           a raw ANSI SGR string ("0;33", "01;34", "38;5;208" for 256-colour, "01;38;2;R;G;B" bold+rgb)
 -- These OVERRIDE your shell's $LS_COLORS for the same key; $LS_COLORS still fills in anything omitted.

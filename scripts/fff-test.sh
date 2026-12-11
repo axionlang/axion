@@ -218,6 +218,13 @@ for be in "${backends[@]}"; do
   icout="$(printf 'jq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
   ok "$be" "$(printf '%s' "$icout" | grep -qaF "$(printf '\033[38;2;68;85;102m')" && printf '%s' "$icout" | grep -qaF "$(printf '\033[38;2;17;34;51m')" && printf '%s' "$icout" | grep -qaF "$(printf '\033[38;2;119;136;153m')" && grep -qF 'di=38;2;17;34;51:' "$S/.cache/axfm/colors" && ! grep -qF '68;85;102' "$S/.cache/axfm/colors" && ! grep -qF '*.txt' "$S/.cache/axfm/colors" && echo Y)" "Y" "config icon_color (own colour, never a text colour)"
 
+  # the catch-all `match = "*"` (yazi's `mime = "*"`): files no other rule colours take it (a.txt,
+  # b.txt — off the cursor after G), while `di` keeps its own colour (sub/)
+  seed "$S"; mkdir -p "$S/.config/axfm"
+  printf 'local colors = {\n  { match = "di", color = "#040506" },\n  { match = "*", color = "#010203" },\n}\n' > "$S/.config/axfm/config.lua"
+  stout="$(printf 'Gq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$([ "$(printf '%s' "$stout" | grep -oaF "$(printf '\033[38;2;1;2;3m')" | wc -l)" -ge 1 ] && printf '%s' "$stout" | grep -qaF "$(printf '\033[38;2;4;5;6m')" && echo Y)" "Y" "config colors (catch-all *)"
+
   # symlink target + broken in the status line. Minimal store (ONLY the link) so g/top selects it —
   # not a dir (seed's sub/ sorts first). A broken link shows "-> <target> (broken)".
   rm -rf "$S"; mkdir -p "$S"; ln -s nowhere.xyz "$S/bad.lnk"
