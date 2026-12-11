@@ -224,6 +224,8 @@ impl Cg {
             ("axion_resized", 1, true),
             ("axion_stdin_closed", 1, true),
             ("axion_chr", 1, true),
+            // an FFI `String` result: C's NUL-terminated string copied (§18)
+            ("axion_str_from_cstr", 1, true),
             ("axion_rand_hex", 1, true),
             ("axion_exit", 1, true),
             ("axion_getargs", 1, true),
@@ -1603,7 +1605,7 @@ impl Fx<'_, '_> {
                         CTy::I8 | CTy::U8 => types::I8,
                         CTy::I16 | CTy::U16 => types::I16,
                         CTy::I32 | CTy::U32 => types::I32,
-                        CTy::I64 | CTy::Void => types::I64,
+                        CTy::I64 | CTy::Void | CTy::CStr => types::I64,
                     });
                     if t.narrow_bits().is_none() {
                         p
@@ -1659,6 +1661,16 @@ impl Fx<'_, '_> {
                     return Ok(self.builder.ins().iconst(types::I64, 0));
                 }
                 let r = self.builder.inst_results(call)[0];
+                if *ret == CTy::CStr {
+                    // C keeps its string: the value is a fresh Axión copy
+                    let (id, _) = *self
+                        .rt_fns
+                        .get("axion_str_from_cstr")
+                        .ok_or("unknown runtime builtin 'axion_str_from_cstr'")?;
+                    return self
+                        .rt_call(id, &[r])
+                        .ok_or_else(|| "axion_str_from_cstr returned nothing".to_string());
+                }
                 Ok(if ret.is_float() {
                     self.builder.ins().bitcast(types::I64, MemFlags::new(), r)
                 } else if ret.narrow_bits().is_none() {

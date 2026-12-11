@@ -4085,9 +4085,10 @@ WM_STEPS = {
     ],
     "retag": [
         "st { cls = map (\\c -> if cid c == v then c { ctags = mod (v + ctags c) 3 + 1 } else c) (cls st) }",
-        # (`view st` read into a local first: a lambda capturing `st` itself while `cls st` is
-        # replaced is refused natively, a gap of its own)
         "let vw = view st in if vw == v then st else st { cls = map (\\c -> if ctags c == vw then c { cfloat = not (cfloat c) } else c) (cls st) }",
+        # a lambda capturing `st` itself while `cls st` is replaced, in a branch
+        "if view st == v then st else st { cls = map (\\c -> if ctags c == view st then c { cfloat = not (cfloat c) } else c) (cls st) }",
+        "if v > 6 then st else st { cls = filter (\\c -> cid c /= v || ctags c == view st) (cls st), focus = focus st + 1 }",
     ],
     "focus": [
         "case find (\\c -> cid c == v) (cls st) of\n    Just c -> st { focus = cid c, view = ctags c }\n    Nothing -> st",

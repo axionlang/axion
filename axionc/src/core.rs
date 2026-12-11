@@ -11953,6 +11953,11 @@ impl Op {
             // frees a heap string, skips a static literal (zero size-header).
             Op::ShowInt(_) => Some("String".into()),
             Op::RtCall { func, .. } if is_string_producer(func) => Some("String".into()),
+            // a foreign import's `String` result: C's string copied (§18), a fresh String
+            Op::Ffi {
+                ret: crate::ast::CTy::CStr,
+                ..
+            } => Some("String".into()),
             // Integer producers → reclaimed by `axion_bignum_free` (frees the boxed
             // BigNum struct + its limbs). Args are borrowed (see `delta`), so an Integer
             // value's owner drops it at its death.
@@ -16684,6 +16689,43 @@ fn collect_drop_skips(t: &Term, out: &mut Vec<SkipSeed>) {
     }
 }
 
+/// The closure `c` (borrowing `v`) is, on the straight run of `t`, only lent to calls (never
+/// moved, stored, returned or used in a branch) until `drop c`, and `v` is mentioned after that
+/// drop: `v` dies after the closure that borrows it.
+fn closure_dies_before(c: &str, v: &str, t: &Term, ba: &BorrowArgs) -> bool {
+    let only_c = HashSet::from_iter([c.to_string()]);
+    let mut t = t;
+    loop {
+        match t {
+            Term::Let(_, Rhs::Op(op), _, rest) => {
+                if op_mentions_any(op, &only_c) {
+                    let e = crate::delta::op_delta_effect(op, ba);
+                    let gives = e
+                        .moves
+                        .iter()
+                        .chain(e.alias.iter())
+                        .any(|a| matches!(a, Atom::Var(x) if x == c));
+                    if gives {
+                        return false;
+                    }
+                }
+                t = rest;
+            }
+            Term::Let(_, r, _, rest) => {
+                if rhs_mentions_any(r, &only_c) {
+                    return false;
+                }
+                t = rest;
+            }
+            Term::Drop(d, _, _, _, rest) if d == c => {
+                return term_mentions_any(rest, &HashSet::from_iter([v.to_string()]));
+            }
+            Term::Drop(_, _, _, _, rest) => t = rest,
+            Term::Ret(..) => return false,
+        }
+    }
+}
+
 /// For a group field move-out (see `reclaim_cond_escape`): the reads `let y = field g src` in
 /// the straight chain of `t` (not inside a branch), and `t` without them and without `src`'s
 /// drops — when that rest no longer mentions `src`, every heap slot is read once and none is
@@ -17022,6 +17064,11 @@ fn reclaim_cond_escape(
                                     if borrow_read_then_dead(&x, v, &b))
                                 || matches!(op, Op::UpdateRecord { inplace: false, fields, .. }
                                     if recinfo.update_is_fresh(fields))
+                                // a closure only borrowing v, lent to calls and dropped while v
+                                // is still used after (`st { cls = map (\c -> … view st …) (cls
+                                // st) }` in a branch): v outlives it, so v stays owned
+                                || matches!(op, Op::MakeClosure { owns: false, .. }
+                                    if closure_dies_before(&x, v, &b, ba))
                         }
                         _ => true,
                     }

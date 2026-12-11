@@ -98,6 +98,7 @@ pub const RT_TABLE: &[RtEntry] = &[
     e("axion_substr", B, STR),
     e("axion_show_float", B, STR),
     e("axion_chr", B, STR),
+    e("axion_str_from_cstr", B, STR),
     e("axion_str_len", B, Scalar),
     e("axion_str_at", B, Scalar),
     e("axion_str_cmp", B, Scalar),

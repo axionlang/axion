@@ -3871,6 +3871,17 @@ pub unsafe extern "C" fn axion_chr(n: i64) -> i64 {
     alloc_str(&[n as u8])
 }
 
+/// A `foreign` import's `String` result (§18): the NUL-terminated string C returned, copied into
+/// a fresh Axión `String` (C keeps its own; NULL → ""). C's buffer must stay valid until the call
+/// returns, no longer.
+#[no_mangle]
+pub unsafe extern "C" fn axion_str_from_cstr(p: i64) -> i64 {
+    if p == 0 {
+        return alloc_str(b"");
+    }
+    alloc_str(std::ffi::CStr::from_ptr(p as *const std::ffi::c_char).to_bytes())
+}
+
 /// Shell-free exec (§pass): run `argv_joined` (argv elements '\n'-separated; argv[0] = program) with
 /// NO shell — nothing word-split/glob-expanded/injection-prone — feeding `stdin_str` on stdin only
 /// when non-empty (else inherit the tty, so a child's pinentry works). `want_stdout` captures the
@@ -4235,6 +4246,7 @@ pub fn runtime_symbols() -> Vec<(&'static str, *const u8)> {
         ("axion_resized", axion_resized as *const u8),
         ("axion_stdin_closed", axion_stdin_closed as *const u8),
         ("axion_chr", axion_chr as *const u8),
+        ("axion_str_from_cstr", axion_str_from_cstr as *const u8),
         ("axion_rename", axion_rename as *const u8),
         ("axion_run", axion_run as *const u8),
         ("axion_sess_alloc", axion_sess_alloc as *const u8),

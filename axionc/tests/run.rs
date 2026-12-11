@@ -620,6 +620,57 @@ fn foreign_struct_results_are_filled_by_c() {
     );
 }
 
+/// A closure capturing a record whose list field is replaced in a branch (`if c then st else st
+/// { cls = map (\c -> … view st …) (cls st) }`): native (was AX0910 Unbalanced) and the same on
+/// every executor; an escaping closure keeps its record.
+#[test]
+fn a_closure_borrowing_an_updated_record_lets_it_be_freed_after() {
+    let fx = fixture("closure_capture_update.axi");
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = axionc().args(flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "55\n21\n20\n0\n53\n67\n",
+            "{flags:?}"
+        );
+    }
+}
+
+/// A `foreign` import's `String` result: C's string copied into a fresh Axión String (NULL is
+/// ""), including a pointer into the argument just passed; each copy freed once. Native-only.
+#[test]
+fn foreign_string_results_are_copied() {
+    let fx = fixture("ffi_string_result.axi");
+    for backend in ["cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend, &fx])
+            .env_remove("AXION_FFI_STRING_RESULT_UNSET")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "[]\nNo such file or directory\nllo\n\n3893\n",
+            "{backend}"
+        );
+    }
+    let interp = axionc().args(["run", &fx]).output().unwrap();
+    assert!(
+        !interp.status.success() && String::from_utf8_lossy(&interp.stderr).contains("native-only"),
+        "the interpreter must refuse the pointer result: {}",
+        String::from_utf8_lossy(&interp.stderr)
+    );
+}
+
 /// `deriving (Copy)`: `copy x` shares nothing with `x` and only reads it (a record picked out of
 /// a list that keeps it, a sum type, a record of records and lists and a `Maybe`), and the
 /// built-in instances (Int, String, lists). Every executor agrees.

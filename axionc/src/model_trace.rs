@@ -210,6 +210,28 @@ impl Tr<'_> {
         }
     }
 
+    /// `v`'s DEEP drop frees the cells read or bound out of it whose slot is not in `skip`,
+    /// and, a deep drop being recursive, theirs in turn (`kst k`, then `cls` of that: `drop k`
+    /// frees both). A field cell already gone is dropped again, which the model rejects.
+    fn drop_children(&mut self, v: &str, skip: &[usize], ops: &mut Vec<MOp>) {
+        for (fi, cid) in self.children.get(v).cloned().unwrap_or_default() {
+            if skip.contains(&fi) {
+                continue;
+            }
+            let names: Vec<String> = self
+                .ids
+                .iter()
+                .filter(|(_, c)| **c == cid)
+                .map(|(n, _)| n.clone())
+                .collect();
+            self.ids.retain(|_, c| *c != cid);
+            ops.push(MOp::Drop(cid));
+            for n in &names {
+                self.drop_children(n, &[], ops);
+            }
+        }
+    }
+
     /// The model cell a variable reads: its own, or (a field alias) its owner's.
     fn cell(&self, v: &str) -> Option<u32> {
         self.ids.get(v).or_else(|| self.aliases.get(v)).copied()
@@ -636,13 +658,7 @@ impl Tr<'_> {
                 let id = self.ids.remove(x).ok_or("drop of untracked var")?;
                 let mut ops = vec![MOp::Drop(id)];
                 if key.is_some() {
-                    let kids = self.children.get(x).cloned().unwrap_or_default();
-                    for (fi, cid) in kids {
-                        if !skip.contains(&fi) {
-                            self.ids.retain(|_, c| *c != cid);
-                            ops.push(MOp::Drop(cid));
-                        }
-                    }
+                    self.drop_children(x, skip, &mut ops);
                 }
                 let rest = self.tr_term(k)?;
                 Ok(prepend(ops, rest))

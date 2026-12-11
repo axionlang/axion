@@ -89,6 +89,7 @@ declare i64 @axion_read_key_timeout(i64)
 declare i64 @axion_resized(i64)
 declare i64 @axion_stdin_closed(i64)
 declare i64 @axion_chr(i64)
+declare i64 @axion_str_from_cstr(i64)
 declare i64 @axion_rand_hex(i64)
 declare i64 @axion_exit(i64)
 declare void @axion_set_args(i64, i64)
@@ -663,7 +664,7 @@ fn c_ty_ir(t: crate::ast::CTy) -> &'static str {
         CTy::I8 | CTy::U8 => "i8",
         CTy::I16 | CTy::U16 => "i16",
         CTy::I32 | CTy::U32 => "i32",
-        CTy::I64 => "i64",
+        CTy::I64 | CTy::CStr => "i64",
         CTy::Void => "void",
     }
 }
@@ -2084,6 +2085,10 @@ impl Emit<'_> {
                     let ext = if ret.is_signed() { "sext" } else { "zext" };
                     self.ins(&format!("{ri} = {ext} {} {r} to i64", c_ty_ir(*ret)));
                     Ok(ri)
+                } else if *ret == CTy::CStr {
+                    // C keeps its string: the value is a fresh Axión copy
+                    self.ins(&format!("{r} = call i64 @{name}({a})"));
+                    Ok(self.rt("axion_str_from_cstr", true, &[r]))
                 } else {
                     self.ins(&format!("{r} = call i64 @{name}({a})"));
                     Ok(r)

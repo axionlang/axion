@@ -17,7 +17,8 @@ A `foreign` import lowers to `Op::Ffi` (`core.rs`). At that node:
 
 - **The drop-balance verifier** (`verify.rs`, AX0910/AX0911) treats the call's arguments per their
   declared ownership (below) and treats the **result as an opaque scalar** — an `Int`/`Ptr`/`Float`,
-  never an auto-dropped owned heap value. It does not model anything the C function does.
+  never an auto-dropped owned heap value — except a `String` result, which is a fresh copy (next
+  item). It does not model anything the C function does.
 - **The linearity checker** (`check.rs`) sees the FFI's arguments through the same ownership
   declaration; it cannot see into C.
 - **The Lean faithfulness bridge** (`metatheory/model-trace.sh`) classifies any function containing
@@ -75,6 +76,15 @@ so the boundary is honest rather than silently lossy:
   past the call, so neither hazard of a hand-written `bufPtr` below applies. C must write within
   the struct; what it writes is trusted as any FFI result is. Native only (a pointer call), so
   the interpreter refuses it. (Tested by `ffi_struct_return.axi`.)
+- **A C function may return a string.** An import whose result type is `String`
+  (`foreign "libc.so.6" getenvC = "getenv" :: String -> String`) takes C's `const char*` and
+  copies it into a fresh Axión `String` at once (`axion_str_from_cstr`; NULL gives `""`); that
+  copy is owned and freed like any other `String`, and C keeps its own buffer, which only has to
+  stay valid until the call returns (a static string, one inside the argument — `strchr` —, or a
+  buffer C reuses on the next call). A C function returning memory the CALLER must free (`strdup`)
+  leaks it: import that as `Ptr` and free it yourself. Before, a `String` result was used as an
+  Axión string directly — it has none of the header Axión's strings carry, so freeing it
+  crashed. Native only, so the interpreter refuses it. (Tested by `ffi_string_result.axi`.)
 - **The interpreter refuses what it cannot run faithfully.** `Foreign::interp_safe` restricts the
   interpreter to all-scalar (`Int`/`Bool`) signatures of arity ≤ 3; a float/pointer/high-arity FFI
   call is refused with an explicit *native-only* error rather than run as a diverging approximation.

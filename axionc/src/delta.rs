@@ -234,8 +234,19 @@ pub fn op_delta_effect<'a>(op: &'a Op, ba: &BorrowArgs) -> DeltaEffect<'a> {
         // FFI call — never an auto-dropped owned heap value. This is the sound default for the
         // unsafe FFI island; the runtime `RtCall`s below keep their precise per-func ownership.
         Op::Ffi {
-            args, arg_kinds, ..
+            args,
+            arg_kinds,
+            ret,
+            ..
         } => {
+            // a `String` result is C's string copied: a fresh String this frame owns
+            if *ret == crate::ast::CTy::CStr {
+                e.produces = Some(Res {
+                    key: Some("String".into()),
+                    parent: None,
+                    slot: None,
+                });
+            }
             // Per-arg ownership (§18): an `Own T` arg transfers ownership to C — it is CONSUMED
             // here (moved, and Axión never frees it), exactly like the runtime-owns rule below;
             // every other arg is BORROWED (the caller keeps it and drops it once). The result is

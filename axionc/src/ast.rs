@@ -441,6 +441,9 @@ pub enum CTy {
     I32,
     U32,
     Void,
+    /// a `String` RESULT: C returns a `const char*` it keeps; the call's value is a fresh Axión
+    /// copy (`axion_str_from_cstr`; NULL → ""), owned and freed like any `String`
+    CStr,
 }
 
 impl CTy {
@@ -491,6 +494,7 @@ impl CTy {
             CTy::I32 => "i32",
             CTy::U32 => "u32",
             CTy::Void => "void",
+            CTy::CStr => "cstr",
         }
     }
 }
@@ -833,7 +837,15 @@ impl Foreign {
             args.push((own, inner.c_ty()));
             t = to;
         }
-        (args, t.ffi_ownership().1.c_ty())
+        // (a runtime foreign of the prelude's, no library — `ax_net_recv` — returns an Axión
+        // String already)
+        let r = t.ffi_ownership().1;
+        let ret = if r.head_con() == Some("String") && self.lib.is_some() {
+            CTy::CStr
+        } else {
+            r.c_ty()
+        };
+        (args, ret)
     }
 
     /// `true` iff the interpreter can call this FFI import with FULL FIDELITY to the native
