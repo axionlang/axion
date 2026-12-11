@@ -41,6 +41,9 @@ LEAN=(nix shell github:NixOS/nixpkgs/b6018f87da91d19d0ab4cf979885689b469cdd41#le
 work="$(mktemp -d)"
 gen="$work/gen.lean"
 cp "$here/AxionDrop.lean" "$gen"
+# long straight-line functions (a run of allocs/moves thousands of characters deep, as
+# cmp_parametric's and ord_containers') exceed `rfl`'s default recursion depth: not a disagreement
+echo 'set_option maxRecDepth 8192' >> "$gen"
 
 tot=0
 inm=0

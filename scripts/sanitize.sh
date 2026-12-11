@@ -112,6 +112,7 @@ NATIVE=(
   axionc/tests/fixtures/binder_field_embed.axi
   axionc/tests/fixtures/field_consume_kept_whole.axi
   axionc/tests/fixtures/derive_copy.axi
+  axionc/tests/fixtures/field_group_moveout.axi
   axionc/tests/fixtures/closure_foldl.axi
   axionc/tests/fixtures/closure_record_elem.axi
   axionc/tests/fixtures/closure_nested_list.axi

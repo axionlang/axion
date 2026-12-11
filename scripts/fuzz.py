@@ -4066,6 +4066,12 @@ pickCl :: Int -> List Cl -> Maybe Cl
 pickCl v l = case l of
   Nil -> Nothing
   Cons c t -> if cid c == v then Just (copy c) else pickCl v t
+
+-- a bar line: read only for its fields
+data Bar = Bar { btitle :: String, btags :: List Int, bsym :: String, bn :: Int }
+
+mkBar :: St -> Int -> Bar
+mkBar st v = Bar { btitle = strAppend "t" (showInt v), btags = [v, view st], bsym = "[]=", bn = v }
 """
 
 WM_STEPS = {
@@ -4092,6 +4098,12 @@ WM_STEPS = {
         "let k = length (keepTiled (cls st)) in if k > v then st else st { view = mod k 3 + 1 }",
         "let names = strConcat (map (\\c -> cname c) (cls st)) in if strLen names > v then st else st",
         "let t = sumCl (keepTiled (cls st)) in st { focus = mod (t + v) 97 }",
+    ],
+    "bar": [
+        "let b = mkBar st v in st { picked = Cons (btitle b ++ show (btags b) ++ bsym b) (picked st) }",
+        "let b = mkBar st v in let s = bsym b in let n = bn b + 1 in st { picked = Cons (btitle b) (Cons s (picked st)), focus = n }",
+        "let b = mkBar st v in let t = btitle b in let k = length (btags b) in if k > v then st { picked = Cons t (picked st) } else st",
+        "let b = mkBar st v in if v > 4 then st { picked = Cons (btitle b ++ bsym b) (picked st) } else st { focus = focus st + length (btags b) }",
     ],
     "view": [
         "if v > 4 then st { view = mod v 3 + 1 } else st",

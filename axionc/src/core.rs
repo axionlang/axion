@@ -16684,6 +16684,105 @@ fn collect_drop_skips(t: &Term, out: &mut Vec<SkipSeed>) {
     }
 }
 
+/// For a group field move-out (see `reclaim_cond_escape`): the reads `let y = field g src` in
+/// the straight chain of `t` (not inside a branch), and `t` without them and without `src`'s
+/// drops — when that rest no longer mentions `src`, every heap slot is read once and none is
+/// `first` (the slot `x` read already), and a field read before the last heap read (`x` or a
+/// later one) is still mentioned after it. Each read: (binder, rhs, span, Some((slot, key)) for a heap
+/// field, None for a scalar one).
+#[allow(clippy::type_complexity)]
+fn take_field_reads(
+    t: &Term,
+    x: &str,
+    src: &str,
+    first: usize,
+    owned: &[(String, Option<String>)],
+    recinfo: &RecordInfo,
+) -> Option<(Vec<(String, Rhs, Span, Option<(usize, String)>)>, Term)> {
+    fn go(
+        t: Term,
+        src: &str,
+        owned: &[(String, Option<String>)],
+        recinfo: &RecordInfo,
+        out: &mut Vec<(String, Rhs, Span, Option<(usize, String)>)>,
+    ) -> Option<Term> {
+        match t {
+            Term::Let(y, Rhs::Op(op @ Op::Field { .. }), sp, b) if matches!(&op, Op::Field { rec: Atom::Var(r), .. } if r == src) =>
+            {
+                let Op::Field { name, .. } = &op else {
+                    return None;
+                };
+                let heap = if recinfo.named_field_is_heap(name) {
+                    let (_, _, slot, fkey) = field_moveout(&op, owned, recinfo)?;
+                    Some((slot, fkey))
+                } else {
+                    None
+                };
+                out.push((y, Rhs::Op(op), sp, heap));
+                go(*b, src, owned, recinfo, out)
+            }
+            Term::Let(y, r, sp, b) => Some(Term::Let(
+                y,
+                r,
+                sp,
+                Box::new(go(*b, src, owned, recinfo, out)?),
+            )),
+            Term::Drop(y, k, sk, sp, b) => Some(Term::Drop(
+                y,
+                k,
+                sk,
+                sp,
+                Box::new(go(*b, src, owned, recinfo, out)?),
+            )),
+            r @ Term::Ret(..) => Some(r),
+        }
+    }
+    let mut reads = Vec::new();
+    let rest = go(t.clone(), src, owned, recinfo, &mut reads)?;
+    let rest = strip_drops(rest, src);
+    let mut slots = vec![first];
+    for (_, _, _, h) in &reads {
+        if let Some((s, _)) = h {
+            if slots.contains(s) {
+                return None;
+            }
+            slots.push(*s);
+        }
+    }
+    let heap_reads = reads.iter().filter(|r| r.3.is_some()).count();
+    if heap_reads == 0 || term_mentions_any(&rest, &HashSet::from_iter([src.to_string()])) {
+        return None;
+    }
+    // Only when the single move-out would free a field still in use: one read before the last
+    // heap read (the first is the caller's `x`, not in `reads`) is mentioned after it. Otherwise
+    // the record is freed at its last read as before, the earlier fields already used up.
+    let last = reads.iter().rposition(|r| r.3.is_some()).unwrap_or(0);
+    let earlier: HashSet<String> = reads[..last]
+        .iter()
+        .filter(|r| r.3.is_some())
+        .map(|r| r.0.clone())
+        .chain(std::iter::once(x.to_string()))
+        .collect();
+    let after = after_read(t, src, &reads[last].0)?;
+    term_mentions_any(after, &earlier).then_some((reads, rest))
+}
+
+/// The straight-chain continuation of `t` after `let y = field _ src`.
+fn after_read<'a>(t: &'a Term, src: &str, y: &str) -> Option<&'a Term> {
+    match t {
+        Term::Let(
+            z,
+            Rhs::Op(Op::Field {
+                rec: Atom::Var(r), ..
+            }),
+            _,
+            b,
+        ) if z == y && r == src => Some(b),
+        Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => after_read(b, src, y),
+        Term::Ret(..) => None,
+    }
+}
+
 fn reclaim_cond_escape(
     body: Term,
     owned: Vec<(String, Option<String>)>,
@@ -16803,6 +16902,42 @@ fn reclaim_cond_escape(
             // (…or mentioned again only by the drops `insert_drops` placed for it — skip-drops
             // leaving at most this slot, `let v = s (mk k) in if c then v else ""`: those are
             // replaced by the move-out's own drop, and `v` is reclaimed where it is dead)
+            // FIELD MOVE-OUT OF SEVERAL FIELDS: `let a = field f v; …; let b = field g v; …` where
+            // `v` is mentioned afterwards only by more reads of its fields (each heap slot once)
+            // and the drops placed for it (`name m ++ show (tags m)`): the later reads (pure) are
+            // hoisted next to this one and `v` frees its shell and the fields nobody read at once
+            // (`drop v : T skip{every heap slot read}`), each read field owning its value from
+            // here on. The single move-out below placed `v`'s drop after the LAST read, freeing
+            // the fields read before it while they were still in use (refused natively).
+            if let Rhs::Op(op) = &rhs {
+                if let Some((src, ty, slot, fkey)) = field_moveout(op, &owned, recinfo) {
+                    if x != src && term_mentions_any(&b, &HashSet::from_iter([src.clone()])) {
+                        if let Some((reads, rest)) =
+                            take_field_reads(&b, &x, &src, slot, &owned, recinfo)
+                        {
+                            let mut skip = vec![slot];
+                            let mut new_owned: Vec<_> = owned
+                                .into_iter()
+                                .filter(|(v, _)| v != &src && v != &x)
+                                .chain(std::iter::once((x.clone(), Some(fkey))))
+                                .collect();
+                            for (y, _, _, heap) in &reads {
+                                if let Some((s2, k2)) = heap {
+                                    skip.push(*s2);
+                                    new_owned.push((y.clone(), Some(k2.clone())));
+                                }
+                            }
+                            skip.sort_unstable();
+                            let rest = reclaim_cond_escape(rest, new_owned, ba, br, recinfo, dty);
+                            let mut t = Term::Drop(src, Some(ty), skip, sp, Box::new(rest));
+                            for (y, r, ysp, _) in reads.into_iter().rev() {
+                                t = Term::Let(y, r, ysp, Box::new(t));
+                            }
+                            return Term::Let(x, rhs, sp, Box::new(t));
+                        }
+                    }
+                }
+            }
             let field_moveout = match &rhs {
                 Rhs::Op(op) => field_moveout(op, &owned, recinfo).filter(|(src, _, slot, _)| {
                     x != *src

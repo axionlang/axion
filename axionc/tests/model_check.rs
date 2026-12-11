@@ -188,3 +188,34 @@ fn a_callee_returning_into_a_lent_argument_is_not_trusted() {
         }
     }
 }
+
+/// A heap field read out of a record this function owns is a cell the record owns. Handing it to
+/// a consuming call while the record is kept whole (returned, read, freed whole later) frees it
+/// twice: compiled as is (`AXION_NO_ALIAS_COPY=1` turns off the copy that prevents it), the
+/// verifier refuses each such function and the model, judging the same Core, must refuse it too;
+/// with the copy, both accept.
+#[test]
+fn a_consumed_field_of_a_record_kept_whole_is_refused_by_the_model_too() {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/field_consume_kept_whole.axi"
+    );
+    for (copy, verdict) in [(false, "reject"), (true, "accept")] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_axionc"));
+        cmd.args(["--emit", "model-trace", fixture]);
+        if copy {
+            cmd.env_remove("AXION_NO_ALIAS_COPY");
+        } else {
+            cmd.env("AXION_NO_ALIAS_COPY", "1");
+        }
+        let out = cmd.output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(!text.contains("DISAGREE"), "{text}");
+        for f in ["overview", "check", "withCount", "deep"] {
+            assert!(
+                text.contains(&format!("-- fn `{f}`: verifier = {verdict}")),
+                "`{f}` (copy {copy}) should be in the model, {verdict}ed:\n{text}"
+            );
+        }
+    }
+}

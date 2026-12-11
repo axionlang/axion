@@ -9573,6 +9573,33 @@ fn a_field_of_an_owned_record_kept_whole_is_copied_where_consumed() {
     }
 }
 
+/// A record read only for its fields (`name m ++ show (tags m)`): its heap fields move out of it
+/// together and it frees its shell once, after the last read is hoisted next to the first —
+/// refused natively before (the shell, and the fields read first, freed at the last read).
+#[test]
+fn several_fields_read_out_of_a_dying_record_move_out_together() {
+    let fx = fixture("field_group_moveout.axi");
+    let want = "one[1, 2]\ntwo[3]\n5s27\np7\nleft\nright\n";
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = axionc().args(flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{flags:?}");
+    }
+    let core = axionc().args(["--emit", "core"]).arg(&fx).output().unwrap();
+    let text = String::from_utf8_lossy(&core.stdout);
+    for d in [
+        "drop m : Mon skip{0 1 3}",
+        "drop m2 : Mon skip{0 1}",
+        "drop m : Mon skip{0 3}",
+    ] {
+        assert!(text.contains(d), "missing `{d}`:\n{text}");
+    }
+}
+
 /// An owned value handed out by one branch of a let-bound conditional and replaced by a fresh
 /// one on the other (a default for an empty list), and a record whose every heap field is set
 /// anew from such conditionals reading a scalar field of it — refused natively before for any

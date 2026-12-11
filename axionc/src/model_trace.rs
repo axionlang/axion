@@ -109,6 +109,9 @@ struct Tr<'a> {
     /// slot is not skipped, as `verify.rs::do_drop` does (`children`); one already gone makes
     /// that drop a double free, which the model then rejects too.
     children: HashMap<String, Vec<(usize, u32)>>,
+    /// the child cells made for heap fields READ out of an owned record (`field name r`), which
+    /// the record still owns: see `tr_op`'s `Op::Field`.
+    field_kids: HashSet<u32>,
     /// names that may point into memory a CALLER owns without being a tracked cell: the
     /// untracked params (a generic `List a` the caller lends has no heap key) and every field
     /// bound by a `case` on a lent or borrowed scrutinee (a polymorphic one is untracked). The
@@ -190,6 +193,11 @@ impl Tr<'_> {
                 .map(|(n, _)| n.clone())
                 .collect();
             if names.is_empty() {
+                // a record's field read out and handed on: the record leaving whole takes it
+                // again (a double hand-over, rejected), as the verifier refuses it
+                if self.field_kids.contains(&cid) {
+                    ops.push(MOp::MoveOut(cid));
+                }
                 continue;
             }
             for n in &names {
@@ -319,6 +327,42 @@ impl Tr<'_> {
                 let (Some(root), Some(x)) = (root, bind) else {
                     return Err("field-alias (borrow)");
                 };
+                // A heap field of a record this frame OWNS is a cell that record owns (as a field
+                // a `case` binds out of an owned scrutinee): a second name for it while only read,
+                // and the cell itself when handed to a consuming call or built into a new value.
+                // The record's deep drop then frees it unless its slot is skipped, and moving or
+                // reading the record whole needs it still there: consuming the field while the
+                // record is kept (`keep (cs w)` and `w` returned) is a double free the model sees.
+                let owner = match rec {
+                    Atom::Var(r) if self.ids.contains_key(r) && !self.borrowed.contains(&root) => {
+                        Some(r.clone())
+                    }
+                    _ => None,
+                };
+                if let (Some(r), Some((_, slot))) = (owner, self.recinfo.named_field_slot(name)) {
+                    let known = self
+                        .children
+                        .get(&r)
+                        .and_then(|k| k.iter().find(|(fi, _)| *fi == slot).map(|(_, c)| *c));
+                    let mut ops = vec![MOp::Use(root)];
+                    let cid = match known {
+                        Some(c) => c,
+                        None => {
+                            let c = self.fresh();
+                            self.children.entry(r).or_default().push((slot, c));
+                            self.field_kids.insert(c);
+                            ops.push(MOp::Alloc(c));
+                            c
+                        }
+                    };
+                    // a field already handed on (or freed) is read as its cell: a use of it
+                    ops.push(MOp::Use(cid));
+                    if self.alias_suspect.contains(&root) {
+                        self.alias_suspect.insert(cid);
+                    }
+                    self.ids.insert(x.to_string(), cid);
+                    return Ok(ops);
+                }
                 self.aliases.insert(x.to_string(), root);
                 return Ok(vec![MOp::Use(root)]);
             }
@@ -431,6 +475,12 @@ impl Tr<'_> {
             if let Atom::Var(v) = a {
                 if let Some(id) = self.cell(v) {
                     ops.push(MOp::Use(id));
+                    // reading a record reads the fields read out of it too
+                    for (_, c) in self.children.get(v).into_iter().flatten() {
+                        if self.field_kids.contains(c) {
+                            ops.push(MOp::Use(*c));
+                        }
+                    }
                 }
             }
         }
@@ -906,6 +956,7 @@ fn tr_fn(
         keys: HashMap::default(),
         aliases: HashMap::default(),
         children: HashMap::default(),
+        field_kids: HashSet::default(),
         lent_derived: HashSet::default(),
         ret_alias: &ctx.ret_alias,
         after: None,
