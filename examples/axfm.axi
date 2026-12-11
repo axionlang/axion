@@ -517,7 +517,7 @@ rowFor lsc icfg raw ty i sel marked prog cwd listW prev =
 -- the list has no entry. A separate pass (absolute cursor positioning) so it's independent of the
 -- rows; drawn only when a preview pane follows.
 drawSep :: Int -> Int -> String
-drawSep col mx = sepGo col 1 mx
+drawSep col mx = let t = topRow 0 in sepGo col t (mx + t - 1)
 sepGo :: Int -> Int -> Int -> String
 sepGo col r mx = strConcat (sepGoParts col r mx)
 sepGoParts :: Int -> Int -> Int -> List String
@@ -601,7 +601,7 @@ permSgr i c =
 
 statusLine :: String -> Int -> Int -> String -> String -> Int -> String -> String
 statusLine cwd total sel marked prog rows info =
-  strAppend (csi (strAppend (showInt (rows - 1)) ";1H"))
+  strAppend (csi (strAppend (showInt (if topRow 0 == 2 then 1 else rows - 1)) ";1H"))
     (strAppend (stPos sel total)
       (strAppend (stPermsC info)
         (strAppend (stMetaC info)
@@ -774,28 +774,29 @@ pixHeader label path mime px pw ph =
 -- Position each line at (r, px) and clip it to pw cells, up to row maxRow; rows beyond it are
 -- consumed but not drawn (so the whole list is reclaimed — cf. drawRows' skip branch).
 drawLines :: List String -> Int -> Int -> Int -> Int -> String
-drawLines xs r px pw maxRow = strConcat (drawLinesParts xs r px pw maxRow)
-drawLinesParts :: List String -> Int -> Int -> Int -> Int -> List String
-drawLinesParts xs r px pw maxRow = case xs of
+drawLines xs r px pw maxRow = strConcat (drawLinesParts xs r px pw maxRow (topRow 0 - 1))
+-- (`off`: the screen rows above the list — 1 with the status line on top)
+drawLinesParts :: List String -> Int -> Int -> Int -> Int -> Int -> List String
+drawLinesParts xs r px pw maxRow off = case xs of
   Nil -> Nil
   Cons y ys ->
-    if r > maxRow then drawLinesParts ys (r + 1) px pw maxRow
+    if r > maxRow then drawLinesParts ys (r + 1) px pw maxRow off
     else Cons
-           (strAppend (csi (strAppend (showInt r) (strAppend ";" (strAppend (showInt px) "H")))) (clip y pw))
-           (drawLinesParts ys (r + 1) px pw maxRow)
+           (strAppend (csi (strAppend (showInt (r + off)) (strAppend ";" (strAppend (showInt px) "H")))) (clip y pw))
+           (drawLinesParts ys (r + 1) px pw maxRow off)
 -- Like drawLines but ANSI-aware (clipAnsi) + a trailing reset per line so a cut highlighted line
 -- can't bleed color into the separator / list. For the syntax-highlighted code preview only.
 drawLinesAnsi :: List String -> Int -> Int -> Int -> Int -> String
-drawLinesAnsi xs r px pw maxRow = strConcat (drawLinesAnsiParts xs r px pw maxRow)
-drawLinesAnsiParts :: List String -> Int -> Int -> Int -> Int -> List String
-drawLinesAnsiParts xs r px pw maxRow = case xs of
+drawLinesAnsi xs r px pw maxRow = strConcat (drawLinesAnsiParts xs r px pw maxRow (topRow 0 - 1))
+drawLinesAnsiParts :: List String -> Int -> Int -> Int -> Int -> Int -> List String
+drawLinesAnsiParts xs r px pw maxRow off = case xs of
   Nil -> Nil
   Cons y ys ->
-    if r > maxRow then drawLinesAnsiParts ys (r + 1) px pw maxRow
+    if r > maxRow then drawLinesAnsiParts ys (r + 1) px pw maxRow off
     else Cons
-           (strAppend (csi (strAppend (showInt r) (strAppend ";" (strAppend (showInt px) "H"))))
+           (strAppend (csi (strAppend (showInt (r + off)) (strAppend ";" (strAppend (showInt px) "H"))))
              (strAppend (clipAnsi y pw) (csi "0m")))
-           (drawLinesAnsiParts ys (r + 1) px pw maxRow)
+           (drawLinesAnsiParts ys (r + 1) px pw maxRow off)
 
 -- Does the mime name an archive libarchive/tar/unzip can list? (substring match — "zip" also
 -- catches gzip/bzip2, all of which the listing command handles.)
@@ -827,16 +828,16 @@ dirPreview path px pw ph poff hidden =
 -- `xs` = `<code><name>` entries (dirs-first, name-sorted). `skip` consumes `poff` leading rows; then up to
 -- `maxRow` rows are drawn. `lsc`/`icfg` are borrowed each step; a `csi "m"` reset follows every row.
 dirPrevGo :: String -> String -> List String -> Int -> Int -> Int -> Int -> Int -> String
-dirPrevGo lsc icfg xs r px pw skip maxRow = strConcat (dirPrevGoParts lsc icfg xs r px pw skip maxRow)
-dirPrevGoParts :: String -> String -> List String -> Int -> Int -> Int -> Int -> Int -> List String
-dirPrevGoParts lsc icfg xs r px pw skip maxRow = case xs of
+dirPrevGo lsc icfg xs r px pw skip maxRow = strConcat (dirPrevGoParts lsc icfg xs r px pw skip maxRow (topRow 0 - 1))
+dirPrevGoParts :: String -> String -> List String -> Int -> Int -> Int -> Int -> Int -> Int -> List String
+dirPrevGoParts lsc icfg xs r px pw skip maxRow off = case xs of
   Nil -> Nil
   Cons ln lns ->
-    if skip > 0 then dirPrevGoParts lsc icfg lns r px pw (skip - 1) maxRow
+    if skip > 0 then dirPrevGoParts lsc icfg lns r px pw (skip - 1) maxRow off
     else if r > maxRow then Nil
-    else Cons (csi (strAppend (showInt r) (strAppend ";" (strAppend (showInt px) "H"))))
+    else Cons (csi (strAppend (showInt (r + off)) (strAppend ";" (strAppend (showInt px) "H"))))
            (Cons (dirPrevRow lsc icfg pw ln)
-             (Cons (csi "m") (dirPrevGoParts lsc icfg lns (r + 1) px pw 0 maxRow)))
+             (Cons (csi "m") (dirPrevGoParts lsc icfg lns (r + 1) px pw 0 maxRow off)))
 -- One preview row: the name coloured by type/extension (`entryColor`), prefixed with the type glyph when
 -- icons are on (`entryIcon`) — the glyph kept OUT of the byte-based `clip` (1 display column, like
 -- `rowCell`), so the name is sized to `pw - 2` to leave room for `[glyph][space]`.
@@ -964,7 +965,7 @@ sixelMake =
 sixelDecode :: Int -> Int -> String
 sixelDecode pwc phc = sixelKey pwc phc ++ sixelFresh ++ " || { " ++ sixelMake ++ "; }"
 sixelShow :: Int -> String
-sixelShow px = "printf '\\033[1;" ++ showInt px ++ "H'; cat \"$k\" 2>/dev/null; printf '\\033[?25l'"
+sixelShow px = "printf '\\033[" ++ showInt (topRow 0) ++ ";" ++ showInt px ++ "H'; cat \"$k\" 2>/dev/null; printf '\\033[?25l'"
 
 -- The renderers operate on a shell var $src (already set to the file to display), so IMAGE and VIDEO
 -- (whose $src is an extracted thumbnail) share one render path. `kitten icat --place` keeps kitty from
@@ -974,7 +975,7 @@ kittenRenderSrc pw ph px py =
   "kitten icat --clear --stdin=no --scale-up --place=" ++ showInt pw ++ "x" ++ showInt ph ++ "@"
   ++ showInt px ++ "x" ++ showInt py ++ " -- \"$src\"; printf '\\033[?25l'"
 kittenShow :: Int -> Int -> String
-kittenShow cols rows = kittenRenderSrc (paneW cols) (maxItems rows) (paneX cols - 1) 0
+kittenShow cols rows = kittenRenderSrc (paneW cols) (maxItems rows) (paneX cols - 1) (topRow 0 - 1)
 
 -- VIDEO and PDF thumbnails, keyed by md5($src) + mtime-invalidated, path in $th (thumbPath), made
 -- into a PID-unique temp then an ATOMIC `mv` so a concurrent foreground + prefetch extract of the
@@ -1126,7 +1127,7 @@ render cwd sel marked prog rows raw cols info poff hidden =
   let tys = frameTys cwd start mx in
   let lw = listWidth cols in
   let prev = previewOn cols && total > 0 in
-  imgClearSeq ++ homeClear
+  imgClearSeq ++ homeClear ++ listHome
     ++ drawRows (lsColors 0) (iconsOf 0) (windowLines raw start mx) tys start sel marked prog cwd lw prev
     ++ sepSeg lw mx prev
     ++ previewSeg cwd sel raw cols mx prev (infoMime info) poff hidden
@@ -1145,7 +1146,7 @@ listFrame cwd sel marked prog rows raw cols poff =
   let tys = frameTys cwd start mx in
   let lw = listWidth cols in
   let prev = previewOn cols && total > 0 in
-  imgClearSeq ++ homeClear
+  imgClearSeq ++ homeClear ++ listHome
     ++ drawRows (lsColors 0) (iconsOf 0) (windowLines raw start mx) tys start sel marked prog cwd lw prev
     ++ sepSeg lw mx prev
     ++ statusLine cwd total sel marked prog rows (frameInfo cwd sel)
@@ -1426,6 +1427,21 @@ colorsFile :: Int -> String
 colorsFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/colors"
 iconsFile :: Int -> String
 iconsFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/icons"
+-- config.lua's `statusbar = "top"` (else the status line stays at the bottom), cached as `top` or
+-- `bottom` at startup (`buildStatusbarCmd`) and read fork-free per frame.
+statusbarFile :: Int -> String
+statusbarFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/statusbar"
+-- The screen row the list starts on: 2 with the status line on top (it takes row 1), else 1. The list
+-- keeps its height either way (`maxItems`); the row under it is the blank one before the prompt.
+topRow :: Int -> Int
+topRow d = if hasPrefix "top" (readFile (statusbarFile 0)) then 2 else 1
+-- The cursor to the list's first row.
+listHome :: String
+listHome = csi (showInt (topRow 0) ++ ";1H")
+buildStatusbarCmd :: String
+buildStatusbarCmd =
+  "cfg=" ++ shQuote (configFile 0) ++ "; sb=" ++ shQuote (statusbarFile 0)
+  ++ "; v=bottom; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | grep -qE '^[[:space:]]*statusbar[[:space:]]*=[[:space:]]*\"top\"' && v=top; mkdir -p \"${sb%/*}\"; printf %s \"$v\" > \"$sb.$$\" && mv \"$sb.$$\" \"$sb\"; true"
 -- The icons-config string (`buildIcons` cache), read fork-free per frame and threaded as `icfg`. Unlike
 -- `lsColors` there is no env to merge (LS_COLORS has no icons). EMPTY ⇒ icons OFF; a non-empty cache (a
 -- leading ":" marker + any `{match,icon}` overrides) ⇒ icons ON, with built-in glyphs for the rest.
@@ -1458,11 +1474,11 @@ buildIconsCmd =
   "cfg=" ++ shQuote (configFile 0) ++ "; icf=" ++ shQuote (iconsFile 0)
   ++ "; tmp=\"$icf.$$\"; mkdir -p \"${icf%/*}\"; : > \"$tmp\"; if [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | grep -qE 'icons[[:space:]]*=[[:space:]]*false'; then :; else printf ':' > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] || continue; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon_color*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon_color[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] && [ -n \"$v\" ] || continue; case \"$v\" in \\#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) r=$((0x$(printf %s \"$v\"|cut -c2-3))); g=$((0x$(printf %s \"$v\"|cut -c4-5))); b=$((0x$(printf %s \"$v\"|cut -c6-7))); v=\"38;2;$r;$g;$b\" ;; esac; printf 'ic.%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; fi; mv \"$tmp\" \"$icf\"; true"
 buildConfig :: Int -> Int
-buildConfig d = runStatus (strAppend buildConfigGuard (strAppend buildColorsCmd (strAppend "; " (strAppend buildIconsCmd (strAppend "; " buildKeymapCmd)))))
+buildConfig d = runStatus (strAppend buildConfigGuard (strAppend buildColorsCmd (strAppend "; " (strAppend buildIconsCmd (strAppend "; " (strAppend buildStatusbarCmd (strAppend "; " buildKeymapCmd)))))))
 buildConfigGuard :: String
 buildConfigGuard =
-  "km=" ++ shQuote (keymapFile 0) ++ "; cf=" ++ shQuote (colorsFile 0) ++ "; ic=" ++ shQuote (iconsFile 0) ++ "; cg=" ++ shQuote (configFile 0)
-  ++ "; [ -f \"$km\" ] && [ -f \"$cf\" ] && [ -f \"$ic\" ] && { [ ! -f \"$cg\" ] || { [ \"$km\" -nt \"$cg\" ] && [ \"$cf\" -nt \"$cg\" ] && [ \"$ic\" -nt \"$cg\" ]; }; } && exit 0; "
+  "km=" ++ shQuote (keymapFile 0) ++ "; cf=" ++ shQuote (colorsFile 0) ++ "; ic=" ++ shQuote (iconsFile 0) ++ "; sb=" ++ shQuote (statusbarFile 0) ++ "; cg=" ++ shQuote (configFile 0)
+  ++ "; [ -f \"$km\" ] && [ -f \"$cf\" ] && [ -f \"$ic\" ] && [ -f \"$sb\" ] && { [ ! -f \"$cg\" ] || { [ \"$km\" -nt \"$cg\" ] && [ \"$cf\" -nt \"$cg\" ] && [ \"$ic\" -nt \"$cg\" ] && [ \"$sb\" -nt \"$cg\" ]; }; } && exit 0; "
 
 -- The CANONICAL (default) key for an action name — the single source of truth for action→key, used
 -- both to resolve a remap and (implicitly) documenting every bindable action. "" = unknown action.
@@ -2300,7 +2316,7 @@ trashRows cwd sel paths rows raw cols =
   let total = countLines raw in
   let mx = maxItems rows in
   let start = viewStart sel total mx in
-  csi "H" ++ drawRows (lsColors 0) (iconsOf 0) (windowLines raw start mx) (frameTys cwd start mx) start sel
+  listHome ++ drawRows (lsColors 0) (iconsOf 0) (windowLines raw start mx) (frameTys cwd start mx) start sel
                       paths "trash" cwd (listWidth cols) (previewOn cols && total > 0)
 trashIfYes :: String -> Int -> String -> String -> Int -> Int -> String -> Bool -> IO ()
 trashIfYes cwd sel marked prog hidden rows paths yes =

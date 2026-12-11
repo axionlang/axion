@@ -106,6 +106,11 @@ local colors = {
   -- { match = "*.md",  icon_color = "#519aba" },                     -- only the icon coloured
 }
 
+-- ─── STATUS LINE ──────────────────────────────────────────────────────────────────────────────
+-- The line with the position, permissions, size, marks, tabs and directory is at the bottom; to
+-- have it at the top instead (the list then starts under it), uncomment:
+-- statusbar = "top"
+
 -- ─── FILE-TYPE ICONS ──────────────────────────────────────────────────────────────────────────
 -- axfm shows a small glyph before each entry (a folder on directories, a photo on images, …), like
 -- yazi. Icons are ON BY DEFAULT and need a NERD FONT (the glyphs are private-use codepoints; without
