@@ -108,7 +108,7 @@ local colors = {
 
 -- ─── STATUS LINE ──────────────────────────────────────────────────────────────────────────────
 -- The line with the position, permissions, size, marks, tabs and directory is at the bottom; to
--- have it at the top instead (the list then starts under it), uncomment:
+-- have it at the top instead (a blank row, then the list under it), uncomment:
 -- statusbar = "top"
 
 -- ─── FILE-TYPE ICONS ──────────────────────────────────────────────────────────────────────────

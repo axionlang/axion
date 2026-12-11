@@ -601,7 +601,7 @@ permSgr i c =
 
 statusLine :: String -> Int -> Int -> String -> String -> Int -> String -> String
 statusLine cwd total sel marked prog rows info =
-  strAppend (csi (strAppend (showInt (if topRow 0 == 2 then 1 else rows - 1)) ";1H"))
+  strAppend (csi (strAppend (showInt (if topRow 0 > 1 then 1 else rows - 1)) ";1H"))
     (strAppend (stPos sel total)
       (strAppend (stPermsC info)
         (strAppend (stMetaC info)
@@ -775,7 +775,7 @@ pixHeader label path mime px pw ph =
 -- consumed but not drawn (so the whole list is reclaimed — cf. drawRows' skip branch).
 drawLines :: List String -> Int -> Int -> Int -> Int -> String
 drawLines xs r px pw maxRow = strConcat (drawLinesParts xs r px pw maxRow (topRow 0 - 1))
--- (`off`: the screen rows above the list — 1 with the status line on top)
+-- (`off`: the screen rows above the list — 2 with the status line on top, and its blank row)
 drawLinesParts :: List String -> Int -> Int -> Int -> Int -> Int -> List String
 drawLinesParts xs r px pw maxRow off = case xs of
   Nil -> Nil
@@ -1431,10 +1431,11 @@ iconsFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/icons"
 -- `bottom` at startup (`buildStatusbarCmd`) and read fork-free per frame.
 statusbarFile :: Int -> String
 statusbarFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/statusbar"
--- The screen row the list starts on: 2 with the status line on top (it takes row 1), else 1. The list
--- keeps its height either way (`maxItems`); the row under it is the blank one before the prompt.
+-- The screen row the list starts on: 3 with the status line on top (it takes row 1, row 2 is left blank
+-- between it and the files), else 1. The list keeps its height either way (`maxItems`): on top it
+-- reaches the row above the prompt, whose blank row only set off a status line at the bottom.
 topRow :: Int -> Int
-topRow d = if hasPrefix "top" (readFile (statusbarFile 0)) then 2 else 1
+topRow d = if hasPrefix "top" (readFile (statusbarFile 0)) then 3 else 1
 -- The cursor to the list's first row.
 listHome :: String
 listHome = csi (showInt (topRow 0) ++ ";1H")

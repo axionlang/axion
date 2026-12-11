@@ -232,10 +232,11 @@ for be in "${backends[@]}"; do
   pvout="$(printf 'q' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
   ok "$be" "$(printf '%s' "$pvout" | grep -qaF "$(printf '\033[38;2;4;5;6m\357\201\273 inner')" && echo Y)" "Y" "directory preview colours its icons as the list"
 
-  # `statusbar = "top"`: the status line on row 1, the list from row 2 (the only column-1 positions)
+  # `statusbar = "top"`: the status line on row 1, a blank row, the list from row 3 (the only column-1
+  # positions)
   seed "$S"; mkdir -p "$S/.config/axfm"; printf 'statusbar = "top"\n' > "$S/.config/axfm/config.lua"
   sbout="$(printf 'q' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
-  ok "$be" "$(printf '%s' "$sbout" | grep -aoE "$(printf '\033')\\[[0-9]+;1H" | sort -u | tr -d '\033' | tr '\n' ' ')" "[1;1H [2;1H " "statusbar = top (status on row 1, list from row 2)"
+  ok "$be" "$(printf '%s' "$sbout" | grep -aoE "$(printf '\033')\\[[0-9]+;1H" | sort -u | tr -d '\033' | tr '\n' ' ')" "[1;1H [3;1H " "statusbar = top (status on row 1, a blank row, list from row 3)"
 
   # symlink target + broken in the status line. Minimal store (ONLY the link) so g/top selects it —
   # not a dir (seed's sub/ sorts first). A broken link shows "-> <target> (broken)".
