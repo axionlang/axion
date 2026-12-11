@@ -225,6 +225,13 @@ for be in "${backends[@]}"; do
   stout="$(printf 'Gq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
   ok "$be" "$([ "$(printf '%s' "$stout" | grep -oaF "$(printf '\033[38;2;1;2;3m')" | wc -l)" -ge 1 ] && printf '%s' "$stout" | grep -qaF "$(printf '\033[38;2;4;5;6m')" && echo Y)" "Y" "config colors (catch-all *)"
 
+  # the preview of a directory colours each row as its list does: a folder icon without its own
+  # `icon_color` takes the directory colour (it was left uncoloured in the preview)
+  seed "$S"; mkdir -p "$S/.config/axfm" "$S/sub/inner"
+  printf 'local colors = {\n  { match = "di", color = "#040506" },\n}\n' > "$S/.config/axfm/config.lua"
+  pvout="$(printf 'q' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$(printf '%s' "$pvout" | grep -qaF "$(printf '\033[38;2;4;5;6m\357\201\273 inner')" && echo Y)" "Y" "directory preview colours its icons as the list"
+
   # symlink target + broken in the status line. Minimal store (ONLY the link) so g/top selects it —
   # not a dir (seed's sub/ sorts first). A broken link shows "-> <target> (broken)".
   rm -rf "$S"; mkdir -p "$S"; ln -s nowhere.xyz "$S/bad.lnk"

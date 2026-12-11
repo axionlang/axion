@@ -846,12 +846,12 @@ dirPrevRow lsc icfg pw ln =
   let nm = rdtName ln in
   if strLen icfg == 0
   then paint (entryColor lsc ty nm) (clip nm pw)
-  else strAppend (prevIcon icfg ty nm) (strAppend " " (paint (entryColor lsc ty nm) (clip nm (pw - 2))))
--- the preview's glyph, in its `icon_color` when the config gives one (else uncoloured, as before)
-prevIcon :: String -> String -> String -> String
-prevIcon icfg ty nm =
-  let ic = iconColor icfg ty nm in
-  if strLen ic == 0 then entryIcon icfg ty nm else paint ic (entryIcon icfg ty nm)
+  else prevIconRow icfg ty nm (entryColor lsc ty nm) (clip nm (pw - 2))
+-- glyph + name in the name's colour, the glyph in its `icon_color` when the config gives one — as a
+-- main-list row draws it (`iconPart`), so a directory's preview and its list look the same (the
+-- preview's glyph was left uncoloured, the list's took the name's colour)
+prevIconRow :: String -> String -> String -> String -> String -> String
+prevIconRow icfg ty nm col name = paint col (iconPart icfg ty nm False col ++ " " ++ name)
 -- Draw the preview for `path` into columns [px..], rows [1..ph]: directory → ls, text → head,
 -- image/video/pdf → a header (pixels are an IO overlay in previewImage/previewPix), archive →
 -- member listing, else a `file` description. `poff` scrolls the TEXTUAL previews (J/K): text reads
