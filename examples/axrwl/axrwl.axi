@@ -106,6 +106,7 @@ foreign "libaxrwl_core.so" coreMonRule = "axrwl_mon_rule" :: Int -> Int -> Int
 foreign "libaxrwl_core.so" coreLock = "axrwl_lock" :: Int
 foreign "libaxrwl_core.so" coreLocked = "axrwl_locked" :: Int
 foreign "libaxrwl_core.so" corePointerAt = "axrwl_pointer_at" :: Int
+foreign "libaxrwl_core.so" coreLocks = "axrwl_locks" :: Int
 foreign "libaxrwl_core.so" coreTestLockKey = "axrwl_test_lock_key" :: Int -> Int
 foreign "libaxrwl_core.so" coreCall = "axrwl_call" :: String -> Int
 foreign "libaxrwl_core.so" coreWindowOpened = "axrwl_window_opened" :: Int -> Int -> Int -> Int -> Int
@@ -2024,6 +2025,11 @@ script wm ws = case ws of
       script wm rest
     else if name == "locked" then do
       putStrLn ("locked " ++ showInt coreLocked)
+      script wm rest
+    else if name == "locks" then do
+      let l = coreLocks
+      putStrLn ("locks caps " ++ showInt (l .&. 1) ++ " num " ++ showInt (shiftR l 1 .&. 1)
+                ++ " lights caps " ++ showInt (shiftR l 2 .&. 1) ++ " num " ++ showInt (shiftR l 3 .&. 1))
       script wm rest
     else if name == "pointer" then do
       let p = corePointerAt

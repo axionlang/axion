@@ -853,6 +853,9 @@ impl Core {
             mods.caps_lock = cfg.capslock;
             kb.set_modifier_state(mods);
             kb.advertise_modifier_state(self);
+            // (set here, not by a key: the lights are not told otherwise)
+            let leds = kb.led_state();
+            udev::set_leds(self, leds);
         }
         udev::reconfigure_devices(self);
         self.cursor_images.clear();
@@ -1411,6 +1414,10 @@ impl SeatHandler for Core {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|s| self.dh.get_client(s.id()).ok());
         set_data_device_focus(&self.dh, seat, client);
+    }
+    /// Caps / Num / Scroll Lock changed by a key: the keyboards' lights follow (rwl's)
+    fn led_state_changed(&mut self, _: &Seat<Self>, leds: smithay::input::keyboard::LedState) {
+        udev::set_leds(self, leds);
     }
 }
 
@@ -3066,6 +3073,21 @@ pub extern "C" fn axrwl_test_lock_key(sym: i64) -> i64 {
         let ch = char::from_u32(sym as u32).filter(|c| (' '..='~').contains(c));
         lock::key(core, sym as u32, ch);
         1
+    })
+}
+
+/// The keyboard's locks and their lights, for the tests: 1 Caps Lock, 2 Num Lock locked;
+/// 4 the Caps light, 8 the Num light on (what the keyboards are told).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_locks() -> i64 {
+    with(0, |_, core| {
+        let Some(kb) = core.seat.get_keyboard() else { return 0 };
+        let m = kb.modifier_state();
+        let l = kb.led_state();
+        i64::from(m.caps_lock)
+            | i64::from(m.num_lock) << 1
+            | i64::from(l.caps == Some(true)) << 2
+            | i64::from(l.num == Some(true)) << 3
     })
 }
 

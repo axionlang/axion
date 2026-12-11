@@ -751,9 +751,39 @@ pub fn apply_vrr(core: &mut Core) {
 /// A new input device: the config's touchpad or mouse settings, kept for a reload.
 fn configure_device(core: &mut Core, device: &mut libinput::Device) {
     apply_device(device, &core.input_cfg);
+    // a keyboard plugged in shows the locks as they are
+    if device.has_capability(libinput::DeviceCapability::Keyboard) {
+        if let Some(kb) = core.seat.get_keyboard() {
+            device.led_update(leds_of(kb.led_state()));
+        }
+    }
     if let Some(u) = core.udev.as_mut() {
         u.devices.push(device.clone());
     }
+}
+
+/// The keyboards' Caps / Num / Scroll Lock lights as `leds` says (rwl's update_keyboard_leds).
+pub fn set_leds(core: &mut Core, leds: smithay::input::keyboard::LedState) {
+    let l = leds_of(leds);
+    if let Some(u) = core.udev.as_mut() {
+        for d in u.devices.iter_mut().filter(|d| d.has_capability(libinput::DeviceCapability::Keyboard)) {
+            d.led_update(l);
+        }
+    }
+}
+
+fn leds_of(s: smithay::input::keyboard::LedState) -> libinput::Led {
+    let mut l = libinput::Led::empty();
+    if s.num == Some(true) {
+        l |= libinput::Led::NUMLOCK;
+    }
+    if s.caps == Some(true) {
+        l |= libinput::Led::CAPSLOCK;
+    }
+    if s.scroll == Some(true) {
+        l |= libinput::Led::SCROLLLOCK;
+    }
+    l
 }
 
 /// The config's settings again on every input device (after a reload).
