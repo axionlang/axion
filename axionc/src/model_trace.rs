@@ -112,6 +112,8 @@ struct Tr<'a> {
     /// the child cells made for heap fields READ out of an owned record (`field name r`), which
     /// the record still owns: see `tr_op`'s `Op::Field`.
     field_kids: HashSet<u32>,
+    /// field cells that left WITH a record holding them (moved whole, returned): alive there
+    travelled: HashSet<u32>,
     /// names that may point into memory a CALLER owns without being a tracked cell: the
     /// untracked params (a generic `List a` the caller lends has no heap key) and every field
     /// bound by a `case` on a lent or borrowed scrutinee (a polymorphic one is untracked). The
@@ -197,6 +199,7 @@ impl Tr<'_> {
                 // again (a double hand-over, rejected), as the verifier refuses it
                 if self.field_kids.contains(&cid) {
                     ops.push(MOp::MoveOut(cid));
+                    self.travelled.insert(cid);
                 }
                 continue;
             }
@@ -204,6 +207,7 @@ impl Tr<'_> {
                 self.ids.remove(n);
             }
             ops.push(MOp::MoveOut(cid));
+            self.travelled.insert(cid);
             for n in &names {
                 self.move_out_children(n, ops);
             }
@@ -230,6 +234,111 @@ impl Tr<'_> {
                 self.drop_children(n, &[], ops);
             }
         }
+    }
+
+    /// The cell of the heap field at `slot` of the owned record `r` (made, as a cell `r` owns,
+    /// the first time it is needed — `ops` gets its `alloc`).
+    fn field_cell(&mut self, r: &str, slot: usize, ops: &mut Vec<MOp>) -> u32 {
+        if let Some(c) = self
+            .children
+            .get(r)
+            .and_then(|k| k.iter().find(|(fi, _)| *fi == slot).map(|(_, c)| *c))
+        {
+            return c;
+        }
+        let c = self.fresh();
+        self.children
+            .entry(r.to_string())
+            .or_default()
+            .push((slot, c));
+        self.field_kids.insert(c);
+        ops.push(MOp::Alloc(c));
+        c
+    }
+
+    /// A by-copy record update `x = b { f = v, … }` (`verify.rs`: the base is read, the values
+    /// move in, and the result SHARES the base's heap fields it does not set). In the cell model:
+    /// `x` is a fresh cell; each value's cell becomes `x`'s field cell; each shared field is ONE
+    /// cell that both `b` and `x` hold — the deep drop that does not skip it frees it, so freeing
+    /// it from both (or from neither) is what the model rejects, as the verifier's skip-destructor
+    /// bookkeeping does. Returned (`bind` = None), `x` takes its cells out with it.
+    fn tr_update(
+        &mut self,
+        base: &Atom,
+        fields: &[(String, Atom)],
+        ty: Option<&str>,
+        bind: Option<&str>,
+    ) -> Result<Vec<MOp>, &'static str> {
+        let Atom::Var(b) = base else {
+            return Err("record-update of a literal");
+        };
+        let Some(base_id) = self.ids.get(b).copied() else {
+            return Err("record-update of an untracked record");
+        };
+        if ty.is_none() {
+            return Err("record-update of an untyped record");
+        }
+        let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+        let shared = self.recinfo.update_shared_fields(&names);
+        // a borrowed base is only read when the result shares none of its heap fields (each set
+        // anew — the compiler copies them); sharing one would put the caller's memory in `x`
+        if self.borrowed.contains(&base_id) && !shared.is_empty() {
+            return Err("record-update sharing a borrowed record's fields");
+        }
+        let mut ops = vec![MOp::Use(base_id)];
+        let suspect = self.alias_suspect.contains(&base_id);
+        let mut kids: Vec<(usize, u32)> = Vec::new();
+        for &slot in &shared {
+            let c = self.field_cell(b, slot, &mut ops);
+            kids.push((slot, c));
+        }
+        let mut lent = false;
+        for (name, a) in fields {
+            let Atom::Var(v) = a else { continue };
+            if self.lent_derived.contains(v) {
+                lent = true;
+            }
+            if self.aliases.contains_key(v) {
+                return Err("field-alias (borrow)");
+            }
+            let Some(id) = self.ids.get(v).copied() else {
+                continue;
+            };
+            if self.borrowed.contains(&id) {
+                return Err("borrowed-param escape (alias-return)");
+            }
+            let Some((_, slot)) = self.recinfo.named_field_slot(name) else {
+                return Err("record-update of an unknown field");
+            };
+            self.ids.remove(v);
+            self.field_kids.insert(id);
+            kids.push((slot, id));
+        }
+        match bind {
+            Some(x) => {
+                let id = self.fresh();
+                ops.push(MOp::Alloc(id));
+                self.ids.insert(x.to_string(), id);
+                self.children.insert(x.to_string(), kids);
+                if suspect {
+                    self.alias_suspect.insert(id);
+                }
+                if lent {
+                    self.lent_derived.insert(x.to_string());
+                }
+            }
+            None => {
+                for (_, c) in &kids {
+                    ops.push(MOp::MoveOut(*c));
+                    self.travelled.insert(*c);
+                }
+                self.leaks_suspect |= suspect || lent;
+                let id = self.fresh();
+                ops.push(MOp::Alloc(id));
+                ops.push(MOp::MoveOut(id));
+            }
+        }
+        Ok(ops)
     }
 
     /// The model cell a variable reads: its own, or (a field alias) its owner's.
@@ -388,7 +497,15 @@ impl Tr<'_> {
                 self.aliases.insert(x.to_string(), root);
                 return Ok(vec![MOp::Use(root)]);
             }
-            Op::UpdateRecord { .. } => return Err("record-update"),
+            Op::UpdateRecord {
+                inplace: true, ..
+            } => return Err("record-update (in place)"),
+            Op::UpdateRecord {
+                base,
+                fields,
+                ty,
+                ..
+            } => return self.tr_update(base, fields, ty.as_deref(), bind),
             Op::ArrayNew { .. } => return Err("array"),
             Op::WithArena { .. }
             | Op::ArenaAlloc(_)
@@ -497,9 +614,11 @@ impl Tr<'_> {
             if let Atom::Var(v) = a {
                 if let Some(id) = self.cell(v) {
                     ops.push(MOp::Use(id));
-                    // reading a record reads the fields read out of it too
+                    // reading a record reads the fields read out of it, unless they left with a
+                    // record that holds them (alive there): one handed on by itself (consumed,
+                    // built into a value that may be freed) is read as a cell already gone
                     for (_, c) in self.children.get(v).into_iter().flatten() {
-                        if self.field_kids.contains(c) {
+                        if self.field_kids.contains(c) && !self.travelled.contains(c) {
                             ops.push(MOp::Use(*c));
                         }
                     }
@@ -760,6 +879,7 @@ impl Tr<'_> {
                 let saved_kids = self.children.clone();
                 let saved_next = self.next;
                 let mut arm_exprs = Vec::new();
+                let mut arm_kids: Vec<Option<Vec<(usize, u32)>>> = Vec::new();
                 for (i, (pat, body)) in arms.iter().enumerate() {
                     if i > 0 {
                         self.ids = saved.clone();
@@ -856,9 +976,28 @@ impl Tr<'_> {
                     }
                     let arm_body = arm_body?;
                     arm_exprs.push(prepend(pre, arm_body));
+                    if let Atom::Var(sv) = scrut {
+                        arm_kids.push(self.children.get(sv).cloned());
+                    }
                 }
                 self.ids = saved;
                 self.children = saved_kids;
+                // a `let`-bound `case` on an owned record still used after it (`let n = case r of
+                // R a b -> … in … drop r`): the cells its arms bound out of it stay the record's —
+                // the same in every arm (the arms number their cells alike) — so its deep drop
+                // frees them, and moving it whole takes them with it
+                if let (Atom::Var(sv), true, Some(Some(first))) = (
+                    scrut,
+                    self.result.is_some() && !scrut_borrowed,
+                    arm_kids.first(),
+                ) {
+                    if arm_kids.iter().all(|k| k.as_ref() == Some(first)) {
+                        for (_, c) in first {
+                            self.field_kids.insert(*c);
+                        }
+                        self.children.insert(sv.clone(), first.clone());
+                    }
+                }
                 Ok(nest_arms(arm_exprs))
             }
         }
@@ -973,6 +1112,7 @@ fn tr_fn(
         aliases: HashMap::default(),
         children: HashMap::default(),
         field_kids: HashSet::default(),
+        travelled: HashSet::default(),
         lent_derived: HashSet::default(),
         ret_alias: &ctx.ret_alias,
         after: None,

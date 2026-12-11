@@ -99,7 +99,23 @@ each reusing the existing `alloc`/`use`/`drop`/`moveOut`/`brn` vocabulary (no ne
    caller, otherwise untracked (owning and borrowing nothing);
 6. **generic and tuple scrutinees** — a `case` on a param that owns nothing (`length`'s `List a`)
    binds interior aliases like a borrowed scrutinee; a borrowed tuple's fields are B cells (heap
-   fields only when its key segments, every field when it does not), as `bind_pattern` does.
+   fields only when its key segments, every field when it does not), as `bind_pattern` does;
+7. **fields of an owned record are its cells** (2026-12-11) — `let x = field f r` on a record this
+   frame owns names the cell `r` holds at that slot (made the first time it is read): consuming or
+   embedding `x` moves the cell out, and `r`'s deep drop (unless that slot is skipped), moving `r`
+   whole, or reading `r` afterwards then meets a cell already gone — the model rejects it, as the
+   verifier refuses a field consumed while its record is kept (DropOfAlias). A deep drop frees the
+   cells read out of the cells it frees too (a field of a field). A cell that left with a record
+   holding it (moved whole, returned) is alive there, so reading another record sharing it is not
+   a use of a freed cell;
+8. **by-copy record updates** (2026-12-11) — `x = b { f = v }` on an owned `b`: `x` is a fresh cell,
+   each value's cell becomes `x`'s, and each heap field `x` shares with `b` is ONE cell both hold:
+   the deep drop that does not skip it frees it, so freeing it from both, or from neither, is what
+   the model rejects — the verifier's skip-destructor bookkeeping (`b#sharedI`), checked by the
+   same `alloc`/`use`/`drop`/`moveOut`. An in-place update (2 functions in the corpus) and an
+   update of a borrowed record stay out;
+9. **a `let`-bound `case` on an owned record still used after it** keeps the cells its arms bound
+   out of it as that record's (the same in every arm), so its later deep drop frees them.
 
 The largest remaining exclusions (`--emit model-trace` lists each excluded function and why):
 "raw/unsupported" (84, the hand-managed session/worker state machines — out regardless), `case` on
@@ -111,7 +127,8 @@ and owned-tuple patterns (24), whose fields the tuple's deep drop frees.
 
 - **Conservative fragment, not mistranslation.** The translator (`axionc/src/model_trace.rs`) is
   conservative: any construct outside the `alloc`/`use`/`drop`/`moveOut` vocabulary — an
-  interior-`Field` alias, an array/arena/**session or socket** op, a record update, a non-owned
+  interior-`Field` alias of a record this frame does not own, an array/arena/**session or socket**
+  op, an in-place record update or one of a borrowed record, a non-owned
   heap-extracting `case` on a call result, an owned-tuple pattern, or a borrowed heap param that
   escapes — puts the function OUT of fragment (skipped and counted in the coverage report), never
   mistranslated. (Capability/string rtcalls AND closures ARE in-fragment — see above.) A shrinking in-model fraction is a visible finding. Interior aliases and reclaimer

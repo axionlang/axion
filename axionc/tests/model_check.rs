@@ -219,3 +219,31 @@ fn a_consumed_field_of_a_record_kept_whole_is_refused_by_the_model_too() {
         }
     }
 }
+
+/// By-copy record updates are inside the model: the result's shared fields are cells both
+/// records hold, freed by whichever deep drop does not skip them. An escaping update read after
+/// its base (`record_update_escape_read`), updates in branches (`record_cond_update`) and the
+/// closure-borrowing update (`closure_capture_update`) are all re-checked by the model and agree.
+#[test]
+fn record_updates_are_inside_the_model() {
+    for (fixture, f) in [
+        ("record_update_escape_read.axi", "main"),
+        ("record_cond_update.axi", "oneBranch"),
+        ("record_cond_update.axi", "chained"),
+        ("closure_capture_update.axi", "byPick"),
+        ("field_consume_kept_whole.axi", "passOn$own0"),
+    ] {
+        let path = format!("{}/tests/fixtures/{fixture}", env!("CARGO_MANIFEST_DIR"));
+        let out = Command::new(env!("CARGO_BIN_EXE_axionc"))
+            .args(["--emit", "model-trace", &path])
+            .env_remove("AXION_NO_ALIAS_COPY")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(!text.contains("DISAGREE"), "{fixture}: {text}");
+        assert!(
+            text.contains(&format!("-- fn `{f}`: verifier = accept")),
+            "{fixture}: `{f}` should be in the model:\n{text}"
+        );
+    }
+}
