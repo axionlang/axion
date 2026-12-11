@@ -158,9 +158,12 @@
     ret call gcdI b _t1  ; Δ{}
     ret g  ; Δ{}
     ret x  ; Δ{}
+   --> examples/rational.axi:16:24
    --> examples/rational.axi:23:25
    |
+   |
    |                         ^^^^^ write `-1` (`(-1)` as an argument)
+   |                        ^^^^^ write `-x` (`(-x)` as an argument)
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -415,6 +418,7 @@
 /$Rational$own0 a b  =
 /$Rational$own0_1 a b  =
 /$Rational$own1 a b  =
+16 | absI x = if x < 0 then 0 - x else x
 23 |   let s = if d < 0 then 0 - 1 else 1 in
 <=$Int x y  =
 <=$Rational x y  =
@@ -439,6 +443,7 @@ fromInteger$Rational n  =
 gcdI a b  =
 half  =
 hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - x` is `-x`
 le$Int x y  =
 le$Rational a b  =
 le$Rational$own0 a b  =

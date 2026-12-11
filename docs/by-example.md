@@ -187,6 +187,13 @@ main :: Int
 main = truncate (toFloat 7 /. 2.0)                    -- → 3  (3.5 truncated)
 ```
 
+A prefix `-` negates any operand of any `Num` type — `-x`, `-(x + 1)`, `-f x` — at
+the precedence of binary minus (`-x * y` is `-(x * y)`), and `-(0.0)` is `-0.0`;
+`a - b` is still subtraction, so a negative argument is written `f (-x)`. A literal
+is an `Int` (there are no overloaded literals), so a signature cannot promise more
+than its body gives: `inc :: Num a => a -> a` with `inc x = x + 1` is AX0205
+(`a` is `Int` there) — write `Int -> Int`.
+
 Unary math builtins `sqrt`, `floor`, `abs` (`:: Float -> Float`) lower to native
 Cranelift IEEE instructions / LLVM intrinsics (`sqrt 2.0` → `1.4142135623730951`
 on all three — `--release` prints the shortest round-tripping decimal, not lossy

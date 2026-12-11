@@ -3,7 +3,8 @@
 //! They change nothing in what a program means or compiles to; they keep workarounds from
 //! outliving the limitation that made them necessary.
 //!
-//! * AX0925 — `0 - 5`: a negative literal is written `-5` (or `(-5)` as an argument).
+//! * AX0925 — `0 - 5`: a negative literal is written `-5` (or `(-5)` as an argument); `0 - x`
+//!   is `-x`.
 //! * AX0926 — `if x == 1 then … else if x == 2 then … else if x == 3 then …`: an `if` chain
 //!   testing one variable against three or more integer literals is a `case` on it.
 //! * AX0927 — a hand-written list walk that is a prelude function: `any`, `all`, `find`,
@@ -103,8 +104,8 @@ fn walk(e: &Expr, diags: &mut Diagnostics, seen: &mut Walk) {
     match e {
         Expr::BinOp(op, l, r, sp) => {
             if op == "-" {
-                if let (Expr::Int(0, _), Expr::Int(n, _)) = (l.as_ref(), r.as_ref()) {
-                    if *n > 0 {
+                match (l.as_ref(), r.as_ref()) {
+                    (Expr::Int(0, _), Expr::Int(n, _)) if *n > 0 => {
                         diags.push(
                             Diagnostic::hint("AX0925", format!("`0 - {n}` is the literal `-{n}`"))
                                 .label(
@@ -114,6 +115,17 @@ fn walk(e: &Expr, diags: &mut Diagnostics, seen: &mut Walk) {
                                 ),
                         );
                     }
+                    // `0 - x` written out (a prefix `-x` is this with an EMPTY-span zero)
+                    (Expr::Int(0, zs), Expr::Var(x, _)) if zs.0 != zs.1 => {
+                        diags.push(
+                            Diagnostic::hint("AX0925", format!("`0 - {x}` is `-{x}`")).label(
+                                sp.0,
+                                sp.1,
+                                format!("write `-{x}` (`(-{x})` as an argument)"),
+                            ),
+                        );
+                    }
+                    _ => {}
                 }
             }
             walk(l, diags, seen);

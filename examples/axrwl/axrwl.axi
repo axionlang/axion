@@ -461,7 +461,7 @@ arranged i k ox oy =
 
 -- `a / b` rounded half away from zero (rwl rounds `f64`s)
 rdiv :: Int -> Int -> Int
-rdiv a b = if a >= 0 then (2 * a + b) / (2 * b) else 0 - (2 * (0 - a) + b) / (2 * b)
+rdiv a b = if a >= 0 then (2 * a + b) / (2 * b) else -((2 * -a + b) / (2 * b))
 
 -- `[]=` the first `nm` windows in a master column `mf` percent wide, the rest stacked beside it
 tileL :: Int -> Int -> Int -> Int -> Int -> Int -> Int -> List Rect
@@ -1809,12 +1809,12 @@ percentOf :: String -> Int
 percentOf s =
   let neg = strLen s > 0 && charAt 0 s == 45 in
   let body = if strLen s > 0 && (charAt 0 s == 45 || charAt 0 s == 43) then substr 1 (strLen s - 1) s else s in
-  let dot = lastIndex 46 body 0 (-1) in
+  let dot = strIndex 46 body in
   let whole = fromMaybe 0 (readInt (if dot < 0 then body else substr 0 dot body)) in
   let frac = if dot < 0 then "" else substr (dot + 1) (strLen body - dot - 1) body in
   let d i = if i < strLen frac then charAt i frac - 48 else 0 in
   let p = whole * 100 + d 0 * 10 + d 1 + (if d 2 >= 5 then 1 else 0) in
-  if neg then 0 - p else p
+  if neg then -p else p
 
 -- A Lua hook's action on window `w` (event 20; the core's hooks.rs): 1 its tags, 2 floating or
 -- not, 3 focused, 4 fullscreen or not, 5 tags toggled, 6 to the next / previous monitor, 7 focused
@@ -1983,7 +1983,7 @@ script :: Wm -> List String -> Wm
 script wm ws = case ws of
   Nil -> wm
   Cons w rest ->
-    let eq = findEq w 0 in
+    let eq = strIndex 61 w in
     let name = if eq < 0 then w else substr 0 eq w in
     let arg = if eq < 0 then 0 else readSigned (substr (eq + 1) (strLen w - eq - 1) w) in
     if name == "report" then do
@@ -2025,7 +2025,7 @@ pressed wm b = if b == 0 then wm else act wm (keyAct b (keys wm))
 
 scriptAct :: String -> Act
 scriptAct w =
-  let eq = findEq w 0 in
+  let eq = strIndex 61 w in
   let name = if eq < 0 then w else substr 0 eq w in
   let arg = if eq < 0 then 0 else readSigned (substr (eq + 1) (strLen w - eq - 1) w) in
   case name of
@@ -2051,11 +2051,9 @@ scriptAct w =
 -- a whole number, perhaps negative (`readInt` takes digits only); 0 when it is not one
 readSigned :: String -> Int
 readSigned s =
-  if strLen s > 0 && charAt 0 s == 45 then 0 - fromMaybe 0 (readInt (substr 1 (strLen s - 1) s))
+  if strLen s > 0 && charAt 0 s == 45 then -(fromMaybe 0 (readInt (substr 1 (strLen s - 1) s)))
   else fromMaybe 0 (readInt s)
 
-findEq :: String -> Int -> Int
-findEq s i = if i >= strLen s then -1 else if charAt i s == 61 then i else findEq s (i + 1)
 
 -- In test mode, once every window is placed: run the script, close the focused window; once it
 -- is gone: print again and quit. `rounds` gives the clients a few more rounds to settle.

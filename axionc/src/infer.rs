@@ -276,6 +276,9 @@ struct Infer<'a> {
     /// literal resolved to `Integer` by context is rewritten `fromInt n`, and an
     /// unconstrained one defaults to `Int`.
     int_lit_vars: Vec<(Span, Ty)>,
+    /// each signed function's (name, span, signature, instantiated signature): its type
+    /// variables are checked to stay general once the literals are resolved
+    sig_checks: Vec<(String, Span, Type, Ty)>,
     /// Spans of integer literals in PATTERN position (subset of `int_lit_vars` spans). A
     /// user-numeric literal is overloadable only in EXPRESSION position (rewritten to a
     /// `fromInteger` call); a pattern literal cannot be, so one resolving to a user type is an
@@ -775,6 +778,7 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         var_use_tys: HashMap::default(),
         record_var_tys: false,
         int_lit_vars: Vec::new(),
+        sig_checks: Vec::new(),
         int_lit_pat_spans: crate::fxhash::HashSet::default(),
         where_ret_tys: HashMap::default(),
         where_poly: HashMap::default(),
@@ -1287,6 +1291,66 @@ impl Infer<'_> {
         if let Some(d) = &declared {
             self.unify(&inferred, d, f.span);
         }
+        // (only the program's own functions and its imports': the prelude's and the generated
+        // ones — derived instances, clones — are the compiler's, typed by its tests; the
+        // prelude's `mapM_` is typed at its use)
+        let band = f.span.0 / crate::diag::CLONE_SPAN_STRIDE;
+        let in_prelude = band != 0 && band <= crate::diag::PRELUDE_SPAN_BAND;
+        if let (Some(sig), Some(d), false) = (&f.sig, &declared, in_prelude) {
+            // checked once the integer literals are resolved (`finish`): a literal is a
+            // variable until then, and only then becomes the `Int` that fixes a signature var
+            self.sig_checks
+                .push((f.name.clone(), f.span, sig.clone(), d.clone()));
+        }
+    }
+
+    /// A signature's type variables are promises: `inc :: a -> a` may be called at ANY type, so
+    /// the body must not fix one (`inc x = x + 1` makes `a` an `Int`: Axión has no overloaded
+    /// literals) nor make two the same. Specialization clones the body per call type, so an
+    /// unchecked promise compiled `inc 2.5` as Int addition on a Float's bits — a wrong answer.
+    fn check_sig_general(&mut self, fname: &str, fspan: Span, sig: &Type, declared: &Ty) {
+        let mut binding = HashMap::default();
+        bind_sig_vars(sig, declared, &mut binding);
+        let mut names: Vec<(&String, &Ty)> = binding.iter().collect();
+        names.sort_by(|a, b| a.0.cmp(b.0));
+        let mut seen: HashMap<u32, String> = HashMap::default();
+        for (name, ty) in names {
+            match self.apply(ty) {
+                Ty::Var(id) => {
+                    if let Some(other) = seen.get(&id) {
+                        let msg = format!(
+                            "`{}`'s signature has two type variables, `{other}` and `{name}`, but its body makes them the same type",
+                            fname
+                        );
+                        self.diags.push(
+                            Diagnostic::error("AX0205", msg)
+                                .label(
+                                    fspan.0,
+                                    fspan.1,
+                                    format!("`{other}` and `{name}` must be one variable"),
+                                )
+                                .with_help("write the same variable for both in the signature"),
+                        );
+                    } else {
+                        seen.insert(id, name.clone());
+                    }
+                }
+                t => {
+                    let shown = show_ty(&t);
+                    let msg = format!(
+                        "`{}`'s signature promises any type for `{name}`, but its body needs `{shown}`",
+                        fname
+                    );
+                    self.diags.push(
+                        Diagnostic::error("AX0205", msg)
+                            .label(fspan.0, fspan.1, format!("`{name}` is `{shown}` here"))
+                            .with_help(format!(
+                                "write `{shown}` for `{name}` in the signature (a literal like `1` is an `Int`: Axión has no overloaded literals)"
+                            )),
+                    );
+                }
+            }
+        }
     }
 
     /// `t` as an AST type with each inference var replaced by its entry in `m`; `None` if a var
@@ -1629,10 +1693,18 @@ impl Infer<'_> {
                 Ty::Con(ref n, _) if num_insts.contains(n) && !pat_spans.contains(&span) => {
                     user_lits.insert(span, n.clone());
                 }
+                // the zero of a prefix negation (an EMPTY span, `parser::try_neg_expr`) at a
+                // `Float`: `-0.0` (`-x` is `-0.0 - x`, so `-(0.0)` is `-0.0`)
+                Ty::Con(ref n, _) if n == "Float" && span.0 == span.1 => {
+                    user_lits.insert(span, "Float".into());
+                }
                 _ => {
                     inf.unify(&v, &Ty::Con("Int".into(), vec![]), span);
                 }
             }
+        }
+        for (name, span, sig, declared) in std::mem::take(&mut inf.sig_checks) {
+            inf.check_sig_general(&name, span, &sig, &declared);
         }
         inf.check_exhaustiveness();
         let mut mono = inf.discharge_obligations(module);

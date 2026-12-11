@@ -580,6 +580,12 @@
     ret if _t7 then
     ret rtcall axion_contract_fail "axion: no clause of 'headOr' matched the arguments"  ; Δ{}
     ret rtcall axion_contract_fail "axion: no clause of 'headOr' matched the arguments"  ; Δ{}
+   --> axionc/tests/fixtures/clause_heads.axi:16:25
+   --> axionc/tests/fixtures/clause_heads.axi:50:17
+   |
+   |
+   |                         ^^^^^ write `-x` (`(-x)` as an argument)
+   |                 ^^^^^ write `-n` (`(-n)` as an argument)
   ; Δ{_p0}
   ; Δ{_p0}
   ; Δ{_p0}
@@ -784,6 +790,8 @@
   ret if _t2 then
   ret if _t4 then
   ret rtcall axion_array_free _p  ; Δ{}
+16 | second (LCons x LNil) = 0 - x
+50 |   (False, n) -> 0 - n
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_Lst _p  =
@@ -798,6 +806,8 @@ flags p  =
 flags$own0 p  =
 headOr _p0  =
 headOr$own0 _p0  =
+hint[AX0925]: `0 - n` is `-n`
+hint[AX0925]: `0 - x` is `-x`
 main  =
 pick _p0 _p1  =
 pick$own1 _p0 _p1  =

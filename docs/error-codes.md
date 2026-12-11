@@ -25,6 +25,7 @@ as JSON and are explainable via `axion --explain AXnnnn`.
 | `AX0201` | Types | Infinite type (occurs-check failed) | **enforced by `axionc`** (Phase 1) |
 | `AX0202` | Types | Non-exhaustive patterns: a `case` does not cover every constructor of the scrutinee's type (or lacks a wildcard for `Int`/`Float`/`String`) | **enforced by `axionc`** |
 | `AX0203` | Types | Redundant pattern: an arm after a catch-all is unreachable (*warning*) | **enforced by `axionc`** |
+| `AX0205` | Types | A signature's type variable that the body fixes or merges with another: `inc :: a -> a` with `inc x = x + 1` (a literal is an `Int`: Axión has no overloaded literals), or `pick :: a -> b -> a` returning the `b`. The signature promises any type, so it must hold for every one — write the concrete type (`Int -> Int`) or the same variable. Accepted before: specialization compiled `inc 2.5` as `Int` addition on a `Float`'s bits | **enforced by `axionc`** |
 | `AX0300` | Sessions | Channel operation does not follow the endpoint's session type (`send`/`recv`/`close` in the wrong state) | **enforced by `axionc`** (Phase 3) |
 | `AX0301` | Sessions | Incomplete session protocol: an endpoint is not carried to `close` | **enforced by `axionc`** (Phase 3) |
 | `AX0302` | Sessions | Endpoint escape: an endpoint created in a `bound` is returned from the nursery (breaks the acyclic topology → deadlock risk) | **enforced by `axionc`** (Phase 3) |
@@ -52,7 +53,7 @@ as JSON and are explainable via `axion --explain AXnnnn`.
 | `AX0918` | Native build | A construct the native backends do not compile yet: a session value outside the native subset, fractional ownership (`split` into `%0.5` halves). The interpreter runs the program | **enforced by `axionc`** (native builds) |
 | `AX0921` | Performance | A `String` built one step at a time with `++`: the result is `++` around a call to the function itself (`x ++ f rest`), or the function calls itself with `acc ++ x` for its own parameter. Each step copies the text built so far, so the time grows with the square of the result's length. Collect the pieces in a `List String` and join them once with `strConcat`/`strJoin` (*warning*; `acc ++ acc` doubling is not flagged) | **enforced by `axionc`** |
 | `AX0922` | Style | A `let` whose name is never used, bound to an effect (`let u = avFrameUnref f in …`): the effect runs, the name only stands in for an order. Write the call as a statement of a `do` block (`x <- e` for a result you use); `_`-prefixed names are not reported (*hint*: `--check` and the editor only) | **enforced by `axionc`** |
-| `AX0925` | Style | `0 - 5`: a negative literal is written `-5` (`(-5)` as an argument) (*hint*: `--check` and the editor only) | **enforced by `axionc`** |
+| `AX0925` | Style | `0 - x` is `-x`; `0 - 5`: a negative literal is written `-5` (`(-5)` as an argument) (*hint*: `--check` and the editor only) | **enforced by `axionc`** |
 | `AX0926` | Style | An `if` chain testing one variable against three or more integer literals (`if k == 1 then … else if k == 2 then … else if k == 3 …`): a `case` on it names each value once and is checked for repeats (*hint*) | **enforced by `axionc`** |
 | `AX0927` | Style | A hand-written list walk that is a prelude function: `any`, `all`, `find`, `filter`, `map`, `length`, `sum`, `product` or `foldr` (`case xs of Nil -> …; Cons y rest -> …` recursing on `rest` with every other argument unchanged), or `foldl` (one other argument, the accumulator, changing from call to call and returned at the end). The prelude function reads (or consumes) the list the same way, natively too (*hint*; a walk with an effect in the element is not called a `foldr`, which would run it after the rest's; walks that keep more state or do more are not flagged) | **enforced by `axionc`** |
 | `AX0928` | Style | A `case` arm that builds again exactly what it matched (`Cons y rest -> Cons y rest` in `case xs of …`): that value is the scrutinee, and rebuilding it allocates a copy (*hint*; not for a constructor whose value may be another type, `Left e` of an `Either e b`, nor in a `case` whose every arm rebuilds its constructor — a copy written on purpose) | **enforced by `axionc`** |
@@ -60,7 +61,7 @@ as JSON and are explainable via `axion --explain AXnnnn`.
 The ownership errors (`AX0001`, `AX0002`, `AX0004`, `AX0007`, and the native-build `AX0910`,
 `AX0911`, `AX0912`, `AX0914`) and `AX0706` print the rule of [`spec.md`](spec.md) they enforce.
 
-Next free per band — language: `AX0008`; front-end: `AX0102`; types: `AX0204`;
+Next free per band — language: `AX0008`; front-end: `AX0102`; types: `AX0206`;
 channels/sessions: `AX0306`; typeclasses: `AX0406`; levels: `AX0501`; refinements and contracts: `AX0604`; totality, purity and evaluation order: `AX0707`; parallel loops: `AX0802`.
 
 **`AX03xx` channels and session types (Phase 3).** The §17 band for the session

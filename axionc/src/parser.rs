@@ -1503,10 +1503,36 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// A prefix `-` before any other operand (`-p`, `-(x + 1)`, `-f x`): negation, at the
+    /// precedence of binary minus (`-x * y` is `-(x * y)`, `-x + y` is `(-x) + y`), as
+    /// `z - e` where `z` is a zero literal with an EMPTY span at the `-`: inference types it as
+    /// the operand's type (`Int` 0, an `Integer` or user-`Num` literal as usual, and `-0.0` for
+    /// a `Float`, so `-(0.0)` is `-0.0`). Only where there is no left operand: `a - b` is still
+    /// subtraction and `f -x` still `f - x` (a negative argument is `f (-x)`).
+    fn try_neg_expr(&mut self) -> PResult<Option<Expr>> {
+        if !matches!(self.cur(), Some(LTok::Tok(Tok::Minus))) {
+            return Ok(None);
+        }
+        let s = self.span_here().0;
+        self.pos += 1;
+        let (prec, _) = op_fixity("-", &self.fixities);
+        let operand = self.parse_ops(prec + 1)?;
+        let e = operand.span().1;
+        Ok(Some(Expr::BinOp(
+            "-".into(),
+            Box::new(Expr::Int(0, (s, s))),
+            Box::new(operand),
+            (s, e),
+        )))
+    }
+
     fn parse_ops(&mut self, min_prec: u8) -> PResult<Expr> {
         let mut lhs = match self.try_neg_literal() {
             Some(e) => e,
-            None => self.parse_app()?,
+            None => match self.try_neg_expr()? {
+                Some(e) => e,
+                None => self.parse_app()?,
+            },
         };
         while let Some((op, width)) = self.peek_infix_op() {
             let (prec, assoc) = op_fixity(&op, &self.fixities);

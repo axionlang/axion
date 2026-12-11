@@ -620,6 +620,46 @@ fn foreign_struct_results_are_filled_by_c() {
     );
 }
 
+/// Prefix negation of any operand (`-p`, `-(p + 1)`, `-p * 3 + 1` = `-(p * 3) + 1`) over Int,
+/// Float (`-(0.0)` is `-0.0`) and Integer, the same on every executor; `strIndex`/`strFind`.
+#[test]
+fn prefix_negation_negates_any_operand() {
+    let fx = fixture("prefix_negation.axi");
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = axionc().args(flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "-7\n-20\n-8\n4\n-2.5\n-0\n-123456789012345678901234567890\n17\n7\n6\n3 -1 6 -1\n",
+            "{flags:?}"
+        );
+    }
+}
+
+/// AX0205: a signature's type variable that the body fixes (`inc :: a -> a; inc x = x + 1`) or
+/// merges with another is an error — it was accepted and specialization compiled `inc 2.5` as
+/// Int addition on a Float's bits.
+#[test]
+fn a_signature_variable_the_body_fixes_is_an_error() {
+    let fx = fixture("sig_too_general.axi");
+    let out = axionc().arg("--check").arg(&fx).output().unwrap();
+    let err =
+        String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{err}");
+    assert!(
+        err.contains("`inc`'s signature promises any type for `a`, but its body needs `Int`"),
+        "{err}"
+    );
+    assert!(
+        err.contains("`pick`'s signature has two type variables, `a` and `b`"),
+        "{err}"
+    );
+}
+
 /// A closure capturing a record whose list field is replaced in a branch (`if c then st else st
 /// { cls = map (\c -> … view st …) (cls st) }`): native (was AX0910 Unbalanced) and the same on
 /// every executor; an escaping closure keeps its record.
@@ -704,13 +744,14 @@ fn simpler_forms_are_suggested() {
     );
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        "-3 2 true false 7 [2, 4] [2, 3, 4] 9 17 [1, 200] 21 [4] 1\n"
+        "-3 -2 2 true false 7 [2, 4] [2, 3, 4] 9 17 [1, 200] 21 [4] 1\n"
     );
     assert!(!String::from_utf8_lossy(&out.stderr).contains("[AX092"));
     let out = axionc().arg("--check").arg(&fx).output().unwrap();
     let err =
         String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
-    assert_eq!(err.matches("[AX0925]").count(), 1, "{err}");
+    // `0 - 3` and `flipS`'s `0 - x`
+    assert_eq!(err.matches("[AX0925]").count(), 2, "{err}");
     assert_eq!(err.matches("[AX0926]").count(), 1, "{err}");
     for (f, prelude) in [
         ("hasBig", "any"),

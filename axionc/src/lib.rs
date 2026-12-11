@@ -6817,6 +6817,11 @@ fn rw_int_lits_expr(
             );
             return;
         }
+        if user_lits.get(span).is_some_and(|t| t == "Float") {
+            // the zero of a prefix negation at a `Float` (`infer`): `-x` = `-0.0 - x`
+            *e = ast::Expr::Float(-0.0, *span);
+            return;
+        }
         if let Some(ty) = user_lits.get(span) {
             let (sp, val) = (*span, *n);
             *e = App(
@@ -7625,6 +7630,16 @@ hasPrefix :: String -> String -> Bool
 hasPrefix p s = if strLen p > strLen s then False else substr 0 (strLen p) s == p
 hasSuffix :: String -> String -> Bool
 hasSuffix q s = if strLen q > strLen s then False else substr (strLen s - strLen q) (strLen q) s == q
+-- `strIndex c s`: the first index of the character `c` in `s`, or -1; `strFind n s`: the first
+-- index of the substring `n` in `s` (0 for an empty one), or -1
+strIndex :: Int -> String -> Int
+strIndex c s = strIndexFrom c s 0
+strIndexFrom :: Int -> String -> Int -> Int
+strIndexFrom c s i = if i >= strLen s then -1 else (if charAt i s == c then i else strIndexFrom c s (i + 1))
+strFind :: String -> String -> Int
+strFind n s = strFindFrom n s 0
+strFindFrom :: String -> String -> Int -> Int
+strFindFrom n s i = if i + strLen n > strLen s then -1 else (if substr i (strLen n) s == n then i else strFindFrom n s (i + 1))
 lastIndex :: Int -> String -> Int -> Int -> Int
 lastIndex c s i best = if i >= strLen s then best else (if charAt i s == c then lastIndex c s (i + 1) i else lastIndex c s (i + 1) best)
 -- ASCII case folding (byte-oriented, like `chr`/`charAt`): toLower/toUpper map A-Z <-> a-z.

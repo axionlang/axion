@@ -42,6 +42,9 @@ total xs = case xs of
   Nil -> 0
   Cons y rest -> y + total rest
 
+flipS :: Int -> Int
+flipS x = 0 - x
+
 count :: List Int -> Int
 count xs = case xs of
   Nil -> 0
@@ -95,7 +98,7 @@ main = do
   let big = case firstBig xs of
         Just b -> b
         Nothing -> 0
-  putStrLn (strJoin " " [show (0 - 3), show (twoChain 2 / 10), show (hasBig xs), show (allSmall xs), show big, show (evens xs), show (bump [1, 2, 3]), show (keepState 0 [2, 3, 4] + classify 9), show (count [1, 2, 3] + prod [2, 3] + alt [5, 1] + twoAcc 0 1 [2]), show (same [1, 200]), show (case swap (P 1 2) of
+  putStrLn (strJoin " " [show (0 - 3), show (flipS 2), show (twoChain 2 / 10), show (hasBig xs), show (allSmall xs), show big, show (evens xs), show (bump [1, 2, 3]), show (keepState 0 [2, 3, 4] + classify 9), show (count [1, 2, 3] + prod [2, 3] + alt [5, 1] + twoAcc 0 1 [2]), show (same [1, 200]), show (case swap (P 1 2) of
     P a b -> a * 10 + b), show (headOr [4, 5]), show (case lenOf (Right True) of
     Left _ -> 0
     Right n -> n)])

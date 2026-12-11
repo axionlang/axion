@@ -1012,7 +1012,19 @@ impl ExprParser<'_> {
     fn ops(&mut self, min_prec: u8) {
         let cp = self.b.checkpoint();
         if !self.neg_literal() {
-            self.app();
+            if matches!(self.cur(), Some(Tok::Minus)) {
+                // prefix negation `-e` (mirrors `parser::try_neg_expr`): a BINOP_EXPR whose left
+                // operand is an EMPTY literal (the zero, no tokens), then `-`, then the operand
+                self.b.start_node(BINOP_EXPR.into());
+                self.b.start_node(LITERAL_EXPR.into());
+                self.b.finish_node();
+                self.bump(); // '-'
+                let (prec, _) = crate::parser::op_fixity("-", &self.fixities);
+                self.ops(prec + 1);
+                self.b.finish_node();
+            } else {
+                self.app();
+            }
         }
         while let Some((name, width)) = self.peek_infix_op() {
             let (prec, assoc) = crate::parser::op_fixity(&name, &self.fixities);
@@ -2147,6 +2159,19 @@ fn lower_expr(node: &SyntaxNode) -> Option<Expr> {
                 .filter_map(|e| e.into_token())
                 .filter(|t| !is_trivia(t.kind()))
                 .collect();
+            // an EMPTY literal is the zero of a prefix negation `-e`: an empty span at the `-`
+            if toks.is_empty() {
+                // (at the `-` itself: the empty node may sit before the trivia preceding it)
+                let mut next = node.next_sibling_or_token();
+                while let Some(t) = next.as_ref().and_then(|e| e.as_token()) {
+                    if !is_trivia(t.kind()) {
+                        break;
+                    }
+                    next = t.next_sibling_or_token();
+                }
+                let at = next.map_or(node_span(node).0, |e| usize::from(e.text_range().start()));
+                return Some(Expr::Int(0, (at, at)));
+            }
             let neg = toks.first().is_some_and(|t| t.text() == "-");
             let lit = if neg { toks.get(1)? } else { toks.first()? };
             let text = lit.text().to_string();
