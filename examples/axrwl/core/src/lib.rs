@@ -21,7 +21,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{CStr, OsString, c_char};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, KeyState,
@@ -158,6 +158,10 @@ pub struct Core {
     /// the cursor theme's images (by cursor name: "default", "text", "pointer", …) and their
     /// hotspots, loaded when first drawn
     cursor_images: HashMap<String, Option<(MemoryRenderBuffer, Point<i32, Logical>)>>,
+    /// rwl's `cursor.cursor_timeout`: the pointer is not drawn once it has not moved, clicked or
+    /// scrolled for that long (`cursor_active` its last activity), until it does again
+    cursor_hidden: bool,
+    cursor_active: Instant,
     /// rwl's wallpapers, and each screen's viewed tags (from the window manager's status)
     wallpapers: wallpaper::Cache,
     mon_tags: HashMap<i64, i64>,
@@ -1007,6 +1011,7 @@ impl Core {
                 self.mod_tap_key(pressed, after, &app);
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
+                self.cursor_activity();
                 let Some(output) = self.space.outputs().next().cloned() else {
                     return;
                 };
@@ -1018,6 +1023,7 @@ impl Core {
             }
             // a mouse or touchpad on a TTY moves the pointer by a delta, kept on the screens
             InputEvent::PointerMotion { event, .. } => {
+                self.cursor_activity();
                 let Some(pointer) = self.seat.get_pointer() else {
                     return;
                 };
@@ -1029,6 +1035,7 @@ impl Core {
                 self.pointer_to(pos, event.time_msec());
             }
             InputEvent::PointerButton { event, .. } => {
+                self.cursor_activity();
                 let Some(pointer) = self.seat.get_pointer() else {
                     return;
                 };
@@ -1100,6 +1107,7 @@ impl Core {
             }
             // the wheel and touchpad scrolling, to the window under the pointer (as smallvil)
             InputEvent::PointerAxis { event, .. } => {
+                self.cursor_activity();
                 let source = event.source();
                 let amount = |axis| {
                     event
@@ -1143,6 +1151,11 @@ impl Core {
         // headless with AXRWL_FRAMELOG=FILE: frames as a screen would show them, logged
         self.log_frames();
         self.fifo_tick();
+        // rwl's cursor_timeout: the pointer idle that long is hidden (its screen redrawn below)
+        let timeout = self.input_cfg.cursor_timeout;
+        if !self.cursor_hidden && timeout > 0 && self.cursor_active.elapsed() >= Duration::from_secs(timeout) {
+            self.cursor_hidden = true;
+        }
         // on a TTY: back from a suspend (gamma ramps put back), each screen redrawn when something
         // on it changed
         udev::after_round(self);
@@ -1152,6 +1165,13 @@ impl Core {
 }
 
 impl Core {
+    /// The pointer moved, clicked or scrolled (or was warped, or the session resumed): shown
+    /// again, and its idle time (rwl's cursor_timeout) starts over.
+    pub(crate) fn cursor_activity(&mut self) {
+        self.cursor_active = Instant::now();
+        self.cursor_hidden = false;
+    }
+
     /// rwl's effects moved on a frame (a window fades in from its first buffer); whether any
     /// still moves.
     fn advance_fx(&mut self) -> bool {
@@ -1961,6 +1981,8 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         dmabuf_state: DmabufState::new(),
         cursor_status: CursorImageStatus::default_named(),
         cursor_images: HashMap::new(),
+        cursor_hidden: false,
+        cursor_active: Instant::now(),
         wallpapers: wallpaper::Cache::default(),
         fx: effects::Fx::default(),
         ipc: ipc::Server::default(),
@@ -2530,6 +2552,7 @@ pub extern "C" fn axrwl_warp(x: i64, y: i64) -> i64 {
         if let Some(p) = core.seat.get_pointer() {
             p.set_location(pos);
         }
+        core.cursor_activity();
         core.pointer_to(pos, core.start.elapsed().as_millis() as u32);
         1
     })
@@ -3495,6 +3518,8 @@ mod config {
         pub mouse: Pointer,
         pub cursor_theme: String,
         pub cursor_size: u32,
+        /// seconds without pointer activity before the pointer hides (rwl's; 0: never)
+        pub cursor_timeout: u64,
         pub pip: Pip,
         pub overview: Overview,
         pub wallpaper: crate::wallpaper::Settings,
@@ -3674,6 +3699,7 @@ mod config {
                 mouse: Pointer::default(),
                 cursor_theme: String::new(),
                 cursor_size: 0,
+                cursor_timeout: 5,
                 pip: Pip::default(),
                 overview: Overview::default(),
                 wallpaper: crate::wallpaper::Settings::default(),
@@ -3743,6 +3769,7 @@ mod config {
         if let Ok(c) = g.get::<Table>("cursor") {
             i.cursor_theme = string(&c, "cursor_theme").unwrap_or_default();
             i.cursor_size = int(&c, "cursor_size").map_or(0, |v| v.max(0) as u32);
+            i.cursor_timeout = int(&c, "cursor_timeout").map_or(i.cursor_timeout, |v| v.max(0) as u64);
         }
         if let Ok(p) = g.get::<Table>("pip") {
             let d = Pip::default();

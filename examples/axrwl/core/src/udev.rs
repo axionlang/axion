@@ -259,6 +259,8 @@ pub fn after_round(core: &mut Core) {
 
 /// `axrwl msg resume`: as after a suspend.
 pub fn resumed(core: &mut Core) {
+    // (the cursor timeout elapsed across the suspend: shown again, as rwl)
+    core.cursor_activity();
     reapply_gamma(core);
     schedule_regamma(core);
 }
@@ -565,7 +567,8 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
             core.cursor_status = CursorImageStatus::default_named();
         }
     }
-    let status = core.cursor_status.clone();
+    // hidden after rwl's cursor_timeout without pointer activity
+    let status = if core.cursor_hidden { CursorImageStatus::Hidden } else { core.cursor_status.clone() };
     let name = match &status {
         CursorImageStatus::Named(icon) => icon.name().to_string(),
         _ => "default".into(),
