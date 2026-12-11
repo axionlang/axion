@@ -396,8 +396,14 @@
     ret call axion_drop_List$Closure _dd1  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
+   --> axionc/tests/fixtures/closure_in_structures.axi:23:16
+   --> axionc/tests/fixtures/closure_in_structures.axi:28:17
    --> axionc/tests/fixtures/closure_in_structures.axi:42:13
    |
+   |
+   |
+   |                 ^ this is `foldl` with a function of the accumulator and the element
+   |                ^ this is `foldr` with a function of the element and the rest's result
    |             ^ this is `map` with a function of the element
   ; Δ{_t0}
   ; Δ{_t0}
@@ -440,6 +446,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldl (\acc f -> …) … fs` reads (or consumes) the list the same way, natively too
+  = help: `foldr (\f r -> …) … fs` reads (or consumes) the list the same way, natively too
   = help: `map (\n -> …) ns` reads (or consumes) the list the same way, natively too
   drop _c0 : String
   drop _c0 : String
@@ -572,6 +580,8 @@
   ret tuple x y  ; Δ{} · makes heap
   ret x  ; Δ{}
   ret z  ; Δ{}
+23 | callAll fs x = case fs of
+28 | applyAll fs x = case fs of
 42 | adders ns = case ns of
 adders ns  =
 adders$own0 ns  =
@@ -610,6 +620,8 @@ firstStored fs  =
 firstTwice fs  =
 getF m  =
 hint[AX0927]: `adders` walks its list as the prelude's `map` does
+hint[AX0927]: `applyAll` walks its list as the prelude's `foldl` does
+hint[AX0927]: `callAll` walks its list as the prelude's `foldr` does
 hoflamcap0 n z  =
 idG x  =
 idG$Closure x  =

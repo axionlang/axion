@@ -58,6 +58,9 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
     ret d  ; Δ{}
+   --> axionc/tests/fixtures/borrowed_passthrough_reclaim.axi:16:18
+   |
+   |                  ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{v0}
   ; Δ{}
   ; Δ{}
@@ -66,6 +69,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\x r -> …) … xs` reads (or consumes) the list the same way, natively too
   drop _t0 : String
   drop _t9 : String
   drop l : List$String
@@ -117,10 +121,12 @@
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret x  ; Δ{}
+16 | joinAll rel xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$String _p  =
 firstLen xs  =
+hint[AX0927]: `joinAll` walks its list as the prelude's `foldr` does
 idG x  =
 idG$String x  =
 joinAll rel xs  =

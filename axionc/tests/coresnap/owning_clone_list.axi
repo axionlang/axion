@@ -55,6 +55,10 @@
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret call build _t1 _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
     ret call rounds _t1 _t7  ; Δ{}
+   --> axionc/tests/fixtures/owning_clone_list.axi:14:16
+   |
+   |                ^ this is `foldl` with a function of the accumulator and the element
+  --> axionc/tests/fixtures/owning_clone_list.axi:9:15
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -63,6 +67,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldl (\acc y -> …) … xs` reads (or consumes) the list the same way, natively too
+  = help: `foldl (\acc y -> …) … xs` reads (or consumes) the list the same way, natively too
   else
   else
   else
@@ -81,10 +87,16 @@
   ret if _t0 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
+  |
+  |               ^ this is `foldl` with a function of the accumulator and the element
+14 | total xs acc = case xs of
+9 | incr xs acc = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 build n acc  =
+hint[AX0927]: `incr` walks its list as the prelude's `foldl` does
+hint[AX0927]: `total` walks its list as the prelude's `foldl` does
 incr xs acc  =
 incr$own0 xs acc  =
 main  =

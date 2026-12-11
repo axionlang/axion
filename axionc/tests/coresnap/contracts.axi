@@ -344,6 +344,9 @@
     ret contract$r13  ; Δ{}
     ret contract$r3  ; Δ{}
     ret if _t3 then
+   --> axionc/tests/fixtures/contracts.axi:41:11
+   |
+   |           ^ this is `sum`
   ; Δ{a}
   ; Δ{a}
   ; Δ{a}
@@ -378,6 +381,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `sum xs` reads (or consumes) the list the same way, natively too
   drop _t1 : String
   else
   else
@@ -439,6 +443,7 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_array_get_nobc a i  ; Δ{}
   ret rtcall axion_str_len s  ; Δ{}
+41 | sumL xs = case xs of
 <=$Int x y  =
 >=$Int x y  =
 at a i  =
@@ -447,6 +452,7 @@ axion_drop_List _p  =
 axion_drop_List$Int _p  =
 countdown n  =
 digits s  =
+hint[AX0927]: `sumL` walks its list as the prelude's `sum` does
 hoflam10 contract$p7  =
 hoflamcap0 k contract$p12  =
 lam$0 [env contract$g1]contract$p2  =

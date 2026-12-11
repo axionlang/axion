@@ -223,9 +223,12 @@
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
     ret call fill _t3 _t4 n  ; Δ{_t3} · moves{_t3} · makes Array$String
+   --> axionc/tests/fixtures/array_heap_elems.axi:18:11
    --> axionc/tests/fixtures/array_heap_elems.axi:26:40
    |
+   |
    |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
+   |           ^ this is `sum`
   ; Δ{_t0}
   ; Δ{b}
   ; Δ{s}
@@ -248,6 +251,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `sum xs` reads (or consumes) the list the same way, natively too
   = help: collect the pieces in a `List String` and join them once with `strConcat` (or `strJoin sep`): a list `++` copies only its left list's cells
   drop _t0 : String
   drop _t1 : String
@@ -323,6 +327,7 @@
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
+18 | sumL xs = case xs of
 26 | joinAll a i n = if i >= n then "" else strAppend (getArray a i) (joinAll a (i + 1) n)
 >=$Int x y  =
 axion_drop_Array _p  =
@@ -343,6 +348,7 @@ consume a  =
 consumeInts a  =
 fill a i n  =
 firstOr a  =
+hint[AX0927]: `sumL` walks its list as the prelude's `sum` does
 joinAll a i n  =
 le$Int x y  =
 main  =

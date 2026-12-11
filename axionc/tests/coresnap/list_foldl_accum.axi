@@ -23,9 +23,11 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Integer _dd1  ; Δ{}
+  --> axionc/tests/fixtures/list_foldl_accum.axi:9:15
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldl (\acc y -> …) … xs` reads (or consumes) the list the same way, natively too
   drop _t1 : Integer
   drop _t14 : Integer
   drop _t15 : String
@@ -61,9 +63,13 @@
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_bignum_add a b  ; Δ{} · makes Integer
+  |
+  |               ^ this is `foldl` with a function of the accumulator and the element
+9 | foldlI z xs = case xs of
 addI a b  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Integer _p  =
 foldlI z xs  =
+hint[AX0927]: `foldlI` walks its list as the prelude's `foldl` does
 main  =

@@ -313,6 +313,9 @@
     ret call axion_drop_List$String _dd1  ; Δ{}
     ret call dropOne$Int x ys  ; Δ{} · makes List$Int
     ret ys  ; Δ{}
+   --> axionc/tests/fixtures/eq_constraint_dispatch.axi:27:14
+   |
+   |              ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{a}
   ; Δ{a}
   ; Δ{rest y}
@@ -358,6 +361,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\y r -> …) … ys` reads (or consumes) the list the same way, natively too
   drop _t0
   drop _t0 : List$String
   drop _t0 : List$String
@@ -440,6 +444,7 @@
   ret rtcall axion_bignum_eq x y  ; Δ{}
   ret rtcall axion_bignum_to_string x  ; Δ{} · makes String
   ret showInt x  ; Δ{} · makes String
+27 | count x ys = case ys of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
@@ -466,6 +471,7 @@ eq$P$own0 a b  =
 eq$P$own0_1 a b  =
 eq$P$own1 a b  =
 firstOut$Int x ys  =
+hint[AX0927]: `count` walks its list as the prelude's `foldr` does
 hoflamc2 p q  =
 hoflamc2$Int p q  =
 lam$0 [env ]eta$1 eta$2  =

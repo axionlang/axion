@@ -23,10 +23,14 @@
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret con Cons n _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
     ret con Nil  ; Δ{} · makes List$Int
+   --> axionc/tests/fixtures/land_owned_poly.axi:13:10
+   |
+   |          ^ this is `sum`
   ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `sum xs` reads (or consumes) the list the same way, natively too
   else
   else
   else
@@ -40,9 +44,11 @@
   ret if _dd1 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
+13 | sum xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 build n  =
+hint[AX0927]: `sum` walks its list as the prelude's `sum` does
 main  =
 sum xs  =

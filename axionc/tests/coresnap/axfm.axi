@@ -2806,6 +2806,7 @@
       ret rtcall axion_read_key 0  ; Δ{} · makes String
       ret ys  ; Δ{}
      --> examples/axfm.axi:1179:24
+     --> examples/axfm.axi:1189:17
      --> examples/axfm.axi:1477:38
      --> examples/axfm.axi:1495:16
      --> examples/axfm.axi:1902:25
@@ -2821,17 +2822,20 @@
      |
      |
      |
+     |
      |                                                                                  ^^^^^ write `-1` (`(-1)` as an argument)
      |                                                                   ^^^^^ write `-1` (`(-1)` as an argument)
      |                                      ^^^^^ write `-1` (`(-1)` as an argument)
      |                                     ^^^^^ write `-1` (`(-1)` as an argument)
      |                         ^ this is `map` with a function of the element
      |                        ^ this is `filter` with a function of the element
+     |                 ^ this is `foldl` with a function of the accumulator and the element
      |                ^ this is `any` with a function of the element
      |          ^^^^^ write `-1` (`(-1)` as an argument)
     --> examples/axfm.axi:315:30
     --> examples/axfm.axi:571:12
     --> examples/axfm.axi:656:51
+    --> examples/axfm.axi:713:36
     --> examples/axfm.axi:733:31
     Cons ln lns ->
     Cons ln lns ->
@@ -4224,7 +4228,9 @@
     |
     |
     |
+    |
     |                                                   ^^^^^ write `-1` (`(-1)` as an argument)
+    |                                    ^^^^^^^^^ write `rest`
     |                               ^^^^^ write `-1` (`(-1)` as an argument)
     |                              ^^^^^ write `-1` (`(-1)` as an argument)
     |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `case c of 120 -> …; …; _ -> …`
@@ -4844,8 +4850,10 @@
   ; Δ{}
   = help: `any (\y -> …) xs` reads (or consumes) the list the same way, natively too
   = help: `filter (\y -> …) xs` reads (or consumes) the list the same way, natively too
+  = help: `foldl (\acc z -> …) … xs` reads (or consumes) the list the same way, natively too
   = help: `map (\y -> …) xs` reads (or consumes) the list the same way, natively too
   = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: the scrutinee is the same value; building it again allocates a copy
   drop _t0
   drop _t0 : List$String
   drop _t0 : String
@@ -7733,6 +7741,7 @@
   ret s  ; Δ{}
   ret x  ; Δ{}
 1179 | rdtKeep hidden fq xs = case xs of
+1189 | rdtRev xs acc = case xs of
 1477 | tabScan s i = if i >= strLen s then (0 - 1) else if charAt i s == '\t' then i else tabScan s (i + 1)
 1495 | ippGo xs acc = case xs of
 1902 | joinPathsParts cwd xs = case xs of
@@ -7743,6 +7752,7 @@
 315 |   let k = lastIndex '.' s 0 (0 - 1) in
 571 |   else if (c == 'x') || (c == 's') || (c == 't') || (c == 'S') || (c == 'T') then stPermExec
 656 |   (strCmp (firstLine mc) cwd == 0) && (fromMaybe (0 - 1) (readInt (trim (pick 1 (lines mc)))) == start)
+713 |     Cons q qs -> tabBarGo (Cons p (Cons q qs)) ai 0
 733 | lastSlash p i = if i < 0 then 0 - 1 else if charAt i p == '/' then i else lastSlash p (i - 1)
 </> a b  =
 <=$Int x y  =
@@ -7953,6 +7963,8 @@ hint[AX0926]: this `if` chain tests `c` against 4 integers: it is a `case`
 hint[AX0927]: `ippGo` walks its list as the prelude's `any` does
 hint[AX0927]: `joinPathsParts` walks its list as the prelude's `map` does
 hint[AX0927]: `rdtKeep` walks its list as the prelude's `filter` does
+hint[AX0927]: `rdtRev` walks its list as the prelude's `foldl` does
+hint[AX0928]: this builds again the `Cons` it matched: it is `rest`
 homeClear  =
 iconForExt e  =
 iconsFile d  =

@@ -70,6 +70,9 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Box _dd1  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
+   --> axionc/tests/fixtures/record_update_escape.axi:21:14
+   |
+   |              ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -80,6 +83,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\b r -> …) … bs` reads (or consumes) the list the same way, natively too
   drop b0 : Box skip{1}
   else
   else
@@ -120,6 +124,7 @@
   ret if _dd1 then
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
+21 | lenRest bs = case bs of
 axion_drop_Array _p  =
 axion_drop_Box _p  =
 axion_drop_Box_skip_1 _p  =
@@ -128,6 +133,7 @@ axion_drop_List$Box _p  =
 axion_drop_List$Int _p  =
 firstLen bs  =
 firstLen$own0 bs  =
+hint[AX0927]: `lenRest` walks its list as the prelude's `foldr` does
 lenBox b  =
 lenBox$own0 b  =
 lenRest bs  =

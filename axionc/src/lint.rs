@@ -7,8 +7,11 @@
 //! * AX0926 — `if x == 1 then … else if x == 2 then … else if x == 3 then …`: an `if` chain
 //!   testing one variable against three or more integer literals is a `case` on it.
 //! * AX0927 — a hand-written list walk that is a prelude function: `any`, `all`, `find`,
-//!   `filter` or `map` (the walk only threads the list; every other argument is passed on
-//!   unchanged).
+//!   `filter`, `map`, `length`, `sum`, `product`, `foldr` (the walk only threads the list; every
+//!   other argument is passed on unchanged) or `foldl` (one other argument, the accumulator,
+//!   changes from call to call and is the result at the end).
+//! * AX0928 — a `case` arm that builds again exactly what it matched (`Cons y rest -> Cons y
+//!   rest` in `case xs of …`): that value is the scrutinee, `xs`, and rebuilding it allocates.
 //!
 //! Only the program's own functions are checked (and their `where` functions). Like AX0921 it
 //! reads the syntax only, so the editor engine runs it as is.
@@ -18,32 +21,85 @@ use crate::diag::{Diagnostic, Diagnostics};
 use crate::fxhash::HashSet;
 
 pub fn warn_simpler_forms(module: &Module, user: &HashSet<String>, diags: &mut Diagnostics) {
+    let ctx = Ctx {
+        effects: crate::check::Effects::of(module),
+        same_type: same_type_cons(module),
+    };
     for f in &module.funcs {
         if user.contains(&f.name) {
-            check_func(f, diags);
+            check_func(f, &ctx, diags);
         }
     }
 }
 
-fn check_func(f: &Func, diags: &mut Diagnostics) {
-    for c in &f.clauses {
-        let mut seen_chain: HashSet<(usize, usize)> = HashSet::default();
-        match &c.body {
-            Body::Plain(e) => walk(e, diags, &mut seen_chain),
-            Body::Guarded(gs) => gs.iter().for_each(|(g, e)| {
-                walk(g, diags, &mut seen_chain);
-                walk(e, diags, &mut seen_chain);
-            }),
-        }
-        for w in &c.wher {
-            check_func(w, diags);
+struct Ctx {
+    effects: crate::check::Effects,
+    /// constructors whose value has the type of any value they were matched out of: every type
+    /// parameter of their data type occurs in their fields (`Cons y rest` is the `List a` it came
+    /// from; `Left e` may be another `Either e b`)
+    same_type: HashSet<String>,
+}
+
+/// The state of one clause's walk.
+struct Walk<'a> {
+    seen: HashSet<(usize, usize)>,
+    same_type: &'a HashSet<String>,
+}
+
+fn same_type_cons(module: &Module) -> HashSet<String> {
+    fn vars(t: &crate::ast::Type, out: &mut HashSet<String>) {
+        use crate::ast::Type;
+        match t {
+            Type::Var(v) => {
+                out.insert(v.clone());
+            }
+            Type::App(a, b) => {
+                vars(a, out);
+                vars(b, out);
+            }
+            Type::Arrow { from, to, .. } => {
+                vars(from, out);
+                vars(to, out);
+            }
+            Type::Tuple(ts) => ts.iter().for_each(|t| vars(t, out)),
+            Type::Con(_) | Type::Unit => {}
         }
     }
-    list_walk(f, diags);
+    let mut out = HashSet::default();
+    for d in &module.datas {
+        for c in &d.cons {
+            let mut seen = HashSet::default();
+            c.fields.iter().for_each(|f| vars(&f.ty, &mut seen));
+            if d.params.iter().all(|p| seen.contains(p)) {
+                out.insert(c.name.clone());
+            }
+        }
+    }
+    out
+}
+
+fn check_func(f: &Func, ctx: &Ctx, diags: &mut Diagnostics) {
+    for c in &f.clauses {
+        let mut w = Walk {
+            seen: HashSet::default(),
+            same_type: &ctx.same_type,
+        };
+        match &c.body {
+            Body::Plain(e) => walk(e, diags, &mut w),
+            Body::Guarded(gs) => gs.iter().for_each(|(g, e)| {
+                walk(g, diags, &mut w);
+                walk(e, diags, &mut w);
+            }),
+        }
+        for wf in &c.wher {
+            check_func(wf, ctx, diags);
+        }
+    }
+    list_walk(f, &ctx.effects, diags);
 }
 
 /// AX0925 and AX0926 over every sub-expression.
-fn walk(e: &Expr, diags: &mut Diagnostics, seen: &mut HashSet<(usize, usize)>) {
+fn walk(e: &Expr, diags: &mut Diagnostics, seen: &mut Walk) {
     match e {
         Expr::BinOp(op, l, r, sp) => {
             if op == "-" {
@@ -64,7 +120,7 @@ fn walk(e: &Expr, diags: &mut Diagnostics, seen: &mut HashSet<(usize, usize)>) {
             walk(r, diags, seen);
         }
         Expr::If(..) => {
-            if_chain(e, diags, seen);
+            if_chain(e, diags, &mut seen.seen);
             if let Expr::If(c, t, el, _) = e {
                 walk(c, diags, seen);
                 walk(t, diags, seen);
@@ -90,6 +146,17 @@ fn walk(e: &Expr, diags: &mut Diagnostics, seen: &mut HashSet<(usize, usize)>) {
             walk(body, diags, seen);
         }
         Expr::Case(s, arms, _) => {
+            // (a `case` whose every arm builds the constructor it matched is a copy, written to
+            // get a fresh value: `copyNode n = case n of NFun a b -> NFun a b; …`)
+            let copy = arms.iter().all(|(p, a)| match (p, head(a)) {
+                (Pat::Con(c, ..), Expr::Con(c2, _)) => c == c2,
+                _ => false,
+            });
+            if let (Expr::Var(v, _), false) = (s.as_ref(), copy) {
+                for (p, a) in arms {
+                    rebuilt_in(v, p, a, seen.same_type, diags);
+                }
+            }
             walk(s, diags, seen);
             arms.iter().for_each(|(_, a)| walk(a, diags, seen));
         }
@@ -101,6 +168,96 @@ fn walk(e: &Expr, diags: &mut Diagnostics, seen: &mut HashSet<(usize, usize)>) {
         }
         Expr::Lam(_, b, _) => walk(b, diags, seen),
         Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Var(..) | Expr::Con(..) => {}
+    }
+}
+
+/// AX0928 anywhere in the arm `p -> body` (`if c then rest else Cons y rest`), not under a
+/// binder that could rename a pattern variable.
+fn rebuilt_in(v: &str, p: &Pat, e: &Expr, same: &HashSet<String>, diags: &mut Diagnostics) {
+    if matches!(p, Pat::Con(c, ..) if same.contains(c)) {
+        rebuilt_arm(v, p, e, diags);
+    }
+    match e {
+        Expr::If(c, t, el, _) => {
+            rebuilt_in(v, p, c, same, diags);
+            rebuilt_in(v, p, t, same, diags);
+            rebuilt_in(v, p, el, same, diags);
+        }
+        Expr::App(g, a, _) => {
+            // the rebuild itself is one application chain: look inside its arguments only
+            if !matches!(head(e), Expr::Con(..)) {
+                rebuilt_in(v, p, g, same, diags);
+            }
+            rebuilt_in(v, p, a, same, diags);
+        }
+        Expr::BinOp(_, l, r, _) => {
+            rebuilt_in(v, p, l, same, diags);
+            rebuilt_in(v, p, r, same, diags);
+        }
+        Expr::Tuple(es, _) => es.iter().for_each(|x| rebuilt_in(v, p, x, same, diags)),
+        Expr::RecordCon(_, fs, _) => fs
+            .iter()
+            .for_each(|(_, x)| rebuilt_in(v, p, x, same, diags)),
+        _ => {}
+    }
+}
+
+/// The function an application chain applies.
+fn head(e: &Expr) -> &Expr {
+    let mut h = e;
+    while let Expr::App(g, _, _) = h {
+        h = g;
+    }
+    h
+}
+
+/// AX0928: `Con a b -> Con a b` (every field named, in order) in a `case` on the variable `v`.
+fn rebuilt_arm(v: &str, p: &Pat, body: &Expr, diags: &mut Diagnostics) {
+    let Pat::Con(c, sub, _) = p else {
+        return;
+    };
+    if sub.is_empty() {
+        return; // a nullary constructor is no allocation
+    }
+    let names: Option<Vec<&str>> = sub
+        .iter()
+        .map(|q| match q {
+            Pat::Var(n, _) => Some(n.as_str()),
+            _ => None,
+        })
+        .collect();
+    let Some(names) = names else {
+        return;
+    };
+    let mut args = Vec::new();
+    let mut h = body;
+    while let Expr::App(g, a, _) = h {
+        args.push(a.as_ref());
+        h = g;
+    }
+    args.reverse();
+    let Expr::Con(c2, sp) = h else {
+        return;
+    };
+    let same = c2 == c
+        && args.len() == names.len()
+        && args
+            .iter()
+            .zip(&names)
+            .all(|(a, n)| matches!(a, Expr::Var(x, _) if x == n));
+    if same {
+        let end = match body {
+            Expr::App(_, _, s) => s.1,
+            _ => sp.1,
+        };
+        diags.push(
+            Diagnostic::hint(
+                "AX0928",
+                format!("this builds again the `{c}` it matched: it is `{v}`"),
+            )
+            .label(sp.0, end, format!("write `{v}`"))
+            .with_help("the scrutinee is the same value; building it again allocates a copy"),
+        );
     }
 }
 
@@ -166,7 +323,7 @@ fn if_chain(e: &Expr, diags: &mut Diagnostics, seen: &mut HashSet<(usize, usize)
 
 /// AX0927: `f … xs … = case xs of Nil -> A; Cons y rest -> B` where B recurses on `rest` with
 /// every other argument unchanged, in the shape of a prelude function.
-fn list_walk(f: &Func, diags: &mut Diagnostics) {
+fn list_walk(f: &Func, effects: &crate::check::Effects, diags: &mut Diagnostics) {
     let [c] = f.clauses.as_slice() else {
         return;
     };
@@ -193,8 +350,13 @@ fn list_walk(f: &Func, diags: &mut Diagnostics) {
         match p {
             Pat::Con(n, sub, _) if n == "Nil" && sub.is_empty() => nil = Some(a),
             Pat::Con(n, sub, _) if n == "Cons" && sub.len() == 2 => {
-                if let (Pat::Var(y, _), Pat::Var(rest, _)) = (&sub[0], &sub[1]) {
-                    cons = Some((y.as_str(), rest.as_str(), a));
+                match (&sub[0], &sub[1]) {
+                    (Pat::Var(y, _), Pat::Var(rest, _)) => {
+                        cons = Some((y.as_str(), rest.as_str(), a));
+                    }
+                    // an element never read (`length`)
+                    (Pat::Wild(_), Pat::Var(rest, _)) => cons = Some(("", rest.as_str(), a)),
+                    _ => {}
                 }
             }
             _ => return,
@@ -221,8 +383,70 @@ fn list_walk(f: &Func, diags: &mut Diagnostics) {
             })
     };
     let con = |e: &Expr, n: &str| matches!(e, Expr::Con(c, _) if c == n);
+    let int = |e: &Expr, n: i64| matches!(e, Expr::Int(v, _) if *v == n);
+    let var = |e: &Expr, v: &str| matches!(e, Expr::Var(x, _) if x == v);
     let mentions_rest = |e: &Expr| mentions(e, rest);
+    // `h op f rest` (or `f rest op h` for `+`/`*`): the element `h`, folded from the right
+    let folded = match body {
+        Expr::BinOp(op, l, r, _) if op != "||" && op != "&&" => {
+            if is_rec(r) && !mentions_rest(l) {
+                Some((op.as_str(), l.as_ref()))
+            } else if (op == "+" || op == "*") && is_rec(l) && !mentions_rest(r) {
+                Some((op.as_str(), r.as_ref()))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    let fold_shape = folded.and_then(|(op, h)| {
+        if op == "+" && int(nil, 0) && int(h, 1) && !mentions(body, y) {
+            Some("length")
+        } else if op == "+" && int(nil, 0) && var(h, y) {
+            Some("sum")
+        } else if op == "*" && int(nil, 1) && var(h, y) {
+            Some("product")
+        } else if mentions(h, y) && !mentions_effect(h, effects) {
+            // (an effect in the element would run after the rest's under `foldr`, which
+            // evaluates its arguments first: an effectful walk is not one)
+            Some("foldr")
+        } else {
+            None
+        }
+    });
+    // `f … acc … xs = case xs of Nil -> acc; Cons y rest -> f … (g acc y) … rest`
+    let foldl = || -> bool {
+        let Expr::Var(acc, _) = nil else {
+            return false;
+        };
+        let Some(ai) = params.iter().position(|p| p == acc) else {
+            return false;
+        };
+        if ai == pos {
+            return false;
+        }
+        let mut args = Vec::new();
+        let mut h = body;
+        while let Expr::App(g, a, _) = h {
+            args.push(a.as_ref());
+            h = g;
+        }
+        args.reverse();
+        matches!(h, Expr::Var(n, _) if n == &f.name)
+            && args.len() == params.len()
+            && args.iter().enumerate().all(|(i, a)| {
+                if i == pos {
+                    var(a, rest)
+                } else if i == ai {
+                    mentions(a, acc) && !mentions_rest(a) && !var(a, acc)
+                } else {
+                    var(a, params[i])
+                }
+            })
+    };
     let shape = match body {
+        _ if fold_shape.is_some() => fold_shape,
+        _ if foldl() => Some("foldl"),
         // P || f rest
         Expr::BinOp(op, p, r, _)
             if op == "||" && con(nil, "False") && is_rec(r) && !mentions_rest(p) =>
@@ -256,14 +480,32 @@ fn list_walk(f: &Func, diags: &mut Diagnostics) {
         _ => None,
     };
     if let Some(prelude) = shape {
+        let (what, call) = match prelude {
+            "length" | "sum" | "product" => (String::new(), format!("`{prelude} {xs}`")),
+            "foldr" => (
+                " with a function of the element and the rest's result".to_string(),
+                format!("`foldr (\\{y} r -> …) … {xs}`"),
+            ),
+            "foldl" => (
+                " with a function of the accumulator and the element".to_string(),
+                format!("`foldl (\\acc {y} -> …) … {xs}`"),
+            ),
+            _ => (
+                " with a function of the element".to_string(),
+                format!("`{prelude} (\\{y} -> …) {xs}`"),
+            ),
+        };
         diags.push(
             Diagnostic::hint(
                 "AX0927",
-                format!("`{}` walks its list as the prelude's `{prelude}` does", f.name),
+                format!(
+                    "`{}` walks its list as the prelude's `{prelude}` does",
+                    f.name
+                ),
             )
-            .label(sp.0, sp.1, format!("this is `{prelude}` with a function of the element"))
+            .label(sp.0, sp.1, format!("this is `{prelude}`{what}"))
             .with_help(format!(
-                "`{prelude} (\\{y} -> …) {xs}` reads (or consumes) the list the same way, natively too"
+                "{call} reads (or consumes) the list the same way, natively too"
             )),
         );
     }
@@ -288,6 +530,42 @@ fn cons_parts(e: &Expr) -> Option<(&Expr, &Expr)> {
 
 fn is_cons_of(e: &Expr, y: &str, is_rec: &dyn Fn(&Expr) -> bool) -> bool {
     cons_parts(e).is_some_and(|(h, t)| matches!(h, Expr::Var(v, _) if v == y) && is_rec(t))
+}
+
+/// Does `e` mention a name that performs an effect?
+fn mentions_effect(e: &Expr, effects: &crate::check::Effects) -> bool {
+    match e {
+        Expr::Var(n, _) => effects.contains(n),
+        Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) => false,
+        Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => {
+            mentions_effect(a, effects) || mentions_effect(b, effects)
+        }
+        Expr::If(a, b, c, _) => {
+            mentions_effect(a, effects)
+                || mentions_effect(b, effects)
+                || mentions_effect(c, effects)
+        }
+        Expr::Let(binds, body, _) => {
+            mentions_effect(body, effects)
+                || binds.iter().any(|b| {
+                    b.clauses.iter().any(|c| match &c.body {
+                        Body::Plain(x) => mentions_effect(x, effects),
+                        Body::Guarded(gs) => gs.iter().any(|(g, x)| {
+                            mentions_effect(g, effects) || mentions_effect(x, effects)
+                        }),
+                    })
+                })
+        }
+        Expr::Case(s, arms, _) => {
+            mentions_effect(s, effects) || arms.iter().any(|(_, a)| mentions_effect(a, effects))
+        }
+        Expr::Tuple(es, _) => es.iter().any(|x| mentions_effect(x, effects)),
+        Expr::RecordCon(_, fs, _) => fs.iter().any(|(_, x)| mentions_effect(x, effects)),
+        Expr::RecordUpd(b, fs, _) => {
+            mentions_effect(b, effects) || fs.iter().any(|(_, x)| mentions_effect(x, effects))
+        }
+        Expr::Lam(_, b, _) => mentions_effect(b, effects),
+    }
 }
 
 /// Does `e` mention the variable `v`?

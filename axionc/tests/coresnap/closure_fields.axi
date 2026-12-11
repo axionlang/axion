@@ -246,6 +246,12 @@
     ret call axion_drop_List$Btn _dd1  ; Δ{}
     ret call axion_drop_List$Handler _dd1  ; Δ{}
     ret if _dd7 then
+   --> axionc/tests/fixtures/closure_fields.axi:28:15
+   --> axionc/tests/fixtures/closure_fields.axi:53:17
+   |
+   |
+   |                 ^ this is `foldr` with a function of the element and the rest's result
+   |               ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{b2}
   ; Δ{b2}
   ; Δ{b}
@@ -271,6 +277,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\b r -> …) … bs` reads (or consumes) the list the same way, natively too
+  = help: `foldr (\h r -> …) … hs` reads (or consumes) the list the same way, natively too
   drop _c0 : String
   drop _c1 : String
   drop b : Btn
@@ -385,6 +393,8 @@
   ret update b { onClick = _t0 label = $updfield1c0}  ; Δ{$updfield1c0 _t0} · moves{$updfield1c0 _t0} · makes heap
   ret z  ; Δ{}
   ret z  ; Δ{}
+28 | runAll hs x = case hs of
+53 | pressAll bs x = case bs of
 apply op x  =
 apply$own0 op x  =
 axion_drop_Array _p  =
@@ -404,6 +414,8 @@ axion_drop_clo$lam$6 _p  =
 axion_drop_clo$lam$7 _p  =
 axion_drop_clo$lam$8 _p  =
 axion_drop_clo$lam$9 _p  =
+hint[AX0927]: `pressAll` walks its list as the prelude's `foldr` does
+hint[AX0927]: `runAll` walks its list as the prelude's `foldr` does
 hname h  =
 hoflam10 z  =
 hoflam9 z  =

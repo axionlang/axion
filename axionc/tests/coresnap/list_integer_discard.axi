@@ -22,9 +22,13 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Integer _dd1  ; Δ{}
+   --> axionc/tests/fixtures/list_integer_discard.axi:11:10
+   |
+   |          ^ this is `length`
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `length xs` reads (or consumes) the list the same way, natively too
   drop _t0 : Integer
   drop _t1 : Integer
   else
@@ -47,9 +51,11 @@
   ret if _dd1 then
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
+11 | len xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Integer _p  =
 big  =
+hint[AX0927]: `len` walks its list as the prelude's `length` does
 len xs  =
 main  =

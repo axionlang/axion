@@ -476,6 +476,9 @@
     ret call axion_drop_List$tuple2$String$Json _dd1  ; Δ{}
     ret call axion_drop_List$tuple2$String$String _dd1  ; Δ{}
     ret if _dd3 then
+   --> axionc/tests/fixtures/hof_borrowed_field.axi:65:16
+   |
+   |                ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{b e}
   ; Δ{d e v}
   ; Δ{e v}
@@ -532,6 +535,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\x r -> …) … xs` reads (or consumes) the list the same way, natively too
   drop _t1 : List$String
   drop _t2 : String
   drop _t20 : String
@@ -689,6 +693,7 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_str_len w  ; Δ{}
   ret rtcall axion_str_len w  ; Δ{}
+65 | sumWith f xs = case xs of
 addLen s acc  =
 addMember acc p  =
 addMember$own1 acc p  =
@@ -717,6 +722,7 @@ foldl$$addMember z xs  =
 foldl$$addMember$own1 z xs  =
 foldr$$addLen z xs  =
 foldr$$cons2 z xs  =
+hint[AX0927]: `sumWith` walks its list as the prelude's `foldr` does
 hoflam10 w  =
 hoflam12 _p0  =
 hoflam14 w  =

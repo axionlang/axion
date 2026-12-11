@@ -100,6 +100,7 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
+  --> axionc/tests/fixtures/builtin_closure_lends.axi:6:16
   ; Δ{ss}
   ; Δ{ss}
   ; Δ{ss}
@@ -115,6 +116,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\x r -> …) … xs` reads (or consumes) the list the same way, natively too
   drop _t5 : String
   else
   else
@@ -143,10 +145,14 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_str_cmp x0 x1  ; Δ{}
   ret rtcall axion_str_len x0  ; Δ{}
+  |
+  |                ^ this is `foldr` with a function of the element and the rest's result
+6 | sumWith f xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 axion_drop_List$String _p  =
+hint[AX0927]: `sumWith` walks its list as the prelude's `foldr` does
 length xs  =
 main  =
 map$$strLen$fn xs  =

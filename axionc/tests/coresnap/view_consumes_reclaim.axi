@@ -161,6 +161,7 @@
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret call axion_drop_List$String _dd0  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
+  --> axionc/tests/fixtures/view_consumes_reclaim.axi:9:55
   ; Δ{y ys}
   ; Δ{y ys}
   ; Δ{y ys}
@@ -181,6 +182,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: the scrutinee is the same value; building it again allocates a copy
   drop _t0 : List$String
   drop _t0 : List$String
   drop _t0 : List$String
@@ -252,6 +254,9 @@
   ret if _dd1 then
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
+  |
+  |                                                       ^^^^^^^^^ write `xs`
+9 |   Cons y ys -> if strLen y < 2 then dropShort ys else Cons y ys
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
@@ -260,6 +265,7 @@ axion_drop_Maybe$List$String _p  =
 delete$Int x xs  =
 dropShort xs  =
 dropWhile$$short xs  =
+hint[AX0928]: this builds again the `Cons` it matched: it is `xs`
 main  =
 short s  =
 show$List$String xs  =

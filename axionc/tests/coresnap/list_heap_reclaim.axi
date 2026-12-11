@@ -101,6 +101,10 @@
     ret i  ; Δ{}
     ret if _t1 then
     ret if _t2 then
+   --> axionc/tests/fixtures/list_heap_reclaim.axi:12:13
+   |
+   |             ^ this is `foldr` with a function of the element and the rest's result
+  --> axionc/tests/fixtures/list_heap_reclaim.axi:7:17
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -118,6 +122,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\y r -> …) … xs` reads (or consumes) the list the same way, natively too
+  = help: `foldr (\y r -> …) … xs` reads (or consumes) the list the same way, natively too
   else
   else
   else
@@ -168,12 +174,18 @@
   ret if _t0 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}
+  |
+  |                 ^ this is `foldr` with a function of the element and the rest's result
+12 | sumAll xs = case xs of
+7 | sumStrLens xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 axion_drop_List$List$Int _p  =
 axion_drop_List$String _p  =
 consWord s i n j  =
+hint[AX0927]: `sumAll` walks its list as the prelude's `foldr` does
+hint[AX0927]: `sumStrLens` walks its list as the prelude's `foldr` does
 isSpace c  =
 main  =
 sum xs  =

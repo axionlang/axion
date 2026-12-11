@@ -132,6 +132,9 @@
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret closure lam$3 $clocopy3 owning  ; Δ{$clocopy3} · moves{$clocopy3} · makes Closure
     ret closure lam$4 owning  ; Δ{} · makes Closure
+   --> axionc/tests/fixtures/closure_escape_owned.axi:22:11
+   |
+   |           ^ this is `sum`
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -147,6 +150,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `sum xs` reads (or consumes) the list the same way, natively too
   drop _c0 : String
   drop _c0 : String
   drop _c0 : tuple2$String$Int
@@ -229,6 +233,7 @@
   ret rtcall axion_free _p  ; Δ{}
   ret rtcall axion_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
+22 | sumL xs = case xs of
 adder n z  =
 apply2 f x  =
 axion_drop_Array _p  =
@@ -241,6 +246,7 @@ axion_drop_clo$lam$2 _p  =
 axion_drop_clo$lam$3 _p  =
 axion_drop_clo$lam$4 _p  =
 axion_drop_tuple2$String$Int _p  =
+hint[AX0927]: `sumL` walks its list as the prelude's `sum` does
 lam$0 [env s]z  =
 lam$1 [env k p]z  =
 lam$2 [env t]z  =

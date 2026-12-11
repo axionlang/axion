@@ -67,6 +67,9 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Box _dd1  ; Δ{}
     ret call axion_drop_List$List$Box _dd1  ; Δ{}
+   --> axionc/tests/fixtures/generic_consume_box.axi:14:11
+   |
+   |           ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -77,6 +80,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\y r -> …) … xs` reads (or consumes) the list the same way, natively too
   else
   else
   else
@@ -110,12 +114,14 @@
   ret if _dd3 then
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
+14 | sumB xs = case xs of
 append$Box xs ys  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Box _p  =
 axion_drop_List$List$Box _p  =
 concat$Box xs  =
+hint[AX0927]: `sumB` walks its list as the prelude's `foldr` does
 main  =
 reverse$Box xs  =
 reverseOnto$Box xs acc  =

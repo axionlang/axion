@@ -688,9 +688,21 @@
     ret call axion_drop_List$Integer _dd1  ; Δ{}
     ret call axion_drop_List$P _dd1  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
+   --> axionc/tests/fixtures/constrained_closures.axi:28:16
    --> axionc/tests/fixtures/constrained_closures.axi:33:13
+   --> axionc/tests/fixtures/constrained_closures.axi:38:11
+   --> axionc/tests/fixtures/constrained_closures.axi:43:11
+   --> axionc/tests/fixtures/constrained_closures.axi:48:13
    |
+   |
+   |
+   |
+   |
+   |                ^ this is `foldr` with a function of the element and the rest's result
+   |             ^ this is `foldr` with a function of the element and the rest's result
    |             ^ this is `map` with a function of the element
+   |           ^ this is `length`
+   |           ^ this is `sum`
   ; Δ{a r}
   ; Δ{a r}
   ; Δ{a}
@@ -784,7 +796,11 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\y r -> …) … xs` reads (or consumes) the list the same way, natively too
+  = help: `foldr (\y r -> …) … xs` reads (or consumes) the list the same way, natively too
+  = help: `length xs` reads (or consumes) the list the same way, natively too
   = help: `map (\y -> …) xs` reads (or consumes) the list the same way, natively too
+  = help: `sum xs` reads (or consumes) the list the same way, natively too
   drop _t6 : List$P
   drop _t8 : String
   drop x : P
@@ -943,7 +959,11 @@
   ret rtcall axion_bignum_eq p q  ; Δ{}
   ret rtcall axion_bignum_eq y x  ; Δ{}
   ret showInt x  ; Δ{} · makes String
+28 | countBy p xs = case xs of
 33 | mapL f xs = case xs of
+38 | lenL xs = case xs of
+43 | sumI xs = case xs of
+48 | sumBig xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Bool _p  =
@@ -1005,7 +1025,11 @@ delN$P$own0 x ys  =
 delN$String x ys  =
 eq$P a b  =
 eq$P$own0 a b  =
+hint[AX0927]: `countBy` walks its list as the prelude's `foldr` does
+hint[AX0927]: `lenL` walks its list as the prelude's `length` does
 hint[AX0927]: `mapL` walks its list as the prelude's `map` does
+hint[AX0927]: `sumBig` walks its list as the prelude's `foldr` does
+hint[AX0927]: `sumI` walks its list as the prelude's `sum` does
 hoflamc2 p q  =
 hoflamc2$Float p q  =
 hoflamc2$Integer p q  =

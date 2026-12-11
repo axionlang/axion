@@ -43,12 +43,16 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
+   --> axionc/tests/fixtures/neg_nonbreaking.axi:12:14
+   |
+   |              ^ this is `sum`
   ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `sum xs` reads (or consumes) the list the same way, natively too
   drop _t1 : String
   else
   else
@@ -68,11 +72,13 @@
   ret if _dd1 then
   ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
+12 | sumList xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 compose$$inc$$dbl x  =
 dbl x  =
+hint[AX0927]: `sumList` walks its list as the prelude's `sum` does
 inc x  =
 main  =
 sumList xs  =

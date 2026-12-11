@@ -41,12 +41,16 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Box _dd1  ; Δ{}
     ret call axion_drop_List$tuple2$Box$Box _dd1  ; Δ{}
+   --> axionc/tests/fixtures/tuple_elem_discard.axi:15:13
+   |
+   |             ^ this is `length`
   ; Δ{t ts}
   ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `length xs` reads (or consumes) the list the same way, natively too
   else
   else
   else
@@ -80,6 +84,7 @@
   ret if _dd3 then
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
+15 | countV xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Box _p  =
@@ -87,5 +92,6 @@ axion_drop_List$tuple2$Box$Box _p  =
 axion_drop_tuple2$Box$Box _p  =
 axion_drop_tuple2$Box$Box_skip_0 _p  =
 countV xs  =
+hint[AX0927]: `countV` walks its list as the prelude's `length` does
 main  =
 mapFst xs  =

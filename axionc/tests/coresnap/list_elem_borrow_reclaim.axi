@@ -22,9 +22,13 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Box _dd1  ; Δ{}
+   --> axionc/tests/fixtures/list_elem_borrow_reclaim.axi:10:11
+   |
+   |           ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\h r -> …) … xs` reads (or consumes) the list the same way, natively too
   else
   else
   let _dd1 = band _p 1  ; Δ{}
@@ -39,8 +43,10 @@
   ret if _dd1 then
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
+10 | sumV xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Box _p  =
+hint[AX0927]: `sumV` walks its list as the prelude's `foldr` does
 main  =
 sumV xs  =

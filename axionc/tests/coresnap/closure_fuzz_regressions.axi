@@ -163,6 +163,9 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Closure _dd1  ; Δ{}
+   --> axionc/tests/fixtures/closure_fuzz_regressions.axi:47:16
+   |
+   |                ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{_t0}
   ; Δ{}
   ; Δ{}
@@ -178,6 +181,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\f r -> …) … fs` reads (or consumes) the list the same way, natively too
   drop _c0 : String
   drop _c0 : tuple2$String$Int
   drop _t0 : String
@@ -260,6 +264,7 @@
   ret showInt x  ; Δ{} · makes String
   ret tuple $clocp0 $clocp1  ; Δ{$clocp0 $clocp1} · moves{$clocp0 $clocp1} · makes heap
   ret z  ; Δ{}
+47 | callAll fs x = case fs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Closure _p  =
@@ -273,6 +278,7 @@ both f  =
 callAll fs x  =
 callAll$own0 fs x  =
 getF m  =
+hint[AX0927]: `callAll` walks its list as the prelude's `foldr` does
 hoflam9 z  =
 lam$0 [env s]z  =
 lam$1 [env t]z  =

@@ -52,6 +52,7 @@
     ret con Cons lo _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
     ret con Nil  ; Δ{} · makes List$Int
     ret n  ; Δ{}
+  --> axionc/tests/fixtures/user_view.axi:9:50
   ; Δ{y ys}
   ; Δ{}
   ; Δ{}
@@ -61,6 +62,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: the scrutinee is the same value; building it again allocates a copy
   drop _t3 : String
   else
   else
@@ -89,9 +91,13 @@
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
+  |
+  |                                                  ^^^^^^^^^ write `xs`
+9 |   Cons y ys -> if p y then myDropWhile p ys else Cons y ys
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
+hint[AX0928]: this builds again the `Cons` it matched: it is `xs`
 lt5 n  =
 main  =
 myDropWhile$$lt5 xs  =

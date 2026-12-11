@@ -54,8 +54,11 @@
     ret call axion_drop_List$P _dd1  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
    --> axionc/tests/fixtures/getter_result_embedded.axi:11:12
+   --> axionc/tests/fixtures/getter_result_embedded.axi:16:11
+   |
    |
    |            ^ this is `map` with a function of the element
+   |           ^ this is `length`
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -64,6 +67,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `length xs` reads (or consumes) the list the same way, natively too
   = help: `map (\y -> …) xs` reads (or consumes) the list the same way, natively too
   drop _t10 : String
   drop ps : List$P
@@ -101,11 +105,13 @@
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
 11 | names xs = case xs of
+16 | lenS xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$P _p  =
 axion_drop_List$String _p  =
 axion_drop_P _p  =
+hint[AX0927]: `lenS` walks its list as the prelude's `length` does
 hint[AX0927]: `names` walks its list as the prelude's `map` does
 lenS xs  =
 lenS$own0 xs  =

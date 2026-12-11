@@ -330,7 +330,10 @@
     ret con Nil  ; Δ{} · makes List$Int
     ret n  ; Δ{}
    --> axionc/tests/fixtures/hof_closure_param.axi:15:11
+   --> axionc/tests/fixtures/hof_closure_param.axi:42:16
    |
+   |
+   |                ^ this is `foldr` with a function of the element and the rest's result
    |           ^ this is `map` with a function of the element
   ; Δ{ws}
   ; Δ{ws}
@@ -376,6 +379,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\y r -> …) … xs` reads (or consumes) the list the same way, natively too
   = help: `map (\y -> …) xs` reads (or consumes) the list the same way, natively too
   drop _t0 : Integer
   drop _t1 : List$String
@@ -520,6 +524,7 @@
   ret rtcall axion_bignum_to_string x  ; Δ{} · makes String
   ret showInt x  ; Δ{} · makes String
 15 | mkPs xs = case xs of
+42 | countIf p xs = case xs of
 addI a b  =
 axion_drop_Array _p  =
 axion_drop_Either$Int _p  =
@@ -549,6 +554,7 @@ foldr$$hoflam23$own1 z xs  =
 getA p  =
 getA$own0 p  =
 gt2 n  =
+hint[AX0927]: `countIf` walks its list as the prelude's `foldr` does
 hint[AX0927]: `mkPs` walks its list as the prelude's `map` does
 hoflam10 s  =
 hoflam14 s  =

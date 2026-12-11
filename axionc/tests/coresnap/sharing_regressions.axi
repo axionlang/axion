@@ -195,6 +195,7 @@
     ret rtcall axion_strcat "" ""  ; Δ{_t0} · makes String
     ret rtcall axion_strcat "" ""  ; Δ{_t0} · makes String
     ret update p0 { s = "w" t = $updfield2c1 xs = $updfield1c0}  ; Δ{$updfield1c0 $updfield2c1} · moves{$updfield1c0 $updfield2c1} · makes heap
+  --> axionc/tests/fixtures/sharing_regressions.axi:8:10
   ; Δ{_t0}
   ; Δ{_t0}
   ; Δ{a rest}
@@ -214,6 +215,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `sum l` reads (or consumes) the list the same way, natively too
   drop _t0 : P skip{1}
   drop _t0 : P skip{1}
   drop _t0 : P skip{1}
@@ -475,6 +477,9 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_free _p  ; Δ{}
   ret update p { s = _t1 t = $updfield2c1 xs = $updfield1c0}  ; Δ{$updfield1c0 $updfield2c1 _t1} · moves{$updfield1c0 $updfield2c1 _t1} · makes heap
+  |
+  |          ^ this is `sum`
+8 | sumL l = case l of
 acts  =
 axion_drop_Act _p  =
 axion_drop_Array _p  =
@@ -505,6 +510,7 @@ condUpd$own0 p0 k  =
 escapes k  =
 goRun as2 name p  =
 goRun$own0 as2 name p  =
+hint[AX0927]: `sumL` walks its list as the prelude's `sum` does
 keepS p0 k  =
 keepS$own0 p0 k  =
 lam$0 [env ]p  =

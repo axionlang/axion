@@ -58,6 +58,9 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Integer _dd1  ; Δ{}
     ret call axion_drop_List$tuple2$Integer$Integer _dd1  ; Δ{}
+   --> axionc/tests/fixtures/tuple_field_borrow_reclaim.axi:12:11
+   |
+   |           ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -66,6 +69,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\y r -> …) … xs` reads (or consumes) the list the same way, natively too
   drop _t0 : Integer
   drop _t1 : Integer
   drop _t10 : Integer
@@ -109,12 +113,14 @@
   ret if _dd3 then
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
+12 | sumL xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Integer _p  =
 axion_drop_List$tuple2$Integer$Integer _p  =
 axion_drop_tuple2$Integer$Integer _p  =
 big  =
+hint[AX0927]: `sumL` walks its list as the prelude's `foldr` does
 main  =
 map$$sndSum xs  =
 map$$sndSum$own0 xs  =

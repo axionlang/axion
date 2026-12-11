@@ -94,6 +94,9 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
+   --> axionc/tests/fixtures/hof_clone_borrows_list.axi:15:16
+   |
+   |                ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -104,6 +107,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\x r -> …) … xs` reads (or consumes) the list the same way, natively too
   drop _t0 : String
   drop _t0 : String
   drop _t7 : String
@@ -142,9 +146,11 @@
   ret rtcall axion_str_len s  ; Δ{}
   ret rtcall axion_str_len x0  ; Δ{}
   ret x  ; Δ{}
+15 | sumWith f xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$String _p  =
+hint[AX0927]: `sumWith` walks its list as the prelude's `foldr` does
 hoflam10 s  =
 hoflam12 s  =
 idG x  =

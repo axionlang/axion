@@ -252,6 +252,9 @@
     ret call axion_drop_List$String _dd1  ; Δ{}
     ret call axion_drop_List$tuple2$String$String _dd1  ; Δ{}
     ret call axion_drop_tuple2$String$Int _dd0  ; Δ{}
+   --> axionc/tests/fixtures/where_borrowers.axi:35:21
+   |
+   |                     ^ this is `foldl` with a function of the accumulator and the element
   --> axionc/tests/fixtures/where_borrowers.axi:8:17
   ; Δ{$nf1 ns ws}
   ; Δ{$nf2 ws}
@@ -290,6 +293,7 @@
   ; Δ{}
   ; Δ{}
   = help: `find (\y -> …) ys` reads (or consumes) the list the same way, natively too
+  = help: `foldl (\acc y -> …) … ys` reads (or consumes) the list the same way, natively too
   drop _t0
   drop _t6 : String
   drop xs : List$String
@@ -367,6 +371,7 @@
   ret x  ; Δ{}
   |
   |                 ^ this is `find` with a function of the element
+35 |   where go acc ys = case ys of
 8 |   where go ys = case ys of
 axion_drop_Array _p  =
 axion_drop_List _p  =
@@ -391,6 +396,7 @@ heads$String$Int$go$own1 us bs  =
 heads$String$Int$own1 xs ys  =
 heads$go us bs  =
 hint[AX0927]: `go` walks its list as the prelude's `find` does
+hint[AX0927]: `go` walks its list as the prelude's `foldl` does
 lam$0 [env ]x  =
 lastOr d xs  =
 lastOr$String d xs  =

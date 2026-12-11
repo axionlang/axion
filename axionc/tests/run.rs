@@ -653,7 +653,7 @@ fn simpler_forms_are_suggested() {
     );
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        "-3 2 true false 7 [2, 4] [2, 3, 4] 9\n"
+        "-3 2 true false 7 [2, 4] [2, 3, 4] 9 17 [1, 200] 21 [4] 1\n"
     );
     assert!(!String::from_utf8_lossy(&out.stderr).contains("[AX092"));
     let out = axionc().arg("--check").arg(&fx).output().unwrap();
@@ -661,15 +661,31 @@ fn simpler_forms_are_suggested() {
         String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
     assert_eq!(err.matches("[AX0925]").count(), 1, "{err}");
     assert_eq!(err.matches("[AX0926]").count(), 1, "{err}");
-    for f in ["hasBig", "allSmall", "firstBig", "evens", "bump"] {
+    for (f, prelude) in [
+        ("hasBig", "any"),
+        ("allSmall", "all"),
+        ("firstBig", "find"),
+        ("evens", "filter"),
+        ("bump", "map"),
+        ("total", "sum"),
+        ("count", "length"),
+        ("prod", "product"),
+        ("alt", "foldr"),
+        ("keepState", "foldl"),
+    ] {
         assert!(
-            err.contains(&format!("`{f}` walks its list")),
-            "{f} not flagged: {err}"
+            err.contains(&format!(
+                "`{f}` walks its list as the prelude's `{prelude}`"
+            )),
+            "{f} not flagged as {prelude}: {err}"
         );
     }
-    for f in ["total", "twoChain", "keepState"] {
+    for f in ["twoChain", "twoAcc", "swap", "headOr", "lenOf"] {
         assert!(!err.contains(&format!("`{f}`")), "{f} flagged: {err}");
     }
+    // `same`'s rebuilt `Cons y rest` is `xs`; `lenOf`'s `Left e` is another type
+    assert_eq!(err.matches("[AX0928]").count(), 1, "{err}");
+    assert!(err.contains("it is `xs`"), "{err}");
 }
 
 #[test]

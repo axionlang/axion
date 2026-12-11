@@ -189,9 +189,7 @@ visibleIds m tags cs = case cs of
 
 -- every tag some window of monitor `m` is on
 occupied :: Int -> List Client -> Int
-occupied m cs = case cs of
-  Nil -> 0
-  Cons c rest -> (if cmon c == m then ctags c else 0) .|. occupied m rest
+occupied m cs = foldl (\t c -> if cmon c == m then t .|. ctags c else t) 0 cs
 
 -- ─── monitors ───────────────────────────────────────────────────────────────────────────────────
 -- the selected monitor as a `Mon`
@@ -252,9 +250,7 @@ sortMons ms = case ms of
     Cons m (sortMons (dropMon m ms))
 
 minX :: List Mon -> Int -> Int
-minX ms best = case ms of
-  Nil -> best
-  Cons m rest -> minX rest (imin best (mmx m))
+minX ms best = foldl (\b m -> imin b (mmx m)) best ms
 
 idAtX :: Int -> List Mon -> Int
 idAtX x ms = case ms of
@@ -856,9 +852,7 @@ monStatus wm m =
 
 -- the tags of monitor `m`'s urgent windows
 urgentTags :: Int -> List Client -> Int
-urgentTags m cs = case cs of
-  Nil -> 0
-  Cons c rest -> (if cmon c == m && curgent c then ctags c else 0) .|. urgentTags m rest
+urgentTags m cs = foldl (\t c -> if cmon c == m && curgent c then t .|. ctags c else t) 0 cs
 
 -- window `w`'s fullscreen (`full`) or floating flag, as 0 / 1
 flagOf :: Int -> Bool -> List Client -> Int

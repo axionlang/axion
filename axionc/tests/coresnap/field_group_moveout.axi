@@ -93,6 +93,7 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
+  --> axionc/tests/fixtures/field_group_moveout.axi:8:10
   ; Δ{m2 p}
   ; Δ{m2 p}
   ; Δ{m2}
@@ -104,6 +105,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `sum l` reads (or consumes) the list the same way, natively too
   drop _t0 : List$String
   drop _t1 : String
   drop _t10 : String
@@ -206,6 +208,9 @@
   ret record Pair { pname = a ptags = t}  ; Δ{m} · makes Pair
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
+  |
+  |          ^ this is `sum`
+8 | sumL l = case l of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
@@ -214,6 +219,7 @@ axion_drop_Mon _p  =
 axion_drop_Mon_skip_0_1 _p  =
 axion_drop_Mon_skip_0_3 _p  =
 axion_drop_Pair _p  =
+hint[AX0927]: `sumL` walks its list as the prelude's `sum` does
 label m  =
 label$own0 m  =
 main  =

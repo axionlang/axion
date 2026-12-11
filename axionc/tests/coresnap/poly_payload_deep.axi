@@ -29,10 +29,14 @@
     ret call axion_drop_Expr _dd1  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Expr _dd1  ; Δ{}
+   --> axionc/tests/fixtures/poly_payload_deep.axi:11:10
+   |
+   |          ^ this is `length`
   ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `length xs` reads (or consumes) the list the same way, natively too
   else
   else
   else
@@ -53,9 +57,11 @@
   ret if _dd3 then
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
+11 | len xs = case xs of
 axion_drop_Array _p  =
 axion_drop_Expr _p  =
 axion_drop_List _p  =
 axion_drop_List$Expr _p  =
+hint[AX0927]: `len` walks its list as the prelude's `length` does
 len xs  =
 main  =

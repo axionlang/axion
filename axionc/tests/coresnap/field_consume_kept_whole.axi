@@ -191,10 +191,13 @@
     ret w  ; Δ{}
     ret w  ; Δ{}
    --> axionc/tests/fixtures/field_consume_kept_whole.axi:19:10
+   --> axionc/tests/fixtures/field_consume_kept_whole.axi:24:12
    --> axionc/tests/fixtures/field_consume_kept_whole.axi:32:15
    |
    |
+   |
    |               ^ this is `map` with a function of the element
+   |            ^ this is `sum`
    |          ^ this is `map` with a function of the element
   ; Δ{c rest}
   ; Δ{kept s}
@@ -220,6 +223,7 @@
   ; Δ{}
   = help: `map (\c -> …) xs` reads (or consumes) the list the same way, natively too
   = help: `map (\c -> …) xs` reads (or consumes) the list the same way, natively too
+  = help: `sum ws` reads (or consumes) the list the same way, natively too
   drop _t1 : List$C
   drop _t1 : List$C
   drop _t1 : List$C
@@ -377,6 +381,7 @@
   ret tuple w k  ; Δ{} · makes heap
   ret update w { n = _t1 inner = $updfield2c1 cs = $updfield1c0}  ; Δ{$updfield1c0 $updfield2c1} · moves{$updfield1c0 $updfield2c1} · makes heap
 19 | ids xs = case xs of
+24 | total ws = case ws of
 32 | nameList xs = case xs of
 axion_drop_Array _p  =
 axion_drop_C _p  =
@@ -394,6 +399,7 @@ check w  =
 deep w  =
 hint[AX0927]: `ids` walks its list as the prelude's `map` does
 hint[AX0927]: `nameList` walks its list as the prelude's `map` does
+hint[AX0927]: `total` walks its list as the prelude's `sum` does
 ids xs  =
 ids$own0 xs  =
 keep xs  =

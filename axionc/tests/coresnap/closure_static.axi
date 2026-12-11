@@ -200,6 +200,9 @@
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret closure lam$0 owning  ; Δ{} · makes Closure
     ret closure lam$1 owning  ; Δ{} · makes Closure
+   --> axionc/tests/fixtures/closure_static.axi:35:16
+   |
+   |                ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{_t0}
   ; Δ{}
   ; Δ{}
@@ -224,6 +227,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\f r -> …) … fs` reads (or consumes) the list the same way, natively too
   drop _t6 : String
   else
   else
@@ -300,6 +304,7 @@
   ret rtcall axion_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
   ret tuple _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes heap
+35 | callAll fs x = case fs of
 apply f n  =
 apply$own0 f n  =
 axion_drop_Array _p  =
@@ -326,6 +331,7 @@ callMaybe m x  =
 callMaybe$own0 m x  =
 dbl x  =
 down n  =
+hint[AX0927]: `callAll` walks its list as the prelude's `foldr` does
 inc x  =
 lam$0 [env ]eta$1  =
 lam$1 [env ]eta$3  =

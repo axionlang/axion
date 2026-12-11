@@ -848,6 +848,7 @@
       ret showInt n  ; Δ{} · makes String
       ret showInt n  ; Δ{} · makes String
     --> examples/lambda.axi:131:15
+    --> examples/lambda.axi:179:20
     --> examples/lambda.axi:237:3
     --> examples/lambda.axi:266:3
     --> examples/lambda.axi:327:3
@@ -1216,6 +1217,8 @@
     |
     |
     |
+    |
+    |                    ^ this is `foldl` with a function of the accumulator and the element
     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `case c of 32 -> …; …; _ -> …`
     |   ^ `case k of 0 -> …; …; _ -> …`
     |   ^ `case k of 0 -> …; …; _ -> …`
@@ -1403,6 +1406,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldl (\acc t -> …) … ts` reads (or consumes) the list the same way, natively too
   = help: a `case` on integer literals names each value once and is checked for repeats
   = help: a `case` on integer literals names each value once and is checked for repeats
   = help: a `case` on integer literals names each value once and is checked for repeats
@@ -1706,6 +1710,7 @@
   ret rtcall axion_strcat s ""  ; Δ{} · makes String
   ret x  ; Δ{}
 131 | isSpaceCh c = c == 32 || c == 9 || c == 10 || c == 13
+179 | revToksGo ts acc = case ts of
 237 |   if k == 0 then True
 266 |   if op == 0 then Add l r
 327 |   if k == 0 then Right (Num (numAt toks p), p + 1)
@@ -1754,6 +1759,7 @@ hint[AX0926]: this `if` chain tests `k` against 3 integers: it is a `case`
 hint[AX0926]: this `if` chain tests `k` against 3 integers: it is a `case`
 hint[AX0926]: this `if` chain tests `op` against 4 integers: it is a `case`
 hint[AX0926]: this `if` chain tests `op` against 4 integers: it is a `case`
+hint[AX0927]: `revToksGo` walks its list as the prelude's `foldl` does
 isAlnumCh c  =
 isAlphaCh c  =
 isDigit c  =

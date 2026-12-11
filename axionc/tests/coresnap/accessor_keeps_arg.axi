@@ -187,6 +187,9 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Box _dd1  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
+   --> axionc/tests/fixtures/accessor_keeps_arg.axi:22:12
+   |
+   |            ^ this is `foldr` with a function of the element and the rest's result
   ; Δ{p}
   ; Δ{q}
   ; Δ{ss}
@@ -216,6 +219,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldr (\b r -> …) … xs` reads (or consumes) the list the same way, natively too
   drop _t6 : Box
   drop _t8 : String
   else
@@ -263,6 +267,7 @@
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
+22 | total xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Box _p  =
@@ -272,6 +277,7 @@ axion_drop_tuple2$Maybe$String$Int _p  =
 axion_drop_tuple2$String$Int _p  =
 firstOr xs  =
 fstS t  =
+hint[AX0927]: `total` walks its list as the prelude's `foldr` does
 label ss  =
 length xs  =
 main  =

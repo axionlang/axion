@@ -121,6 +121,9 @@
     ret call axion_drop_List$String _dd1  ; Δ{}
     ret call isEven _t1  ; Δ{}
     ret call isOdd _t1  ; Δ{}
+   --> axionc/tests/fixtures/unsigned_fns_native.axi:11:12
+   |
+   |            ^ this is `sum`
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -139,6 +142,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `sum xs` reads (or consumes) the list the same way, natively too
   drop _t0 : String
   drop _t1 : String
   drop _t2 : String
@@ -192,6 +196,7 @@
   ret if _t0 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
+11 | total xs = case xs of
 axion_drop_Array _p  =
 axion_drop_Array$String _p  =
 axion_drop_List _p  =
@@ -203,6 +208,7 @@ firstWord ws  =
 firstWord$own0 ws  =
 greet name  =
 greet$suffix  =
+hint[AX0927]: `total` walks its list as the prelude's `sum` does
 isEven n  =
 isOdd n  =
 label p  =

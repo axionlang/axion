@@ -117,6 +117,12 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
+   --> axionc/tests/fixtures/record_field_embed.axi:26:16
+   --> axionc/tests/fixtures/record_field_embed.axi:31:10
+   |
+   |
+   |                ^ this is `foldl` with a function of the accumulator and the element
+   |          ^ this is `sum`
   ; Δ{b c d e p t}
   ; Δ{b c d e p t}
   ; Δ{b c d e p t}
@@ -129,6 +135,8 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `foldl (\acc v -> …) … vs` reads (or consumes) the list the same way, natively too
+  = help: `sum l` reads (or consumes) the list the same way, natively too
   drop _t12 : String
   drop _t15 : String
   drop _t16 : String
@@ -222,6 +230,8 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret tuple _t0 _t1  ; Δ{_t0} · moves{_t0} · makes heap
   ret update s { xs = _t1 n = _t3}  ; Δ{_t1} · moves{_t1} · makes heap
+26 | pushAll s vs = case vs of
+31 | sumL l = case l of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
@@ -230,6 +240,8 @@ axion_drop_T _p  =
 axion_drop_tuple2$List$Int$Int _p  =
 consField s v  =
 deep t v  =
+hint[AX0927]: `pushAll` walks its list as the prelude's `foldl` does
+hint[AX0927]: `sumL` walks its list as the prelude's `sum` does
 main  =
 pair s  =
 push s v  =
