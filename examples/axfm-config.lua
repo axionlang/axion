@@ -114,6 +114,9 @@ local colors = {
 -- The cursor bar with rounded ends, like yazi (Powerline half circles — needs a Nerd Font, as the
 -- icons do); uncomment:
 -- cursor = "round"
+-- Its colour (the name on it in the terminal's background): a "#RRGGBB" or raw SGR, or "file" for each
+-- entry's own colour (yazi's `hovered = { reversed = true }`); unset, the terminal's foreground:
+-- cursor_color = "#7aa2f7"
 
 -- ─── FILE-TYPE ICONS ──────────────────────────────────────────────────────────────────────────
 -- axfm shows a small glyph before each entry (a folder on directories, a photo on images, …), like

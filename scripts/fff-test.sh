@@ -247,6 +247,14 @@ import sys, re
 t = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", sys.stdin.buffer.read().decode("utf-8", "replace")).split("\n")
 print("Y" if len(t) > 2 and t[1][:1] == "\ue0b6" and t[1][-1:] == "\ue0b4" and len(t[1]) == len(t[0]) == len(t[2]) else "N")')" "Y" "cursor = round (half-circle ends, same width)"
 
+  # `cursor_color`: the bar in that colour (reverse video of it), or each entry's own with "file"
+  seed "$S"; mkdir -p "$S/.config/axfm"
+  printf 'cursor_color = "#010203"\n' > "$S/.config/axfm/config.lua"
+  ccout="$(printf 'jq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
+  printf 'local colors = {\n  { match = "*.txt", color = "#040506" },\n}\ncursor_color = "file"\n' > "$S/.config/axfm/config.lua"
+  cfout="$(printf 'jq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$(printf '%s' "$ccout" | grep -qaF "$(printf '\033[7;38;2;1;2;3m')" && printf '%s' "$cfout" | grep -qaF "$(printf '\033[7;38;2;4;5;6m')" && echo Y)" "Y" "cursor_color (a colour, and each entry's own)"
+
   # symlink target + broken in the status line. Minimal store (ONLY the link) so g/top selects it —
   # not a dir (seed's sub/ sorts first). A broken link shows "-> <target> (broken)".
   rm -rf "$S"; mkdir -p "$S"; ln -s nowhere.xyz "$S/bad.lnk"

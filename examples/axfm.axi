@@ -303,7 +303,7 @@ sizedCell plain listW prev = if prev then fit plain listW else clip plain listW
 -- color, "" = default). Both arms consume `cell` via `paint` (empty SGR = reset) → no mixed return.
 colorCell :: String -> Int -> Int -> String -> String
 colorCell cell i sel col =
-  if i == sel then paint "7" cell
+  if i == sel then paint (cursorSgr col) cell
   else paint col cell
 
 ------------------------------------------------------------------- type / extension colors
@@ -517,15 +517,16 @@ rowFor lsc icfg raw ty i sel marked prog cwd listW prev =
 -- The cursor row with rounded ends (`cursor = "round"`, yazi's): a left half circle in the mark column
 -- (a marked entry keeps its marker there, that end square), the reverse-video cell one column
 -- narrower, and a right half circle in its last column — the row exactly as wide as a square one.
--- The caps are in the bar's colour (the default foreground, which reverse video makes the bar).
+-- The caps are in the bar's colour (`cursorColor`; the default foreground, which reverse video makes
+-- the bar, when none is set).
 roundRow :: String -> String -> String -> String -> String -> String -> String -> Int -> Bool -> String
 roundRow lsc icfg raw ty marked prog cwd listW prev =
-  roundLeft marked prog (cwd </> stripSlash raw)
-  ++ paint "7" (rowCell icfg ty raw (stripSlash raw) (listW - 1) prev True (entryColor lsc ty raw))
-  ++ paint "" ""   -- U+E0B4 right half circle
+  roundLeft marked prog (cwd </> stripSlash raw) (cursorColor (entryColor lsc ty raw))
+  ++ paint (cursorSgr (entryColor lsc ty raw)) (rowCell icfg ty raw (stripSlash raw) (listW - 1) prev True (entryColor lsc ty raw))
+  ++ paint (cursorColor (entryColor lsc ty raw)) ""   -- U+E0B4 right half circle
   ++ "\n"
-roundLeft :: String -> String -> String -> String
-roundLeft marked prog full = if markedHas marked full then markBar marked prog full else paint "" ""   -- U+E0B6 left half circle
+roundLeft :: String -> String -> String -> String -> String
+roundLeft marked prog full cap = if markedHas marked full then markBar marked prog full else paint cap ""   -- U+E0B6 left half circle
 
 -- A CONTINUOUS thin gray (SGR 90) vertical divider down column `col`, rows 1..mx — no gaps even where
 -- the list has no entry. A separate pass (absolute cursor positioning) so it's independent of the
@@ -1456,13 +1457,24 @@ topRow d = if setting "statusbar" == "top" then 3 else 1
 -- The cursor bar with rounded ends (yazi's): Powerline half circles, a Nerd Font's like the icons.
 roundCursor :: Int -> Bool
 roundCursor d = setting "cursor" == "round"
+-- The cursor bar's colour: config.lua's `cursor_color` (`#RRGGBB` or SGR, as a `color`), or "file" for
+-- each entry's own colour (yazi's `hovered = { reversed = true }`); "" the terminal's foreground.
+-- `col` is the entry's colour.
+cursorColor :: String -> String
+cursorColor col =
+  let c = setting "cursorcolor" in
+  if c == "file" then dup col else dup c
+-- The SGR of the cursor row: reverse video, of that colour when one is set — the bar takes it and the
+-- name the terminal's background, readable on any colour.
+cursorSgr :: String -> String
+cursorSgr col = let c = cursorColor col in if strLen c == 0 then "7" else "7;" ++ c
 -- The cursor to the list's first row.
 listHome :: String
 listHome = csi (showInt (topRow 0) ++ ";1H")
 buildSettingsCmd :: String
 buildSettingsCmd =
   "cfg=" ++ shQuote (configFile 0) ++ "; sf=" ++ shQuote (settingsFile 0)
-  ++ "; sb=bottom; cu=square; if [ -r \"$cfg\" ]; then c=$(sed '/^[[:space:]]*--/d' \"$cfg\"); printf '%s\\n' \"$c\" | grep -qE '^[[:space:]]*statusbar[[:space:]]*=[[:space:]]*\"top\"' && sb=top; printf '%s\\n' \"$c\" | grep -qE '^[[:space:]]*cursor[[:space:]]*=[[:space:]]*\"round\"' && cu=round; fi; mkdir -p \"${sf%/*}\"; printf ':statusbar=%s:cursor=%s:' \"$sb\" \"$cu\" > \"$sf.$$\" && mv \"$sf.$$\" \"$sf\"; true"
+  ++ "; sb=bottom; cu=square; cc=; if [ -r \"$cfg\" ]; then c=$(sed '/^[[:space:]]*--/d' \"$cfg\"); printf '%s\\n' \"$c\" | grep -qE '^[[:space:]]*statusbar[[:space:]]*=[[:space:]]*\"top\"' && sb=top; printf '%s\\n' \"$c\" | grep -qE '^[[:space:]]*cursor[[:space:]]*=[[:space:]]*\"round\"' && cu=round; cc=$(printf '%s\\n' \"$c\" | sed -n 's/^[[:space:]]*cursor_color[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' | tail -n 1); case \"$cc\" in \\#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) r=$((0x$(printf %s \"$cc\"|cut -c2-3))); g=$((0x$(printf %s \"$cc\"|cut -c4-5))); b=$((0x$(printf %s \"$cc\"|cut -c6-7))); cc=\"38;2;$r;$g;$b\" ;; esac; fi; mkdir -p \"${sf%/*}\"; printf ':statusbar=%s:cursor=%s:cursorcolor=%s:' \"$sb\" \"$cu\" \"$cc\" > \"$sf.$$\" && mv \"$sf.$$\" \"$sf\"; true"
 -- The icons-config string (`buildIcons` cache), read fork-free per frame and threaded as `icfg`. Unlike
 -- `lsColors` there is no env to merge (LS_COLORS has no icons). EMPTY ⇒ icons OFF; a non-empty cache (a
 -- leading ":" marker + any `{match,icon}` overrides) ⇒ icons ON, with built-in glyphs for the rest.
