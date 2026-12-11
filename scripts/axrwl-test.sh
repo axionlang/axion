@@ -46,6 +46,8 @@ cases=(
   "monitors|3|0 0|report tagmon=1 report focusmon=1 report view=2 report focusmon=-1 report layout=1 tagmon=-1 report||AXRWL_HEADLESS_OUTPUTS=2"
   "scratch|2|- -|wait=10 report press=6400115 wait=10 report press=6400115 wait=10 report press=6400121 wait=10 report press=6400104 wait=10 report press=6400121 wait=10 report press=6400116 wait=10 report press=6400114 wait=10 report press=6400120 press=6400121 wait=10 report press=6400120 press=6400121 wait=10 report|examples/axrwl/test-config2.lua|AXRWL_TEST_EXTRA=foot -a scratchterm"
   "overview|3|0 0|tag=2 report overviewall ovkey=100 events report overviewall ovkey=65307 events report||"
+  "warp|2|0 0|report pointer||"
+  "nowarp|2|0 0|report pointer|examples/axrwl/test-config7.lua|"
   "ovkeys|3|0 0|report overviewall ovkey=97 ovkey=65288 ovkey=120 ovkey=98 ovkey=97 events report overviewall ovkey=65363 ovkey=65363 ovkey=65363 ovkey=65363 ovkey=65293 events report overviewall ovkey=97 ovkey=65293 ovkey=65307 events report overviewall ovkey=98 ovkey=65293 events report|examples/axrwl/test-config6.lua|"
   "modtap|3|0 0|tag=2 report tap=64 events ovkey=100 events report view=1 tap=65 events ovkey=115 events report|examples/axrwl/test-config3.lua|"
   "rules|3|0 0|report tagmon=1 report focusmon=1 report|examples/axrwl/test-config4.lua|AXRWL_HEADLESS_OUTPUTS=2"
@@ -416,6 +418,24 @@ expect_overview='[]= tags 1
 2 0 0 704 720 *
 1 704 0 576 720
 --'
+# rwl's warp_cursor: the pointer to the middle of the window that took the focus (here the second
+# terminal, in the master area); with warp_cursor = false (test-config7.lua) it stays where it was
+expect_warp='[]= tags 1
+2 0 0 704 720 *
+1 704 0 576 720
+--
+pointer 352 360
+[]= tags 1
+1 0 0 1280 720 *
+--'
+expect_nowarp='[]= tags 1
+2 0 0 704 720 *
+1 704 0 576 720
+--
+pointer 0 0
+[]= tags 1
+1 0 0 1280 720 *
+--'
 # the overview's keys, now the window manager's (examples/axrwl/test-config6.lua: hint keys "ab",
 # so the hints of 3, 2, 1 are aa, ab, ba): a, BackSpace, x (no hint goes on with it: ignored), b,
 # a picks 1; four right arrows go round to the first cell (3), Return picks it; a matches two
@@ -632,7 +652,7 @@ if command -v "$CLANG" >/dev/null; then
      "$CLANG" -fsanitize=address,leak -pthread -O1 -w "$W/wm.ll" axion-rt/target/release/libaxion_rt.a \
        -L"$LIB" -l:libaxrwl_core.so -Wl,-rpath,"$LIB" -ldl -lm -o "$W/wm-asan"; then
     : > "$W/err"
-    for name in layouts tags busy mouse cols config monitors scratch overview ovkeys modtap rules hooks lock; do
+    for name in layouts tags busy mouse cols config monitors scratch overview ovkeys warp modtap rules hooks lock; do
       for c in "${cases[@]}"; do
         IFS='|' read -r cname n gb script cfg more <<< "$c"
         [ "$cname" = "$name" ] || continue

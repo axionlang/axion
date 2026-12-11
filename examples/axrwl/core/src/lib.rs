@@ -162,6 +162,9 @@ pub struct Core {
     /// scrolled for that long (`cursor_active` its last activity), until it does again
     cursor_hidden: bool,
     cursor_active: Instant,
+    /// the pointer moved by a warp, not by the user: the window and screen it lands on are not
+    /// reported (no focus follows), only noted
+    warping: bool,
     /// rwl's wallpapers, and each screen's viewed tags (from the window manager's status)
     wallpapers: wallpaper::Cache,
     mon_tags: HashMap<i64, i64>,
@@ -190,6 +193,8 @@ pub struct Core {
     /// gave for the next overview
     pip: Option<scene::Pip>,
     overview: Option<scene::Overview>,
+    /// an overview closing: drawn (zooming back) until its animation ends; it takes no input
+    overview_closing: Option<scene::Overview>,
     overview_next: Vec<scene::CellSpec>,
     /// rwl's bar: its status pipe, and the last status of each screen written to it
     bar_out: Option<std::io::PipeWriter>,
@@ -565,7 +570,7 @@ impl Core {
 
     /// The overview closes on window `w`: the window manager is told (event 15), it shows it.
     fn overview_pick(&mut self, w: i64) {
-        self.overview = None;
+        self.close_overview();
         self.push(15, [w, 0, 0, 0]);
     }
 
@@ -691,7 +696,9 @@ impl Core {
             let id = self.output_id(&o);
             if id != self.pointer_output {
                 self.pointer_output = id;
-                self.push(14, [id, 0, 0, 0]);
+                if !self.warping {
+                    self.push(14, [id, 0, 0, 0]);
+                }
             }
         }
         // the overview: the cell under the pointer is highlighted (nothing else sees the pointer)
@@ -726,7 +733,8 @@ impl Core {
         let at = self.window_at(pos);
         if at != self.hovered {
             self.hovered = at;
-            if at != 0 {
+            // (a warp is not the user moving the pointer: no focus follows it, as in rwl)
+            if at != 0 && !self.warping {
                 self.push(7, [at, 0, 0, 0]);
             }
         }
@@ -829,7 +837,7 @@ impl Core {
         let cfg = self.input_cfg.clone();
         if let Some(kb) = self.seat.get_keyboard() {
             let xkb = XkbConfig {
-                rules: "",
+                rules: &cfg.xkb_rules,
                 model: &cfg.xkb_model,
                 layout: &cfg.xkb_layout,
                 variant: &cfg.xkb_variant,
@@ -839,6 +847,12 @@ impl Core {
                 eprintln!("axrwl: keyboard layout '{}': {e:?}", cfg.xkb_layout);
             }
             kb.change_repeat_info(cfg.repeat_rate, cfg.repeat_delay);
+            // rwl's numlock / capslock: locked as the config says (a new keymap starts unlocked)
+            let mut mods = kb.modifier_state();
+            mods.num_lock = cfg.numlock;
+            mods.caps_lock = cfg.capslock;
+            kb.set_modifier_state(mods);
+            kb.advertise_modifier_state(self);
         }
         udev::reconfigure_devices(self);
         self.cursor_images.clear();
@@ -1114,13 +1128,18 @@ impl Core {
                         .amount(axis)
                         .unwrap_or_else(|| event.amount_v120(axis).unwrap_or(0.0) * 15.0 / 120.)
                 };
+                // rwl's scroll_factor: the touchpad's for finger/continuous scrolling, else the mouse's
+                let factor = match source {
+                    AxisSource::Finger | AxisSource::Continuous => self.input_cfg.touchpad.scroll_factor,
+                    _ => self.input_cfg.mouse.scroll_factor,
+                };
                 let mut frame = AxisFrame::new(event.time_msec()).source(source);
                 for axis in [Axis::Horizontal, Axis::Vertical] {
                     let v = amount(axis);
                     if v != 0.0 {
-                        frame = frame.value(axis, v);
+                        frame = frame.value(axis, v * factor);
                         if let Some(d) = event.amount_v120(axis) {
-                            frame = frame.v120(axis, d as i32);
+                            frame = frame.v120(axis, (d * factor) as i32);
                         }
                     }
                     if source == AxisSource::Finger && event.amount(axis) == Some(0.0) {
@@ -1151,6 +1170,15 @@ impl Core {
         // headless with AXRWL_FRAMELOG=FILE: frames as a screen would show them, logged
         self.log_frames();
         self.fifo_tick();
+        // the overview's zoom: each frame differs while it runs; a closed one goes once back
+        for ov in self.overview.iter_mut().chain(self.overview_closing.iter_mut()) {
+            if ov.animating() {
+                ov.changed();
+            }
+        }
+        if self.overview_closing.as_ref().is_some_and(|o| !o.animating()) {
+            self.overview_closing = None;
+        }
         // rwl's cursor_timeout: the pointer idle that long is hidden (its screen redrawn below)
         let timeout = self.input_cfg.cursor_timeout;
         if !self.cursor_hidden && timeout > 0 && self.cursor_active.elapsed() >= Duration::from_secs(timeout) {
@@ -1165,6 +1193,16 @@ impl Core {
 }
 
 impl Core {
+    /// The overview closed (whether it was open): it zooms back as it is drawn (rwl's), taking
+    /// no more input.
+    pub(crate) fn close_overview(&mut self) -> bool {
+        let Some(mut ov) = self.overview.take() else { return false };
+        if ov.begin_close() {
+            self.overview_closing = Some(ov);
+        }
+        true
+    }
+
     /// The pointer moved, clicked or scrolled (or was warped, or the session resumed): shown
     /// again, and its idle time (rwl's cursor_timeout) starts over.
     pub(crate) fn cursor_activity(&mut self) {
@@ -1983,6 +2021,7 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         cursor_images: HashMap::new(),
         cursor_hidden: false,
         cursor_active: Instant::now(),
+        warping: false,
         wallpapers: wallpaper::Cache::default(),
         fx: effects::Fx::default(),
         ipc: ipc::Server::default(),
@@ -2016,6 +2055,7 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         bar_out: None,
         pip: None,
         overview: None,
+        overview_closing: None,
         overview_next: Vec::new(),
         bar_status: HashMap::new(),
         next_output: 1,
@@ -2101,13 +2141,13 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
                 core.advance_fx();
                 let zoom = core.fx.zoom(&core.input_cfg.effects);
                 if let Ok((renderer, mut fb)) = backend.bind() {
-                    let Core { space, windows, pip, overview, input_cfg, wallpapers, borders: rings, fx, pending_screencopy_frames, lock, locked, lock_surfaces, .. } = &mut *core;
+                    let Core { space, windows, pip, overview, overview_closing, input_cfg, wallpapers, borders: rings, fx, pending_screencopy_frames, lock, locked, lock_surfaces, .. } = &mut *core;
                     let round = (input_cfg.corner_radius > 0)
                         .then_some(scene::Round { shaders: &rounded_state, radius: input_cfg.corner_radius });
                     let elems = if *locked {
                         lock::scene(renderer, lock.as_ref(), lock_surfaces, &output, lsize)
                     } else {
-                        let mut elems = scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, lsize, round, fx, |renderer, round| match round {
+                        let mut elems = scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref().or(overview_closing.as_ref()), input_cfg, &output, lsize, round, fx, |renderer, round| match round {
                             Some(r) => border_rings(rings, windows, space, renderer, r, (0, 0).into(), fx),
                             None => borders.into_iter().map(scene::ScreenElement::Solid).collect(),
                         });
@@ -2553,7 +2593,9 @@ pub extern "C" fn axrwl_warp(x: i64, y: i64) -> i64 {
             p.set_location(pos);
         }
         core.cursor_activity();
+        core.warping = true;
         core.pointer_to(pos, core.start.elapsed().as_millis() as u32);
+        core.warping = false;
         1
     })
 }
@@ -2736,12 +2778,26 @@ pub unsafe extern "C" fn axrwl_overview_add(id: i64, x: i64, y: i64, w: i64, h: 
 pub extern "C" fn axrwl_overview_toggle(mon: i64) -> i64 {
     with(0, |_, core| {
         let cells = std::mem::take(&mut core.overview_next);
-        if core.overview.take().is_some() {
+        if core.close_overview() {
             return 0;
         }
         let Some(output) = core.output_by_id(mon) else { return 0 };
         let origin = core.space.output_geometry(&output).map_or((0, 0).into(), |g| g.loc);
-        core.overview = scene::Overview::new(cells, origin, output);
+        // where each window is on that screen, for the zoom (rwl's); one not shown there zooms
+        // from its own cell
+        let from: Vec<Option<Rectangle<i32, Logical>>> = cells
+            .iter()
+            .map(|c| {
+                let w = core.windows.get(&c.window)?;
+                if !core.space.outputs_for_element(w).contains(&output) {
+                    return None;
+                }
+                let g = core.space.element_geometry(w)?;
+                Some(Rectangle::new(g.loc - origin, g.size))
+            })
+            .collect();
+        core.overview_closing = None;
+        core.overview = scene::Overview::new(cells, &from, origin, output, core.input_cfg.overview.anim_ms);
         i64::from(core.overview.is_some())
     })
 }
@@ -2775,7 +2831,7 @@ pub unsafe extern "C" fn axrwl_overview_show(typed: *const c_char, selected: i64
 /// The overview closed (1 if it was open).
 #[unsafe(no_mangle)]
 pub extern "C" fn axrwl_overview_close() -> i64 {
-    with(0, |_, core| i64::from(core.overview.take().is_some()))
+    with(0, |_, core| i64::from(core.close_overview()))
 }
 
 /// A key typed while the overview is open (for the window manager's tests).
@@ -3010,6 +3066,15 @@ pub extern "C" fn axrwl_test_lock_key(sym: i64) -> i64 {
         let ch = char::from_u32(sym as u32).filter(|c| (' '..='~').contains(c));
         lock::key(core, sym as u32, ch);
         1
+    })
+}
+
+/// Where the pointer is, as `x * 100000 + y` (for the tests).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_pointer_at() -> i64 {
+    with(0, |_, core| {
+        let p = core.seat.get_pointer().map(|p| p.current_location()).unwrap_or_default();
+        (p.x.round() as i64) * 100_000 + p.y.round() as i64
     })
 }
 
@@ -3508,6 +3573,10 @@ mod config {
     /// `cursor`): applied by it, not written out.
     #[derive(Clone, Debug)]
     pub struct Input {
+        /// rwl's xkb_rules ("" the default rules), and NumLock / CapsLock locked at start
+        pub xkb_rules: String,
+        pub numlock: bool,
+        pub capslock: bool,
         pub xkb_layout: String,
         pub xkb_variant: String,
         pub xkb_options: String,
@@ -3641,6 +3710,8 @@ mod config {
         pub highlight_px: u32,
         pub border_color: [f32; 4],
         pub border_px: u32,
+        /// rwl's open/close zoom, in ms (0: none)
+        pub anim_ms: u32,
     }
 
     /// 0xRRGGBBAA as premultiplied RGBA.
@@ -3666,11 +3737,12 @@ mod config {
                 highlight_px: 2,
                 border_color: rgba(0x8888_88aa),
                 border_px: 1,
+                anim_ms: 180,
             }
         }
     }
 
-    #[derive(Clone, Debug, Default)]
+    #[derive(Clone, Debug)]
     pub struct Pointer {
         pub tap_to_click: bool,
         pub tap_and_drag: bool,
@@ -3680,6 +3752,37 @@ mod config {
         pub middle_button_emulation: bool,
         pub accel_flat: bool,
         pub accel_speed: f64,
+        /// rwl's: a tap-drag goes on briefly after the finger lifts
+        pub drag_lock: bool,
+        /// "no_scroll" | "two_finger" | "edge" | "on_button_down" ("" the device's own)
+        pub scroll_method: String,
+        /// "button_areas" | "clickfinger" ("" the device's own)
+        pub click_method: String,
+        /// a two-finger tap is the middle button (`left_middle_right`), else the right one
+        pub tap_lmr: bool,
+        /// scroll deltas scaled by this (libinput has no wheel speed)
+        pub scroll_factor: f64,
+    }
+
+    impl Default for Pointer {
+        /// rwl's mouse defaults (the touchpad's add tapping and disable-while-typing)
+        fn default() -> Self {
+            Pointer {
+                tap_to_click: false,
+                tap_and_drag: false,
+                natural_scrolling: false,
+                disable_while_typing: false,
+                left_handed: false,
+                middle_button_emulation: false,
+                accel_flat: false,
+                accel_speed: 0.0,
+                drag_lock: true,
+                scroll_method: String::new(),
+                click_method: String::new(),
+                tap_lmr: false,
+                scroll_factor: 1.0,
+            }
+        }
     }
 
     impl Default for Input {
@@ -3697,6 +3800,9 @@ mod config {
                     ..Pointer::default()
                 },
                 mouse: Pointer::default(),
+                xkb_rules: String::new(),
+                numlock: true,
+                capslock: false,
                 cursor_theme: String::new(),
                 cursor_size: 0,
                 cursor_timeout: 5,
@@ -3747,6 +3853,11 @@ mod config {
             middle_button_emulation: flag(t, "middle_button_emulation", d.middle_button_emulation),
             accel_flat: string(t, "accel_profile").map_or(d.accel_flat, |p| p == "flat"),
             accel_speed: num(t, "accel_speed").unwrap_or(d.accel_speed),
+            drag_lock: flag(t, "drag_lock", d.drag_lock),
+            scroll_method: string(t, "scroll_method").unwrap_or_else(|| d.scroll_method.clone()),
+            click_method: string(t, "click_method").unwrap_or_else(|| d.click_method.clone()),
+            tap_lmr: string(t, "tap_button_map").map_or(d.tap_lmr, |m| m == "left_middle_right"),
+            scroll_factor: num(t, "scroll_factor").unwrap_or(d.scroll_factor),
         }
     }
 
@@ -3759,6 +3870,9 @@ mod config {
             i.xkb_model = string(&k, "xkb_model").unwrap_or_default();
             i.repeat_rate = int(&k, "repeat_rate").map_or(i.repeat_rate, |v| v as i32);
             i.repeat_delay = int(&k, "repeat_delay").map_or(i.repeat_delay, |v| v as i32);
+            i.xkb_rules = string(&k, "xkb_rules").unwrap_or_default();
+            i.numlock = flag(&k, "numlock", i.numlock);
+            i.capslock = flag(&k, "capslock", i.capslock);
         }
         if let Ok(t) = g.get::<Table>("touchpad") {
             i.touchpad = pointer(&t, &i.touchpad);
@@ -3849,6 +3963,7 @@ mod config {
                 highlight_px: u32_of(&o, "highlight_px", d.highlight_px),
                 border_color: int(&o, "border_color").map_or(d.border_color, rgba),
                 border_px: u32_of(&o, "border_px", d.border_px),
+                anim_ms: u32_of(&o, "anim_ms", d.anim_ms),
             };
         }
         i
@@ -3934,6 +4049,75 @@ mod config {
         })
     }
 
+    /// rwl's config keys, by table (its `config/lua.rs`), and the ones axrwl does not act on yet.
+    const TOPLEVEL: &[&str] = &[
+        "tags", "rules", "layouts", "monitor_rules", "keys", "buttons", "auto_spawn", "startup_cmds",
+        "bar_cmd", "bar", "windows", "effects", "keyboard", "touchpad", "mouse", "cursor",
+        "pertag_layouts", "wallpaper", "overview", "pip", "swallow", "rwl",
+    ];
+    const UNSUPPORTED: &[&str] = &["bar_cmd", "swallow"];
+    const SUB: &[(&str, &[&str])] = &[
+        ("tags", &["names", "number"]),
+        ("windows", &["follow", "border_px", "border_color", "focus_color", "fullscreen_bg", "auto_back_empty_tag", "corner_radius", "gaps_px", "smart_gaps"]),
+        ("wallpaper", &["tags", "mode", "default"]),
+        ("effects", &["enable", "fade_in_ms", "fade_out_ms", "tag_transition", "tag_transition_ms", "startup_zoom_ms", "startup_zoom_amount", "startup_zoom_direction"]),
+        ("keyboard", &["xkb_rules", "xkb_model", "xkb_layout", "xkb_variant", "xkb_options", "numlock", "capslock", "repeat_rate", "repeat_delay"]),
+        ("touchpad", POINTER_KEYS),
+        ("mouse", POINTER_KEYS),
+        ("cursor", &["mouse_focus", "warp_cursor", "cursor_timeout", "cursor_theme", "cursor_size"]),
+        ("bar", &["font", "vertical_padding", "buffer_scale", "hidden", "bottom", "hide_vacant", "status_commands", "center_title", "active_color_title", "active_fg", "active_bg", "occupied_fg", "occupied_bg", "inactive_fg", "inactive_bg", "urgent_fg", "urgent_bg", "middle_bg", "middle_bg_selected", "blocks", "blocks_delim"]),
+        ("overview", &["hint_keys", "dim", "padding", "anim_ms", "highlight_color", "highlight_px", "border_color", "border_px"]),
+        ("pip", &["width", "margin", "border_px", "border_color", "corner"]),
+    ];
+    const POINTER_KEYS: &[&str] = &[
+        "tap_to_click", "tap_and_drag", "drag_lock", "natural_scrolling", "disable_while_typing",
+        "left_handed", "middle_button_emulation", "scroll_method", "click_method", "accel_profile",
+        "accel_speed", "tap_button_map", "scroll_factor",
+    ];
+    /// Lua's own globals, which a config sees but does not set.
+    const LUA_GLOBALS: &[&str] = &[
+        "_G", "_VERSION", "string", "table", "math", "io", "os", "coroutine", "package", "debug",
+        "utf8", "print", "warn", "error", "assert", "type", "tostring", "tonumber", "pairs", "ipairs",
+        "next", "select", "unpack", "require", "load", "loadfile", "dofile", "pcall", "xpcall",
+        "setmetatable", "getmetatable", "rawget", "rawset", "rawequal", "rawlen", "collectgarbage",
+    ];
+
+    /// Names on stderr, once per load, each key the config sets that axrwl ignores: one rwl does
+    /// not know (a typo) or one axrwl does not support yet (rwl's own check, plus the latter).
+    fn report_keys(g: &Table) {
+        let mut unknown = Vec::new();
+        let mut unsupported = Vec::new();
+        for (k, v) in g.pairs::<String, Value>().flatten() {
+            if LUA_GLOBALS.contains(&k.as_str()) || matches!(v, Value::Function(_)) {
+                continue;
+            }
+            if UNSUPPORTED.contains(&k.as_str()) {
+                unsupported.push(k);
+            } else if !TOPLEVEL.contains(&k.as_str()) {
+                unknown.push(k);
+            }
+        }
+        for (name, keys) in SUB {
+            let Ok(t) = g.get::<Table>(*name) else { continue };
+            for (k, _) in t.pairs::<Value, Value>().flatten() {
+                // (array parts — a list of tag names, of wallpapers — have no keys to check)
+                let Value::String(k) = k else { continue };
+                let k = k.to_string_lossy().to_string();
+                if !keys.contains(&k.as_str()) {
+                    unknown.push(format!("{name}.{k}"));
+                }
+            }
+        }
+        unknown.sort();
+        unsupported.sort();
+        for k in unknown {
+            eprintln!("axrwl: config: unknown key `{k}` (ignored)");
+        }
+        for k in unsupported {
+            eprintln!("axrwl: config: `{k}` is not supported yet (ignored)");
+        }
+    }
+
     pub fn dump(path: &str) -> Result<(String, Input, Lua), String> {
         let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         let lua = Lua::new();
@@ -3941,6 +4125,7 @@ mod config {
         crate::hooks::setup(&lua).map_err(|e| e.to_string())?;
         lua.load(&src).set_name(path).exec().map_err(|e| e.to_string())?;
         let g = lua.globals();
+        report_keys(&g);
         let mut out = String::new();
         let table = |name: &str| g.get::<Table>(name).ok();
         let set = |out: &mut String, name: &str, v: Option<i64>| {
@@ -3966,6 +4151,7 @@ mod config {
         }
         if let Some(c) = table("cursor") {
             set(&mut out, "mouse_focus", int(&c, "mouse_focus"));
+            set(&mut out, "warp_cursor", int(&c, "warp_cursor"));
         }
         // the overview's grid and hints are the window manager's
         if let Some(o) = table("overview") {

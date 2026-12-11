@@ -116,12 +116,19 @@ pub struct Overview {
     pub selected: Option<usize>,
     backdrop: Id,
     counter: CommitCounter,
+    /// rwl's zoom: the windows grow from their places into the grid over `anim_ms` from
+    /// `start`, and shrink back from `closing` on
+    anim_ms: u32,
+    start: std::time::Instant,
+    closing: Option<std::time::Instant>,
 }
 
 pub struct Cell {
     pub window: i64,
     /// in the output's coordinates
     pub target: Rectangle<i32, Logical>,
+    /// where the window is on the screen (the zoom's other end; its cell when not shown there)
+    pub from: Rectangle<i32, Logical>,
     pub hint: String,
     ids: [Id; 4],
 }
@@ -139,21 +146,33 @@ pub struct CellSpec {
 impl Overview {
     /// The cells the window manager laid out (rwl's grid, its hints), moved into `output`'s
     /// coordinates (`origin` its place).
-    pub fn new(cells: Vec<CellSpec>, origin: Point<i32, Logical>, output: Output) -> Option<Self> {
+    /// `from[i]`: where cell `i`'s window is on `output` now (none: not shown there).
+    pub fn new(
+        cells: Vec<CellSpec>,
+        from: &[Option<Rectangle<i32, Logical>>],
+        origin: Point<i32, Logical>,
+        output: Output,
+        anim_ms: u32,
+    ) -> Option<Self> {
         if cells.is_empty() {
             return None;
         }
         let int = |v: i64| i32::try_from(v).unwrap_or(0);
         let cells = cells
             .into_iter()
-            .map(|c| Cell {
-                window: c.window,
-                target: Rectangle::new(
+            .enumerate()
+            .map(|(i, c)| {
+                let target = Rectangle::new(
                     (int(c.x) - origin.x, int(c.y) - origin.y).into(),
                     (int(c.w).max(1), int(c.h).max(1)).into(),
-                ),
-                hint: c.hint,
-                ids: std::array::from_fn(|_| Id::new()),
+                );
+                Cell {
+                    window: c.window,
+                    target,
+                    from: from.get(i).copied().flatten().unwrap_or(target),
+                    hint: c.hint,
+                    ids: std::array::from_fn(|_| Id::new()),
+                }
             })
             .collect();
         Some(Overview {
@@ -164,7 +183,52 @@ impl Overview {
             selected: None,
             backdrop: Id::new(),
             counter: CommitCounter::default(),
+            anim_ms,
+            start: std::time::Instant::now(),
+            closing: None,
         })
+    }
+
+    /// How far into the grid the windows are: 0 at their places, 1 in their cells (rwl's cubic
+    /// ease-out; going back once closing).
+    pub fn progress(&self) -> f32 {
+        if self.anim_ms == 0 {
+            return if self.closing.is_some() { 0.0 } else { 1.0 };
+        }
+        let since = self.closing.unwrap_or(self.start);
+        let t = (since.elapsed().as_secs_f32() * 1000.0 / self.anim_ms as f32).clamp(0.0, 1.0);
+        let eased = 1.0 - (1.0 - t).powi(3);
+        if self.closing.is_some() { 1.0 - eased } else { eased }
+    }
+
+    /// Whether the zoom is still running (frames differ).
+    pub fn animating(&self) -> bool {
+        let since = self.closing.unwrap_or(self.start);
+        self.anim_ms > 0 && since.elapsed().as_millis() < u128::from(self.anim_ms)
+    }
+
+    /// Closing: the windows go back to their places (whether there is anything to draw).
+    pub fn begin_close(&mut self) -> bool {
+        if self.anim_ms == 0 {
+            return false;
+        }
+        // (closed while still opening: back from where it got to — closing's progress is
+        // (1 - t)³ of its own time t, so it starts as if `1 - ∛p` of it had gone by)
+        let p = self.progress();
+        let gone = (1.0 - p.cbrt()) * self.anim_ms as f32;
+        self.closing = Some(std::time::Instant::now() - std::time::Duration::from_millis(gone as u64));
+        self.counter.increment();
+        true
+    }
+
+    /// Cell `c`'s box now (between the window's place and its cell).
+    pub fn rect(&self, c: &Cell) -> Rectangle<i32, Logical> {
+        let p = self.progress();
+        let lerp = |a: i32, b: i32| a + ((b - a) as f32 * p).round() as i32;
+        Rectangle::new(
+            (lerp(c.from.loc.x, c.target.loc.x), lerp(c.from.loc.y, c.target.loc.y)).into(),
+            (lerp(c.from.size.w, c.target.size.w).max(1), lerp(c.from.size.h, c.target.size.h).max(1)).into(),
+        )
     }
 
     pub fn changed(&mut self) {
@@ -275,27 +339,32 @@ pub fn extras(
                 c.hint.starts_with(&ov.typed)
             }
         };
+        // (the rings and hints only once the windows are in the grid)
+        let settled = ov.progress() >= 1.0;
         for (i, cell) in ov.cells.iter().enumerate() {
             let Some(w) = windows.get(&cell.window) else { continue };
-            let (color, px) = if active(i, cell) {
-                (o.highlight_color, o.highlight_px as i32)
-            } else {
-                (o.border_color, o.border_px as i32)
-            };
-            out.extend(thumb_ring(renderer, round, &cell.ids, cell.target, px, color, ov.counter));
-            if !cell.hint.is_empty() {
-                let faded = !ov.typed.is_empty() && !cell.hint.starts_with(&ov.typed);
-                let k = if faded { 0.4 } else { 1.0 };
-                let bg = [0.0, 0.0, 0.0, 0.85 * k];
-                let fg = [o.highlight_color[0], o.highlight_color[1], o.highlight_color[2], o.highlight_color[3] * k];
-                let at: Point<i32, Physical> = (cell.target.loc.x, cell.target.loc.y).into();
-                if let Some(e) = crate::hintfont::hint_badge(renderer, &cell.hint, at, bg, fg, 1.0) {
-                    out.push(ScreenElement::Memory(e));
+            let rect = ov.rect(cell);
+            if settled {
+                let (color, px) = if active(i, cell) {
+                    (o.highlight_color, o.highlight_px as i32)
+                } else {
+                    (o.border_color, o.border_px as i32)
+                };
+                out.extend(thumb_ring(renderer, round, &cell.ids, rect, px, color, ov.counter));
+                if !cell.hint.is_empty() {
+                    let faded = !ov.typed.is_empty() && !cell.hint.starts_with(&ov.typed);
+                    let k = if faded { 0.4 } else { 1.0 };
+                    let bg = [0.0, 0.0, 0.0, 0.85 * k];
+                    let fg = [o.highlight_color[0], o.highlight_color[1], o.highlight_color[2], o.highlight_color[3] * k];
+                    let at: Point<i32, Physical> = (rect.loc.x, rect.loc.y).into();
+                    if let Some(e) = crate::hintfont::hint_badge(renderer, &cell.hint, at, bg, fg, 1.0) {
+                        out.push(ScreenElement::Memory(e));
+                    }
                 }
             }
             out.extend(
-                constrain_space_element(renderer, w, cell.target.loc, 1.0, 1.0, cell.target, fit())
-                    .map(|t| round_thumb(t, cell.target, round)),
+                constrain_space_element(renderer, w, rect.loc, 1.0, 1.0, rect, fit())
+                    .map(|t| round_thumb(t, rect, round)),
             );
         }
         // the dimmed backdrop over the screen
@@ -303,7 +372,11 @@ pub fn extras(
             ov.backdrop.clone(),
             Rectangle::from_size((size.w, size.h).into()),
             ov.counter,
-            o.dim,
+            {
+                // (the dim fades in and out with the zoom)
+                let p = ov.progress();
+                [o.dim[0] * p, o.dim[1] * p, o.dim[2] * p, o.dim[3] * p]
+            },
             Kind::Unspecified,
         )));
     }

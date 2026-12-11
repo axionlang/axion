@@ -586,7 +586,7 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
     let fullscreen_here = core.modes.iter().any(|(id, m)| {
         *m == 3 && core.windows.get(id).is_some_and(|w| core.space.outputs_for_element(w).contains(&output))
     });
-    let Core { udev, space, windows, pip, overview, input_cfg, wallpapers, borders: rings, pending_screencopy_frames: screencopy, fx, lock, locked, lock_surfaces, .. } = core;
+    let Core { udev, space, windows, pip, overview, overview_closing, input_cfg, wallpapers, borders: rings, pending_screencopy_frames: screencopy, fx, lock, locked, lock_surfaces, .. } = core;
     let locked = *locked;
     let Some(gpu) = udev.as_mut().and_then(|u| u.gpus.get_mut(&id)) else { return };
     let Gpu { renderer, rounded, screens, .. } = gpu;
@@ -633,7 +633,7 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
         // locked: the lock alone (no window, no bar, no wallpaper)
         elems.extend(crate::lock::scene(renderer, lock.as_ref(), lock_surfaces, &output, size));
     } else {
-        elems.extend(crate::scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref(), input_cfg, &output, size, round, fx, |renderer, round| match round {
+        elems.extend(crate::scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref().or(overview_closing.as_ref()), input_cfg, &output, size, round, fx, |renderer, round| match round {
             // the borders: rwl's rounded rings with rounded corners, else four strips each
             Some(r) => crate::border_rings(rings, windows, space, renderer, r, geo.loc, fx),
             None => borders.into_iter().map(ScreenElement::Solid).collect(),
@@ -773,6 +773,35 @@ fn apply_device(device: &mut libinput::Device, cfg: &crate::config::Input) {
     if touchpad {
         let _ = device.config_tap_set_enabled(p.tap_to_click);
         let _ = device.config_tap_set_drag_enabled(p.tap_and_drag);
+        let _ = device.config_tap_set_drag_lock_enabled(if p.drag_lock {
+            libinput::DragLockState::EnabledTimeout
+        } else {
+            libinput::DragLockState::Disabled
+        });
+        let _ = device.config_tap_set_button_map(if p.tap_lmr {
+            libinput::TapButtonMap::LeftMiddleRight
+        } else {
+            libinput::TapButtonMap::LeftRightMiddle
+        });
+    }
+    // rwl's scroll_method / click_method ("" leaves the device's own)
+    let scroll = match p.scroll_method.as_str() {
+        "no_scroll" => Some(libinput::ScrollMethod::NoScroll),
+        "two_finger" => Some(libinput::ScrollMethod::TwoFinger),
+        "edge" => Some(libinput::ScrollMethod::Edge),
+        "on_button_down" => Some(libinput::ScrollMethod::OnButtonDown),
+        _ => None,
+    };
+    if let Some(m) = scroll.filter(|m| device.config_scroll_methods().contains(m)) {
+        let _ = device.config_scroll_set_method(m);
+    }
+    let click = match p.click_method.as_str() {
+        "button_areas" => Some(libinput::ClickMethod::ButtonAreas),
+        "clickfinger" => Some(libinput::ClickMethod::Clickfinger),
+        _ => None,
+    };
+    if let Some(m) = click.filter(|m| device.config_click_methods().contains(m)) {
+        let _ = device.config_click_set_method(m);
     }
     if device.config_scroll_has_natural_scroll() {
         let _ = device.config_scroll_set_natural_scroll_enabled(p.natural_scrolling);

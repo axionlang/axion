@@ -105,6 +105,7 @@ foreign "libaxrwl_core.so" coreOutputId = "axrwl_output_id" :: String -> Int
 foreign "libaxrwl_core.so" coreMonRule = "axrwl_mon_rule" :: Int -> Int -> Int
 foreign "libaxrwl_core.so" coreLock = "axrwl_lock" :: Int
 foreign "libaxrwl_core.so" coreLocked = "axrwl_locked" :: Int
+foreign "libaxrwl_core.so" corePointerAt = "axrwl_pointer_at" :: Int
 foreign "libaxrwl_core.so" coreTestLockKey = "axrwl_test_lock_key" :: Int -> Int
 foreign "libaxrwl_core.so" coreCall = "axrwl_call" :: String -> Int
 foreign "libaxrwl_core.so" coreWindowOpened = "axrwl_window_opened" :: Int -> Int -> Int -> Int -> Int
@@ -163,6 +164,7 @@ data Wm = Wm
   , gmode :: Int, gid :: Int, gpx :: Int, gpy :: Int, gwx :: Int, gwy :: Int, gww :: Int, gwh :: Int
   , gfloat :: Bool, gmf :: Int, recent :: List Int, cols :: List Int, gcols :: List Int, gci :: Int
   , ovCells :: List OvCell, ovTyped :: String, ovSel :: Int, ovPad :: Int, ovKeys :: String
+  , warpOn :: Bool, wantWarp :: Bool
   , quit :: Bool, test :: Int, phase :: Int, rounds :: Int }
 
 allTags :: Wm -> Int
@@ -316,7 +318,7 @@ focusMon wm d =
   if t == mid wm || t == 0 then wm
   else do
     let wm2 = selectMon wm t
-    _ <- coreWarp (mx wm2 + ow wm2 / 2) (my wm2 + oh wm2 / 2)
+    _ <- if warpOn wm2 then coreWarp (mx wm2 + ow wm2 / 2) (my wm2 + oh wm2 / 2) else 0
     focusOn wm2 (headOr 0 (visibleIds (mid wm2) (tagset wm2) (clients wm2)))
 
 -- dwl's tagmon: the focused window to the next / previous monitor, on its view; the focus stays
@@ -827,7 +829,8 @@ picked wm w =
   let wm2 = selectMon wm (monOfClient w (clients wm)) in
   let t = tagsOf w (clients wm2) in
   let wm3 = if t == 0 || (t .&. tagset wm2) /= 0 then wm2 else view wm2 t in
-  focusOn wm3 w
+  let wm4 = focusOn wm3 w in
+  wm4 { wantWarp = True }
 
 -- ─── rwl's bar ─────────────────────────────────────────────────────────────────────────────────
 -- Each monitor's status for the bar (the core writes rwl's status lines; only what changed): the
@@ -943,9 +946,9 @@ act wm a = case a of
     wm
   FocusMon d -> focusMon wm d
   TagMon d -> tagMon wm d
-  ToggleScratch k c -> toggleScratch wm k c
-  FocusScratch k c -> focusScratch wm k c
-  FocusMatchScratch k c -> matchScratch wm k c
+  ToggleScratch k c -> warpAfter (toggleScratch wm k c)
+  FocusScratch k c -> warpAfter (focusScratch wm k c)
+  FocusMatchScratch k c -> warpAfter (matchScratch wm k c)
   ResetLayout -> resetLayout wm
   TogglePassthrough -> do
     _ <- coreSetPassthrough (if passthrough wm then 0 else 1)
@@ -1387,7 +1390,9 @@ opened wm w =
   let switched = om == mid wm1 && rt /= 0 && sw && tags /= tagset wm1 in
   -- (the view left behind is remembered: closing the window goes back there)
   let wm2 = if switched then viewing False (wm1 { clients = change w (Back (tagset wm1)) (clients wm1) }) tags else wm1 in
-  let wm3 = if om == mid wm2 && (tags .&. tagset wm2) /= 0 then focusOn wm2 w else wm2 in
+  let wm3a = if om == mid wm2 && (tags .&. tagset wm2) /= 0 then focusOn wm2 w else wm2 in
+  -- (rwl's warp: onto the new window when it took the focus)
+  let wm3 = wm3a { wantWarp = wantWarp wm3a || focus wm3a == w } in
   do
     -- rwl's on_window_open runs now: what it asks comes as events this round, before the layout
     _ <- coreWindowOpened w om tags (if floats then 1 else 0)
@@ -1542,6 +1547,7 @@ setting wm name v = case name of
   "layout" -> wm { layout = imax 0 v, prevLayout = imax 0 v, defLay = imax 0 v }
   "mouse_focus" -> wm { sloppy = v /= 0 }
   "auto_back_empty_tag" -> wm { autoBack = v /= 0 }
+  "warp_cursor" -> wm { warpOn = v /= 0 }
   "overview_padding" -> wm { ovPad = imax 0 v }
   _ -> wm
 
@@ -1608,7 +1614,10 @@ closed wm w =
   let wm2 = wm { clients = dropClient w (clients wm), phase = if phase wm == 1 then 2 else phase wm
                , recent = filter (\r -> r /= w) (recent wm) } in
   let wm3 = if focus wm2 == w then refocus (wm2 { focus = 0 }) else wm2 in
-  if trigger then autoBackOn wm3 m back else wm3
+  -- (rwl's warp: onto what has the focus now, when the window closed was shown)
+  let shown = isShown wm w (clients wm) in
+  let wm4 = if trigger then autoBackOn wm3 m back else wm3 in
+  wm4 { wantWarp = wantWarp wm4 || shown }
 
 -- ─── auto_back_empty_tag (rwl's) ───────────────────────────────────────────────────────────────
 -- A view's change remembered: the view left, `old`, at the head of the monitor's history (once;
@@ -1933,8 +1942,9 @@ drain wm = do
   let ev = coreEvent
   if evKind ev == 0
     then do
-      let wm2 = pertagCount wm
-      _ <- arrange wm2
+      let wm1 = pertagCount wm
+      _ <- arrange wm1
+      let wm2 = warpNow wm1
       _ <- barStatus wm2
       _ <- clientStates (clients wm2)
       wm2
@@ -2015,6 +2025,10 @@ script wm ws = case ws of
     else if name == "locked" then do
       putStrLn ("locked " ++ showInt coreLocked)
       script wm rest
+    else if name == "pointer" then do
+      let p = corePointerAt
+      putStrLn ("pointer " ++ showInt (p / 100000) ++ " " ++ showInt (mod p 100000))
+      script wm rest
     else if name == "wait" then script (waitRounds wm arg) rest
     else if name == "press" then script (pressed wm (coreLookupKey (arg / 100000) (mod arg 100000))) rest
     else script (act wm (scriptAct w)) rest
@@ -2074,6 +2088,26 @@ testStep wm =
     report wm
     wm { quit = True }
   else wm
+
+-- ─── rwl's warp_cursor ──────────────────────────────────────────────────────────────────────────
+-- The pointer to the middle of the focused window (an empty view: of the monitor) after what moves
+-- the focus without it — at the start, a window opening focused or a shown one closing, a
+-- scratchpad shown or hidden, the overview's pick (focusmon goes to the monitor's middle):
+-- `wantWarp` asks, and it is done once the layout has placed the windows (`drain`).
+warpAfter :: Wm -> Wm
+warpAfter wm = wm { wantWarp = True }
+
+warpNow :: Wm -> Wm
+warpNow wm =
+  if not (wantWarp wm) then wm
+  else if not (warpOn wm) then wm { wantWarp = False }
+  else if focus wm /= 0 then do
+    let g = coreWindowBox (focus wm)
+    _ <- coreWarp (boxX g + boxW g / 2) (boxY g + boxH g / 2)
+    wm { wantWarp = False }
+  else do
+    _ <- coreWarp (mx wm + ow wm / 2) (my wm + oh wm / 2)
+    wm { wantWarp = False }
 
 -- `n` rounds of the core's event loop (frames drawn meanwhile: pip, the overview)
 waitRounds :: Wm -> Int -> Wm
@@ -2140,6 +2174,7 @@ session d = do
               , gmode = 0, gid = 0, gpx = 0, gpy = 0, gwx = 0, gwy = 0, gww = 0, gwh = 0
               , gfloat = False, gmf = 55, recent = Nil, cols = Nil, gcols = Nil, gci = 0
               , ovCells = Nil, ovTyped = "", ovSel = -1, ovPad = 40, ovKeys = "asdfghjkl"
+              , warpOn = True, wantWarp = True
               , quit = False, test = n, phase = if n > 0 then 0 else -1, rounds = 20 })
       bindAll wm
       startTerms n
