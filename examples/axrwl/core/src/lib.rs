@@ -231,6 +231,12 @@ pub struct Core {
     started_cmds: bool,
     /// rwl's render gate: since when each screen (by name) has held its last frame
     gate_since: HashMap<String, std::time::Instant>,
+    /// wp-fifo, and when its barriers were last released
+    _fifo_state: smithay::wayland::fifo::FifoManagerState,
+    last_fifo: Option<std::time::Instant>,
+    /// AXRWL_FRAMELOG (headless): the last simulated frame, and what it showed
+    last_frame: Option<std::time::Instant>,
+    frame_line: Option<String>,
 }
 
 /// A window's surface (an X11 window has one once XWayland associates it).
@@ -1179,6 +1185,9 @@ impl Core {
         self.restack();
         self.refresh_pointer();
         self.popups.cleanup();
+        // headless with AXRWL_FRAMELOG=FILE: frames as a screen would show them, logged
+        self.log_frames();
+        self.fifo_tick();
         // on a TTY: back from a suspend (gamma ramps put back), each screen redrawn when something
         // on it changed
         udev::after_round(self);
@@ -1211,7 +1220,6 @@ impl Core {
             if self.modes.get(id) != Some(&0) {
                 continue;
             }
-            let Some(t) = w.toplevel() else { continue };
             // (from its place, not the space's screens of it: those are as of the last refresh,
             // and a window just placed is in none yet)
             let screen = self.space.output_geometry(output);
@@ -1223,10 +1231,20 @@ impl Core {
             if !on_screen {
                 continue;
             }
-            let asked = t.with_pending_state(|s| s.size);
-            let drawn = t.with_committed_state(|c| c.and_then(|c| c.size));
+            // (an X11 window: the size it was given against its surface's buffer)
+            let (asked, drawn, has_buffer) = if let Some(t) = w.toplevel() {
+                let asked = t.with_pending_state(|s| s.size);
+                (asked, t.with_committed_state(|c| c.and_then(|c| c.size)), w.geometry().size.w > 0)
+            } else if let Some(x) = w.x11_surface() {
+                let size = surface_of(w).and_then(|s| {
+                    smithay::backend::renderer::utils::with_renderer_surface_state(&s, |st| st.surface_size()).flatten()
+                });
+                (Some(x.geometry().size), size, size.is_some())
+            } else {
+                continue;
+            };
             if asked.is_some() && asked != drawn {
-                budget = budget.max(if w.geometry().size.w > 0 { 32 } else { 250 });
+                budget = budget.max(if has_buffer { 32 } else { 250 });
             }
         }
         let name = output.name();
@@ -1241,6 +1259,93 @@ impl Core {
         // (too long: the best frame there is, and a fresh budget for the next change)
         self.gate_since.remove(&name);
         false
+    }
+
+    /// wp-fifo: a client's content update waiting on its barrier (rwl's FIFO presentation) goes
+    /// on once a frame interval (16 ms) has passed — released here from the loop, every surface
+    /// at once, shown or not: released only by frames presented, a client waiting on a screen
+    /// with nothing else changing (no frame) or on a hidden window would wait for ever.
+    fn fifo_tick(&mut self) {
+        use smithay::wayland::compositor::{TraversalAction, with_surface_tree_downward};
+        use smithay::wayland::fifo::FifoBarrierCachedState;
+        if self.last_fifo.is_some_and(|t| t.elapsed() < Duration::from_millis(16)) {
+            return;
+        }
+        self.last_fifo = Some(std::time::Instant::now());
+        let mut roots: Vec<WlSurface> = self.windows.values().filter_map(surface_of).collect();
+        let popups: Vec<WlSurface> = roots
+            .iter()
+            .flat_map(|r| PopupManager::popups_for_surface(r).map(|(p, _)| p.wl_surface().clone()).collect::<Vec<_>>())
+            .collect();
+        roots.extend(popups);
+        for o in self.space.outputs() {
+            roots.extend(layer_map_for_output(o).layers().map(|l| l.wl_surface().clone()));
+        }
+        roots.extend(self.lock_surfaces.iter().map(|(s, _)| s.wl_surface().clone()));
+        if let CursorImageStatus::Surface(s) = &self.cursor_status {
+            roots.push(s.clone());
+        }
+        let mut clients: Vec<Client> = Vec::new();
+        for root in &roots {
+            with_surface_tree_downward(
+                root,
+                (),
+                |_, _, _| TraversalAction::DoChildren(()),
+                |s, states, _| {
+                    let barrier = states.cached_state.get::<FifoBarrierCachedState>().current().barrier.take();
+                    if let Some(b) = barrier {
+                        b.signal();
+                        if let Some(c) = s.client().filter(|c| !clients.iter().any(|x| x.id() == c.id())) {
+                            clients.push(c);
+                        }
+                    }
+                },
+                |_, _, _| true,
+            );
+        }
+        let dh = self.dh.clone();
+        for c in clients {
+            self.client_compositor_state(&c).blocker_cleared(self, &dh);
+        }
+    }
+
+    /// Headless, AXRWL_FRAMELOG=FILE: a 60 Hz screen simulated — each frame held (the render
+    /// gate) or "drawn": what it would show (each window on the first screen: its place, its
+    /// buffer's size; none yet: `-`) appended to FILE when it differs from the last; the clients
+    /// get their frame callbacks either way, as from a screen.
+    fn log_frames(&mut self) {
+        use std::io::Write as _;
+        let Some(path) = std::env::var_os("AXRWL_FRAMELOG").filter(|_| self.headless) else { return };
+        if self.last_frame.is_some_and(|t| t.elapsed() < Duration::from_millis(16)) {
+            return;
+        }
+        self.last_frame = Some(std::time::Instant::now());
+        let Some(o) = self.space.outputs().next().cloned() else { return };
+        self.space.refresh();
+        let held = self.hold_frame(&o);
+        let line = if held {
+            "held".to_owned()
+        } else {
+            let mut ws: Vec<String> = self
+                .windows
+                .iter()
+                .filter_map(|(id, w)| {
+                    let l = self.space.element_location(w).filter(|l| l.x > -50_000)?;
+                    let g = w.geometry().size;
+                    let buf = if g.w > 0 { format!("{}x{}", g.w, g.h) } else { "-".into() };
+                    Some(format!("{id}@{},{}:{buf}", l.x, l.y))
+                })
+                .collect();
+            ws.sort();
+            ws.join(" ")
+        };
+        if self.frame_line.as_deref() != Some(line.as_str()) {
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(f, "{:>6} ms  {line}", self.start.elapsed().as_millis());
+            }
+            self.frame_line = Some(line);
+        }
+        frame_callbacks(self, &o);
     }
 
     /// dwl's layers: tiled windows at the bottom, floating ones above, fullscreen on top — a
@@ -1826,6 +1931,9 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
     let xwayland_shell_state = XWaylandShellState::new::<Core>(&dh);
     // screen lockers (swaylock), as rwl; gamma (gammastep), on a TTY
     let session_lock_state = smithay::wayland::session_lock::SessionLockManagerState::new::<Core, _>(&dh, |_| true);
+    // wp-fifo: SDL 3 programs use Wayland only when it is there (else X11, where SDL replaces a
+    // window as it gives it OpenGL: it opened, went and opened again, the layout moving twice)
+    let fifo_state = smithay::wayland::fifo::FifoManagerState::new::<Core>(&dh);
     dh.create_global::<Core, smithay::reexports::wayland_protocols_wlr::gamma_control::v1::server::zwlr_gamma_control_manager_v1::ZwlrGammaControlManagerV1, _>(
         1,
         gamma::GammaManagerData,
@@ -1910,6 +2018,10 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         hooks: hooks::Seen::default(),
         started_cmds: false,
         gate_since: HashMap::new(),
+        _fifo_state: fifo_state,
+        last_fifo: None,
+        last_frame: None,
+        frame_line: None,
         mon_tags: HashMap::new(),
         primary_selection_state,
         xdg_activation_state,
@@ -2129,8 +2241,8 @@ pub extern "C" fn axrwl_init(headless: i64, w: i64, h: i64) -> i64 {
     } else if udev::init(&mut event_loop, &mut core).is_none() {
         return 0;
     }
-    // X11 programs, through XWayland (not in the tests)
-    if headless != 1 {
+    // X11 programs, through XWayland (not in the tests, unless AXRWL_HEADLESS_XWAYLAND=1)
+    if headless != 1 || std::env::var("AXRWL_HEADLESS_XWAYLAND").is_ok_and(|v| v == "1") {
         start_xwayland(&mut event_loop, &mut core);
         // (as rwl: the programs started at once — auto_spawn, a terminal — should get DISPLAY;
         // XWayland is ready a few hundred milliseconds on; waited for 3 seconds at most)
@@ -2195,6 +2307,35 @@ pub extern "C" fn axrwl_next_event() -> i64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn axrwl_ev(i: i64) -> i64 {
     with(0, |_, core| core.current.get(i as usize).copied().unwrap_or(0))
+}
+
+/// An event as axrwl reads it: an Axion `foreign struct Event` (its kind, 0 when none is
+/// queued, and its arguments).
+#[repr(C)]
+pub struct EventC {
+    kind: i64,
+    args: [i64; 6],
+}
+
+/// The next queued event, written to `out` (kind 0: none). axrwl imports it with a struct
+/// result (`coreEvent :: Event`): the compiler hands over a zeroed struct and reads it back.
+///
+/// # Safety
+/// `out` must point to a writable `EventC`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_event(out: *mut EventC) -> i64 {
+    let (kind, args) = with((0, [0; 6]), |_, core| match core.events.pop_front() {
+        Some((kind, args)) => {
+            core.current = args;
+            (kind, args)
+        }
+        None => (0, [0; 6]),
+    });
+    if !out.is_null() {
+        // SAFETY: the caller passes a writable `EventC`
+        unsafe { out.write(EventC { kind, args }) };
+    }
+    kind
 }
 
 /// Takes the key `keysym` with modifiers `mods` for the window manager: pressing it is reported
@@ -2864,6 +3005,34 @@ pub extern "C" fn axrwl_rule_override(id: i64, field: i64) -> i64 {
     })
 }
 
+/// `on_window_rule`'s overrides for window `id` (as `axrwl_rule_override`, every field at once).
+#[repr(C)]
+pub struct RuleOverride {
+    tags: i64,
+    floating: i64,
+    switch_to_tag: i64,
+    monitor: i64,
+    scratch: i64,
+}
+
+/// # Safety
+/// `out` must point to a writable `RuleOverride`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_rule_overrides(out: *mut RuleOverride, id: i64) -> i64 {
+    let o = RuleOverride {
+        tags: axrwl_rule_override(id, 0),
+        floating: axrwl_rule_override(id, 1),
+        switch_to_tag: axrwl_rule_override(id, 2),
+        monitor: axrwl_rule_override(id, 3),
+        scratch: axrwl_rule_override(id, 4),
+    };
+    if !out.is_null() {
+        // SAFETY: the caller passes a writable `RuleOverride`
+        unsafe { out.write(o) };
+    }
+    0
+}
+
 /// The "lua" layout (rwl's `on_arrange`): the cells of `n` tiled windows in the area at `x`,
 /// `y`, `w` x `h` of a monitor with master width `mfact` percent and `nmaster`, its layout's
 /// `symbol`, border `bw`; read back with `axrwl_arranged`. The number of cells.
@@ -3065,6 +3234,44 @@ pub extern "C" fn axrwl_geometry(id: i64, i: i64) -> i64 {
             _ => -1,
         }
     })
+}
+
+/// A rectangle: an Axion `foreign struct Box`.
+#[repr(C)]
+pub struct BoxC {
+    x: i64,
+    y: i64,
+    w: i64,
+    h: i64,
+}
+
+/// Window `id`'s geometry as `axrwl_geometry` gives it, every component at once (all -1 for an
+/// unknown window).
+///
+/// # Safety
+/// `out` must point to a writable `BoxC`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_window_box(out: *mut BoxC, id: i64) -> i64 {
+    let b = BoxC { x: axrwl_geometry(id, 0), y: axrwl_geometry(id, 1), w: axrwl_geometry(id, 2), h: axrwl_geometry(id, 3) };
+    if !out.is_null() {
+        // SAFETY: the caller passes a writable `BoxC`
+        unsafe { out.write(b) };
+    }
+    0
+}
+
+/// Cell `i` of the last "lua" layout (as `axrwl_arranged`, every component at once).
+///
+/// # Safety
+/// `out` must point to a writable `BoxC`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_arranged_box(out: *mut BoxC, i: i64) -> i64 {
+    let b = BoxC { x: axrwl_arranged(i, 0), y: axrwl_arranged(i, 1), w: axrwl_arranged(i, 2), h: axrwl_arranged(i, 3) };
+    if !out.is_null() {
+        // SAFETY: the caller passes a writable `BoxC`
+        unsafe { out.write(b) };
+    }
+    0
 }
 
 /// The id of the window with the keyboard focus (0: none).

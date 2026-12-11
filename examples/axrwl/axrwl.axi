@@ -52,8 +52,16 @@
 
 foreign "libaxrwl_core.so" coreInit = "axrwl_init" :: Int -> Int -> Int -> Int
 foreign "libaxrwl_core.so" coreDispatch = "axrwl_dispatch" :: Int -> Int
-foreign "libaxrwl_core.so" coreNextEvent = "axrwl_next_event" :: Int
-foreign "libaxrwl_core.so" coreEv = "axrwl_ev" :: Int -> Int
+-- The core's answers that are several numbers are C structs it fills (an import whose result is
+-- a `foreign struct`): an event (its kind, 0 when none is queued, and its arguments), a rule
+-- override, a rectangle.
+foreign struct Event { evKind :: I64, ev0 :: I64, ev1 :: I64, ev2 :: I64, ev3 :: I64, ev4 :: I64, ev5 :: I64 }
+foreign struct Override { roTags :: I64, roFloat :: I64, roSwitch :: I64, roMon :: I64, roScratch :: I64 }
+foreign struct Box { boxX :: I64, boxY :: I64, boxW :: I64, boxH :: I64 }
+foreign "libaxrwl_core.so" coreEvent = "axrwl_event" :: Event
+foreign "libaxrwl_core.so" coreOverrides = "axrwl_rule_overrides" :: Int -> Override
+foreign "libaxrwl_core.so" coreWindowBox = "axrwl_window_box" :: Int -> Box
+foreign "libaxrwl_core.so" coreArrangedBox = "axrwl_arranged_box" :: Int -> Box
 foreign "libaxrwl_core.so" coreBindKey = "axrwl_bind_key" :: Int -> Int -> Int -> Int
 foreign "libaxrwl_core.so" coreSetGeometry = "axrwl_set_geometry" :: Int -> Int -> Int -> Int -> Int -> Int
 foreign "libaxrwl_core.so" coreFocus = "axrwl_focus" :: Int -> Int
@@ -96,9 +104,7 @@ foreign "libaxrwl_core.so" coreLocked = "axrwl_locked" :: Int
 foreign "libaxrwl_core.so" coreTestLockKey = "axrwl_test_lock_key" :: Int -> Int
 foreign "libaxrwl_core.so" coreCall = "axrwl_call" :: String -> Int
 foreign "libaxrwl_core.so" coreWindowOpened = "axrwl_window_opened" :: Int -> Int -> Int -> Int -> Int
-foreign "libaxrwl_core.so" coreRuleOverride = "axrwl_rule_override" :: Int -> Int -> Int
 foreign "libaxrwl_core.so" coreLuaArrange = "axrwl_lua_arrange" :: Int -> Int -> Int -> Int -> Int -> Int -> Int -> String -> Int -> Int
-foreign "libaxrwl_core.so" coreArranged = "axrwl_arranged" :: Int -> Int -> Int
 
 -- ─── the window manager's state ─────────────────────────────────────────────────────────────────
 -- A window: its id (from the core), its monitor, its tags (a bit mask), floating, fullscreen,
@@ -109,12 +115,14 @@ foreign "libaxrwl_core.so" coreArranged = "axrwl_arranged" :: Int -> Int -> Int
 data Client = Client
   { cid :: Int, cmon :: Int, ctags :: Int, cfloat :: Bool, cfull :: Bool
   , fx :: Int, fy :: Int, fw :: Int, fh :: Int, cscratch :: String, curgent :: Bool, cback :: Int }
+  deriving (Copy)
 
 -- A monitor (a screen, as dwl's): its id (from the core), its place and size in the space, and
 -- its own view, layout, master count and width.
 data Mon = Mon
   { mmid :: Int, mmx :: Int, mmy :: Int, mmw :: Int, mmh :: Int
   , mtags :: Int, mprev :: Int, mlay :: Int, mplay :: Int, mnm :: Int, mmf :: Int, mcols :: List Int }
+  deriving (Copy)
 
 -- `clients`: every window in tiling order (the first visible tiled ones are the master area);
 -- `focus`: the focused window (0: none). The selected monitor is held in the fields below — `mid`
@@ -198,16 +206,10 @@ findMon :: Int -> List Mon -> Mon -> Mon
 findMon m ms d = case ms of
   Nil -> d
   Cons x rest ->
-    if mmid x == m then
-      Mon { mmid = mmid x, mmx = mmx x, mmy = mmy x, mmw = mmw x, mmh = mmh x, mtags = mtags x
-          , mprev = mprev x, mlay = mlay x, mplay = mplay x, mnm = mnm x, mmf = mmf x
-          , mcols = mcols x }
-    else findMon m rest d
+    if mmid x == m then copy x else findMon m rest d
 
 hasMon :: Int -> List Mon -> Bool
-hasMon m ms = case ms of
-  Nil -> False
-  Cons x rest -> mmid x == m || hasMon m rest
+hasMon m ms = any (\x -> mmid x == m) ms
 
 dropMon :: Int -> List Mon -> List Mon
 dropMon m ms = case ms of
@@ -374,11 +376,7 @@ pick :: Int -> List Client -> Maybe Client
 pick w cs = case cs of
   Nil -> Nothing
   Cons c rest ->
-    if cid c == w then
-      Just (Client { cid = cid c, cmon = cmon c, ctags = ctags c, cfloat = cfloat c, cfull = cfull c
-                   , fx = fx c, fy = fy c, fw = fw c, fh = fh c, cscratch = cscratch c
-                   , curgent = curgent c, cback = cback c })
-    else pick w rest
+    if cid c == w then Just (copy c) else pick w rest
 
 -- ─── layouts (rwl's src/features/layout) ────────────────────────────────────────────────────────
 -- Each gives the geometry of `n` tiled windows, in tiling order, inside the work area: the output
@@ -390,10 +388,15 @@ kindOf :: Wm -> Int
 kindOf wm = nth (layout wm) (lays wm)
 
 layoutSymbol :: Int -> String
-layoutSymbol l =
-  if l == 0 then "[]=" else if l == 1 then "[M]" else if l == 2 then "||"
-  else if l == 3 then ">>>" else if l == 4 then "[@]" else if l == 5 then "(B)"
-  else if l == 6 then "|-|" else "[L]"
+layoutSymbol l = case l of
+  0 -> "[]="
+  1 -> "[M]"
+  2 -> "||"
+  3 -> ">>>"
+  4 -> "[@]"
+  5 -> "(B)"
+  6 -> "|-|"
+  _ -> "[L]"
 
 -- the symbol of the `i`-th configured layout: the config's, else its kind's
 layoutSym :: Wm -> Int -> String
@@ -431,14 +434,15 @@ layoutRects wm m n sc =
     let nm = imax 0 (mnm m) in
     let mf = imax 5 (imin 95 (mmf m)) in
     let l = nth (mlay m) (lays wm) in
-    if l == 1 then monocleL n (mmw m) (mmh m)
-    else if l == 7 then luaL wm m n
-    else if l == 2 then colL n gp bw aw ah (mcols m)
-    else if l == 3 then scrollL n mf gp bw aw ah sc
-    else if l == 4 then dwindleL n mf gp bw aw ah
-    else if l == 5 then bstackL n nm mf gp bw aw ah
-    else if l == 6 then centeredL n nm mf gp bw aw ah
-    else tileL n nm mf gp bw aw ah
+    case l of
+      1 -> monocleL n (mmw m) (mmh m)
+      2 -> colL n gp bw aw ah (mcols m)
+      3 -> scrollL n mf gp bw aw ah sc
+      4 -> dwindleL n mf gp bw aw ah
+      5 -> bstackL n nm mf gp bw aw ah
+      6 -> centeredL n nm mf gp bw aw ah
+      7 -> luaL wm m n
+      _ -> tileL n nm mf gp bw aw ah
 
 -- rwl's "lua" layout: the config's `on_arrange(n, area, symbol)` gives the cells (in the space,
 -- the border taken off them by the core); made relative to the monitor's corner
@@ -451,8 +455,8 @@ arranged :: Int -> Int -> Int -> Int -> List Rect
 arranged i k ox oy =
   if i >= k then Nil
   else
-    Cons (Rect { rx = coreArranged i 0 - ox, ry = coreArranged i 1 - oy, rw = coreArranged i 2, rh = coreArranged i 3 })
-      (arranged (i + 1) k ox oy)
+    let b = coreArrangedBox i in
+    Cons (Rect { rx = boxX b - ox, ry = boxY b - oy, rw = boxW b, rh = boxH b }) (arranged (i + 1) k ox oy)
 
 -- `a / b` rounded half away from zero (rwl rounds `f64`s)
 rdiv :: Int -> Int -> Int
@@ -514,9 +518,7 @@ colSnap :: List Int -> Int -> List Int
 colSnap fs n = if length fs == n then copyInts fs else evenCols n n
 
 copyInts :: List Int -> List Int
-copyInts xs = case xs of
-  Nil -> Nil
-  Cons x rest -> Cons x (copyInts rest)
+copyInts xs = copy xs
 
 evenCols :: Int -> Int -> List Int
 evenCols k n = if k <= 0 then Nil else Cons (1000 / imax 1 n) (evenCols (k - 1) n)
@@ -689,7 +691,7 @@ placeOthers wm cs = case cs of
 -- its monitor selected, its tags viewed unless they are, the focus.
 overview :: Wm -> Bool -> Wm
 overview wm all =
-  let ws = if all then byTag wm 0 else shownNoScratch (mid wm) (tagset wm) (clients wm) in
+  let ws = if all then byTag wm 0 else visibleIds (mid wm) (tagset wm) (filter (\c -> strLen (cscratch c) == 0) (clients wm)) in
   do
     _ <- addAll ws
     _ <- coreOverviewToggle (mid wm)
@@ -710,16 +712,6 @@ lowestTag i cs = case cs of
   Cons c rest ->
     if ctags c /= 0 && strLen (cscratch c) == 0 && lowBit (ctags c) 0 == i then Cons (cid c) (lowestTag i rest)
     else lowestTag i rest
-
--- the windows of monitor `m` visible on `tags`, scratchpads left out (read from the list, not a
--- list of clients rebuilt from it: one built from a field of `wm`, as `wm` is handed back, was
--- freed under it: an Axion compiler bug its drop verifier let through)
-shownNoScratch :: Int -> Int -> List Client -> List Int
-shownNoScratch m tags cs = case cs of
-  Nil -> Nil
-  Cons c rest ->
-    if visibleOn m tags c && strLen (cscratch c) == 0 then Cons (cid c) (shownNoScratch m tags rest)
-    else shownNoScratch m tags rest
 
 -- An app asked for window `w` to be focused (xdg-activation): marked urgent; shown and focused
 -- when the request came from an input in the focused app (rwl's, as dwl's urgent).
@@ -945,7 +937,7 @@ single t = t /= 0 && (t .&. (t - 1)) == 0
 -- the pinned layout of tag `t` on monitor `m` (-1 none)
 pinOf :: Int -> Int -> List Pin -> Int
 pinOf m t ps = case ps of
-  Nil -> 0 - 1
+  Nil -> -1
   Cons p rest -> if pmon p == m && ptg p == t then plt p else pinOf m t rest
 
 unpin :: Int -> Int -> List Pin -> List Pin
@@ -1075,7 +1067,7 @@ headWord :: String -> String
 headWord s = let i = findSpace s 0 in if i < 0 then s else substr 0 i s
 
 findSpace :: String -> Int -> Int
-findSpace s i = if i >= strLen s then 0 - 1 else if charAt i s == 32 then i else findSpace s (i + 1)
+findSpace s i = if i >= strLen s then -1 else if charAt i s == 32 then i else findSpace s (i + 1)
 
 changeFocused :: Wm -> Change -> Wm
 changeFocused wm ch = if focus wm == 0 then wm else wm { clients = change (focus wm) ch (clients wm) }
@@ -1191,26 +1183,26 @@ keyTable m =
   [ Key { kmods = m, ksym = 65293, kapp = "", kact = Spawn }            -- Return
   , Key { kmods = m, ksym = 113, kapp = "", kact = Kill }               -- q
   , Key { kmods = m, ksym = 106, kapp = "", kact = FocusStack 1 }       -- j
-  , Key { kmods = m, ksym = 107, kapp = "", kact = FocusStack (0 - 1) } -- k
+  , Key { kmods = m, ksym = 107, kapp = "", kact = FocusStack (-1) } -- k
   , Key { kmods = m, ksym = 108, kapp = "", kact = SetMfact 5 }         -- l
-  , Key { kmods = m, ksym = 104, kapp = "", kact = SetMfact (0 - 5) }   -- h
+  , Key { kmods = m, ksym = 104, kapp = "", kact = SetMfact (-5) }   -- h
   , Key { kmods = m, ksym = 105, kapp = "", kact = IncNmaster 1 }       -- i
-  , Key { kmods = m, ksym = 117, kapp = "", kact = IncNmaster (0 - 1) } -- u
+  , Key { kmods = m, ksym = 117, kapp = "", kact = IncNmaster (-1) } -- u
   , Key { kmods = m, ksym = 122, kapp = "", kact = Zoom }               -- z
   , Key { kmods = m, ksym = 92, kapp = "", kact = ViewPrev }            -- backslash
   , Key { kmods = m, ksym = 65307, kapp = "", kact = ViewNextOcc 1 }    -- Escape
-  , Key { kmods = m + 1, ksym = 65307, kapp = "", kact = ViewNextOcc (0 - 1) }
+  , Key { kmods = m + 1, ksym = 65307, kapp = "", kact = ViewNextOcc (-1) }
   , Key { kmods = m, ksym = 65289, kapp = "", kact = CycleLayout }      -- Tab
   , Key { kmods = m, ksym = 116, kapp = "", kact = SetLayout 0 }        -- t
   , Key { kmods = m, ksym = 111, kapp = "", kact = SetLayout 1 }        -- o
   , Key { kmods = m, ksym = 99, kapp = "", kact = SetLayout 2 }         -- c
   , Key { kmods = m, ksym = 110, kapp = "", kact = SetLayout 3 }        -- n
   , Key { kmods = m, ksym = 100, kapp = "", kact = SetLayout 4 }        -- d
-  , Key { kmods = m, ksym = 97, kapp = "", kact = SetLayout (0 - 1) }   -- a
+  , Key { kmods = m, ksym = 97, kapp = "", kact = SetLayout (-1) }   -- a
   , Key { kmods = m, ksym = 32, kapp = "", kact = ToggleFloating }      -- space
   , Key { kmods = 0, ksym = 65480, kapp = "", kact = ToggleFullscreen } -- F11
-  , Key { kmods = m, ksym = 48, kapp = "", kact = View (0 - 1) }        -- 0: every tag
-  , Key { kmods = m + 1, ksym = 48, kapp = "", kact = TagTo (0 - 1) }
+  , Key { kmods = m, ksym = 48, kapp = "", kact = View (-1) }        -- 0: every tag
+  , Key { kmods = m + 1, ksym = 48, kapp = "", kact = TagTo (-1) }
   , Key { kmods = m + 1, ksym = 101, kapp = "", kact = Quit }           -- Shift+e
   ] ++ tagKeys m 1
 
@@ -1251,8 +1243,8 @@ bindButtons i bs = case bs of
 
 grabBinding :: Int -> Act -> Int
 grabBinding i a = case a of
-  MoveGrab -> 0 - 1
-  ResizeGrab -> 0 - 2
+  MoveGrab -> -1
+  ResizeGrab -> -2
   _ -> i
 
 -- dwl's: Mod + left button moves, Mod + right button resizes
@@ -1278,11 +1270,12 @@ keyAct i ks = case ks of
 -- each: its tags, floating, the monitor (an index, left to right), switch_to_tag, the scratch key.
 opened :: Wm -> Int -> Wm
 opened wm w =
-  let ot = coreRuleOverride w 0 .&. allTags wm in
-  let ofl = coreRuleOverride w 1 in
-  let osw = coreRuleOverride w 2 in
-  let omi = coreRuleOverride w 3 in
-  let osk = coreRuleOverride w 4 in
+  let ro = coreOverrides w in
+  let ot = roTags ro .&. allTags wm in
+  let ofl = roFloat ro in
+  let osw = roSwitch ro in
+  let omi = roMon ro in
+  let osk = roScratch ro in
   let om = if omi >= 0 && omi < length (monIds wm) then nth omi (monIds wm) else mid wm in
   let rt = if ot /= 0 then ot else ruleTags w (rules wm) .&. allTags wm in
   let tags = if rt == 0 then monTags wm om else rt in
@@ -1321,14 +1314,10 @@ ruleTags w rs = case rs of
   Cons r rest -> (if ruleMatches w r then rtags r else 0) .|. ruleTags w rest
 
 ruleFloat :: Int -> List Rule -> Bool
-ruleFloat w rs = case rs of
-  Nil -> False
-  Cons r rest -> (rfloat r && ruleMatches w r) || ruleFloat w rest
+ruleFloat w rs = any (\r -> rfloat r && ruleMatches w r) rs
 
 ruleSwitch :: Int -> List Rule -> Bool
-ruleSwitch w rs = case rs of
-  Nil -> False
-  Cons r rest -> (rswitch r && rtags r /= 0 && ruleMatches w r) || ruleSwitch w rest
+ruleSwitch w rs = any (\r -> rswitch r && rtags r /= 0 && ruleMatches w r) rs
 
 -- rwl's auto_spawn: the command run by view_tag_spawn on an empty tag
 data Auto = Auto { atag :: Int, acmd :: String }
@@ -1438,9 +1427,7 @@ bound wm name a isKey m code app = case a of
     if isKey then wm { keys = Cons k (keys wm) } else wm { buttons = Cons k (buttons wm) }
 
 hasStr :: String -> List String -> Bool
-hasStr x xs = case xs of
-  Nil -> False
-  Cons y rest -> y == x || hasStr x rest
+hasStr x xs = any (\y -> y == x) xs
 
 setting :: Wm -> String -> Int -> Wm
 setting wm name v = case name of
@@ -1545,9 +1532,7 @@ takeHist n hs = if n <= 0 then Nil else case hs of
 
 -- a window of monitor `m` on the tags `t`
 hasWindows :: Int -> Int -> List Client -> Bool
-hasWindows m t cs = case cs of
-  Nil -> False
-  Cons c rest -> (cmon c == m && (ctags c .&. t) /= 0) || hasWindows m t rest
+hasWindows m t cs = any (\c -> cmon c == m && (ctags c .&. t) /= 0) cs
 
 -- the newest view of monitor `m`'s history, other than `cur`, with a window on it (0 none)
 histTarget :: Int -> Int -> List Hist -> List Client -> Int
@@ -1605,36 +1590,37 @@ backTarget wm m back cur =
     else if p /= 0 && p /= cur && hasWindows m p (clients wm) then p
     else firstTags m (clients wm)
 
--- One event (its kind `k`, its arguments from `coreEv`), traced on stderr with AXRWL_DEBUG=1.
-event :: Wm -> Int -> Wm
-event wm k = do
-  _ <- trace ("event " ++ showInt k ++ " " ++ showInt (coreEv 0) ++ " " ++ showInt (coreEv 1))
-  react wm k
+-- One event (its kind and arguments, as the core filled them), traced on stderr with
+-- AXRWL_DEBUG=1.
+event :: Wm -> Buffer a -> Wm
+event wm ev = do
+  _ <- trace ("event " ++ showInt (evKind ev) ++ " " ++ showInt (ev0 ev) ++ " " ++ showInt (ev1 ev))
+  react wm ev
 
 trace :: String -> IO ()
 trace msg = if getEnv "AXRWL_DEBUG" == "1" then ePutStrLn msg else putStr ""
 
-react :: Wm -> Int -> Wm
-react wm k =
-  if k == 1 then opened wm (coreEv 0)
-  else if k == 2 then closed wm (coreEv 0)
-  else if k == 3 then act wm (keyAct (coreEv 0) (keys wm))
-  else if k == 4 then outputAt wm (coreEv 0) (coreEv 1) (coreEv 2) (coreEv 3) (coreEv 4)
-  else if k == 5 then wm { quit = True }
-  else if k == 6 then focusOn wm (coreEv 0)
-  else if k == 7 then hovered wm (coreEv 0)
-  else if k == 8 then grabStart wm (coreEv 0) (coreEv 1) (coreEv 2) (coreEv 3)
-  else if k == 9 then grabMotion wm (coreEv 0) (coreEv 1)
-  else if k == 10 then grabEnd wm
-  else if k == 18 then fullRequest wm (coreEv 0) (coreEv 1 /= 0)
-  else if k == 19 then msgCommand wm (coreEv 0) (coreEv 1) (coreEv 2)
-  else if k == 20 then winCommand wm (coreEv 0) (coreEv 1) (coreEv 2)
-  else if k == 11 then act wm (keyAct (coreEv 0) (buttons wm))
-  else if k == 13 then outputGone wm (coreEv 0)
-  else if k == 15 then picked wm (coreEv 0)
-  else if k == 17 then activated wm (coreEv 0) (coreEv 1 /= 0)
-  else if k == 14 then (if sloppy wm && gmode wm == 0 then selectMon wm (coreEv 0) else wm)
-  else wm
+react :: Wm -> Buffer a -> Wm
+react wm ev = case evKind ev of
+  1 -> opened wm (ev0 ev)
+  2 -> closed wm (ev0 ev)
+  3 -> act wm (keyAct (ev0 ev) (keys wm))
+  4 -> outputAt wm (ev0 ev) (ev1 ev) (ev2 ev) (ev3 ev) (ev4 ev)
+  5 -> wm { quit = True }
+  6 -> focusOn wm (ev0 ev)
+  7 -> hovered wm (ev0 ev)
+  8 -> grabStart wm (ev0 ev) (ev1 ev) (ev2 ev) (ev3 ev)
+  9 -> grabMotion wm (ev0 ev) (ev1 ev)
+  10 -> grabEnd wm
+  11 -> act wm (keyAct (ev0 ev) (buttons wm))
+  13 -> outputGone wm (ev0 ev)
+  14 -> if sloppy wm && gmode wm == 0 then selectMon wm (ev0 ev) else wm
+  15 -> picked wm (ev0 ev)
+  17 -> activated wm (ev0 ev) (ev1 ev /= 0)
+  18 -> fullRequest wm (ev0 ev) (ev1 ev /= 0)
+  19 -> msgCommand wm (ev0 ev) (ev1 ev) (ev2 ev)
+  20 -> winCommand wm (ev0 ev) (ev1 ev) (ev2 ev)
+  _ -> wm
 
 -- ─── rwl's command socket (`axrwl msg`, the core's ipc.rs) ────────────────────────────────────────
 -- A command for monitor `m` (-1: the selected one): done there, the selection then put back.
@@ -1648,19 +1634,34 @@ msgCommand wm code arg m =
 
 -- the core's command codes (ipc.rs `command`)
 msgAct :: Int -> Int -> Act
-msgAct code a =
-  if code == 1 then View a else if code == 2 then ToggleView a else if code == 3 then SetLayout a
-  else if code == 4 then TagTo a else if code == 5 then ToggleTag a
-  else if code == 6 then FocusStack a else if code == 7 then IncNmaster a
-  else if code == 8 then SetMfact a else if code == 9 then ViewNextOcc a
-  else if code == 10 then FocusMon a else if code == 11 then TagMon a
-  else if code == 12 then ViewTagSpawn a else if code == 13 then CycleLayout
-  else if code == 14 then Zoom else if code == 15 then ViewPrev else if code == 16 then Kill
-  else if code == 17 then ToggleFloating else if code == 18 then ToggleFullscreen
-  else if code == 19 then TogglePassthrough else if code == 20 then Reload
-  else if code == 21 then Quit else if code == 22 then FocusUrgent
-  else if code == 23 then ToggleBar else if code == 24 then BarPrompt
-  else if code == 25 then ToggleGaps else if code == 26 then ResetLayout else NoAct
+msgAct code a = case code of
+  1 -> View a
+  2 -> ToggleView a
+  3 -> SetLayout a
+  4 -> TagTo a
+  5 -> ToggleTag a
+  6 -> FocusStack a
+  7 -> IncNmaster a
+  8 -> SetMfact a
+  9 -> ViewNextOcc a
+  10 -> FocusMon a
+  11 -> TagMon a
+  12 -> ViewTagSpawn a
+  13 -> CycleLayout
+  14 -> Zoom
+  15 -> ViewPrev
+  16 -> Kill
+  17 -> ToggleFloating
+  18 -> ToggleFullscreen
+  19 -> TogglePassthrough
+  20 -> Reload
+  21 -> Quit
+  22 -> FocusUrgent
+  23 -> ToggleBar
+  24 -> BarPrompt
+  25 -> ToggleGaps
+  26 -> ResetLayout
+  _ -> NoAct
 
 -- A Lua hook's action on window `w` (event 20; the core's hooks.rs): 1 its tags, 2 floating or
 -- not, 3 focused, 4 fullscreen or not, 5 tags toggled, 6 to the next / previous monitor, 7 focused
@@ -1668,27 +1669,28 @@ msgAct code a =
 winCommand :: Wm -> Int -> Int -> Int -> Wm
 winCommand wm code w a =
   if not (hasClient w (clients wm)) then wm
-  else if code == 1 then
-    let mm = a .&. allTags wm in
-    if mm == 0 then wm else refocus (wm { clients = change w (SetTags mm) (clients wm) })
-  else if code == 2 then
-    if isFloat w (clients wm) == (a /= 0) then wm else wm { clients = change w FlipFloat (clients wm) }
-  else if code == 3 then focusOn wm w
-  else if code == 4 then fullRequest wm w (a /= 0)
-  else if code == 5 then
-    let t = xor (tagsOf w (clients wm)) (a .&. allTags wm) in
-    if t == 0 then wm else refocus (wm { clients = change w (SetTags t) (clients wm) })
-  else if code == 6 then
-    let from = monOfClient w (clients wm) in
-    let t = neighbour a from (monIds wm) in
-    if t == from || t == 0 then wm
-    else refocus (wm { clients = toMon w t (monTags wm t) (clients wm) })
-  else if code == 7 then do
-    let wm2 = focusOn wm w
-    _ <- coreWarp (coreGeometry w 0 + coreGeometry w 2 / 2) (coreGeometry w 1 + coreGeometry w 3 / 2)
-    wm2
-  else if code == 8 then wm { clients = change w (Scratch (if a > 0 then chr a else "")) (clients wm) }
-  else wm
+  else case code of
+    1 ->
+      let mm = a .&. allTags wm in
+      if mm == 0 then wm else refocus (wm { clients = change w (SetTags mm) (clients wm) })
+    2 -> if isFloat w (clients wm) == (a /= 0) then wm else wm { clients = change w FlipFloat (clients wm) }
+    3 -> focusOn wm w
+    4 -> fullRequest wm w (a /= 0)
+    5 ->
+      let t = xor (tagsOf w (clients wm)) (a .&. allTags wm) in
+      if t == 0 then wm else refocus (wm { clients = change w (SetTags t) (clients wm) })
+    6 ->
+      let from = monOfClient w (clients wm) in
+      let t = neighbour a from (monIds wm) in
+      if t == from || t == 0 then wm
+      else refocus (wm { clients = toMon w t (monTags wm t) (clients wm) })
+    7 -> do
+      let wm2 = focusOn wm w
+      let g = coreWindowBox w
+      _ <- coreWarp (boxX g + boxW g / 2) (boxY g + boxH g / 2)
+      wm2
+    8 -> wm { clients = change w (Scratch (if a > 0 then chr a else "")) (clients wm) }
+    _ -> wm
 
 -- each window's state for the core's queries (`clients`, `info`, `watch`)
 clientStates :: List Client -> Int
@@ -1713,10 +1715,11 @@ grabStart :: Wm -> Int -> Int -> Int -> Int -> Wm
 grabStart wm w b x y =
   if isFull w (clients wm) then wm
   else do
-    let gx = coreGeometry w 0
-    let gy = coreGeometry w 1
-    let gw = coreGeometry w 2
-    let gh = coreGeometry w 3
+    let g = coreWindowBox w
+    let gx = boxX g
+    let gy = boxY g
+    let gw = boxW g
+    let gh = boxH g
     let wasFloat = isFloat w (clients wm)
     let moving = b == 1
     let ch = if moving || wasFloat then Float gx gy gw gh else Keep
@@ -1769,22 +1772,20 @@ fullRequest wm w on =
   else wm { clients = change w FlipFull (clients wm) }
 
 hasClient :: Int -> List Client -> Bool
-hasClient w cs = case cs of
-  Nil -> False
-  Cons c rest -> cid c == w || hasClient w rest
+hasClient w cs = any (\c -> cid c == w) cs
 
 -- Every event queued, then the layout once.
 drain :: Wm -> Wm
 drain wm = do
-  let k = coreNextEvent
-  if k == 0
+  let ev = coreEvent
+  if evKind ev == 0
     then do
       let wm2 = pertagCount wm
       _ <- arrange wm2
       _ <- barStatus wm2
       _ <- clientStates (clients wm2)
       wm2
-    else drain (event wm k)
+    else drain (event wm ev)
 
 -- ─── test mode ──────────────────────────────────────────────────────────────────────────────────
 -- The layout, the view, then each window in tiling order: `id x y w h` (`*` when focused, `F`
@@ -1901,7 +1902,7 @@ readSigned s =
   else fromMaybe 0 (readInt s)
 
 findEq :: String -> Int -> Int
-findEq s i = if i >= strLen s then 0 - 1 else if charAt i s == 61 then i else findEq s (i + 1)
+findEq s i = if i >= strLen s then -1 else if charAt i s == 61 then i else findEq s (i + 1)
 
 -- In test mode, once every window is placed: run the script, close the focused window; once it
 -- is gone: print again and quit. `rounds` gives the clients a few more rounds to settle.
@@ -1987,7 +1988,7 @@ session d = do
               , pertags = Nil, pins = Nil, passthrough = False, autoBack = True, hist = Nil
               , gmode = 0, gid = 0, gpx = 0, gpy = 0, gwx = 0, gwy = 0, gww = 0, gwh = 0
               , gfloat = False, gmf = 55, recent = Nil, cols = Nil, gcols = Nil, gci = 0
-              , quit = False, test = n, phase = if n > 0 then 0 else 0 - 1, rounds = 20 })
+              , quit = False, test = n, phase = if n > 0 then 0 else -1, rounds = 20 })
       bindAll wm
       startTerms n
       run wm
