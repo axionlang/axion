@@ -179,7 +179,10 @@ module.exports = grammar({
     // `x <- e`, and the short-circuiting binds `x <-? e` (Maybe) / `x <-! e` (Either)
     bind_statement: $ => prec.dynamic(1, prec(1, seq($._pattern, choice('<-', '<-?', '<-!'), $._expression))),
 
-    _op_expression: $ => prec.left(sep1($.application, $.operator)),
+    _op_expression: $ => prec.left(sep1(choice($.application, $.negation), $.operator)),
+    // a prefix `-` before an operand (`-p`, `-(x + 1)`, `10 - -p`): where an operand is
+    // expected, so `a - b` stays an operator
+    negation: $ => seq('-', $.application),
     application: $ => repeat1($._aexpr),
     _aexpr: $ => choice(
       $.variable,
@@ -197,7 +200,11 @@ module.exports = grammar({
     // an operator used as a value: `foldr (+) 0 xs`
     operator_section: $ => seq('(', $.operator, ')'),
     field_assignment: $ => seq($.variable, '=', $._expression),
-    list_expression: $ => seq('[', optional(seq($._expression, optional(seq('..', $._expression)))), ']'),
+    // `[a, b, c]` or a range `[a .. b]`
+    list_expression: $ => seq('[', optional(choice(
+      sep1($._expression, ','),
+      seq($._expression, '..', $._expression),
+    )), ']'),
 
     // ---- lexical --------------------------------------------------------
     _literal: $ => choice($.integer, $.float, $.string, $.char),

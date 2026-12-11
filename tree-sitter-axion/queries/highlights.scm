@@ -45,6 +45,7 @@
 
 ; --- operators & punctuation ---
 (operator) @operator
+(negation "-" @operator)
 [
   "::" "->" "=>" "=" "|" "<-" "<-?" "<-!" ".." "\\"
 ] @operator

@@ -89,3 +89,24 @@ size s = case s of
           (constructor)
           (or_pattern (integer) (integer)))
         (application (integer))))))
+
+==================
+prefix negation
+==================
+
+f p = -p * 3 + (10 - -p)
+
+---
+
+(source_file
+  (function_equation
+    (variable)
+    (variable)
+    (negation (application (variable)))
+    (operator)
+    (application (integer))
+    (operator)
+    (application
+      (application (integer))
+      (operator)
+      (negation (application (variable))))))
