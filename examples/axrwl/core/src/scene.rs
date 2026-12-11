@@ -126,35 +126,34 @@ pub struct Cell {
     ids: [Id; 4],
 }
 
+/// A cell of the next overview as the window manager gives it (global coordinates).
+pub struct CellSpec {
+    pub window: i64,
+    pub x: i64,
+    pub y: i64,
+    pub w: i64,
+    pub h: i64,
+    pub hint: String,
+}
+
 impl Overview {
-    /// rwl's grid: √n columns, the cells sharing the area less `padding` around and between them;
-    /// hints from `hint_keys`, two characters each when there are more windows than keys.
-    pub fn new(windows: &[i64], output: Output, cfg: &Input) -> Option<Self> {
-        let n = windows.len();
-        if n == 0 {
+    /// The cells the window manager laid out (rwl's grid, its hints), moved into `output`'s
+    /// coordinates (`origin` its place).
+    pub fn new(cells: Vec<CellSpec>, origin: Point<i32, Logical>, output: Output) -> Option<Self> {
+        if cells.is_empty() {
             return None;
         }
-        let work = layer_map_for_output(&output).non_exclusive_zone();
-        let pad = cfg.overview.padding as i32;
-        let cols = (n as f64).sqrt().ceil().max(1.0) as usize;
-        let rows = n.div_ceil(cols).max(1);
-        let cw = ((work.size.w - pad) / cols as i32 - pad).max(1);
-        let ch = ((work.size.h - pad) / rows as i32 - pad).max(1);
-        let hints = hints(n, &cfg.overview.hint_keys);
-        let cells = windows
-            .iter()
-            .enumerate()
-            .map(|(i, &window)| {
-                let (col, row) = ((i % cols) as i32, (i / cols) as i32);
-                Cell {
-                    window,
-                    target: Rectangle::new(
-                        (work.loc.x + pad + (cw + pad) * col, work.loc.y + pad + (ch + pad) * row).into(),
-                        (cw, ch).into(),
-                    ),
-                    hint: hints.get(i).cloned().unwrap_or_default(),
-                    ids: std::array::from_fn(|_| Id::new()),
-                }
+        let int = |v: i64| i32::try_from(v).unwrap_or(0);
+        let cells = cells
+            .into_iter()
+            .map(|c| Cell {
+                window: c.window,
+                target: Rectangle::new(
+                    (int(c.x) - origin.x, int(c.y) - origin.y).into(),
+                    (int(c.w).max(1), int(c.h).max(1)).into(),
+                ),
+                hint: c.hint,
+                ids: std::array::from_fn(|_| Id::new()),
             })
             .collect();
         Some(Overview {
@@ -176,26 +175,6 @@ impl Overview {
     pub fn cell_at(&self, pos: Point<i32, Logical>) -> Option<usize> {
         self.cells.iter().position(|c| c.target.contains(pos))
     }
-}
-
-fn hints(n: usize, keys: &str) -> Vec<String> {
-    let chars: Vec<char> = keys.chars().collect();
-    if chars.is_empty() {
-        return vec![String::new(); n];
-    }
-    if n <= chars.len() {
-        return chars.iter().take(n).map(ToString::to_string).collect();
-    }
-    let mut out = Vec::with_capacity(n);
-    'outer: for &a in &chars {
-        for &b in &chars {
-            out.push(format!("{a}{b}"));
-            if out.len() == n {
-                break 'outer;
-            }
-        }
-    }
-    out
 }
 
 /// The four strips of a `bw`-wide ring around `rect`.

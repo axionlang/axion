@@ -186,7 +186,7 @@ pub struct Core {
     /// gave for the next overview
     pip: Option<scene::Pip>,
     overview: Option<scene::Overview>,
-    overview_next: Vec<i64>,
+    overview_next: Vec<scene::CellSpec>,
     /// rwl's bar: its status pipe, and the last status of each screen written to it
     bar_out: Option<std::io::PipeWriter>,
     bar_status: HashMap<i64, String>,
@@ -551,57 +551,12 @@ impl Core {
         out
     }
 
-    /// A key in the overview (rwl's): Escape closes it, Return picks the selected cell (or the one
-    /// cell the typed hint matches), the arrows move the selection, BackSpace unsays a character,
-    /// and a hint typed whole picks its window.
+    /// A key while the overview is open: the window manager decides (event 21: the keysym, the
+    /// window under the pointer or 0) — hints, the selection, Return and Escape are its policy.
     fn overview_key(&mut self, sym: u32) {
-        let Some(ov) = self.overview.as_mut() else { return };
-        let n = ov.cells.len();
-        match sym {
-            0xff1b => {
-                self.overview = None;
-                self.push(16, [0; 4]);
-            }
-            0xff0d => {
-                let matches: Vec<i64> = ov.cells.iter().filter(|c| c.hint.starts_with(&ov.typed)).map(|c| c.window).collect();
-                let pick = if !ov.typed.is_empty() && matches.len() == 1 {
-                    matches.first().copied()
-                } else {
-                    ov.selected.or(ov.hovered).and_then(|i| ov.cells.get(i)).map(|c| c.window)
-                };
-                if let Some(w) = pick {
-                    self.overview_pick(w);
-                }
-            }
-            0xff51..=0xff54 if n > 0 => {
-                let fwd = sym == 0xff53 || sym == 0xff54;
-                ov.typed.clear();
-                ov.selected = Some(match (ov.selected, fwd) {
-                    (None, true) => 0,
-                    (None, false) => n - 1,
-                    (Some(c), true) => (c + 1) % n,
-                    (Some(c), false) => (c + n - 1) % n,
-                });
-                ov.hovered = None;
-                ov.changed();
-            }
-            0xff08 => {
-                ov.typed.pop();
-                ov.changed();
-            }
-            _ => {
-                let Some(c) = char::from_u32(sym).filter(char::is_ascii_graphic) else { return };
-                ov.typed.push(c.to_ascii_lowercase());
-                if ov.cells.iter().all(|cell| !cell.hint.starts_with(&ov.typed)) {
-                    ov.typed.pop();
-                }
-                let whole = ov.cells.iter().find(|cell| cell.hint == ov.typed).map(|cell| cell.window);
-                ov.changed();
-                if let Some(w) = whole {
-                    self.overview_pick(w);
-                }
-            }
-        }
+        let Some(ov) = self.overview.as_ref() else { return };
+        let hovered = ov.hovered.and_then(|i| ov.cells.get(i)).map_or(0, |c| c.window);
+        self.push(21, [i64::from(sym), hovered, 0, 0]);
     }
 
     /// The overview closes on window `w`: the window manager is told (event 15), it shows it.
@@ -2290,7 +2245,8 @@ pub extern "C" fn axrwl_dispatch(timeout_ms: i64) -> i64 {
 /// 10 the grab ended, 11 a bound button (binding), 12 —, 13 a screen went (id), 14 the pointer
 /// moved onto another screen (id), 15 the overview's pick (id), 17 an activation (id, allowed),
 /// 18 a fullscreen request (id, on), 19 a command (`axrwl msg`, a Lua hook: code, argument,
-/// monitor or -1), 20 a Lua hook's action on a window (code, id, argument). Event 4 is a
+/// monitor or -1), 20 a Lua hook's action on a window (code, id, argument), 21 a key while the overview is open
+/// (keysym, the window under the pointer or 0). Event 4 is a
 /// screen's place: (id, x, y, width, height, screen height).
 #[unsafe(no_mangle)]
 pub extern "C" fn axrwl_next_event() -> i64 {
@@ -2705,28 +2661,73 @@ pub extern "C" fn axrwl_pip_move() -> i64 {
     })
 }
 
-/// Window `id` goes in the next overview, in this order.
+/// Window `id` goes in the next overview, in this order, in the cell `x`,`y` `w` x `h` (global
+/// coordinates) labelled `hint`: the window manager lays out the grid and picks the hints.
+///
+/// # Safety
+/// `hint` must be a NUL-terminated string (an Axion `String` is).
 #[unsafe(no_mangle)]
-pub extern "C" fn axrwl_overview_add(id: i64) -> i64 {
+pub unsafe extern "C" fn axrwl_overview_add(id: i64, x: i64, y: i64, w: i64, h: i64, hint: *const c_char) -> i64 {
+    let hint = if hint.is_null() {
+        String::new()
+    } else {
+        // SAFETY: the caller passes a NUL-terminated string
+        unsafe { CStr::from_ptr(hint) }.to_string_lossy().into_owned()
+    };
     with(0, |_, core| {
-        core.overview_next.push(id);
+        core.overview_next.push(scene::CellSpec { window: id, x, y, w, h, hint });
         1
     })
 }
 
-/// The overview (rwl's) of the windows given on monitor `mon`, or closed when it is open (1 open,
-/// 0 closed). A pick is event 15 (the window); Escape, event 16.
+/// The overview (rwl's) of the cells given on monitor `mon`, or closed when it is open (1 open,
+/// 0 closed). A click picks a window (event 15, the overview closed); keys go to the window
+/// manager (event 21), which shows what is typed and selected (`axrwl_overview_show`) and closes
+/// it (`axrwl_overview_close`).
 #[unsafe(no_mangle)]
 pub extern "C" fn axrwl_overview_toggle(mon: i64) -> i64 {
     with(0, |_, core| {
-        let ws = std::mem::take(&mut core.overview_next);
+        let cells = std::mem::take(&mut core.overview_next);
         if core.overview.take().is_some() {
             return 0;
         }
         let Some(output) = core.output_by_id(mon) else { return 0 };
-        core.overview = scene::Overview::new(&ws, output, &core.input_cfg);
+        let origin = core.space.output_geometry(&output).map_or((0, 0).into(), |g| g.loc);
+        core.overview = scene::Overview::new(cells, origin, output);
         i64::from(core.overview.is_some())
     })
+}
+
+/// What the overview shows typed (its hint highlighted while it matches) and the cell selected
+/// (-1: none; a selection takes the highlight from the pointer's cell).
+///
+/// # Safety
+/// `typed` must be a NUL-terminated string (an Axion `String` is).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_overview_show(typed: *const c_char, selected: i64) -> i64 {
+    let typed = if typed.is_null() {
+        String::new()
+    } else {
+        // SAFETY: the caller passes a NUL-terminated string
+        unsafe { CStr::from_ptr(typed) }.to_string_lossy().into_owned()
+    };
+    with(0, |_, core| {
+        let Some(ov) = core.overview.as_mut() else { return 0 };
+        let sel = usize::try_from(selected).ok().filter(|&i| i < ov.cells.len());
+        if sel.is_some() && sel != ov.selected {
+            ov.hovered = None;
+        }
+        ov.selected = sel;
+        ov.typed = typed;
+        ov.changed();
+        1
+    })
+}
+
+/// The overview closed (1 if it was open).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_overview_close() -> i64 {
+    with(0, |_, core| i64::from(core.overview.take().is_some()))
 }
 
 /// A key typed while the overview is open (for the window manager's tests).
@@ -3913,6 +3914,13 @@ mod config {
         }
         if let Some(c) = table("cursor") {
             set(&mut out, "mouse_focus", int(&c, "mouse_focus"));
+        }
+        // the overview's grid and hints are the window manager's
+        if let Some(o) = table("overview") {
+            set(&mut out, "overview_padding", int(&o, "padding"));
+            if let Some(k) = string(&o, "hint_keys") {
+                let _ = writeln!(out, "ovkeys\t{k}");
+            }
         }
         if let Some(ls) = table("layouts") {
             for l in ls.sequence_values::<Table>().filter_map(Result::ok) {

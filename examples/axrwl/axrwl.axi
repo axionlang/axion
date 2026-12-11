@@ -89,7 +89,9 @@ foreign "libaxrwl_core.so" coreBarStatus = "axrwl_bar_status" :: Int -> Int -> I
 foreign "libaxrwl_core.so" coreBarCommand = "axrwl_bar_command" :: String -> Int
 foreign "libaxrwl_core.so" corePipToggle = "axrwl_pip_toggle" :: Int -> Int -> Int
 foreign "libaxrwl_core.so" corePipMove = "axrwl_pip_move" :: Int
-foreign "libaxrwl_core.so" coreOverviewAdd = "axrwl_overview_add" :: Int -> Int
+foreign "libaxrwl_core.so" coreOverviewAdd = "axrwl_overview_add" :: Int -> Int -> Int -> Int -> Int -> String -> Int
+foreign "libaxrwl_core.so" coreOverviewShow = "axrwl_overview_show" :: String -> Int -> Int
+foreign "libaxrwl_core.so" coreOverviewClose = "axrwl_overview_close" :: Int
 foreign "libaxrwl_core.so" coreOverviewToggle = "axrwl_overview_toggle" :: Int -> Int
 foreign "libaxrwl_core.so" coreOverviewKey = "axrwl_overview_key" :: Int -> Int
 foreign "libaxrwl_core.so" corePlace = "axrwl_place" :: Int -> Int -> Int -> Int -> Int -> Int -> Int
@@ -158,6 +160,7 @@ data Wm = Wm
   , autoBack :: Bool, hist :: List Hist
   , gmode :: Int, gid :: Int, gpx :: Int, gpy :: Int, gwx :: Int, gwy :: Int, gww :: Int, gwh :: Int
   , gfloat :: Bool, gmf :: Int, recent :: List Int, cols :: List Int, gcols :: List Int, gci :: Int
+  , ovCells :: List OvCell, ovTyped :: String, ovSel :: Int, ovPad :: Int, ovKeys :: String
   , quit :: Bool, test :: Int, phase :: Int, rounds :: Int }
 
 allTags :: Wm -> Int
@@ -687,20 +690,119 @@ placeOthers wm cs = case cs of
 
 -- ─── rwl's overview ────────────────────────────────────────────────────────────────────────────
 -- The windows shown on this monitor, or (`all`) every window by its lowest tag, scratchpads left
--- out, laid out by the core as a grid to pick from (again: closed). A pick (event 15) is shown:
--- its monitor selected, its tags viewed unless they are, the focus.
+-- out, in rwl's grid over the monitor's work area: √n columns, the cells sharing it less `ovPad`
+-- around and between them, each labelled with a hint to type (a key of `ovKeys`, two each when
+-- there are more windows than keys). Again: closed. The core draws it; the keys typed while it
+-- is open come here (event 21, `ovKey`) and a click picks the window under it (event 15). A pick
+-- is shown: its monitor selected, its tags viewed unless they are, the focus.
+-- `ovCells` the cells in order, `ovTyped` the hint typed so far, `ovSel` the cell the arrows
+-- reached (-1: none).
+data OvCell = OvCell { ovWin :: Int, ovHint :: String }
+
 overview :: Wm -> Bool -> Wm
 overview wm all =
-  let ws = if all then byTag wm 0 else visibleIds (mid wm) (tagset wm) (filter (\c -> strLen (cscratch c) == 0) (clients wm)) in
-  do
-    _ <- addAll ws
-    _ <- coreOverviewToggle (mid wm)
-    wm
+  if coreOverviewClose == 1 then ovReset wm
+  else
+    let ws = if all then byTag wm 0 else visibleIds (mid wm) (tagset wm) (filter (\c -> strLen (cscratch c) == 0) (clients wm)) in
+    let n = length ws in
+    let cells = ovCellsOf ws 0 n (ovKeys wm) in
+    do
+      _ <- ovPlace wm cells 0 n
+      _ <- coreOverviewToggle (mid wm)
+      wm { ovCells = cells, ovTyped = "", ovSel = -1 }
 
-addAll :: List Int -> Int
-addAll ws = case ws of
+ovReset :: Wm -> Wm
+ovReset wm = wm { ovCells = Nil, ovTyped = "", ovSel = -1 }
+
+ovCellsOf :: List Int -> Int -> Int -> String -> List OvCell
+ovCellsOf ws i n hk = case ws of
+  Nil -> Nil
+  Cons w rest -> Cons (OvCell { ovWin = w, ovHint = hintAt i n hk }) (ovCellsOf rest (i + 1) n hk)
+
+-- the `i`-th of `n` hints: a key each while they last, else two (rwl's; none past k × k)
+hintAt :: Int -> Int -> String -> String
+hintAt i n hk =
+  let k = strLen hk in
+  if k == 0 then ""
+  else if n <= k then chr (charAt i hk)
+  else if i >= k * k then ""
+  else chr (charAt (i / k) hk) ++ chr (charAt (mod i k) hk)
+
+-- the smallest c with c × c ≥ n
+ceilSqrt :: Int -> Int -> Int
+ceilSqrt n c = if c * c >= n then c else ceilSqrt n (c + 1)
+
+-- each cell to the core, in its place in the grid
+ovPlace :: Wm -> List OvCell -> Int -> Int -> Int
+ovPlace wm cells i n = case cells of
   Nil -> 0
-  Cons w rest -> coreOverviewAdd w + addAll rest
+  Cons c rest ->
+    let pad = ovPad wm in
+    let cs = imax 1 (ceilSqrt n 1) in
+    let rows = imax 1 ((n + cs - 1) / cs) in
+    let cw = imax 1 ((ow wm - pad) / cs - pad) in
+    let ch = imax 1 ((oh wm - pad) / rows - pad) in
+    let x = mx wm + pad + (cw + pad) * mod i cs in
+    let y = my wm + pad + (ch + pad) * (i / cs) in
+    coreOverviewAdd (ovWin c) x y cw ch (ovHint c) + ovPlace wm rest (i + 1) n
+
+-- a key while the overview is open (`hov` the window under the pointer, or 0): Escape closes it,
+-- Return picks the one cell the typed hint matches, else the selected one, else the one under the
+-- pointer; the arrows move the selection, BackSpace unsays a character, and a hint typed whole
+-- picks its window (a character no hint goes on with is ignored)
+ovKey :: Wm -> Int -> Int -> Wm
+ovKey wm sym hov = case sym of
+  65307 -> ovClose wm
+  65293 -> ovEnter wm hov
+  65288 -> ovShow (wm { ovTyped = substr 0 (imax 0 (strLen (ovTyped wm) - 1)) (ovTyped wm) })
+  _ ->
+    if sym >= 65361 && sym <= 65364 then ovArrow wm (sym == 65363 || sym == 65364)
+    else if sym > 32 && sym < 127 then ovType wm (ovTyped wm ++ toLower (chr sym))
+    else wm
+
+ovClose :: Wm -> Wm
+ovClose wm = do
+  _ <- coreOverviewClose
+  ovReset wm
+
+ovPick :: Wm -> Int -> Wm
+ovPick wm w = picked (ovClose wm) w
+
+ovShow :: Wm -> Wm
+ovShow wm = do
+  _ <- coreOverviewShow (ovTyped wm) (ovSel wm)
+  wm
+
+ovEnter :: Wm -> Int -> Wm
+ovEnter wm hov =
+  let t = ovTyped wm in
+  let ms = filter (\c -> hasPrefix t (ovHint c)) (ovCells wm) in
+  if strLen t > 0 && length ms == 1 then ovPick wm (ovWinAt 0 ms)
+  else if ovSel wm >= 0 then ovPick wm (ovWinAt (ovSel wm) (ovCells wm))
+  else if hov /= 0 then ovPick wm hov
+  else wm
+
+ovWinAt :: Int -> List OvCell -> Int
+ovWinAt i cs = case cs of
+  Nil -> 0
+  Cons c rest -> if i == 0 then ovWin c else ovWinAt (i - 1) rest
+
+ovArrow :: Wm -> Bool -> Wm
+ovArrow wm fwd =
+  let n = length (ovCells wm) in
+  let s = ovSel wm in
+  if n == 0 then wm
+  else
+    let s2 = if s < 0 then (if fwd then 0 else n - 1) else if fwd then mod (s + 1) n else mod (s + n - 1) n in
+    ovShow (wm { ovTyped = "", ovSel = s2 })
+
+ovType :: Wm -> String -> Wm
+ovType wm t =
+  if any (\c -> hasPrefix t (ovHint c)) (ovCells wm) then
+    case find (\c -> ovHint c == t) (ovCells wm) of
+      Just c -> ovPick wm (ovWin c)
+      Nothing -> ovShow (wm { ovTyped = t })
+  else wm
 
 -- every window whose lowest tag is `i`, then `i + 1`, …
 byTag :: Wm -> Int -> List Int
@@ -1410,6 +1512,7 @@ configLine wm fs =
   else if kind == "pertag" then
     wm { pertags = Cons (Pertag { ptag = intAt 1 fs, pfixed = intAt 2 fs /= 0
                                 , pnames = splitOn 44 (fieldAt 3 fs) }) (pertags wm) }
+  else if kind == "ovkeys" then wm { ovKeys = fieldAt 1 fs }
   else if kind == "autospawn" then
     wm { autos = Cons (Auto { atag = intAt 1 fs, acmd = fieldAt 2 fs }) (autos wm) }
   else wm
@@ -1443,6 +1546,7 @@ setting wm name v = case name of
   "layout" -> wm { layout = imax 0 v, prevLayout = imax 0 v, defLay = imax 0 v }
   "mouse_focus" -> wm { sloppy = v /= 0 }
   "auto_back_empty_tag" -> wm { autoBack = v /= 0 }
+  "overview_padding" -> wm { ovPad = imax 0 v }
   _ -> wm
 
 -- rwl's action names (the step of set_mfact in percent, set_layout's "toggle" as -1)
@@ -1615,11 +1719,12 @@ react wm ev = case evKind ev of
   11 -> act wm (keyAct (ev0 ev) (buttons wm))
   13 -> outputGone wm (ev0 ev)
   14 -> if sloppy wm && gmode wm == 0 then selectMon wm (ev0 ev) else wm
-  15 -> picked wm (ev0 ev)
+  15 -> picked (ovReset wm) (ev0 ev)
   17 -> activated wm (ev0 ev) (ev1 ev /= 0)
   18 -> fullRequest wm (ev0 ev) (ev1 ev /= 0)
   19 -> msgCommand wm (ev0 ev) (ev1 ev) (ev2 ev)
   20 -> winCommand wm (ev0 ev) (ev1 ev) (ev2 ev)
+  21 -> ovKey wm (ev0 ev) (ev1 ev)
   _ -> wm
 
 -- ─── rwl's command socket (`axrwl msg`, the core's ipc.rs) ────────────────────────────────────────
@@ -1988,6 +2093,7 @@ session d = do
               , pertags = Nil, pins = Nil, passthrough = False, autoBack = True, hist = Nil
               , gmode = 0, gid = 0, gpx = 0, gpy = 0, gwx = 0, gwy = 0, gww = 0, gwh = 0
               , gfloat = False, gmf = 55, recent = Nil, cols = Nil, gcols = Nil, gci = 0
+              , ovCells = Nil, ovTyped = "", ovSel = -1, ovPad = 40, ovKeys = "asdfghjkl"
               , quit = False, test = n, phase = if n > 0 then 0 else -1, rounds = 20 })
       bindAll wm
       startTerms n
