@@ -602,6 +602,16 @@ headless-2 tags 0 4 0 0" "$(msg status | grep -E ' (tags|layout) ' | grep -v 'he
   ipc_check "info" "foot
 1
 0" "$(msg info class; msg info tags; msg info floating)"
+  # the window manager reads the command lines: a config action by its name, `view all`, an
+  # unknown command (named on stderr, nothing done)
+  msg toggle_floating; sleep 0.3
+  ipc_check "a config action by name" "1" "$(msg info floating)"
+  msg togglefloating; sleep 0.3
+  ipc_check "rwl's name for it" "0" "$(msg info floating)"
+  msg view all 2; msg nonsense 3; sleep 0.3
+  ipc_check "view all, an unknown command" "headless-1 tags 1 2 0 0
+headless-2 tags 0 2 0 0" "$(msg status | grep -E ' tags ')"
+  msg view all 1; sleep 0.3
   ipc_check "clients" '"app_id":"foot" "tags":1 "monitor":0 "focused":true ' \
     "$(msg clients | grep -o '"app_id":"[^"]*"\|"tags":[0-9]*\|"monitor":[0-9]*\|"focused":[a-z]*' | tr '\n' ' ')"
   msg watch window > "$W/watch" & watch=$!

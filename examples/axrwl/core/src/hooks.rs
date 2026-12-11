@@ -69,8 +69,8 @@ struct Snapshot {
 /// What a hook asked for, done after it returns.
 enum Cmd {
     Spawn(String),
-    /// a command of the window manager's (event 19: code, argument, the selected monitor)
-    Wm(i64, i64),
+    /// a command line for the window manager (as `axrwl msg` sends: event 22)
+    Wm(String),
     /// one on a window (event 20: code, window, argument)
     Win(i64, i64, i64),
     Close(i64),
@@ -112,15 +112,7 @@ fn enqueue(c: Cmd) {
 }
 
 /// The window manager's command codes (`msgAct` in axrwl.axi).
-const VIEW: i64 = 1;
-const TOGGLE_VIEW: i64 = 2;
-const SET_LAYOUT: i64 = 3;
-const INC_NMASTER: i64 = 7;
-const SET_MFACT: i64 = 8;
-const FOCUS_MON: i64 = 10;
-const ZOOM: i64 = 14;
-const RELOAD: i64 = 20;
-const RESET_LAYOUT: i64 = 26;
+
 
 fn layout_index(name: &str) -> Option<i64> {
     LAYOUTS.with(|l| l.borrow().iter().position(|(_, k)| k.eq_ignore_ascii_case(name)).map(|i| i as i64))
@@ -220,11 +212,11 @@ pub fn setup(lua: &Lua) -> mlua::Result<()> {
         Ok(())
     })?)?;
     f("view", lua.create_function(|_, mask: i64| {
-        enqueue(Cmd::Wm(VIEW, mask));
+        enqueue(Cmd::Wm(format!("view {mask}")));
         Ok(())
     })?)?;
     f("toggle_view", lua.create_function(|_, mask: i64| {
-        enqueue(Cmd::Wm(TOGGLE_VIEW, mask));
+        enqueue(Cmd::Wm(format!("toggleview {mask}")));
         Ok(())
     })?)?;
     f("notify", lua.create_function(|_, msg: String| {
@@ -244,33 +236,33 @@ pub fn setup(lua: &Lua) -> mlua::Result<()> {
             _ => None,
         };
         if let Some(i) = idx.filter(|i| *i >= 0) {
-            enqueue(Cmd::Wm(SET_LAYOUT, i));
+            enqueue(Cmd::Wm(format!("setlayout {i}")));
         }
         Ok(())
     })?)?;
     f("reset_layout", lua.create_function(|_, ()| {
-        enqueue(Cmd::Wm(RESET_LAYOUT, 0));
+        enqueue(Cmd::Wm("resetlayout".into()));
         Ok(())
     })?)?;
     f("zoom", lua.create_function(|_, ()| {
-        enqueue(Cmd::Wm(ZOOM, 0));
+        enqueue(Cmd::Wm("zoom".into()));
         Ok(())
     })?)?;
     f("inc_nmaster", lua.create_function(|_, d: i64| {
-        enqueue(Cmd::Wm(INC_NMASTER, d));
+        enqueue(Cmd::Wm(format!("incnmaster {d}")));
         Ok(())
     })?)?;
-    // (rwl's step is a fraction; the window manager's mfact is in percent)
+    // (rwl's step is a fraction, as `axrwl msg setmfact` takes it)
     f("set_mfact", lua.create_function(|_, d: f64| {
-        enqueue(Cmd::Wm(SET_MFACT, (d * 100.0).round() as i64));
+        enqueue(Cmd::Wm(format!("setmfact {d}")));
         Ok(())
     })?)?;
     f("focus_monitor", lua.create_function(|_, d: i64| {
-        enqueue(Cmd::Wm(FOCUS_MON, d));
+        enqueue(Cmd::Wm(format!("focusmon {d}")));
         Ok(())
     })?)?;
     f("reload", lua.create_function(|_, ()| {
-        enqueue(Cmd::Wm(RELOAD, 0));
+        enqueue(Cmd::Wm("reloadconfig".into()));
         Ok(())
     })?)?;
     f("focused", lua.create_function(|_, ()| Ok(with_snap(|s| s.focused).filter(|f| *f != 0).map(LuaWin)))?)?;
@@ -398,7 +390,7 @@ pub fn drain(core: &mut Core) {
                 Cmd::Spawn(cmd) => {
                     crate::spawn(core, &cmd);
                 }
-                Cmd::Wm(code, arg) => core.push(19, [code, arg, -1, 0]),
+                Cmd::Wm(line) => crate::ipc::wm_line(core, line),
                 Cmd::Win(code, id, arg) => core.push(20, [code, id, arg, 0]),
                 Cmd::Close(id) => {
                     crate::close_window(core, id);

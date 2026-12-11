@@ -2244,9 +2244,9 @@ pub extern "C" fn axrwl_dispatch(timeout_ms: i64) -> i64 {
 /// window started a grab (id, button 1 left / 3 right, x, y), 9 the pointer moved during it (x, y),
 /// 10 the grab ended, 11 a bound button (binding), 12 —, 13 a screen went (id), 14 the pointer
 /// moved onto another screen (id), 15 the overview's pick (id), 17 an activation (id, allowed),
-/// 18 a fullscreen request (id, on), 19 a command (`axrwl msg`, a Lua hook: code, argument,
-/// monitor or -1), 20 a Lua hook's action on a window (code, id, argument), 21 a key while the overview is open
-/// (keysym, the window under the pointer or 0). Event 4 is a
+/// 18 a fullscreen request (id, on), 20 a Lua hook's action on a window (code, id, argument), 21
+/// a key while the overview is open (keysym, the window under the pointer or 0), 22 a command
+/// line (`axrwl msg`, a Lua hook: its text from `axrwl_command_text`). Event 4 is a
 /// screen's place: (id, x, y, width, height, screen height).
 #[unsafe(no_mangle)]
 pub extern "C" fn axrwl_next_event() -> i64 {
@@ -2601,6 +2601,31 @@ pub extern "C" fn axrwl_client_state(id: i64, mon: i64, tags: i64, floating: i64
         core.ipc.clients.insert(id, c);
         1
     })
+}
+
+/// The command line of the event 22 being handled (each call takes the next one, in order): the
+/// window manager reads it as a `String` (a C string the core keeps until the next call).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_command_text() -> *const c_char {
+    with(std::ptr::null(), |_, core| {
+        let line = core.ipc.lines.pop_front().unwrap_or_default();
+        core.ipc.line = std::ffi::CString::new(line.replace('\0', " ")).unwrap_or_default();
+        core.ipc.line.as_ptr()
+    })
+}
+
+/// The id of the screen named `name` (0: none).
+///
+/// # Safety
+/// `name` must be a NUL-terminated string (an Axion `String` is).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn axrwl_output_id(name: *const c_char) -> i64 {
+    if name.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller passes a NUL-terminated string
+    let name = unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned();
+    with(0, |_, core| core.output_ids.get(&name).copied().unwrap_or(0))
 }
 
 /// Monitor `mon`'s view changes from tags `old` to `new` (rwl's tag transition): the windows the

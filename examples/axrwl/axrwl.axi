@@ -40,7 +40,7 @@
 -- COMMANDS (rwl's `rwl msg`, core/src/ipc.rs): `axrwl msg view 2`, `axrwl msg status`,
 -- `axrwl msg watch`, `axrwl msg -title eDP-1 2 "#00ff88" text`, … — the running axrwl's socket is
 -- in AXRWL_SOCK (and RWL_SOCK, so rwl's own `rwl msg` reaches it); its commands come here as event
--- 19 (`msgCommand`), its queries read what `barStatus` and `clientStates` report every round.
+-- 22 (`msgLine`), its queries read what `barStatus` and `clientStates` report every round.
 --
 -- MOUSE: the focus follows the pointer; Mod + left button drags a window, Mod + right button
 -- resizes it (it floats from then on, as in dwl).
@@ -100,6 +100,8 @@ foreign "libaxrwl_core.so" coreWantsFloat = "axrwl_wants_float" :: Int -> Int
 foreign "libaxrwl_core.so" coreClientState = "axrwl_client_state" :: Int -> Int -> Int -> Int -> Int -> Int -> Int
 foreign "libaxrwl_core.so" coreTagSwitch = "axrwl_tag_switch" :: Int -> Int -> Int -> Int
 foreign "libaxrwl_core.so" coreMsg = "axrwl_msg" :: String -> Int
+foreign "libaxrwl_core.so" coreCommandText = "axrwl_command_text" :: String
+foreign "libaxrwl_core.so" coreOutputId = "axrwl_output_id" :: String -> Int
 foreign "libaxrwl_core.so" coreMonRule = "axrwl_mon_rule" :: Int -> Int -> Int
 foreign "libaxrwl_core.so" coreLock = "axrwl_lock" :: Int
 foreign "libaxrwl_core.so" coreLocked = "axrwl_locked" :: Int
@@ -1716,51 +1718,103 @@ react wm ev = case evKind ev of
   15 -> picked (ovReset wm) (ev0 ev)
   17 -> activated wm (ev0 ev) (ev1 ev /= 0)
   18 -> fullRequest wm (ev0 ev) (ev1 ev /= 0)
-  19 -> msgCommand wm (ev0 ev) (ev1 ev) (ev2 ev)
   20 -> winCommand wm (ev0 ev) (ev1 ev) (ev2 ev)
   21 -> ovKey wm (ev0 ev) (ev1 ev)
+  22 -> msgLine wm coreCommandText
   _ -> wm
 
 -- ─── rwl's command socket (`axrwl msg`, the core's ipc.rs) ────────────────────────────────────────
--- A command for monitor `m` (-1: the selected one): done there, the selection then put back.
-msgCommand :: Wm -> Int -> Int -> Int -> Wm
-msgCommand wm code arg m =
-  if m >= 0 && m /= mid wm && hasMon m (mons wm) then
-    let here = mid wm in
-    -- (the focus, moved by the command there, back to a window shown here)
-    refocus (selectMon (act (selectMon wm m) (msgAct code arg)) here)
-  else act wm (msgAct code arg)
+-- A command line (event 22): from `axrwl msg` (the core keeps its own: chvt, spawn, wallpaper,
+-- lock, resume, and the queries) or a Lua hook. rwl's `msg` names — `view`, `toggleview` and
+-- `setlayout` per screen (`[selected|all|NAME] VALUE`), `setmfact` a fraction (`+0.05`) — and
+-- else the config's action names (`toggle_overview`, `focus_stack 1`, …): whatever a key can do.
+msgLine :: Wm -> String -> Wm
+msgLine wm line =
+  let ws = filter (\w -> strLen w > 0) (splitOn 32 line) in
+  let cmd = fieldAt 0 ws in
+  let args = drop 1 ws in
+  if strLen cmd == 0 then wm
+  else if cmd == "view" || cmd == "toggleview" || cmd == "setlayout" then perOutput wm cmd args
+  else case msgAction cmd args of
+    Just a -> act wm a
+    Nothing -> do
+      _ <- ePutStrLn ("axrwl: msg: unknown command: " ++ cmd)
+      wm
 
--- the core's command codes (ipc.rs `command`)
-msgAct :: Int -> Int -> Act
-msgAct code a = case code of
-  1 -> View a
-  2 -> ToggleView a
-  3 -> SetLayout a
-  4 -> TagTo a
-  5 -> ToggleTag a
-  6 -> FocusStack a
-  7 -> IncNmaster a
-  8 -> SetMfact a
-  9 -> ViewNextOcc a
-  10 -> FocusMon a
-  11 -> TagMon a
-  12 -> ViewTagSpawn a
-  13 -> CycleLayout
-  14 -> Zoom
-  15 -> ViewPrev
-  16 -> Kill
-  17 -> ToggleFloating
-  18 -> ToggleFullscreen
-  19 -> TogglePassthrough
-  20 -> Reload
-  21 -> Quit
-  22 -> FocusUrgent
-  23 -> ToggleBar
-  24 -> BarPrompt
-  25 -> ToggleGaps
-  26 -> ResetLayout
-  _ -> NoAct
+-- `view [OUTPUT] TAGS` (and toggleview, setlayout): on the selected screen, every screen (`all`)
+-- or the one named, the selection then put back
+perOutput :: Wm -> String -> List String -> Wm
+perOutput wm cmd args =
+  let n = length args in
+  let out = if n >= 2 then fieldAt 0 args else "selected" in
+  let v = readSigned (fieldAt (n - 1) args) in
+  if n == 0 then wm
+  else if out == "selected" then act wm (screenAct cmd v)
+  else if out == "all" then onMons wm (Cons (mid wm) (map (\m -> mmid m) (mons wm))) cmd v
+  else
+    let m = coreOutputId out in
+    if m == 0 then wm else onMon wm m cmd v
+
+screenAct :: String -> Int -> Act
+screenAct cmd v = case cmd of
+  "view" -> View v
+  "toggleview" -> ToggleView v
+  _ -> SetLayout v
+
+onMons :: Wm -> List Int -> String -> Int -> Wm
+onMons wm ms cmd v = foldl (\w m -> onMon w m cmd v) wm ms
+
+-- done on monitor `m`, the selection then put back (the focus, moved by the command there, back
+-- to a window shown here)
+onMon :: Wm -> Int -> String -> Int -> Wm
+onMon wm m cmd v =
+  if m == mid wm then act wm (screenAct cmd v)
+  else if hasMon m (mons wm) then
+    let here = mid wm in
+    refocus (selectMon (act (selectMon wm m) (screenAct cmd v)) here)
+  else wm
+
+-- rwl's `msg` names, else the config's
+msgAction :: String -> List String -> Maybe Act
+msgAction cmd args =
+  let a = readSigned (fieldAt 0 args) in
+  case cmd of
+    "tag" -> Just (TagTo a)
+    "toggletag" -> Just (ToggleTag a)
+    "focusstack" -> Just (FocusStack a)
+    "incnmaster" -> Just (IncNmaster a)
+    "viewnextocctag" -> Just (ViewNextOcc a)
+    "focusmon" -> Just (FocusMon a)
+    "tagmon" -> Just (TagMon a)
+    "viewtag_spawn" -> Just (ViewTagSpawn a)
+    "setmfact" -> Just (SetMfact (percentOf (fieldAt 0 args)))
+    "cyclelayout" -> Just CycleLayout
+    "zoom" -> Just Zoom
+    "viewprev" -> Just ViewPrev
+    "killclient" -> Just Kill
+    "togglefloating" -> Just ToggleFloating
+    "togglefullscreen" -> Just ToggleFullscreen
+    "togglepassthrough" -> Just TogglePassthrough
+    "reloadconfig" -> Just Reload
+    "quit" -> Just Quit
+    "focusurgent" -> Just FocusUrgent
+    "togglebar" -> Just ToggleBar
+    "barprompt" -> Just BarPrompt
+    "togglegaps" -> Just ToggleGaps
+    "resetlayout" -> Just ResetLayout
+    _ -> actionOf cmd a (strJoin " " (drop 1 args)) ""
+
+-- a fraction (`0.05`, `-0.1`, `+0.055`) in percent, rounded (rwl's mfact step)
+percentOf :: String -> Int
+percentOf s =
+  let neg = strLen s > 0 && charAt 0 s == 45 in
+  let body = if strLen s > 0 && (charAt 0 s == 45 || charAt 0 s == 43) then substr 1 (strLen s - 1) s else s in
+  let dot = lastIndex 46 body 0 (-1) in
+  let whole = fromMaybe 0 (readInt (if dot < 0 then body else substr 0 dot body)) in
+  let frac = if dot < 0 then "" else substr (dot + 1) (strLen body - dot - 1) body in
+  let d i = if i < strLen frac then charAt i frac - 48 else 0 in
+  let p = whole * 100 + d 0 * 10 + d 1 + (if d 2 >= 5 then 1 else 0) in
+  if neg then 0 - p else p
 
 -- A Lua hook's action on window `w` (event 20; the core's hooks.rs): 1 its tags, 2 floating or
 -- not, 3 focused, 4 fullscreen or not, 5 tags toggled, 6 to the next / previous monitor, 7 focused

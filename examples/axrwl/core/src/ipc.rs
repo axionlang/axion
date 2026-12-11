@@ -66,6 +66,10 @@ pub struct Server {
     screens: Vec<String>,
     /// the config's wallpaper while one set by `wallpaper <path>` is shown
     saved_wallpaper: Option<crate::wallpaper::Settings>,
+    /// command lines for the window manager, oldest first (event 22 each), and the one it read
+    /// last (kept until it reads the next: the C string it was handed points into it)
+    pub lines: std::collections::VecDeque<String>,
+    pub line: std::ffi::CString,
 }
 
 fn runtime_dir() -> Option<PathBuf> {
@@ -176,71 +180,14 @@ fn handle_connection(mut stream: UnixStream, core: &mut Core) {
     }
 }
 
-/// The window manager's commands, as event 19 (code, argument, monitor or −1), and those the core
-/// does itself.
-fn command(cmd: &str, args: &[&str], core: &mut Core) {
-    let int = |i: usize| args.get(i).and_then(|s| s.parse::<i64>().ok());
-    let wm = |core: &mut Core, code: i64, arg: i64, mon: i64| core.push(19, [code, arg, mon, 0]);
+/// A command line: the core's own (a VT switch, a program, the wallpaper, the lock, a resume) or
+/// else the window manager's, handed to it whole (event 22, the text through
+/// `axrwl_command_text`): it reads the words, rwl's `msg` names and its config's action names.
+pub(crate) fn command(cmd: &str, args: &[&str], core: &mut Core) {
     match cmd {
-        // per output: `<cmd> [output] <value>` — output a name, `selected` or `all`
-        "view" | "toggleview" | "setlayout" => {
-            let (out, val) = match args {
-                [o, v, ..] => (*o, *v),
-                [v] => ("selected", *v),
-                [] => return,
-            };
-            let Ok(v) = val.parse::<i64>() else { return };
-            let code = match cmd {
-                "view" => 1,
-                "toggleview" => 2,
-                _ => 3,
-            };
-            let mons: Vec<i64> = match out {
-                "selected" => vec![-1],
-                "all" => core.ipc.mons.keys().copied().collect(),
-                name => core.output_ids.get(name).copied().into_iter().collect(),
-            };
-            for m in mons {
-                wm(core, code, v, m);
-            }
-        }
-        "tag" | "toggletag" | "focusstack" | "incnmaster" | "viewnextocctag" | "focusmon" | "tagmon"
-        | "viewtag_spawn" => {
-            let Some(v) = int(0) else { return };
-            let code = match cmd {
-                "tag" => 4,
-                "toggletag" => 5,
-                "focusstack" => 6,
-                "incnmaster" => 7,
-                "viewnextocctag" => 9,
-                "focusmon" => 10,
-                "tagmon" => 11,
-                _ => 12,
-            };
-            wm(core, code, v, -1);
-        }
-        // rwl's step is a fraction (0.05); the window manager's mfact is in percent
-        "setmfact" => {
-            if let Some(d) = args.first().and_then(|s| s.parse::<f64>().ok()) {
-                wm(core, 8, (d * 100.0).round() as i64, -1);
-            }
-        }
-        "cyclelayout" => wm(core, 13, 0, -1),
-        "zoom" => wm(core, 14, 0, -1),
-        "viewprev" => wm(core, 15, 0, -1),
-        "killclient" => wm(core, 16, 0, -1),
-        "togglefloating" => wm(core, 17, 0, -1),
-        "togglefullscreen" => wm(core, 18, 0, -1),
-        "togglepassthrough" => wm(core, 19, 0, -1),
-        "reloadconfig" => wm(core, 20, 0, -1),
-        "focusurgent" => wm(core, 22, 0, -1),
-        "togglebar" => wm(core, 23, 0, -1),
-        "barprompt" => wm(core, 24, 0, -1),
-        "togglegaps" => wm(core, 25, 0, -1),
-        "quit" => wm(core, 21, 0, -1),
         "chvt" => {
-            if let Some(n) = int(0) {
-                crate::udev::change_vt(core, n as i32);
+            if let Some(n) = args.first().and_then(|s| s.parse::<i32>().ok()) {
+                crate::udev::change_vt(core, n);
             }
         }
         "spawn" if !args.is_empty() => {
@@ -257,8 +204,14 @@ fn command(cmd: &str, args: &[&str], core: &mut Core) {
         // (OpenBSD's apm resume in rwl; here the core notices a resume itself, but the gamma
         // ramps are put back on asking too)
         "resume" => crate::udev::resumed(core),
-        _ => eprintln!("axrwl: msg: unknown or not ported: {cmd}"),
+        _ => wm_line(core, std::iter::once(cmd).chain(args.iter().copied()).collect::<Vec<_>>().join(" ")),
     }
+}
+
+/// A command line for the window manager (event 22; `axrwl_command_text` gives it the text).
+pub(crate) fn wm_line(core: &mut Core, line: String) {
+    core.ipc.lines.push_back(line);
+    core.push(22, [0; 4]);
 }
 
 /// rwl's wallpaper override: `path` on every tag (in `mode`, else the config's), over the
@@ -521,7 +474,7 @@ fn wm_send(cmd: &str, answer: bool, stream: bool) -> i64 {
 
 fn usage() -> i64 {
     eprintln!(
-        "Usage: axrwl msg <wm-command> [args…]
+        "Usage: axrwl msg <wm-command> [args…]     (below, or any config action: toggle_overview, focus_stack 1, …)
        axrwl msg status [<output>]
        axrwl msg subscribe [<output>]
        axrwl msg clients                         (JSON window list)
@@ -558,25 +511,13 @@ pub fn run(args: &[String]) -> i64 {
         return run_bar(args);
     }
     let line = args.join(" ");
-    let has = |n: usize| args.len() > n;
     match cmd.as_str() {
         "status" | "info" | "clients" => wm_send(&line, true, false),
         "subscribe" | "watch" => wm_send(&line, false, true),
-        "view" | "toggleview" | "setlayout" if has(1) => wm_send(&line, false, false),
-        "tag" | "toggletag" | "focusstack" | "focusmon" | "tagmon" | "viewnextocctag" | "incnmaster" | "setmfact" | "chvt"
-        | "viewtag_spawn" | "spawn" | "wallpaper"
-            if has(1) =>
-        {
-            wm_send(&line, false, false)
-        }
-        "cyclelayout" | "zoom" | "viewprev" | "killclient" | "togglefloating" | "togglefullscreen" | "togglepassthrough"
-        | "reloadconfig" | "focusurgent" | "resume" | "quit" | "togglebar" | "barprompt" | "togglegaps" | "lock" => {
-            wm_send(cmd, false, false)
-        }
-        _ => {
-            eprintln!("axrwl msg: unknown or incomplete command: {cmd}");
-            usage()
-        }
+        "help" | "--help" | "-h" => usage(),
+        // every other line is the window manager's to read (rwl's names, the config's action
+        // names: it names one it does not know on its stderr) or the core's (chvt, spawn, …)
+        _ => wm_send(&line, false, false),
     }
 }
 
