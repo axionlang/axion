@@ -238,6 +238,15 @@ for be in "${backends[@]}"; do
   sbout="$(printf 'q' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
   ok "$be" "$(printf '%s' "$sbout" | grep -aoE "$(printf '\033')\\[[0-9]+;1H" | sort -u | tr -d '\033' | tr '\n' ' ')" "[1;1H [3;1H " "statusbar = top (status on row 1, a blank row, list from row 3)"
 
+  # `cursor = "round"`: the cursor row has half-circle ends (U+E0B6 … U+E0B4) and is exactly as wide as
+  # the rows around it (the caps take the mark column and the cell's last column)
+  seed "$S"; mkdir -p "$S/.config/axfm"; printf 'cursor = "round"\n' > "$S/.config/axfm/config.lua"
+  rcout="$(printf 'jq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$(printf '%s' "$rcout" | awk 'BEGIN{RS="\033\\[H"} {last=$0} END{print last}' | python3 -c '
+import sys, re
+t = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", sys.stdin.buffer.read().decode("utf-8", "replace")).split("\n")
+print("Y" if len(t) > 2 and t[1][:1] == "\ue0b6" and t[1][-1:] == "\ue0b4" and len(t[1]) == len(t[0]) == len(t[2]) else "N")')" "Y" "cursor = round (half-circle ends, same width)"
+
   # symlink target + broken in the status line. Minimal store (ONLY the link) so g/top selects it —
   # not a dir (seed's sub/ sorts first). A broken link shows "-> <target> (broken)".
   rm -rf "$S"; mkdir -p "$S"; ln -s nowhere.xyz "$S/bad.lnk"

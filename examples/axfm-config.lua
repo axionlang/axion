@@ -111,6 +111,10 @@ local colors = {
 -- have it at the top instead (a blank row, then the list under it), uncomment:
 -- statusbar = "top"
 
+-- The cursor bar with rounded ends, like yazi (Powerline half circles — needs a Nerd Font, as the
+-- icons do); uncomment:
+-- cursor = "round"
+
 -- ─── FILE-TYPE ICONS ──────────────────────────────────────────────────────────────────────────
 -- axfm shows a small glyph before each entry (a folder on directories, a photo on images, …), like
 -- yazi. Icons are ON BY DEFAULT and need a NERD FONT (the glyphs are private-use codepoints; without

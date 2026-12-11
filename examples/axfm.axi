@@ -508,10 +508,24 @@ fileIconColor icfg ext =
 -- row (that left gaps on rows with no entry) — it is drawn as one continuous line by `drawSep`.
 rowFor :: String -> String -> String -> String -> Int -> Int -> String -> String -> String -> Int -> Bool -> String
 rowFor lsc icfg raw ty i sel marked prog cwd listW prev =
-  markBar marked prog (cwd </> stripSlash raw)
+  if i == sel && roundCursor 0 then roundRow lsc icfg raw ty marked prog cwd listW prev
+  else markBar marked prog (cwd </> stripSlash raw)
   ++ colorCell (rowCell icfg ty raw (stripSlash raw) listW prev (i == sel) (entryColor lsc ty raw))
             i sel (entryColor lsc ty raw)
   ++ "\n"
+
+-- The cursor row with rounded ends (`cursor = "round"`, yazi's): a left half circle in the mark column
+-- (a marked entry keeps its marker there, that end square), the reverse-video cell one column
+-- narrower, and a right half circle in its last column — the row exactly as wide as a square one.
+-- The caps are in the bar's colour (the default foreground, which reverse video makes the bar).
+roundRow :: String -> String -> String -> String -> String -> String -> String -> Int -> Bool -> String
+roundRow lsc icfg raw ty marked prog cwd listW prev =
+  roundLeft marked prog (cwd </> stripSlash raw)
+  ++ paint "7" (rowCell icfg ty raw (stripSlash raw) (listW - 1) prev True (entryColor lsc ty raw))
+  ++ paint "" ""   -- U+E0B4 right half circle
+  ++ "\n"
+roundLeft :: String -> String -> String -> String
+roundLeft marked prog full = if markedHas marked full then markBar marked prog full else paint "" ""   -- U+E0B6 left half circle
 
 -- A CONTINUOUS thin gray (SGR 90) vertical divider down column `col`, rows 1..mx — no gaps even where
 -- the list has no entry. A separate pass (absolute cursor positioning) so it's independent of the
@@ -1427,22 +1441,28 @@ colorsFile :: Int -> String
 colorsFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/colors"
 iconsFile :: Int -> String
 iconsFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/icons"
--- config.lua's `statusbar = "top"` (else the status line stays at the bottom), cached as `top` or
--- `bottom` at startup (`buildStatusbarCmd`) and read fork-free per frame.
-statusbarFile :: Int -> String
-statusbarFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/statusbar"
+-- config.lua's display settings, cached at startup (`buildSettingsCmd`) as `:statusbar=V:cursor=V:` and
+-- read fork-free per frame: `statusbar = "top"` (else the status line stays at the bottom) and
+-- `cursor = "round"` (the cursor bar with rounded ends, yazi's; else square).
+settingsFile :: Int -> String
+settingsFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/settings"
+setting :: String -> String
+setting k = lscVal (readFile (settingsFile 0)) k
 -- The screen row the list starts on: 3 with the status line on top (it takes row 1, row 2 is left blank
 -- between it and the files), else 1. The list keeps its height either way (`maxItems`): on top it
 -- reaches the row above the prompt, whose blank row only set off a status line at the bottom.
 topRow :: Int -> Int
-topRow d = if hasPrefix "top" (readFile (statusbarFile 0)) then 3 else 1
+topRow d = if setting "statusbar" == "top" then 3 else 1
+-- The cursor bar with rounded ends (yazi's): Powerline half circles, a Nerd Font's like the icons.
+roundCursor :: Int -> Bool
+roundCursor d = setting "cursor" == "round"
 -- The cursor to the list's first row.
 listHome :: String
 listHome = csi (showInt (topRow 0) ++ ";1H")
-buildStatusbarCmd :: String
-buildStatusbarCmd =
-  "cfg=" ++ shQuote (configFile 0) ++ "; sb=" ++ shQuote (statusbarFile 0)
-  ++ "; v=bottom; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | grep -qE '^[[:space:]]*statusbar[[:space:]]*=[[:space:]]*\"top\"' && v=top; mkdir -p \"${sb%/*}\"; printf %s \"$v\" > \"$sb.$$\" && mv \"$sb.$$\" \"$sb\"; true"
+buildSettingsCmd :: String
+buildSettingsCmd =
+  "cfg=" ++ shQuote (configFile 0) ++ "; sf=" ++ shQuote (settingsFile 0)
+  ++ "; sb=bottom; cu=square; if [ -r \"$cfg\" ]; then c=$(sed '/^[[:space:]]*--/d' \"$cfg\"); printf '%s\\n' \"$c\" | grep -qE '^[[:space:]]*statusbar[[:space:]]*=[[:space:]]*\"top\"' && sb=top; printf '%s\\n' \"$c\" | grep -qE '^[[:space:]]*cursor[[:space:]]*=[[:space:]]*\"round\"' && cu=round; fi; mkdir -p \"${sf%/*}\"; printf ':statusbar=%s:cursor=%s:' \"$sb\" \"$cu\" > \"$sf.$$\" && mv \"$sf.$$\" \"$sf\"; true"
 -- The icons-config string (`buildIcons` cache), read fork-free per frame and threaded as `icfg`. Unlike
 -- `lsColors` there is no env to merge (LS_COLORS has no icons). EMPTY ⇒ icons OFF; a non-empty cache (a
 -- leading ":" marker + any `{match,icon}` overrides) ⇒ icons ON, with built-in glyphs for the rest.
@@ -1475,10 +1495,10 @@ buildIconsCmd =
   "cfg=" ++ shQuote (configFile 0) ++ "; icf=" ++ shQuote (iconsFile 0)
   ++ "; tmp=\"$icf.$$\"; mkdir -p \"${icf%/*}\"; : > \"$tmp\"; if [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | grep -qE 'icons[[:space:]]*=[[:space:]]*false'; then :; else printf ':' > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] || continue; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon_color*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon_color[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] && [ -n \"$v\" ] || continue; case \"$v\" in \\#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) r=$((0x$(printf %s \"$v\"|cut -c2-3))); g=$((0x$(printf %s \"$v\"|cut -c4-5))); b=$((0x$(printf %s \"$v\"|cut -c6-7))); v=\"38;2;$r;$g;$b\" ;; esac; printf 'ic.%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; fi; mv \"$tmp\" \"$icf\"; true"
 buildConfig :: Int -> Int
-buildConfig d = runStatus (strAppend buildConfigGuard (strAppend buildColorsCmd (strAppend "; " (strAppend buildIconsCmd (strAppend "; " (strAppend buildStatusbarCmd (strAppend "; " buildKeymapCmd)))))))
+buildConfig d = runStatus (strAppend buildConfigGuard (strAppend buildColorsCmd (strAppend "; " (strAppend buildIconsCmd (strAppend "; " (strAppend buildSettingsCmd (strAppend "; " buildKeymapCmd)))))))
 buildConfigGuard :: String
 buildConfigGuard =
-  "km=" ++ shQuote (keymapFile 0) ++ "; cf=" ++ shQuote (colorsFile 0) ++ "; ic=" ++ shQuote (iconsFile 0) ++ "; sb=" ++ shQuote (statusbarFile 0) ++ "; cg=" ++ shQuote (configFile 0)
+  "km=" ++ shQuote (keymapFile 0) ++ "; cf=" ++ shQuote (colorsFile 0) ++ "; ic=" ++ shQuote (iconsFile 0) ++ "; sb=" ++ shQuote (settingsFile 0) ++ "; cg=" ++ shQuote (configFile 0)
   ++ "; [ -f \"$km\" ] && [ -f \"$cf\" ] && [ -f \"$ic\" ] && [ -f \"$sb\" ] && { [ ! -f \"$cg\" ] || { [ \"$km\" -nt \"$cg\" ] && [ \"$cf\" -nt \"$cg\" ] && [ \"$ic\" -nt \"$cg\" ] && [ \"$sb\" -nt \"$cg\" ]; }; } && exit 0; "
 
 -- The CANONICAL (default) key for an action name — the single source of truth for action→key, used
