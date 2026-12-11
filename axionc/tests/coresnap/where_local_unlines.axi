@@ -174,6 +174,9 @@
     ret case _t2 of
     ret case xs of
     ret tuple _t1 xs  ; Δ{} · makes heap
+   --> axionc/tests/fixtures/where_local_unlines.axi:13:16
+   |
+   |                ^ this is `map` with a function of the element
   ; Δ{_t1}
   ; Δ{_t2 _t5}
   ; Δ{_t2}
@@ -199,6 +202,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `map (\y -> …) ys` reads (or consumes) the list the same way, natively too
   drop _t6 : String
   else
   else
@@ -247,10 +251,12 @@
   ret if _t0 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}
+13 |     ulTag ys = case ys of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$String _p  =
 axion_drop_tuple2$List$String$List$String_skip_0 _p  =
+hint[AX0927]: `ulTag` walks its list as the prelude's `map` does
 le$String x y  =
 main  =
 sort$String xs  =

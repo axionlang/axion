@@ -2805,6 +2805,34 @@
       ret k  ; Δ{k} · moves{k}
       ret rtcall axion_read_key 0  ; Δ{} · makes String
       ret ys  ; Δ{}
+     --> examples/axfm.axi:1179:24
+     --> examples/axfm.axi:1477:38
+     --> examples/axfm.axi:1495:16
+     --> examples/axfm.axi:1902:25
+     --> examples/axfm.axi:2169:10
+     --> examples/axfm.axi:2189:67
+     --> examples/axfm.axi:2193:82
+     --> examples/axfm.axi:2423:37
+     |
+     |
+     |
+     |
+     |
+     |
+     |
+     |
+     |                                                                                  ^^^^^ write `-1` (`(-1)` as an argument)
+     |                                                                   ^^^^^ write `-1` (`(-1)` as an argument)
+     |                                      ^^^^^ write `-1` (`(-1)` as an argument)
+     |                                     ^^^^^ write `-1` (`(-1)` as an argument)
+     |                         ^ this is `map` with a function of the element
+     |                        ^ this is `filter` with a function of the element
+     |                ^ this is `any` with a function of the element
+     |          ^^^^^ write `-1` (`(-1)` as an argument)
+    --> examples/axfm.axi:315:30
+    --> examples/axfm.axi:571:12
+    --> examples/axfm.axi:656:51
+    --> examples/axfm.axi:733:31
     Cons ln lns ->
     Cons ln lns ->
     Cons o os ->
@@ -4192,6 +4220,14 @@
     ret s  ; Δ{}
     ret v  ; Δ{v} · moves{v}
     ret v  ; Δ{v} · moves{v}
+    |
+    |
+    |
+    |
+    |                                                   ^^^^^ write `-1` (`(-1)` as an argument)
+    |                               ^^^^^ write `-1` (`(-1)` as an argument)
+    |                              ^^^^^ write `-1` (`(-1)` as an argument)
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `case c of 120 -> …; …; _ -> …`
   ; Δ{_t0 _t1 _t2 _t3 _t4}
   ; Δ{_t0}
   ; Δ{_t0}
@@ -4806,6 +4842,10 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `any (\y -> …) xs` reads (or consumes) the list the same way, natively too
+  = help: `filter (\y -> …) xs` reads (or consumes) the list the same way, natively too
+  = help: `map (\y -> …) xs` reads (or consumes) the list the same way, natively too
+  = help: a `case` on integer literals names each value once and is checked for repeats
   drop _t0
   drop _t0 : List$String
   drop _t0 : String
@@ -5460,6 +5500,7 @@
   drop _t8 : String
   drop _t8 : String
   drop _t8 : String
+  drop _t8 : String
   drop _t9 : String
   drop _t9 : String
   drop _t9 : String
@@ -5744,7 +5785,7 @@
   let _d1000000 = rtcall axion_strcat "[ -s \"$HOME/.cache/axfm/cell\" ] && exit 0; " _t4  ; Δ{_t4} · makes String
   let _d1000000 = rtcall axion_strcat "\n" _t7  ; Δ{_t7} · makes String
   let _d1000000 = rtcall axion_strcat "bat --color=always --style=plain --paging=never --line-range " _t20  ; Δ{_t20} · makes String
-  let _d1000000 = rtcall axion_strcat "cd " _t7  ; Δ{_t7} · makes String
+  let _d1000000 = rtcall axion_strcat "cd " _t8  ; Δ{_t8} · makes String
   let _d1000000 = rtcall axion_strcat "cd " _t8  ; Δ{_t8} · makes String
   let _d1000000 = rtcall axion_strcat "cfg=" _t6  ; Δ{_t6} · makes String
   let _d1000000 = rtcall axion_strcat "cfg=" _t6  ; Δ{_t6} · makes String
@@ -6870,7 +6911,6 @@
   let _t4 = rtcall axion_strcat "/" _t3  ; Δ{_t1 _t3} · makes String
   let _t4 = rtcall axion_strcat ":" _t3  ; Δ{_t1 _t3} · makes String
   let _t4 = rtcall axion_strcat "; " _t3  ; Δ{_t0 _t1 _t2 _t3} · makes String
-  let _t4 = rtcall axion_strcat "; " _t3  ; Δ{_t0 _t2 _t3} · makes String
   let _t4 = rtcall axion_strcat "\n" _t3  ; Δ{_t3} · makes String
   let _t4 = rtcall axion_strcat "cd -- " _t3  ; Δ{_t3} · makes String
   let _t4 = rtcall axion_strcat "command -v stty >/dev/null 2>&1 || exit 0; { exec 3</dev/tty; } 2>/dev/null || exit 0; " _t3  ; Δ{_t3} · makes String
@@ -6883,6 +6923,7 @@
   let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _t4 = rtcall axion_strcat _t1 _t3  ; Δ{_t1 _t3} · makes String
   let _t4 = rtcall axion_strcat _t1 _t3  ; Δ{_t3} · makes String
+  let _t4 = rtcall axion_strcat _t3 " ); [ -n \"$m\" ] && stty \"$m\" 2>/dev/null"  ; Δ{_t0 _t2 _t3} · makes String
   let _t4 = rtcall axion_strcat _t3 " -- \"$src\"; printf '\\033[?25l'"  ; Δ{_t0 _t1 _t2 _t3} · makes String
   let _t4 = rtcall axion_strcat _t3 " ; } >/dev/null 2>&1"  ; Δ{_t0 _t2 _t3} · makes String
   let _t4 = rtcall axion_strcat _t3 "; mkdir -p \"${f%/*}\"; t=$(printf '\\t'); tmp=\"$f.$$\"; : > \"$tmp\"; [ -f \"$f\" ] && while IFS=\"$t\" read -r k v; do [ \"$k\" = \"$L\" ] || printf '%s\\t%s\\n' \"$k\" \"$v\"; done < \"$f\" >> \"$tmp\"; printf '%s\\t%s\\n' \"$L\" \"$P\" >> \"$tmp\" && mv \"$tmp\" \"$f\""  ; Δ{_t0 _t1 _t3} · makes String
@@ -6937,6 +6978,7 @@
   let _t5 = rtcall axion_strcat "; defs=\"$km.defs\"; src=\"$km.src\"; T=$(printf '\\t'); mkdir -p \"${km%/*}\"; : > \"$km\"; : > \"$defs\"; [ -r \"$cfg\" ] || { rm -f \"$defs\"; exit 0; }; sed '/^[[:space:]]*--/d' \"$cfg\" > \"$src\"; " _t4  ; Δ{_t1 _t3 _t4} · makes String
   let _t5 = rtcall axion_strcat "; f=" _t4  ; Δ{_t0 _t1 _t4} · makes String
   let _t5 = rtcall axion_strcat "; icf=" _t4  ; Δ{_t1 _t4} · makes String
+  let _t5 = rtcall axion_strcat "; m=$(stty -g 2>/dev/null); stty sane 2>/dev/null; ( " _t4  ; Δ{_t0 _t2 _t4} · makes String
   let _t5 = rtcall axion_strcat "; mkdir -p \"${f%/*}\"; [ -s \"$f\" ] || printf '%s\\n' \"$P\" > \"$f\"; " "printf '%s\\n' \"$P\" >> \"$f\"; n=$(grep -c '' \"$f\"); printf '%s' \"$((n-1))\" > \"$i\""  ; Δ{_t0 _t2 _t4} · makes String
   let _t5 = rtcall axion_strcat "; { " _t4  ; Δ{_t0 _t2 _t4} · makes String
   let _t5 = rtcall axion_strcat "ai=0; [ -r \"$i\" ] && read ai < \"$i\"; [ -z \"$ai\" ] && ai=0; " _t4  ; Δ{_t1 _t3 _t4} · makes String
@@ -6950,7 +6992,6 @@
   let _t5 = rtcall axion_strcat _t1 _t4  ; Δ{_t0 _t1 _t4} · makes String
   let _t5 = rtcall axion_strcat _t1 _t4  ; Δ{_t1 _t4} · makes String
   let _t5 = rtcall axion_strcat _t2 _t4  ; Δ{_t0 _t1 _t2 _t4} · makes String
-  let _t5 = rtcall axion_strcat _t2 _t4  ; Δ{_t0 _t2 _t4} · makes String
   let _t5 = rtcall axion_strcat _t4 " ;; esac"  ; Δ{_t0 _t1 _t2 _t3 _t4} · makes String
   let _t5 = rtcall axion_strcat _t4 ") | while IFS= read -r n; do p=\"$d/${n%/}\"; if [ -L \"$p\" ]; then { [ -e \"$p\" ] && printf 'l\\n' || printf 'b\\n'; }; elif [ -d \"$p\" ]; then printf 'd\\n'; elif [ -x \"$p\" ]; then printf 'x\\n'; else printf 'f\\n'; fi; done; } > \"$tmp\" 2>/dev/null; mv \"$tmp\" \"$t\""  ; Δ{_t0 _t2 _t3 _t4} · makes String
   let _t5 = rtcall axion_strcat _t4 ")"  ; Δ{_t1} · makes String
@@ -6981,7 +7022,6 @@
   let _t6 = con Cons "flac" _t5  ; Δ{_t5} · moves{_t5} · makes List$String
   let _t6 = con Cons "xz" _t5  ; Δ{_t5} · moves{_t5} · makes List$String
   let _t6 = rtcall axion_strcat "  t  new tab           T  close tab      ] / [  next / prev tab\n" _t5  ; Δ{_t5} · makes String
-  let _t6 = rtcall axion_strcat " && f=" _t5  ; Δ{_t0 _t5} · makes String
   let _t6 = rtcall axion_strcat " ;; *) " _t5  ; Δ{_t0 _t1 _t2 _t3 _t5} · makes String
   let _t6 = rtcall axion_strcat " || tar -tf " _t5  ; Δ{_t0 _t5} · makes String
   let _t6 = rtcall axion_strcat "; " _t5  ; Δ{_t0 _t1 _t5} · makes String
@@ -6997,6 +7037,7 @@
   let _t6 = rtcall axion_strcat _t1 _t5  ; Δ{_t1 _t5} · makes String
   let _t6 = rtcall axion_strcat _t1 _t5  ; Δ{_t1 _t5} · makes String
   let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t0 _t1 _t2 _t5} · makes String
+  let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t0 _t2 _t5} · makes String
   let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t0 _t2 _t5} · makes String
   let _t6 = rtcall axion_strcat _t3 _t5  ; Δ{_t1 _t3 _t5} · makes String
   let _t6 = rtcall axion_strcat _t3 _t5  ; Δ{_t2 _t3 _t5} · makes String
@@ -7025,6 +7066,7 @@
   let _t7 = rtcall axion_strcat "  b  set bookmark      B  jump to bookmark        1-9  favourites\n" _t6  ; Δ{_t6} · makes String
   let _t7 = rtcall axion_strcat " " _t6  ; Δ{_t2 _t3 _t4 _t6} · makes String
   let _t7 = rtcall axion_strcat " && f=" _t6  ; Δ{_t0 _t6} · makes String
+  let _t7 = rtcall axion_strcat " && f=" _t6  ; Δ{_t0 _t6} · makes String
   let _t7 = rtcall axion_strcat "; P=" _t6  ; Δ{_t0 _t6} · makes String
   let _t7 = rtcall axion_strcat "; [ -s \"$f\" ] || exit 0; n=$(grep -c '' \"$f\"); ni=" _t6  ; Δ{_t1 _t3 _t6} · makes String
   let _t7 = rtcall axion_strcat "; i=" _t6  ; Δ{_t0 _t2 _t6} · makes String
@@ -7032,7 +7074,6 @@
   let _t7 = rtcall axion_strcat "; mkdir -p \"${f%/*}\"; ai=0; [ -r \"$i\" ] && read ai < \"$i\" 2>/dev/null; [ -z \"$ai\" ] && ai=0; " _t6  ; Δ{_t0 _t2 _t4 _t6} · makes String
   let _t7 = rtcall axion_strcat "@" _t6  ; Δ{_t0 _t1 _t6} · makes String
   let _t7 = rtcall axion_strcat "if [ -L \"$f\" ]; then r=$(readlink \"$f\"); if [ -e \"$f\" ]; then l=\"-> $r\"; else l=\"-> $r (broken)\"; fi; else l=\"\"; fi; " "printf '%s\\n%s\\n%s\\n%s\\n' \"$p\" \"${h:-$s}\" \"$t\" \"$l\"; done; } > \"$tmp\" 2>/dev/null; mv \"$tmp\" \"$m\""  ; Δ{_t0 _t2 _t3 _t5 _t6} · makes String
-  let _t7 = rtcall axion_strcat _t0 _t6  ; Δ{_t0 _t6} · makes String
   let _t7 = rtcall axion_strcat _t0 _t6  ; Δ{_t0 _t6} · makes String
   let _t7 = rtcall axion_strcat _t1 _t6  ; Δ{_t0 _t1 _t6} · makes String
   let _t7 = rtcall axion_strcat _t1 _t6  ; Δ{_t1 _t6} · makes String
@@ -7067,6 +7108,7 @@
   let _t8 = rtcall axion_strcat "; tmp=\"$t.$$\"; { printf '%s\\n' " _t7  ; Δ{_t0 _t2 _t7} · makes String
   let _t8 = rtcall axion_strcat "s=${o%%|*}; t=${o#*|}; t=${t%%.*}; p=${o##*|}; h=$(printf %s \"$s\" | numfmt --to=iec 2>/dev/null); " _t7  ; Δ{_t0 _t2 _t3 _t5 _t6 _t7} · makes String
   let _t8 = rtcall axion_strcat "src=\"$th\"; " _t7  ; Δ{_t0 _t1 _t2 _t7} · makes String
+  let _t8 = rtcall axion_strcat _t0 _t7  ; Δ{_t0 _t7} · makes String
   let _t8 = rtcall axion_strcat _t0 _t7  ; Δ{_t0 _t7} · makes String
   let _t8 = rtcall axion_strcat _t0 _t7  ; Δ{_t0 _t7} · makes String
   let _t8 = rtcall axion_strcat _t0 _t7  ; Δ{_t0 _t7} · makes String
@@ -7690,6 +7732,18 @@
   ret rtcall axion_substr j _t1 s  ; Δ{} · makes String
   ret s  ; Δ{}
   ret x  ; Δ{}
+1179 | rdtKeep hidden fq xs = case xs of
+1477 | tabScan s i = if i >= strLen s then (0 - 1) else if charAt i s == '\t' then i else tabScan s (i + 1)
+1495 | ippGo xs acc = case xs of
+1902 | joinPathsParts cwd xs = case xs of
+2169 |   Nil -> 0 - 1
+2189 |   else prevOrBottom raw q from (matchBefore (lines raw) q 0 from (0 - 1))
+2193 | bottomMatch raw q from = clampNeg (matchBefore (lines raw) q 0 (countLines raw) (0 - 1)) from
+2423 | nlScan s i = if i >= strLen s then (0 - 1) else if charAt i s == '\n' then i else nlScan s (i + 1)
+315 |   let k = lastIndex '.' s 0 (0 - 1) in
+571 |   else if (c == 'x') || (c == 's') || (c == 't') || (c == 'S') || (c == 'T') then stPermExec
+656 |   (strCmp (firstLine mc) cwd == 0) && (fromMaybe (0 - 1) (readInt (trim (pick 1 (lines mc)))) == start)
+733 | lastSlash p i = if i < 0 then 0 - 1 else if charAt i p == '/' then i else lastSlash p (i - 1)
 </> a b  =
 <=$Int x y  =
 >=$Int x y  =
@@ -7887,6 +7941,18 @@ hasInfix q s  =
 hasPrefix p s  =
 hasSuffix q s  =
 helpText  =
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0926]: this `if` chain tests `c` against 4 integers: it is a `case`
+hint[AX0927]: `ippGo` walks its list as the prelude's `any` does
+hint[AX0927]: `joinPathsParts` walks its list as the prelude's `map` does
+hint[AX0927]: `rdtKeep` walks its list as the prelude's `filter` does
 homeClear  =
 iconForExt e  =
 iconsFile d  =

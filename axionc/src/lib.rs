@@ -53,6 +53,7 @@ mod copyreuse;
 mod core;
 mod delta;
 pub mod fxhash;
+mod lint;
 mod model_trace;
 pub mod ownership;
 mod strbuild;
@@ -1757,6 +1758,7 @@ pub fn analyze_module(
     phase_mark("type inference");
     resolve_methods(&mut module, &mono.resolutions);
     strbuild::warn_quadratic_appends(&module, &own_fns, diags);
+    lint::warn_simpler_forms(&module, &own_fns, diags);
     rewrite_int_lits(&mut module, &mono.integer_lits, &mono.user_lits);
     materialize_specs(&mut module, &mono.specs);
     phase_mark("method resolution + specs");
@@ -7727,6 +7729,29 @@ instance Eq Integer where
   eq x y = x == y
 instance Ord Integer where
   le x y = if x < y then True else x == y
+-- `copy x`: a value equal to `x` that shares nothing with it, `x` only read (a record
+-- picked out of a list it stays in: `findMon`). `deriving (Copy)` writes the instance of a data
+-- type, field by field; a type with a field that cannot be copied (a function) has none.
+class Copy a where
+  copy :: a -> a
+instance Copy Int where
+  copy x = x
+instance Copy Float where
+  copy x = x
+instance Copy Bool where
+  copy x = x
+instance Copy String where
+  copy s = strAppend s \"\"
+instance Copy a => Copy (List a) where
+  copy xs = copyList xs
+copyList :: Copy a => List a -> List a
+copyList xs = case xs of
+  Nil -> Nil
+  Cons y ys -> Cons (copy y) (copyList ys)
+instance Copy a => Copy (Maybe a) where
+  copy m = case m of
+    Nothing -> Nothing
+    Just v -> Just (copy v)
 -- `<=` and `>=` (precedence 4, like `<`/`>`) in terms of the `Ord` method `le` (≤),
 -- so they are polymorphic over every `Ord` instance and any `deriving Ord` type.
 (<=) :: Ord a => a -> a -> Bool
@@ -8614,13 +8639,14 @@ fn derive_instances(module: &mut ast::Module, diags: &mut Diagnostics) {
                 "Eq" => src.push_str(&derive_eq(d)),
                 "Ord" => src.push_str(&derive_ord(d)),
                 "Show" => src.push_str(&derive_show(d)),
+                "Copy" => src.push_str(&derive_copy(d)),
                 other => diags.push(
                     Diagnostic::error(
                         "AX0411",
                         format!("cannot derive `{other}` (unknown or unsupported class)"),
                     )
                     .label(d.span.0, d.span.1, "in this `deriving` clause")
-                    .with_help("derivable classes: Eq, Ord, Show."),
+                    .with_help("derivable classes: Eq, Ord, Show, Copy."),
                 ),
             }
         }
@@ -8764,6 +8790,23 @@ fn derive_show(d: &ast::DataDecl) -> String {
             format!("strAppend (strAppend \"(\" ({e})) \")\"")
         };
         s.push_str(&format!("    {pat} -> {wrapped}\n"));
+    }
+    s
+}
+
+/// `deriving Copy`: `copy x = case x of Con a0 a1 -> Con (copy a0) (copy a1)`, each field
+/// copied by its own type's `Copy` (a field type without one is a type error at the instance).
+/// `x` is only read, so the caller keeps it: the explicit copy the ownership rules ask for when
+/// a value is taken out of a structure that keeps it (nothing is shared implicitly).
+fn derive_copy(d: &ast::DataDecl) -> String {
+    let mut s = format!("{}  copy x = case x of\n", inst_header("Copy", d));
+    for c in &d.cons {
+        let (pat, vars) = con_pattern(c, "a");
+        let mut e = c.name.clone();
+        for v in &vars {
+            e.push_str(&format!(" (copy {v})"));
+        }
+        s.push_str(&format!("    {pat} -> {e}\n"));
     }
     s
 }
@@ -9240,6 +9283,73 @@ fn expand_foreign_structs(module: &mut ast::Module, diags: &mut Diagnostics) {
             src.push_str(&format!("{} :: Buffer a -> {}\n", f.name, ty_to_src(&f.ty)));
             src.push_str(&format!("{} axsr = {}\n", f.name, peek));
         }
+    }
+    // A foreign import whose RESULT is a `foreign struct` (`nextEvent :: Int -> Event`): the C
+    // function is handed the address of a zeroed struct as its first argument and fills it (its
+    // own int result is ignored); the call's value is that struct. The import becomes
+    // `name__out :: Int -> … -> Int`, and `name` a wrapper that allocates the struct, hands C its
+    // address (`bufPtrN`, checked against the struct's size) and returns it once C is done.
+    let layouts: crate::fxhash::HashMap<String, (Vec<ast::Type>, usize)> = structs
+        .iter()
+        .filter_map(|s| {
+            let (_, size) = s.c_layout()?;
+            let tys = s.fields.iter().map(|f| f.ty.clone()).collect();
+            Some((s.name.clone(), (tys, size)))
+        })
+        .collect();
+    for f in &mut module.foreigns {
+        let mut args: Vec<ast::Type> = Vec::new();
+        let mut t = &f.sig;
+        while let ast::Type::Arrow { from, to, .. } = t {
+            args.push((**from).clone());
+            t = to;
+        }
+        let Some((fields, size)) = t.head_con().and_then(|s| layouts.get(s)) else {
+            continue;
+        };
+        let zero = |ty: &ast::Type| match ty.head_con() {
+            Some("F64" | "Float") => "0.0",
+            Some("Ptr") => "nullPtr",
+            _ => "0",
+        };
+        let sname = t.head_con().unwrap_or_default().to_string();
+        let wrapper = f.name.clone();
+        let raw = format!("{wrapper}__out");
+        f.symbol = Some(f.c_symbol());
+        f.name = raw.clone();
+        let int = || ast::Type::Con("Int".into());
+        let mut sig = int();
+        for a in args.iter().rev() {
+            sig = ast::Type::Arrow {
+                mult: ast::Mult::Many,
+                from: Box::new(a.clone()),
+                to: Box::new(sig),
+            };
+        }
+        // the address is a `Ptr`: a pointer import is native-only (the interpreter's buffer is
+        // not memory C can write), so the interpreter refuses the call instead of handing C a
+        // made-up address
+        f.sig = ast::Type::Arrow {
+            mult: ast::Mult::Many,
+            from: Box::new(ast::Type::App(
+                Box::new(ast::Type::Con("Ptr".into())),
+                Box::new(int()),
+            )),
+            to: Box::new(sig),
+        };
+        let xs: Vec<String> = (0..args.len()).map(|i| format!("axsx{i}")).collect();
+        let mut wsig: Vec<String> = args
+            .iter()
+            .map(|a| ty_to_src(&a.strip_ffi_wrappers()))
+            .collect();
+        wsig.push("Buffer a".into());
+        src.push_str(&format!("{wrapper} :: {}\n", wsig.join(" -> ")));
+        src.push_str(&format!(
+            "{wrapper} {} = let axsb = mk__{sname} {} in let axsr = {raw} (intToPtr (bufPtrN axsb {size})) {} in if axsr < 1 then axsb else axsb\n",
+            xs.join(" "),
+            fields.iter().map(zero).collect::<Vec<_>>().join(" "),
+            xs.join(" "),
+        ));
     }
     if src.is_empty() {
         return;

@@ -176,8 +176,11 @@
     ret if _t1 then
     ret if _t2 then
    --> axionc/tests/fixtures/local_function_ownership.axi:18:18
+   --> axionc/tests/fixtures/local_function_ownership.axi:23:13
+   |
    |
    |                  ^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
+   |             ^ this is `map` with a function of the element
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -206,6 +209,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `map (\y -> …) ys` reads (or consumes) the list the same way, natively too
   = help: collect the pieces in a `List String` and join them once with `strConcat` (or `strJoin sep`): a list `++` copies only its left list's cells
   drop _t0 : String
   drop _t0 : String
@@ -297,6 +301,7 @@
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}
 18 |   Cons a rest -> a ++ "," ++ catL rest
+23 |     cp ys = case ys of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$String _p  =
@@ -310,6 +315,7 @@ firstOr$own0 xs  =
 firstOr$pickW ys  =
 guarded tag k  =
 guarded$guarded$kind$let0 _p0 _p1  =
+hint[AX0927]: `cp` walks its list as the prelude's `map` does
 isSpace c  =
 kindTop _p0 _p1  =
 lenL xs  =

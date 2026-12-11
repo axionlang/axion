@@ -511,6 +511,9 @@
     ret if _t8 then
     ret if _t8 then
     ret if _t8 then
+   --> axionc/tests/fixtures/user_generic_borrowers.axi:34:13
+   |
+   |             ^ this is `filter` with a function of the element
   ; Δ{ns}
   ; Δ{rs}
   ; Δ{rs}
@@ -610,6 +613,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `filter (\y -> …) xs` reads (or consumes) the list the same way, natively too
   drop _t5 : List$String
   drop _t6 : String
   else
@@ -696,6 +700,7 @@
   ret if _t4 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_bignum_to_string x0  ; Δ{} · makes String
+34 | keep p xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Integer _p  =
@@ -710,6 +715,7 @@ bigOnes$String _p0 _p1  =
 everyOther _p0  =
 everyOther$R _p0  =
 everyOther$String _p0  =
+hint[AX0927]: `keep` walks its list as the prelude's `filter` does
 hoflam10 p  =
 hoflam10$own0 p  =
 keep$$longS xs  =

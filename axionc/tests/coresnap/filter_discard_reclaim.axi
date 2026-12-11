@@ -39,11 +39,13 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Integer _dd1  ; Δ{}
+  --> axionc/tests/fixtures/filter_discard_reclaim.axi:9:14
   ; Δ{y ys}
   ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `filter (\y -> …) xs` reads (or consumes) the list the same way, natively too
   drop _t0 : Integer
   drop _t1 : Integer
   drop _t12 : Integer
@@ -76,10 +78,14 @@
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_bignum_from_i64 1000000000000  ; Δ{} · makes Integer
+  |
+  |              ^ this is `filter` with a function of the element
+9 | keepBig xs = case xs of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Integer _p  =
 big  =
+hint[AX0927]: `keepBig` walks its list as the prelude's `filter` does
 keepBig xs  =
 main  =
 sumL xs  =

@@ -393,6 +393,61 @@ pub fn frees_heap_params(fns: &[CoreFn]) -> HashMap<String, HashSet<usize>> {
 }
 
 /// The borrow name of the heap fields a by-copy update shares with its base `b`.
+/// Is the next whole use of `src` in the straight run `t` an update of it replacing the field
+/// `name` (`let a = Cons k (xs s2); ret s2 { xs = a }`)? Field reads of it may come between.
+fn update_replaces(src: &str, name: &str, t: &Term) -> bool {
+    let only = HashSet::from_iter([src.to_string()]);
+    let is_src = |a: &Atom| matches!(a, Atom::Var(v) if v == src);
+    let replaces = |op: &Op| match op {
+        Op::UpdateRecord { base, fields, .. } => {
+            is_src(base)
+                && fields.iter().any(|(n, _)| n == name)
+                && !fields.iter().any(|(_, a)| is_src(a))
+        }
+        _ => false,
+    };
+    let mut t = t;
+    loop {
+        match t {
+            Term::Let(_, Rhs::Op(op), _, rest) => {
+                if replaces(op) {
+                    return true;
+                }
+                if !matches!(op, Op::Field { rec, .. } if is_src(rec))
+                    && crate::core::op_mentions_any(op, &only)
+                {
+                    return false;
+                }
+                t = rest;
+            }
+            Term::Let(_, r, _, rest) => {
+                if crate::core::rhs_mentions_any(r, &only) {
+                    return false;
+                }
+                t = rest;
+            }
+            Term::Drop(d, _, _, _, rest) => {
+                if d == src {
+                    return false;
+                }
+                t = rest;
+            }
+            Term::Ret(Rhs::Op(op), _) => return replaces(op),
+            Term::Ret(..) => return false,
+        }
+    }
+}
+
+/// Does one of `borrows` lead, through interior aliases (a field of a field), to a live value
+/// owned here? `depth` bounds the walk.
+fn owned_root(borrows: &HashSet<String>, st: &State, depth: usize) -> bool {
+    borrows.iter().any(|w| {
+        st.get(w).is_some_and(|wv| {
+            wv.dead.is_none() && (wv.owned || depth > 0 && owned_root(&wv.borrows, st, depth - 1))
+        })
+    })
+}
+
 fn shared_name(b: &str, slot: usize) -> String {
     format!("{b}#shared{slot}")
 }
@@ -1114,6 +1169,7 @@ fn run_fn(
         ret_alias,
         frees_heap,
         poly_borrowed: HashSet::default(),
+        replaced_reads: HashSet::default(),
         elem_sink,
         deep_freed: HashSet::default(),
         deep_freed_sharing: HashSet::default(),
@@ -1263,6 +1319,10 @@ struct Verifier<'a> {
     /// the callee actually freeing a heap value there (`frees_heap`), so a poly element that
     /// instantiates to a scalar (`List Int`) is never falsely flagged. Populated by `bind_pattern`.
     poly_borrowed: HashSet<String>,
+    /// Field reads out of an owned record that an update of the record replacing that field
+    /// follows (`s2 { xs = Cons k (xs s2) }`): moved out into the new value, so built into one or
+    /// handed to a consumer they are no alias of what the owner still frees.
+    replaced_reads: HashSet<String>,
     /// Collection sink for `borrowed_elem_params` (None in the normal CHECK/summary passes): at each
     /// `CallDirect(g, args)`, every arg that is a BORROWED interior (an element of a borrowed
     /// container) records `(g, arg-index)` — i.e. the callee params that would double-free if a
@@ -1347,6 +1407,9 @@ impl Verifier<'_> {
                     rec: Atom::Var(src),
                 }) = rhs
                 {
+                    if update_replaces(src, name, body) {
+                        self.replaced_reads.insert(x.clone());
+                    }
                     if let Some(slot) = self.early_moveout_slot(x, name, src, body, st) {
                         if let Some(mut v) = st.get_mut(x) {
                             if v.dead.is_none() {
@@ -1578,6 +1641,27 @@ impl Verifier<'_> {
                     let borrowed_interior = st.get(v).is_some_and(|val| {
                         !val.owned && val.borrows.iter().any(|w| self.borrowed_params.contains(w))
                     });
+                    // an interior of a value this function OWNS that is not moved out of it
+                    // (`early_moveout_slot` would have made it owned): the owner still frees,
+                    // or hands back, the piece a freeing callee takes (`keep (cs w)` with `w`
+                    // returned whole)
+                    let owned_interior = !borrowed_interior
+                        && !self.replaced_reads.contains(v)
+                        && st.get(v).is_some_and(|val| {
+                            !val.owned
+                                && !self.poly_borrowed.contains(v)
+                                && owned_root(&val.borrows, st, 4)
+                        });
+                    if owned_interior {
+                        let frees = frees_h.is_some_and(|s| s.contains(&i))
+                            || (!borrowed_pos.is_some_and(|s| s.contains(&i))
+                                && !alias_ret.is_some_and(|s| s.contains(&i))
+                                && !ret_alias_g.is_some_and(|s| s.contains(&i)));
+                        if frees {
+                            self.finding(Cat::DropOfAlias, v, sp);
+                        }
+                        continue;
+                    }
                     if !borrowed_interior {
                         continue;
                     }
@@ -1624,6 +1708,18 @@ impl Verifier<'_> {
                     !val.owned && !val.moved_in && val.key.as_deref() == Some("Closure")
                 });
                 if not_owned_closure {
+                    self.finding(Cat::DropOfAlias, v, sp);
+                }
+                // an interior of a value this function owns, not moved out of it, built into a
+                // new value: both free it (`strConcat [name m]` and then `Just m`)
+                let owned_interior = !self.replaced_reads.contains(v)
+                    && st.get(v).is_some_and(|val| {
+                        !val.owned
+                            && !val.moved_in
+                            && !self.poly_borrowed.contains(v)
+                            && owned_root(&val.borrows, st, 4)
+                    });
+                if owned_interior {
                     self.finding(Cat::DropOfAlias, v, sp);
                 }
             }

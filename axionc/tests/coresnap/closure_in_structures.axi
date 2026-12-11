@@ -396,6 +396,9 @@
     ret call axion_drop_List$Closure _dd1  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
+   --> axionc/tests/fixtures/closure_in_structures.axi:42:13
+   |
+   |             ^ this is `map` with a function of the element
   ; Δ{_t0}
   ; Δ{_t0}
   ; Δ{_t24}
@@ -437,6 +440,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `map (\n -> …) ns` reads (or consumes) the list the same way, natively too
   drop _c0 : String
   drop _c0 : String
   drop _c0 : String
@@ -568,6 +572,7 @@
   ret tuple x y  ; Δ{} · makes heap
   ret x  ; Δ{}
   ret z  ; Δ{}
+42 | adders ns = case ns of
 adders ns  =
 adders$own0 ns  =
 applyAll fs x  =
@@ -604,6 +609,7 @@ firstOf$own0 fs  =
 firstStored fs  =
 firstTwice fs  =
 getF m  =
+hint[AX0927]: `adders` walks its list as the prelude's `map` does
 hoflamcap0 n z  =
 idG x  =
 idG$Closure x  =

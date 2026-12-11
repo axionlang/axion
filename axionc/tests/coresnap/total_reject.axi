@@ -1,6 +1,7 @@
    --> axionc/tests/fixtures/total_reject.axi:10:27
    --> axionc/tests/fixtures/total_reject.axi:13:16
    --> axionc/tests/fixtures/total_reject.axi:18:1
+   --> axionc/tests/fixtures/total_reject.axi:20:13
    --> axionc/tests/fixtures/total_reject.axi:23:31
    --> axionc/tests/fixtures/total_reject.axi:26:13
    --> axionc/tests/fixtures/total_reject.axi:29:12
@@ -18,11 +19,13 @@
    |
    |
    |
+   |
    |                                           ^^^^^^^^^ this call may not terminate
    |                                 ^^^^^^^^^^^^^^^^^^^ this call may not terminate
    |                               ^^^^^^^^^^^^^^ calls a function that is not total
    |                           ^^^^^^^^^^^^^^ this call may not terminate
    |                ^ may fail at run time
+   |             ^^^^^ write `-1` (`(-1)` as an argument)
    |             ^^^^^^ calls a function that is not total
    |            ^^^^^^^^^ may fail at run time
    | ^ may fail at run time
@@ -45,6 +48,7 @@
 10 | upTo i n = if i <= n then upTo (i + 1) n else i
 13 | firstJust xs = case xs of
 18 | sign x
+20 |   | x < 0 = 0 - 1
 23 | quit n = if n > 0 then n else die "negative"
 26 | useSpin n = spin n + 1
 29 | half a b = a `div` b
@@ -64,3 +68,4 @@ error[AX0701]: `sel` is declared total, but its clauses (and their guards) do no
 error[AX0701]: `sign` is declared total, but its clauses (and their guards) do not cover every argument
 error[AX0702]: `quit` is declared total, but it calls `die`, which is not total: `exitWith` ends the program
 error[AX0702]: `useSpin` is declared total, but it calls `spin`, which is not total: cannot show that the recursion of `spin` terminates: no argument gets smaller on every cycle of calls (tried the size of each argument, and `n`)
+hint[AX0925]: `0 - 1` is the literal `-1`

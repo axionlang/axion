@@ -329,6 +329,9 @@
     ret con Cons lo _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
     ret con Nil  ; Δ{} · makes List$Int
     ret n  ; Δ{}
+   --> axionc/tests/fixtures/hof_closure_param.axi:15:11
+   |
+   |           ^ this is `map` with a function of the element
   ; Δ{ws}
   ; Δ{ws}
   ; Δ{ws}
@@ -373,6 +376,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `map (\y -> …) xs` reads (or consumes) the list the same way, natively too
   drop _t0 : Integer
   drop _t1 : List$String
   drop _t1 : List$String
@@ -515,6 +519,7 @@
   ret rtcall axion_bignum_add a b  ; Δ{} · makes Integer
   ret rtcall axion_bignum_to_string x  ; Δ{} · makes String
   ret showInt x  ; Δ{} · makes String
+15 | mkPs xs = case xs of
 addI a b  =
 axion_drop_Array _p  =
 axion_drop_Either$Int _p  =
@@ -544,6 +549,7 @@ foldr$$hoflam23$own1 z xs  =
 getA p  =
 getA$own0 p  =
 gt2 n  =
+hint[AX0927]: `mkPs` walks its list as the prelude's `map` does
 hoflam10 s  =
 hoflam14 s  =
 hoflam15 s  =

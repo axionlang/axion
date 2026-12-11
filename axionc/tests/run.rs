@@ -589,6 +589,89 @@ fn foreign_struct_runs_on_all_backends() {
     }
 }
 
+/// §18: a `foreign` import whose result is a `foreign struct` — C fills a zeroed struct handed to
+/// it as its first argument, and the call is that struct, read by field name. Native only: the
+/// interpreter refuses the pointer call explicitly (it used to be able to pass C a made-up
+/// address).
+#[test]
+fn foreign_struct_results_are_filled_by_c() {
+    let fx = fixture("ffi_struct_return.axi");
+    for backend in ["cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend, &fx])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "72340172838076673 0\n2 514 0\npipe\n",
+            "{backend}"
+        );
+    }
+    let interp = axionc().args(["run", &fx]).output().unwrap();
+    assert!(
+        !interp.status.success() && String::from_utf8_lossy(&interp.stderr).contains("native-only"),
+        "the interpreter must refuse the pointer call: {}",
+        String::from_utf8_lossy(&interp.stderr)
+    );
+}
+
+/// `deriving (Copy)`: `copy x` shares nothing with `x` and only reads it (a record picked out of
+/// a list that keeps it, a sum type, a record of records and lists and a `Maybe`), and the
+/// built-in instances (Int, String, lists). Every executor agrees.
+#[test]
+fn derived_copy_shares_nothing() {
+    let fx = fixture("derive_copy.axi");
+    let want = "bb[3]22.5\n2 b\nc3\n[4, 5]\nb[\"q\", \"r\"]\n5x[1, 2]\n";
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = axionc().args(flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{flags:?}");
+    }
+}
+
+/// The advisory lints: `0 - 5` (AX0925), an `if` chain over one variable's integer values
+/// (AX0926), and hand-written walks that are the prelude's `any`, `all`, `find`, `filter` and
+/// `map` (AX0927). Hints: `--check` and the editor show them, a run does not. Walks that keep
+/// state, or that do something else besides, are not flagged.
+#[test]
+fn simpler_forms_are_suggested() {
+    let fx = fixture("lint_simpler_forms.axi");
+    let out = axionc().arg(&fx).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "-3 2 true false 7 [2, 4] [2, 3, 4] 9\n"
+    );
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("[AX092"));
+    let out = axionc().arg("--check").arg(&fx).output().unwrap();
+    let err =
+        String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
+    assert_eq!(err.matches("[AX0925]").count(), 1, "{err}");
+    assert_eq!(err.matches("[AX0926]").count(), 1, "{err}");
+    for f in ["hasBig", "allSmall", "firstBig", "evens", "bump"] {
+        assert!(
+            err.contains(&format!("`{f}` walks its list")),
+            "{f} not flagged: {err}"
+        );
+    }
+    for f in ["total", "twoChain", "keepState"] {
+        assert!(!err.contains(&format!("`{f}`")), "{f} flagged: {err}");
+    }
+}
+
 #[test]
 fn buffer_borrow_scope_runs_on_all_backends() {
     // §18 FFI: `borrow <buf> as <p> in <body>` leases the buffer's data pointer for the block,
@@ -9454,6 +9537,40 @@ fn a_field_of_a_borrowed_element_built_into_a_new_value_is_copied() {
         text.matches("EmbeddedBorrow").count() >= 3,
         "the verifier must refuse the uncopied reads: {text}"
     );
+}
+
+/// A heap field of a record the function OWNS, handed to a function that consumes it while the
+/// record is still used whole (returned, passed on, in a tuple, a field of a field): the field is
+/// copied where it is consumed. It was freed under the record handed back, and the drop verifier
+/// accepted it (found porting rwl's overview). Every executor agrees; with the copy off the
+/// verifier refuses every shape.
+#[test]
+fn a_field_of_an_owned_record_kept_whole_is_copied_where_consumed() {
+    let fx = fixture("field_consume_kept_whole.axi");
+    let want = "4\n4 10 3\nc1c3 c4 9\n5\n";
+    for flags in [&[][..], &["--backend", "cranelift"], &["--release"]] {
+        let out = axionc().args(flags).arg(&fx).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{flags:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{flags:?}");
+    }
+    let out = axionc()
+        .args(["--emit", "verify"])
+        .arg(&fx)
+        .env("AXION_NO_ALIAS_COPY", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    for f in ["overview", "check", "passOn", "withCount", "deep", "local"] {
+        assert!(
+            text.lines()
+                .any(|l| l.starts_with("DropOfAlias") && l.contains(&format!("in `{f}`"))),
+            "the verifier must refuse the uncopied read in {f}: {text}"
+        );
+    }
 }
 
 /// An owned value handed out by one branch of a let-bound conditional and replaced by a fresh

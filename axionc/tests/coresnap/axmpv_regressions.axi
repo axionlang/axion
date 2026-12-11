@@ -218,6 +218,18 @@
     ret rtcall axion_substr 0 _t3 dflt  ; Δ{} · makes String
     ret update p0 { v = 9 s = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
     ret v  ; Δ{v} · moves{v}
+   --> axionc/tests/fixtures/axmpv_regressions.axi:67:104
+   --> axionc/tests/fixtures/axmpv_regressions.axi:67:42
+   --> axionc/tests/fixtures/axmpv_regressions.axi:67:71
+   --> axionc/tests/fixtures/axmpv_regressions.axi:67:96
+   |
+   |
+   |
+   |
+   |                                                                                                        ^^^^^ write `-3` (`(-3)` as an argument)
+   |                                                                                                ^^^^^ write `-7` (`(-7)` as an argument)
+   |                                                                       ^^^^^ write `-3` (`(-3)` as an argument)
+   |                                          ^^^^^ write `-7` (`(-7)` as an argument)
   ; Δ{a rest}
   ; Δ{f rest}
   ; Δ{p1}
@@ -435,6 +447,10 @@
   ret rtcall axion_free _p  ; Δ{}
   ret rtcall axion_free _p  ; Δ{}
   ret update p { w = 1 s = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
+67 |   putStrLn (divmod 7 3 ++ " " ++ divmod (0 - 7) 3 ++ " " ++ divmod 7 (0 - 3) ++ " " ++ divmod (0 - 7) (0 - 3))
+67 |   putStrLn (divmod 7 3 ++ " " ++ divmod (0 - 7) 3 ++ " " ++ divmod 7 (0 - 3) ++ " " ++ divmod (0 - 7) (0 - 3))
+67 |   putStrLn (divmod 7 3 ++ " " ++ divmod (0 - 7) 3 ++ " " ++ divmod 7 (0 - 3) ++ " " ++ divmod (0 - 7) (0 - 3))
+67 |   putStrLn (divmod 7 3 ++ " " ++ divmod (0 - 7) 3 ++ " " ++ divmod 7 (0 - 3) ++ " " ++ divmod (0 - 7) (0 - 3))
 acts  =
 acts2  =
 axion_drop_Act _p  =
@@ -454,6 +470,10 @@ check p  =
 divmod a b  =
 go xs name p  =
 go$own0 xs name p  =
+hint[AX0925]: `0 - 3` is the literal `-3`
+hint[AX0925]: `0 - 3` is the literal `-3`
+hint[AX0925]: `0 - 7` is the literal `-7`
+hint[AX0925]: `0 - 7` is the literal `-7`
 lam$0 [env ]p  =
 lam$1 [env ]p  =
 lam$2 [env ]p  =

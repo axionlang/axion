@@ -8787,9 +8787,13 @@ pub fn lower_with(
                         .collect()
                 })
                 .unwrap_or_default();
-            if borrowed.is_empty() {
-                continue;
-            }
+            // A heap field read out of an OWNED value — a parameter or a local — that is still
+            // used whole after the read (returned, passed on, stored: `look w = if length (keep
+            // (cs w)) > 0 then w else w`, `strConcat [name m] … Just m`) cannot be given away
+            // either: handed to a consumer or built into a value that is freed, it is freed
+            // under the owner (use-after-free and double free, found porting rwl). Such reads
+            // are copied as a borrowed parameter's are (`Kept`).
+            let kept = Kept::default();
             let mut ctr = 0usize;
             copy_embedded_field_reads(
                 &mut f.body,
@@ -8799,6 +8803,7 @@ pub fn lower_with(
                 &mut copy_seeds,
                 &mut ctr,
                 &borrow_args,
+                &kept,
             );
             copied |= ctr > 0;
         }
@@ -14974,10 +14979,107 @@ fn let_bound_names(t: &Term, out: &mut HashSet<String>) {
     }
 }
 
+/// The values (parameters or locals) used whole after the `if`/`case` being walked has joined
+/// (see `copy_embedded_field_reads`).
+#[derive(Default)]
+struct Kept {
+    after: HashSet<String>,
+}
+
+impl Kept {
+    /// A heap field `name` read out of `r` (going on to be built into a value or consumed),
+    /// with `body` the rest of its path: copy it when `r` is still used whole on that path (an
+    /// update replacing that very field is not such a use: the field is moved out and replaced).
+    fn wants_copy(&self, r: &str, name: &str, body: &Term) -> bool {
+        self.after.contains(r) || used_whole(r, body, Some(name))
+    }
+
+    /// For the branches of `rhs`, a `let`-bound `if`/`case` followed by `body`: the values a
+    /// field is read from in a branch that `body` uses whole.
+    fn joined(&self, rhs: &Rhs, body: &Term) -> Kept {
+        let mut recs = HashSet::default();
+        rhs_field_recs(rhs, &mut recs);
+        let mut after = self.after.clone();
+        for r in recs {
+            if !after.contains(&r) && used_whole(&r, body, None) {
+                after.insert(r);
+            }
+        }
+        Kept { after }
+    }
+}
+
+/// The variables a field is read from anywhere in `r`.
+fn rhs_field_recs(r: &Rhs, out: &mut HashSet<String>) {
+    fn term(t: &Term, out: &mut HashSet<String>) {
+        let mut t = t;
+        loop {
+            match t {
+                Term::Let(_, r, _, b) => {
+                    rhs_field_recs(r, out);
+                    t = b;
+                }
+                Term::Drop(_, _, _, _, b) => t = b,
+                Term::Ret(r, _) => return rhs_field_recs(r, out),
+            }
+        }
+    }
+    match r {
+        Rhs::Op(Op::Field {
+            rec: Atom::Var(v), ..
+        }) => {
+            out.insert(v.clone());
+        }
+        Rhs::Op(_) => {}
+        Rhs::If(_, a, b) => {
+            term(a, out);
+            term(b, out);
+        }
+        Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| term(a, out)),
+    }
+}
+
+/// Is `p` used as a whole value anywhere in `t` (anything but a field read from it or its drop,
+/// or an update of it that replaces the field `replaced`)? Walks a `let` chain in a loop (chains
+/// run to thousands of lets).
+fn used_whole(p: &str, t: &Term, replaced: Option<&str>) -> bool {
+    let only = HashSet::from_iter([p.to_string()]);
+    let is_p = |a: &Atom| matches!(a, Atom::Var(v) if v == p);
+    let rhs = |r: &Rhs| match r {
+        Rhs::Op(Op::Field {
+            rec: Atom::Var(_), ..
+        }) => false,
+        Rhs::Op(Op::UpdateRecord { base, fields, .. })
+            if is_p(base)
+                && replaced.is_some_and(|f| fields.iter().any(|(n, _)| n == f))
+                && !fields.iter().any(|(_, a)| is_p(a)) =>
+        {
+            false
+        }
+        Rhs::Op(op) => op_mentions_any(op, &only),
+        Rhs::If(c, a, b) => is_p(c) || used_whole(p, a, replaced) || used_whole(p, b, replaced),
+        Rhs::Case(s, arms) => is_p(s) || arms.iter().any(|(_, a)| used_whole(p, a, replaced)),
+    };
+    let mut t = t;
+    loop {
+        match t {
+            Term::Let(_, r, _, body) => {
+                if rhs(r) {
+                    return true;
+                }
+                t = body;
+            }
+            Term::Drop(_, _, _, _, body) => t = body,
+            Term::Ret(r, _) => return rhs(r),
+        }
+    }
+}
+
 /// See the call site in `lower_with`: `let x = field f p` with `p` a borrowed parameter (or a name
 /// for one, or a field read from one) and `x` built into a new value further on becomes
 /// `let x0 = field f p; let x = copy x0`, when the field's type can be copied (else it is left
 /// alone, as before, and the verifier refuses the function: `Cat::EmbeddedBorrow`).
+#[allow(clippy::too_many_arguments)]
 fn copy_embedded_field_reads(
     t: &mut Term,
     borrowed: &HashSet<String>,
@@ -14986,6 +15088,7 @@ fn copy_embedded_field_reads(
     copy_seeds: &mut Vec<Type>,
     ctr: &mut usize,
     ba: &BorrowArgs,
+    kept: &Kept,
 ) {
     // is `v` an argument of a constructor, tuple, record or record update in `t`, or passed to a
     // position that consumes it (a call's owned parameter: `change w (cs s)` with `change`
@@ -15018,6 +15121,7 @@ fn copy_embedded_field_reads(
             Term::Ret(rhs, _) => rhs_has(v, rhs, ba),
         }
     }
+    #[allow(clippy::too_many_arguments)]
     fn rhs(
         r: &mut Rhs,
         borrowed: &HashSet<String>,
@@ -15026,12 +15130,13 @@ fn copy_embedded_field_reads(
         copy_seeds: &mut Vec<Type>,
         ctr: &mut usize,
         ba: &BorrowArgs,
+        kept: &Kept,
     ) {
         match r {
             Rhs::Op(_) => {}
             Rhs::If(_, a, b) => {
-                copy_embedded_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr, ba);
-                copy_embedded_field_reads(b, borrowed, fields_of, datas, copy_seeds, ctr, ba);
+                copy_embedded_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept);
+                copy_embedded_field_reads(b, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept);
             }
             // a `case` on a borrowed value: what it binds is a piece of it (`Cons c rest -> …
             // name c`), a field read from it built into a new value is copied too
@@ -15041,10 +15146,12 @@ fn copy_embedded_field_reads(
                     if from_borrowed {
                         let mut more = borrowed.clone();
                         pattern_binders(p, &mut more);
-                        copy_embedded_field_reads(a, &more, fields_of, datas, copy_seeds, ctr, ba);
+                        copy_embedded_field_reads(
+                            a, &more, fields_of, datas, copy_seeds, ctr, ba, kept,
+                        );
                     } else {
                         copy_embedded_field_reads(
-                            a, borrowed, fields_of, datas, copy_seeds, ctr, ba,
+                            a, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept,
                         );
                     }
                 }
@@ -15069,21 +15176,25 @@ fn copy_embedded_field_reads(
         Term::Let(x, Rhs::Op(Op::Atom(Atom::Var(y))), _, body) if borrowed.contains(y) => {
             let mut more = borrowed.clone();
             more.insert(x.clone());
-            copy_embedded_field_reads(body, &more, fields_of, datas, copy_seeds, ctr, ba);
+            copy_embedded_field_reads(body, &more, fields_of, datas, copy_seeds, ctr, ba, kept);
         }
         // a read that is NOT built into anything is itself a piece of the borrowed value: a
         // field read from it (`xs (inner t)`) is a read from a borrowed parameter too
+        // (a piece of an owned parameter still used whole on this path, as well)
         Term::Let(
             x,
             Rhs::Op(Op::Field {
-                rec: Atom::Var(r), ..
+                rec: Atom::Var(r),
+                name,
             }),
             _,
             body,
-        ) if borrowed.contains(r.as_str()) && !built_into(x, body, ba) => {
+        ) if (borrowed.contains(r.as_str()) || kept.wants_copy(r, name, body))
+            && !built_into(x, body, ba) =>
+        {
             let mut more = borrowed.clone();
             more.insert(x.clone());
-            copy_embedded_field_reads(body, &more, fields_of, datas, copy_seeds, ctr, ba);
+            copy_embedded_field_reads(body, &more, fields_of, datas, copy_seeds, ctr, ba, kept);
         }
         Term::Let(
             x,
@@ -15093,13 +15204,15 @@ fn copy_embedded_field_reads(
             }),
             sp,
             body,
-        ) if borrowed.contains(r.as_str()) && built_into(x, body, ba) => {
+        ) if (borrowed.contains(r.as_str()) || kept.wants_copy(r, name, body))
+            && built_into(x, body, ba) =>
+        {
             let ty = fields_of
                 .get(name.as_str())
                 .and_then(|all| all.iter().find(|(n, _)| n == name))
                 .map(|(_, ty)| ty.clone());
             let kind = ty.as_ref().and_then(|ty| copy_kind_of(ty, datas));
-            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba);
+            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept);
             if let (Some(kind), Some(ty)) = (kind, ty) {
                 if matches!(kind, CopyKind::Container(_)) {
                     copy_seeds.push(ty);
@@ -15121,13 +15234,22 @@ fn copy_embedded_field_reads(
             }
         }
         Term::Let(_, r, _, body) => {
-            rhs(r, borrowed, fields_of, datas, copy_seeds, ctr, ba);
-            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba);
+            // an owned parameter used whole after the join of this `if`/`case`: a field of it
+            // consumed inside a branch is still copied
+            let joined = if matches!(r, Rhs::Op(_)) {
+                Kept {
+                    after: kept.after.clone(),
+                }
+            } else {
+                kept.joined(r, body)
+            };
+            rhs(r, borrowed, fields_of, datas, copy_seeds, ctr, ba, &joined);
+            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept);
         }
         Term::Drop(_, _, _, _, body) => {
-            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba);
+            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept);
         }
-        Term::Ret(r, _) => rhs(r, borrowed, fields_of, datas, copy_seeds, ctr, ba),
+        Term::Ret(r, _) => rhs(r, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept),
     }
 }
 

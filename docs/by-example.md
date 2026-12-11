@@ -498,7 +498,7 @@ work over lists of pairs. An `instance Ord T where le a b = …` is all an order
 `<`, `<=`, `>`, `>=`, `compare` (whose `Ordering` result itself compares), `max`, `min`, `sort`
 and the keys of a `Map` all follow it; `instance Integral T` likewise gives `T` its `div`/`mod`.
 
-### 16. `deriving (Eq, Ord, Show)` — instances for free
+### 16. `deriving (Eq, Ord, Show, Copy)` — instances for free
 
 ```haskell
 data Color = Red | Green | Blue
@@ -533,6 +533,27 @@ main = putStrLn (show (Some Green))                -- → Some Green
 Native specialization currently covers a **single** type parameter (`Maybe`,
 `List`, …); multi-parameter types (`Either a b`) derive and run in the
 interpreter, but do not yet compile natively.
+
+**`deriving (Copy)`** gives `copy :: a -> a`: a value equal to its argument that
+shares nothing with it, the argument only read. It is the copy the ownership
+rules ask for when a value is taken out of a structure that keeps it — a record
+picked out of a list — written field by field by the compiler instead of by hand
+(nothing is ever shared implicitly). `Int`, `Float`, `Bool`, `String`, lists and
+`Maybe` of copyable values have it built in; a type derives it when every field
+has it (a function field has none).
+
+```haskell
+data Mon = Mon { mid :: Int, name :: String, tags :: List Int }
+  deriving (Copy)
+
+findMon :: Int -> List Mon -> Mon -> Mon
+findMon m ms d = case ms of
+  Nil -> d
+  Cons x rest -> if mid x == m then copy x else findMon m rest d
+```
+```sh
+$AX axionc/tests/fixtures/derive_copy.axi
+```
 
 ### 17. `Map` and `Set` — ordered collections
 

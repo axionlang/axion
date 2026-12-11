@@ -53,6 +53,9 @@
     ret call axion_drop_List _dd0  ; Δ{}
     ret call inner _t1 _t2  ; Δ{}
     ret x  ; Δ{}
+   --> axionc/tests/fixtures/nowrap_proven.axi:28:23
+   |
+   |                       ^^^^^ write `-7` (`(-7)` as an argument)
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -86,10 +89,12 @@
   ret if _t0 then
   ret mod _t0 1000000  ; Δ{}
   ret rtcall axion_array_free _p  ; Δ{}
+28 |   putStrLn (showInt ((0 - 7) `mod` 3))
 <=$Int x y  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 halves n  =
+hint[AX0925]: `0 - 7` is the literal `-7`
 inner x n  =
 le$Int x y  =
 main  =

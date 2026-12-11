@@ -484,6 +484,9 @@
     ret tuple _t1 xs  ; Δ{} · makes heap
     ret tuple _t1 xs  ; Δ{} · makes heap
     ret tuple _t1 xs  ; Δ{} · makes heap
+   --> axionc/tests/fixtures/sort_merge.axi:16:13
+   |
+   |             ^ this is `map` with a function of the element
   ; Δ{_t1}
   ; Δ{_t1}
   ; Δ{_t1}
@@ -558,6 +561,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `map (\y -> …) xs` reads (or consumes) the list the same way, natively too
   drop _t0 : List$String
   drop _t0 : List$String
   drop _t1 : String
@@ -733,6 +737,7 @@
   ret rtcall axion_str_join " " xs  ; Δ{} · makes String
   ret rtcall axion_str_join "" xs  ; Δ{} · makes String
   ret showInt x  ; Δ{} · makes String
+16 | labels xs = case xs of
 <=$Int x y  =
 >=$Int x y  =
 axion_drop_Array _p  =
@@ -746,6 +751,7 @@ axion_drop_tuple2$List$Int$List$Int_skip_0 _p  =
 axion_drop_tuple2$List$Item$List$Item _p  =
 axion_drop_tuple2$List$Item$List$Item_skip_0 _p  =
 axion_drop_tuple2$List$String$List$String_skip_0 _p  =
+hint[AX0927]: `labels` walks its list as the prelude's `map` does
 hoflam10 a b  =
 hoflam12 a b  =
 key it  =

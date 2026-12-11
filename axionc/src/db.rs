@@ -580,6 +580,7 @@ pub fn strbuild_diags(db: &dyn salsa::Database, file: SourceFile) -> Vec<Diagnos
         Some(module) => {
             let mut diags = Diagnostics::new();
             crate::strbuild::warn_quadratic_appends(module, &own, &mut diags);
+            crate::lint::warn_simpler_forms(module, &own, &mut diags);
             diags.items
         }
         None => Vec::new(),

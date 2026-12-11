@@ -66,6 +66,15 @@ so the boundary is honest rather than silently lossy:
   imports `int rand(void)`: every `rand` in the program is a call, like a mention of an effectful
   top-level value, and `let r = rand` keeps one result (`--emit ffi` lists each mention as a call).
   Write `if on == 1 then srand s else ()` for an effect on one branch only.
+- **A C function may fill a struct as its result.** An import whose result type is a `foreign
+  struct` (`foreign "libaxrwl_core.so" nextEvent = "axrwl_next_event" :: Int -> Event`) is
+  called with the address of a zeroed struct of that type as an extra FIRST argument
+  (`int64_t axrwl_next_event(struct Event *out, int64_t mon)`); C fills it, its own result is
+  ignored, and the call's value is the struct, read by field name (`kind ev`). The compiler sizes
+  the struct, hands C a pointer checked against that size (`bufPtrN`) and keeps the struct alive
+  past the call, so neither hazard of a hand-written `bufPtr` below applies. C must write within
+  the struct; what it writes is trusted as any FFI result is. Native only (a pointer call), so
+  the interpreter refuses it. (Tested by `ffi_struct_return.axi`.)
 - **The interpreter refuses what it cannot run faithfully.** `Foreign::interp_safe` restricts the
   interpreter to all-scalar (`Int`/`Bool`) signatures of arity ≤ 3; a float/pointer/high-arity FFI
   call is refused with an explicit *native-only* error rather than run as a diverging approximation.

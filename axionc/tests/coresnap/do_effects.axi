@@ -43,6 +43,9 @@
     ret call say 8  ; Δ{}
     ret call say 9  ; Δ{}
     ret case _t1 of
+   --> axionc/tests/fixtures/do_effects.axi:36:37
+   |
+   |                                     ^^^^^ write `-1` (`(-1)` as an argument)
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -78,9 +81,11 @@
   ret if _t0 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
+36 |   putStrLn (showInt (pick 0 + pick (0 - 1)))
 axion_drop_Array _p  =
 axion_drop_List _p  =
 guarded x  =
+hint[AX0925]: `0 - 1` is the literal `-1`
 lined x  =
 main  =
 pick r  =

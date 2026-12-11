@@ -21,6 +21,9 @@
     ret call axion_drop_Req _dd0  ; Δ{}
     ret con Left 400  ; Δ{} · makes Either$Int$Req
     ret con Right _t4  ; Δ{_t4} · moves{_t4} · makes Either$Int$Req
+   --> axionc/tests/fixtures/session_case_data.axi:47:17
+   |
+   |                 ^^^^^ write `-1` (`(-1)` as an argument)
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -49,10 +52,12 @@
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret sess$res  ; Δ{}
+47 |   b2 <- send b (0 - 1)
 axion_drop_Array _p  =
 axion_drop_Either$Int _p  =
 axion_drop_Either$Int$Req _p  =
 axion_drop_List _p  =
 axion_drop_Req _p  =
+hint[AX0925]: `0 - 1` is the literal `-1`
 main  =
 parse n  =

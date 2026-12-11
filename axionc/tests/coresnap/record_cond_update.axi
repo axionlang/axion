@@ -409,6 +409,9 @@
     ret s2  ; Δ{s2} · moves{s2}
     ret s2  ; Δ{s2} · moves{s2}
     ret s3  ; Δ{s2 s3} · moves{s3}
+   --> axionc/tests/fixtures/record_cond_update.axi:35:3
+   |
+   |   ^ `case k of 0 -> …; …; _ -> …`
   ; Δ{_t85 s}
   ; Δ{s2 s3}
   ; Δ{s2}
@@ -444,6 +447,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: a `case` on integer literals names each value once and is checked for repeats
   drop _t10 : String
   drop _t11 : String
   drop _t12 : String
@@ -613,6 +617,7 @@
   ret record S { xs = _t2 label = "ab" n = k}  ; Δ{_t2} · moves{_t2} · makes S
   ret rtcall axion_array_free _p  ; Δ{}
 /=$Int x y  =
+35 |   if k == 0 then s2
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
@@ -627,6 +632,7 @@ copy~$List$Int x  =
 eq$Int x y  =
 filter$$hoflamcap0 _cap0 xs  =
 headOr d l  =
+hint[AX0926]: this `if` chain tests `k` against 3 integers: it is a `case`
 hoflamcap0 x y  =
 main  =
 manyBranches s k  =

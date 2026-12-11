@@ -53,6 +53,9 @@
     ret if _t1 then
     ret rtcall axion_strcat " off" ""  ; Δ{} · makes String
     ret rtcall axion_strcat "neg" ""  ; Δ{} · makes String
+   --> axionc/tests/fixtures/nested_mixed_cond.axi:17:19
+   |
+   |                   ^^^^^ write `-3` (`(-3)` as an argument)
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -104,9 +107,11 @@
   ret if b then
   ret rtcall axion_array_free _p  ; Δ{}
 /=$Int x y  =
+17 |   putStrLn (kind (0 - 3) ++ kind 0 ++ kind 1 ++ kind 7)
 axion_drop_Array _p  =
 axion_drop_List _p  =
 eq$Int x y  =
+hint[AX0925]: `0 - 3` is the literal `-3`
 kind n  =
 main  =
 not b  =

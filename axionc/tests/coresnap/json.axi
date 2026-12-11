@@ -421,6 +421,7 @@
       ret rtcall axion_show_float n  ; Δ{} · makes String
     (key, val) ->
     (key, val) ->
+    --> examples/json.axi:108:3
     Cons m rest ->
     Cons p rest ->
     Cons p rest ->
@@ -597,6 +598,17 @@
     ret if _t7 then
     ret j  ; Δ{}
     ret mag  ; Δ{}
+    |
+    |   ^ `case c of 110 -> …; …; _ -> …`
+   --> examples/json.axi:34:15
+   --> examples/json.axi:59:12
+   --> examples/json.axi:91:63
+   |
+   |
+   |
+   |                                                               ^^^^^ write `-1` (`(-1)` as an argument)
+   |               ^ this is `map` with a function of the element
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `case c of 32 -> …; …; _ -> …`
   ; Δ{_t0}
   ; Δ{_t0}
   ; Δ{_t0}
@@ -686,6 +698,9 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `map (\y -> …) xs` reads (or consumes) the list the same way, natively too
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
   drop _t0 : List$String
   drop _t0 : List$String
   drop _t0 : List$String
@@ -861,6 +876,10 @@
   ret if _t1 then
   ret if _t2 then
   ret rtcall axion_array_free _p  ; Δ{}
+108 |   if c == 110 then (if litMatch s i "null" 0 then Right (JNull, i + 4) else Left "bad literal")
+34 | showEach xs = case xs of
+59 | isWsCh c = c == 32 || c == 9 || c == 10 || c == 13
+91 | strEnd s i = if charAt i s == 34 then i else if charAt i s == 0 - 1 then i else strEnd s (i + 1)
 <=$Int x y  =
 >=$Int x y  =
 any$$keyIs _cap0 xs  =
@@ -879,6 +898,10 @@ field k v  =
 fieldIn k ms  =
 filter$$hoflam10 xs  =
 hasKey k v  =
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0926]: this `if` chain tests `c` against 3 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `c` against 5 integers: it is a `case`
+hint[AX0927]: `showEach` walks its list as the prelude's `map` does
 hoflam10 _p0  =
 isDigitCh c  =
 isWsCh c  =

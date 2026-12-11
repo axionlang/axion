@@ -66,6 +66,9 @@
     ret 0  ; Δ{}
     ret call axion_drop_L _dd0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
+   --> axionc/tests/fixtures/neg_literals.axi:21:22
+   |
+   |                      ^^^^^ write `-7` (`(-7)` as an argument)
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -91,10 +94,12 @@
   ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_bignum_to_string x  ; Δ{} · makes String
+21 |   putStrLn (showInt (0 - 7))
 axion_drop_Array _p  =
 axion_drop_L _p  =
 axion_drop_List _p  =
 classify n  =
+hint[AX0925]: `0 - 7` is the literal `-7`
 main  =
 show$Integer x  =
 sumL xs  =

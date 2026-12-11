@@ -110,6 +110,8 @@ NATIVE=(
   axionc/tests/fixtures/record_field_consume.axi
   axionc/tests/fixtures/cond_default.axi
   axionc/tests/fixtures/binder_field_embed.axi
+  axionc/tests/fixtures/field_consume_kept_whole.axi
+  axionc/tests/fixtures/derive_copy.axi
   axionc/tests/fixtures/closure_foldl.axi
   axionc/tests/fixtures/closure_record_elem.axi
   axionc/tests/fixtures/closure_nested_list.axi
@@ -200,6 +202,7 @@ NATIVE=(
   axionc/tests/fixtures/buffer_ptr_checked.axi
   axionc/tests/fixtures/buffer_borrow.axi
   axionc/tests/fixtures/ffi_struct.axi
+  axionc/tests/fixtures/ffi_struct_return.axi
   axionc/tests/fixtures/ffi_enum.axi
   axionc/tests/fixtures/array_sum.axi
   axionc/tests/fixtures/single_scope_reclaim.axi

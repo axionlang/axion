@@ -85,6 +85,9 @@
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
+   --> axionc/tests/fixtures/shadow_builtin.axi:25:27
+   |
+   |                           ^^^^^ write `-3` (`(-3)` as an argument)
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -123,11 +126,13 @@
   ret if _dd1 then
   ret if _t0 then
   ret rtcall axion_array_free _p  ; Δ{}
+25 |   putStrLn (showInt (abs (0 - 3)))
 abs n  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 fromInt n  =
+hint[AX0925]: `0 - 3` is the literal `-3`
 lenArray n  =
 main  =
 map$$fromInt xs  =

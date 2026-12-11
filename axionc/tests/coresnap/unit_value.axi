@@ -51,10 +51,13 @@
    --> axionc/tests/fixtures/unit_value.axi:33:7
    --> axionc/tests/fixtures/unit_value.axi:34:7
    --> axionc/tests/fixtures/unit_value.axi:35:7
+   --> axionc/tests/fixtures/unit_value.axi:36:42
    |
    |
    |
    |
+   |
+   |                                          ^^^^^^ write `-42` (`(-42)` as an argument)
    |       ^ write the call as a statement of a `do` block (`x <- e` for a result you use)
    |       ^ write the call as a statement of a `do` block (`x <- e` for a result you use)
    |       ^ write the call as a statement of a `do` block (`x <- e` for a result you use)
@@ -98,6 +101,7 @@
 33 |   let b = seedIf 0 99
 34 |   let c = pick 0
 35 |   let d = pick 5
+36 |   putStrLn (showInt (after (seedIf 1 3) (0 - 42)))
 after u n  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
@@ -107,6 +111,7 @@ hint[AX0922]: `a` is never used: it only orders an effect
 hint[AX0922]: `b` is never used: it only orders an effect
 hint[AX0922]: `c` is never used: it only orders an effect
 hint[AX0922]: `d` is never used: it only orders an effect
+hint[AX0925]: `0 - 42` is the literal `-42`
 lam$0 [env ]_w0  =
 main  =
 nothing  =

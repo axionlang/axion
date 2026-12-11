@@ -61,6 +61,15 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
+   --> axionc/tests/fixtures/bitwise.axi:18:30
+   --> axionc/tests/fixtures/bitwise.axi:20:32
+   --> axionc/tests/fixtures/bitwise.axi:21:29
+   |
+   |
+   |
+   |                                ^^^^^ write `-1` (`(-1)` as an argument)
+   |                              ^^^^^^ write `-16` (`(-16)` as an argument)
+   |                             ^^^^^ write `-1` (`(-1)` as an argument)
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -85,8 +94,14 @@
   ret case _t1 of
   ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
+18 |   putStrLn (showInt (shiftR (0 - 16) 2))
+20 |   putStrLn (showInt (shiftL 1 (0 - 1)))
+21 |   putStrLn (showInt (xor 5 (0 - 1)))
 axion_drop_Array _p  =
 axion_drop_List _p  =
+hint[AX0925]: `0 - 16` is the literal `-16`
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 1` is the literal `-1`
 main  =
 pix r g b  =
 red p  =

@@ -42,8 +42,14 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
+   --> axionc/tests/fixtures/ffi_c_widths.axi:14:28
    --> axionc/tests/fixtures/ffi_c_widths.axi:20:7
+   --> axionc/tests/fixtures/ffi_c_widths.axi:21:32
    |
+   |
+   |
+   |                                ^^^^^ write `-9` (`(-9)` as an argument)
+   |                            ^^^^^ write `-7` (`(-7)` as an argument)
    |       ^ write the call as a statement of a `do` block (`x <- e` for a result you use)
   ; Δ{}
   ; Δ{}
@@ -63,8 +69,12 @@
   ret case _t3 of
   ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
+14 |   putStrLn (showInt (cAbs (0 - 7)))
 20 |   let u = srand 2
+21 |   putStrLn (showInt (cAbsWide (0 - 9)))
 axion_drop_Array _p  =
 axion_drop_List _p  =
 hint[AX0922]: `u` is never used: it only orders an effect
+hint[AX0925]: `0 - 7` is the literal `-7`
+hint[AX0925]: `0 - 9` is the literal `-9`
 main  =

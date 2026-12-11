@@ -847,6 +847,10 @@
       ret n  ; Δ{}
       ret showInt n  ; Δ{} · makes String
       ret showInt n  ; Δ{} · makes String
+    --> examples/lambda.axi:131:15
+    --> examples/lambda.axi:237:3
+    --> examples/lambda.axi:266:3
+    --> examples/lambda.axi:327:3
     Add a b ->
     Add a b ->
     Add a b ->
@@ -1208,6 +1212,17 @@
     ret if _t6 then
     ret if _t6 then
     ret if ok then
+    |
+    |
+    |
+    |
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `case c of 32 -> …; …; _ -> …`
+    |   ^ `case k of 0 -> …; …; _ -> …`
+    |   ^ `case k of 0 -> …; …; _ -> …`
+    |   ^ `case op of 0 -> …; …; _ -> …`
+   --> examples/lambda.axi:77:3
+   |
+   |   ^ `case op of 0 -> …; …; _ -> …`
   ; Δ{$bind10005}
   ; Δ{$bind10190}
   ; Δ{$bind10481}
@@ -1388,6 +1403,11 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
   drop _t0
   drop _t0 : List$Tok
   drop _t0 : List$tuple2$String$Value
@@ -1685,6 +1705,11 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_strcat s ""  ; Δ{} · makes String
   ret x  ; Δ{}
+131 | isSpaceCh c = c == 32 || c == 9 || c == 10 || c == 13
+237 |   if k == 0 then True
+266 |   if op == 0 then Add l r
+327 |   if k == 0 then Right (Num (numAt toks p), p + 1)
+77 |   if op == 0 then x + y
 <=$Int x y  =
 >=$Int x y  =
 applyClo fv env a  =
@@ -1724,6 +1749,11 @@ evalIf env c t el  =
 evalLet env x rhs body  =
 expectWord toks want e p  =
 fromMaybe$Int d m  =
+hint[AX0926]: this `if` chain tests `c` against 3 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `k` against 3 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `k` against 3 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `op` against 4 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `op` against 4 integers: it is a `case`
 isAlnumCh c  =
 isAlphaCh c  =
 isDigit c  =

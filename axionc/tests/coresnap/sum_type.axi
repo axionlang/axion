@@ -22,6 +22,7 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
+  --> axionc/tests/fixtures/sum_type.axi:8:10
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -39,8 +40,12 @@
   ret case s of
   ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}
+  |
+  |          ^^^^^ write `-1` (`(-1)` as an argument)
+8 |   Neg -> 0 - 1
 axion_drop_Array _p  =
 axion_drop_List _p  =
+hint[AX0925]: `0 - 1` is the literal `-1`
 main  =
 val s  =
 val$own0 s  =

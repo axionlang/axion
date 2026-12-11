@@ -208,9 +208,12 @@
     ret call axion_drop_List$tuple2$String$Int _dd1  ; Δ{}
     ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y} · makes List$tuple2$String$Int
     ret con Nil  ; Δ{} · makes List$tuple2$String$Int
+   --> axionc/tests/fixtures/tuple_accessors_borrow.axi:18:13
    --> axionc/tests/fixtures/tuple_accessors_borrow.axi:41:18
    |
+   |
    |                  ^^^^^^^^^^^^^^^^^^^^^ each level copies everything the deeper calls built
+   |             ^ this is `map` with a function of the element
   ; Δ{_t0}
   ; Δ{_t2}
   ; Δ{ps}
@@ -242,6 +245,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `map (\y -> …) xs` reads (or consumes) the list the same way, natively too
   = help: collect the pieces in a `List String` and join them once with `strConcat` (or `strJoin sep`): a list `++` copies only its left list's cells
   drop _t0 : List$tuple2$String$Int
   drop _t2 : List$String
@@ -339,6 +343,7 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_strcat _t0 "!"  ; Δ{} · makes String
   ret tuple _t0 n  ; Δ{_t0} · moves{_t0} · makes heap
+18 | firsts xs = case xs of
 41 |   Cons a rest -> a ++ "," ++ catL rest
 again p  =
 axion_drop_Array _p  =
@@ -358,6 +363,7 @@ copy~$List$(String,Int)$own0 x  =
 filter$$hoflam10 xs  =
 firsts xs  =
 fst$String$Int p  =
+hint[AX0927]: `firsts` walks its list as the prelude's `map` does
 hoflam10 p  =
 hoflam12 p  =
 keepIf y  =

@@ -219,6 +219,9 @@
     ret call axion_drop_List$C _dd1  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
+   --> axionc/tests/fixtures/binder_field_embed.axi:34:12
+   |
+   |            ^ this is `map` with a function of the element
   ; Δ{_t0}
   ; Δ{_t13 l}
   ; Δ{c rest}
@@ -242,6 +245,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `map (\c -> …) cs` reads (or consumes) the list the same way, natively too
   drop _t0
   drop _t7 : String
   else
@@ -310,6 +314,7 @@
   ret record C { cid = i name = _t0 tags = _t3}  ; Δ{_t0 _t3} · moves{_t0 _t3} · makes C
   ret rtcall axion_array_free _p  ; Δ{}
   ret x  ; Δ{}
+34 | names cs = case cs of
 axion_drop_Array _p  =
 axion_drop_C _p  =
 axion_drop_C_skip_2 _p  =
@@ -323,6 +328,7 @@ axion_drop_tuple2$String$List$Int _p  =
 dropC w cs  =
 firstPair cs  =
 fromMaybe$String d m  =
+hint[AX0927]: `names` walks its list as the prelude's `map` does
 lam$0 [env ]x  =
 lens l  =
 lens$own0 l  =

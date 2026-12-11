@@ -12,6 +12,10 @@
     ret 1  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret if _t0 then
+   --> axionc/tests/fixtures/guards.axi:10:14
+   |
+   |              ^^^^^ write `-7` (`(-7)` as an argument)
+  --> axionc/tests/fixtures/guards.axi:7:17
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -28,7 +32,13 @@
   ret if _dd1 then
   ret if _t1 then
   ret rtcall axion_array_free _p  ; Δ{}
+  |
+  |                 ^^^^^ write `-1` (`(-1)` as an argument)
+10 | main = sign (0 - 7) + sign 5 + sign 0
+7 |   | otherwise = 0 - 1
 axion_drop_Array _p  =
 axion_drop_List _p  =
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 7` is the literal `-7`
 main  =
 sign n  =

@@ -488,6 +488,12 @@
     ret case xs of
     ret if $nfok13 then
     ret showInt _t0  ; Δ{} · makes String
+   --> axionc/tests/fixtures/nested_patterns_native.axi:55:19
+   --> axionc/tests/fixtures/nested_patterns_native.axi:56:14
+   |
+   |
+   |                   ^^^^^ write `-1` (`(-1)` as an argument)
+   |              ^^^^^ write `-2` (`(-2)` as an argument)
   ; Δ{$nf1}
   ; Δ{$nf1}
   ; Δ{$nf1}
@@ -647,6 +653,8 @@
   ret if _dd2 then
   ret if _dd3 then
   ret rtcall axion_array_free _p  ; Δ{}
+55 |   Just Nothing -> 0 - 1
+56 |   Nothing -> 0 - 2
 area m  =
 area$own0 m  =
 axion_drop_Array _p  =
@@ -665,6 +673,8 @@ classify xs  =
 deep m  =
 deep$own0 m  =
 firstOr xs  =
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 2` is the literal `-2`
 labelOf m  =
 labelOf$own0 m  =
 length xs  =

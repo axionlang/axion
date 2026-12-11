@@ -92,6 +92,12 @@
     ret if _t0 then
     ret if _t4 then
     ret lo  ; Δ{}
+   --> axionc/tests/fixtures/refinements.axi:32:61
+   --> axionc/tests/fixtures/refinements.axi:46:46
+   |
+   |
+   |                                                             ^^^^^ write `-1` (`(-1)` as an argument)
+   |                                              ^^^^^ write `-5` (`(-5)` as an argument)
   ; Δ{arr}
   ; Δ{arr}
   ; Δ{arr}
@@ -149,6 +155,8 @@
   ret if _t2 then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_array_get_nobc a i  ; Δ{}
+32 | safeGet a i = if 0 <= i && i < lenArray a then get a i else 0 - 1
+46 |   putStrLn (showInt (pick arr 50 + pick arr (0 - 5)))
 <=$Int x y  =
 >=$Int x y  =
 axion_drop_Array _p  =
@@ -156,6 +164,8 @@ axion_drop_List _p  =
 clamp x hi  =
 fill a i  =
 get a i  =
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 5` is the literal `-5`
 le$Int x y  =
 main  =
 pick a k  =

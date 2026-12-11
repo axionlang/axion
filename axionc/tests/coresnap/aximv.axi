@@ -830,6 +830,11 @@
       ret if _t7 then
       ret if _t8 then
       ret j  ; Δ{}
+    --> examples/aximv.axi:457:38
+    --> examples/aximv.axi:477:16
+    --> examples/aximv.axi:493:3
+    --> examples/aximv.axi:509:8
+    --> examples/aximv.axi:642:42
     103 ->
     104 ->
     106 ->
@@ -1090,6 +1095,16 @@
     ret v  ; Δ{v} · moves{v}
     ret z  ; Δ{}
     ret z  ; Δ{}
+    |
+    |
+    |
+    |
+    |
+    |                                          ^^^^^ write `-1` (`(-1)` as an argument)
+    |                                      ^^^^^ write `-1` (`(-1)` as an argument)
+    |                ^ this is `any` with a function of the element
+    |        ^ `case key of 44 -> …; …; _ -> …`
+    |   ^ `case key of 1073741903 -> …; …; _ -> …`
   ; Δ{_t0 _t2 _t3}
   ; Δ{act}
   ; Δ{act}
@@ -1283,6 +1298,9 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `any (\y -> …) xs` reads (or consumes) the list the same way, natively too
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
   drop _t0
   drop _t0 : List$String
   drop _t0 : String
@@ -1765,6 +1783,11 @@
   ret rtcall axion_substr 0 _t0 s  ; Δ{} · makes String
   ret rtcall axion_substr _t0 _t4 s  ; Δ{} · makes String
   ret x  ; Δ{}
+457 | tabScan s i = if i >= strLen s then (0 - 1) else if charAt i s == '\t' then i else tabScan s (i + 1)
+477 | ippGo xs acc = case xs of
+493 |   if      key == KeyRight then "<Right>"
+509 |   else if key == 44 then "<" else if key == 46 then ">" else if key == 47 then "?"
+642 |         let ren = sdlCreateRenderer win (0 - 1) 0                     -- borrows win
 <=$Int x y  =
 >=$Int x y  =
 altHeld md  =
@@ -1799,6 +1822,11 @@ fromMaybe$Int d m  =
 h axsr  =
 hasPrefix p s  =
 hasSuffix q s  =
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0925]: `0 - 1` is the literal `-1`
+hint[AX0926]: this `if` chain tests `key` against 21 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `key` against 8 integers: it is a `case`
+hint[AX0927]: `ippGo` walks its list as the prelude's `any` does
 imageCount d  =
 imagePath idx  =
 imax a b  =

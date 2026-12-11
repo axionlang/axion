@@ -2788,6 +2788,9 @@ def gen(rng):
     if r < 0.03:
         return gen_field_consume(rng)   # fields handed to consuming calls (move-out, copies)
     r = (r - 0.03) / 0.97
+    if r < 0.03:
+        return gen_wm(rng)              # axrwl's shapes: a state record over a list of records
+    r = (r - 0.03) / 0.97
     if r < 0.04:
         return gen_field_embed(rng)     # borrowed fields built into new values (copies, verifier)
     r = (r - 0.04) / 0.96
@@ -3916,6 +3919,35 @@ mkR v = R { xs = [v, v + 1, v + 2], s = showInt v, n = v }
 mkQ :: Int -> Q
 mkQ v = Q { ys = [v, v + 2], m = v }
 
+-- a record holding a list of records (rwl's state: a list of windows)
+data E = E { eid :: Int, ename :: String }
+data P = P { es :: List E, k :: Int }
+
+-- consumes its list, re-consing the elements it keeps (rwl's filters)
+keepE :: Int -> List E -> List E
+keepE v l = case l of
+  Nil -> Nil
+  Cons e t -> if strLen (ename e) == v then keepE v t else Cons e (keepE v t)
+
+idsE :: List E -> List Int
+idsE l = case l of
+  Nil -> Nil
+  Cons e t -> Cons (eid e) (idsE t)
+
+sumE :: List E -> Int
+sumE l = case l of
+  Nil -> 0
+  Cons e t -> eid e + strLen (ename e) + sumE t
+
+setK :: P -> Int -> P
+setK p v = if v == k p then p else p { k = v }
+
+sumP :: P -> Int
+sumP p = sumE (es p) + k p
+
+mkP :: Int -> P
+mkP v = P { es = [E v (showInt v), E (v + 1) "", E (v + 2) (showInt (v * 7))], k = v }
+
 -- the string of the `i`-th record, or a fresh one past the end
 pickS :: Int -> List R -> String
 pickS i rs = case rs of
@@ -3938,23 +3970,39 @@ def gen_field_consume(rng):
         ("Q", "q { ys = bump v (ys q) }"),
         ("Q", "if m q == v then q else q { ys = push2 v (ys q) }"),
         ("Q", "if m q == v then q else setM (q { ys = bump v (ys q) }) (v + 1)"),
+        # the record is handed back WHOLE after a field of it went to a consumer (the field must
+        # be copied there; it was freed under the record: rwl's overview)
+        ("R", "if sumL (bump v (xs r)) > v then r else r"),
+        ("R", "let t = sumL (push2 v (xs r)) in setN r (t + v)"),
+        ("R", "let t = length (bump v (xs r)) in if t > v then r else r { n = t }"),
+        ("Q", "let t = sumL (bump v (ys q)) in if t == v then setM q t else q"),
+        ("P", "let t = sumL (idsE (keepE (mod v 3) (es p))) in setK p (t + v)"),
+        ("P", "if length (keepE (mod v 3) (es p)) > 1 then p else setK p v"),
+        ("P", "let l = keepE (mod v 3) (es p) in if sumE l > v then p { k = sumE l } else p"),
+        # a LOCAL record whose field goes to a consumer, or into a list that is freed, while the
+        # record is kept (a double free the verifier accepted)
+        ("R", "let r2 = mkR v in let t = sumL (bump v (xs r2)) in setN r (t + sumR r2)"),
+        ("R", "let r2 = mkR v in let t = strLen (strConcat [s r2, \"!\"]) in setN r (t + sumR r2)"),
+        ("P", "let p2 = mkP v in let t = length (keepE 1 (es p2)) in if t > 1 then p2 else setK p t"),
     ]
     out = [CONSUME_PRE]
     funs = []
     for i in range(rng.randint(3, 7)):
         kind, body = rng.choice(shapes)
         name = f"f{i}"
-        arg, ty = ("q", "Q") if kind == "Q" else ("r", "R")
-        ret = {"R": "R", "L": "List Int", "Q": "Q"}[kind]
+        arg, ty = {"Q": ("q", "Q"), "P": ("p", "P")}.get(kind, ("r", "R"))
+        ret = {"R": "R", "L": "List Int", "Q": "Q", "P": "P"}[kind]
         out.append(f"{name} :: {ty} -> Int -> {ret}\n{name} {arg} v = {body}\n")
         funs.append((name, kind))
     lines = ["main :: IO ()", "main = do"]
-    rs, qs, terms = [], [], []
+    rs, qs, ps, terms = [], [], [], []
     for i in range(rng.randint(1, 3)):
         lines.append(f"  let r{i} = mkR {rng.randint(0, 9)}")
         rs.append(f"r{i}")
         lines.append(f"  let q{i} = mkQ {rng.randint(0, 9)}")
         qs.append(f"q{i}")
+        lines.append(f"  let p{i} = mkP {rng.randint(0, 9)}")
+        ps.append(f"p{i}")
     for j in range(rng.randint(2, 9)):
         name, kind = rng.choice(funs)
         v = rng.randint(0, 9)
@@ -3962,6 +4010,8 @@ def gen_field_consume(rng):
         fresh = rng.random() < 0.4
         if kind == "Q":
             src = f"(mkQ {rng.randint(0, 9)})" if fresh else rng.choice(qs)
+        elif kind == "P":
+            src = f"(mkP {rng.randint(0, 9)})" if fresh else rng.choice(ps)
         else:
             src = f"(mkR {rng.randint(0, 9)})" if fresh else rng.choice(rs)
         lines.append(f"  let {x} = {name} {src} {v}")
@@ -3969,6 +4019,8 @@ def gen_field_consume(rng):
             rs.append(x)
         elif kind == "Q":
             qs.append(x)
+        elif kind == "P":
+            ps.append(x)
         else:
             terms.append(f"sumL {x}")
     if rng.random() < 0.7:
@@ -3979,9 +4031,95 @@ def gen_field_consume(rng):
         for _ in range(2):
             terms.append(f"strLen (pickS {rng.randint(0, 5)} rs)")
         terms.append("sumL (map sumR rs)")
-    terms += [f"sumR {r}" for r in rs] + [f"sumQ {q}" for q in qs]
+    terms += [f"sumR {r}" for r in rs] + [f"sumQ {q}" for q in qs] + [f"sumP {p}" for p in ps]
     for t in terms:
         lines.append(f"  putStrLn (showInt ({t}))")
+    return "\n".join(out) + "\n" + "\n".join(lines) + "\n"
+
+# `gen_wm` (`--only wm`): the shapes of axrwl, the window manager written in Axion — a state
+# record holding a list of window records, each step a `St -> Int -> St`: a window added, closed
+# (`filter`), retagged by id (`map` with a record update inside the lambda), found and copied
+# (`find` + `copy`, `deriving (Copy)`), tested (`any`), the view changed under a condition, and
+# the overview's read: a field of the state filtered, mapped and counted while the state itself is
+# handed back (the use-after-free axrwl hit). Each step has several spellings; the steps run in a
+# random order, and the state is summed at the end. Safe value-semantics code by construction.
+WM_PRE = """-- fuzz:wm
+data Cl = Cl { cid :: Int, ctags :: Int, cname :: String, cfloat :: Bool }
+  deriving (Copy)
+data St = St { cls :: List Cl, focus :: Int, view :: Int, picked :: List String }
+
+mkCl :: Int -> Cl
+mkCl v = Cl { cid = v, ctags = mod v 3 + 1, cname = strAppend "w" (showInt v), cfloat = mod v 2 == 0 }
+
+sumCl :: List Cl -> Int
+sumCl l = case l of
+  Nil -> 0
+  Cons c t -> cid c * 7 + ctags c + strLen (cname c) + (if cfloat c then 1 else 0) + sumCl t
+
+-- consumes its list, re-consing the windows it keeps
+keepTiled :: List Cl -> List Cl
+keepTiled l = case l of
+  Nil -> Nil
+  Cons c t -> if cfloat c then keepTiled t else Cons c (keepTiled t)
+
+pickCl :: Int -> List Cl -> Maybe Cl
+pickCl v l = case l of
+  Nil -> Nothing
+  Cons c t -> if cid c == v then Just (copy c) else pickCl v t
+"""
+
+WM_STEPS = {
+    "add": [
+        "st { cls = Cons (mkCl v) (cls st), focus = v }",
+        "let c = mkCl v in st { cls = cls st ++ [c] }",
+    ],
+    "close": [
+        "if any (\\c -> cid c == v) (cls st) then st { cls = filter (\\c -> cid c /= v) (cls st) } else st",
+        "st { cls = filter (\\c -> cid c /= v) (cls st), focus = if focus st == v then 0 else focus st }",
+    ],
+    "retag": [
+        "st { cls = map (\\c -> if cid c == v then c { ctags = mod (v + ctags c) 3 + 1 } else c) (cls st) }",
+        # (`view st` read into a local first: a lambda capturing `st` itself while `cls st` is
+        # replaced is refused natively, a gap of its own)
+        "let vw = view st in if vw == v then st else st { cls = map (\\c -> if ctags c == vw then c { cfloat = not (cfloat c) } else c) (cls st) }",
+    ],
+    "focus": [
+        "case find (\\c -> cid c == v) (cls st) of\n    Just c -> st { focus = cid c, view = ctags c }\n    Nothing -> st",
+        "case pickCl v (cls st) of\n    Just c -> st { picked = Cons (cname c) (picked st) }\n    Nothing -> st",
+    ],
+    "overview": [
+        "let ws = map (\\c -> cid c) (filter (\\c -> ctags c == view st) (cls st)) in st { focus = focus st + length ws }",
+        "let k = length (keepTiled (cls st)) in if k > v then st else st { view = mod k 3 + 1 }",
+        "let names = strConcat (map (\\c -> cname c) (cls st)) in if strLen names > v then st else st",
+        "let t = sumCl (keepTiled (cls st)) in st { focus = mod (t + v) 97 }",
+    ],
+    "view": [
+        "if v > 4 then st { view = mod v 3 + 1 } else st",
+        "if any (\\c -> ctags c == mod v 3 + 1) (cls st) then st { view = mod v 3 + 1 } else st",
+    ],
+}
+
+def gen_wm(rng):
+    out = [WM_PRE]
+    names = []
+    for kind, bodies in WM_STEPS.items():
+        for i, b in enumerate(bodies):
+            if rng.random() < 0.8:
+                name = f"{kind}{i}"
+                out.append(f"{name} :: St -> Int -> St\n{name} st v =\n  {b}\n")
+                names.append(name)
+    if not names:
+        names.append("add0")
+        out.append("add0 :: St -> Int -> St\nadd0 st v =\n  " + WM_STEPS["add"][0] + "\n")
+    lines = ["main :: IO ()", "main = do",
+             f"  let s0 = St {{ cls = [mkCl 1, mkCl 2, mkCl 3], focus = 0, view = 1, picked = [] }}"]
+    cur = "s0"
+    for j in range(rng.randint(4, 16)):
+        nxt = f"s{j + 1}"
+        lines.append(f"  let {nxt} = {rng.choice(names)} {cur} {rng.randint(0, 9)}")
+        cur = nxt
+    lines.append(f"  putStrLn (strJoin \" \" [showInt (sumCl (cls {cur})), showInt (focus {cur}), "
+                 f"showInt (view {cur}), strJoin \",\" (picked {cur})])")
     return "\n".join(out) + "\n" + "\n".join(lines) + "\n"
 
 def _safe_by_construction(prog):
@@ -3989,12 +4127,13 @@ def _safe_by_construction(prog):
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
     `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`,
-    `gen_field_embed`, `gen_field_consume`."""
+    `gen_field_embed`, `gen_field_consume`, `gen_wm`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
             or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
-            or "fuzz:userborrow" in prog or "fuzz:embed" in prog or "fuzz:consume" in prog)
+            or "fuzz:userborrow" in prog or "fuzz:embed" in prog or "fuzz:consume" in prog
+            or "fuzz:wm" in prog)
 
 # ─── scheduler stress: session programs with an exact expected result ─────────────────────────
 # `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than

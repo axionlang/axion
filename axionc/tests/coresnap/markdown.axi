@@ -1931,6 +1931,15 @@
       ret ys  ; Δ{}
       ret ys  ; Δ{}
       ret ys  ; Δ{}
+    --> examples/markdown.axi:101:3
+    --> examples/markdown.axi:120:26
+    --> examples/markdown.axi:274:34
+    --> examples/markdown.axi:590:3
+    --> examples/markdown.axi:595:8
+    --> examples/markdown.axi:711:19
+    --> examples/markdown.axi:726:27
+    --> examples/markdown.axi:757:3
+    --> examples/markdown.axi:889:16
     BBlank ->
     BCode info body ->
     BHead n s$1 ->
@@ -2728,6 +2737,27 @@
     ret s  ; Δ{s} · moves{s}
     ret st  ; Δ{}
     ret start  ; Δ{}
+    |
+    |
+    |
+    |
+    |
+    |
+    |
+    |
+    |
+    |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `case k of 45 -> …; …; _ -> …`
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `case c of 34 -> …; …; _ -> …`
+    |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `case c of 45 -> …; …; _ -> …`
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `case c of 95 -> …; …; _ -> …`
+    |                ^ this is `map` with a function of the element
+    |        ^ `case c of 91 -> …; …; _ -> …`
+    |   ^ `case c of -1 -> …; …; _ -> …`
+    |   ^ `case c of -1 -> …; …; _ -> …`
+    |   ^ `case c of 38 -> …; …; _ -> …`
+   --> examples/markdown.axi:21:10
+   |
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `case c of 32 -> …; …; _ -> …`
   ; Δ{_t0}
   ; Δ{_t0}
   ; Δ{_t0}
@@ -3190,6 +3220,16 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `map (\t -> …) ts` reads (or consumes) the list the same way, natively too
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
+  = help: a `case` on integer literals names each value once and is checked for repeats
   drop _t0
   drop _t0 : List$String
   drop _t0 : String
@@ -3971,6 +4011,16 @@
   ret showInt x  ; Δ{} · makes String
   ret x  ; Δ{}
 /=$Int x y  =
+101 |   if c == '&' then "&amp;"
+120 | urlSafe c = isAlnum c || c == '-' || c == '_' || c == '.' || c == '!' || c == '~' || c == '*'
+21 | isWs c = c == 32 || c == 9 || c == 10 || c == 13 || c == -1
+274 |     not (isBlank (from w t)) && (k == '-' || k == '+' || k == '*' || num == 1)
+590 |   if c == -1 then textTok s st i Nil
+595 |   else if c == '[' then link refs s st i False
+711 |   if isAlnum c || c == '_' || c == ':' || c == '.' || c == '-' then attrNameEnd s (i + 1) else i
+726 |   if c == -1 || isWs c || c == '"' || c == 39 || c == '=' || c == '<' || c == '>' || c == '`' then i
+757 |   if c == -1 then -1
+889 | tokPieces ts = case ts of
 <=$Int x y  =
 >=$Int x y  =
 angleEnd s i  =
@@ -4059,6 +4109,16 @@ fromMaybe$Int d m  =
 hasChar c s  =
 hashStart t e  =
 hexDigit d  =
+hint[AX0926]: this `if` chain tests `c` against 19 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `c` against 3 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `c` against 3 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `c` against 3 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `c` against 4 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `c` against 4 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `c` against 5 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `c` against 5 integers: it is a `case`
+hint[AX0926]: this `if` chain tests `k` against 3 integers: it is a `case`
+hint[AX0927]: `tokPieces` walks its list as the prelude's `map` does
 indentFrom s i  =
 indentOf s  =
 inline refs s  =

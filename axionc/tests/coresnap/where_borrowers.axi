@@ -252,6 +252,7 @@
     ret call axion_drop_List$String _dd1  ; Δ{}
     ret call axion_drop_List$tuple2$String$String _dd1  ; Δ{}
     ret call axion_drop_tuple2$String$Int _dd0  ; Δ{}
+  --> axionc/tests/fixtures/where_borrowers.axi:8:17
   ; Δ{$nf1 ns ws}
   ; Δ{$nf2 ws}
   ; Δ{_t11 ns ws}
@@ -288,6 +289,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  = help: `find (\y -> …) ys` reads (or consumes) the list the same way, natively too
   drop _t0
   drop _t6 : String
   drop xs : List$String
@@ -363,6 +365,9 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_str_join "" xs  ; Δ{} · makes String
   ret x  ; Δ{}
+  |
+  |                 ^ this is `find` with a function of the element
+8 |   where go ys = case ys of
 axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
@@ -385,6 +390,7 @@ heads$String$Int$go us bs  =
 heads$String$Int$go$own1 us bs  =
 heads$String$Int$own1 xs ys  =
 heads$go us bs  =
+hint[AX0927]: `go` walks its list as the prelude's `find` does
 lam$0 [env ]x  =
 lastOr d xs  =
 lastOr$String d xs  =
