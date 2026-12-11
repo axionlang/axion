@@ -13,14 +13,14 @@ gcdI :: Int -> Int -> Int
 gcdI a b = if b == 0 then a else gcdI b (a `mod` b)
 
 absI :: Int -> Int
-absI x = if x < 0 then 0 - x else x
+absI x = if x < 0 then -x else x
 
 -- reduce to lowest terms, denominator kept positive
 mkR :: Int -> Int -> Rational
 mkR n d =
   let g = gcdI (absI n) (absI d) in
   let g2 = if g == 0 then 1 else g in
-  let s = if d < 0 then 0 - 1 else 1 in
+  let s = if d < 0 then -1 else 1 in
   Rational ((s * n) `div` g2) ((s * d) `div` g2)
 
 addR :: Rational -> Rational -> Rational

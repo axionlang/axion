@@ -98,11 +98,12 @@ joinLines ls = strJoin "\n" ls
 
 escChar :: Int -> String
 escChar c =
-  if c == '&' then "&amp;"
-  else if c == '<' then "&lt;"
-  else if c == '>' then "&gt;"
-  else if c == '"' then "&quot;"
-  else chr c
+  case c of
+    '&' -> "&amp;"
+    '<' -> "&lt;"
+    '>' -> "&gt;"
+    '"' -> "&quot;"
+    _ -> chr c
 
 escape :: String -> String
 escape s = strConcat (reverse (escFrom s 0 Nil))
@@ -587,15 +588,17 @@ inline refs s = renderToks (resolve Nil (tokens refs s 0 0))
 tokens :: List Ref -> String -> Int -> Int -> List Tok
 tokens refs s st i =
   let c = charAt i s in
-  if c == -1 then textTok s st i Nil
-  else if c == 92 then backslash refs s st i
-  else if c == '`' then codeSpan refs s st i
-  else if c == '*' || c == '_' then delim refs s st i c
-  else if c == '!' && charAt (i + 1) s == '[' then link refs s st i True
-  else if c == '[' then link refs s st i False
-  else if c == '<' then autolink refs s st i
-  else if c == 10 then lineBreak refs s st i
-  else tokens refs s st (i + 1)
+  case c of
+    -1 -> textTok s st i Nil
+    92 -> backslash refs s st i
+    '`' -> codeSpan refs s st i
+    '*' -> delim refs s st i c
+    '_' -> delim refs s st i c
+    '!' -> if charAt (i + 1) s == '[' then link refs s st i True else tokens refs s st (i + 1)
+    '[' -> link refs s st i False
+    '<' -> autolink refs s st i
+    10 -> lineBreak refs s st i
+    _ -> tokens refs s st (i + 1)
 
 -- the plain text in [st, i), then `more`
 textTok :: String -> Int -> Int -> List Tok -> List Tok
@@ -754,15 +757,16 @@ link refs s st i img =
 bracketEnd :: String -> Int -> Int -> Int
 bracketEnd s i depth =
   let c = charAt i s in
-  if c == -1 then -1
-  else if c == 92 then bracketEnd s (i + 2) depth
-  else if c == '`' then
-    let n = runLen s i '`' in
-    let e = closingTicks s (i + n) n in
-    if e < 0 then bracketEnd s (i + n) depth else bracketEnd s (e + n) depth
-  else if c == '[' then bracketEnd s (i + 1) (depth + 1)
-  else if c == ']' then (if depth == 0 then i else bracketEnd s (i + 1) (depth - 1))
-  else bracketEnd s (i + 1) depth
+  case c of
+    -1 -> -1
+    92 -> bracketEnd s (i + 2) depth
+    '`' ->
+      let n = runLen s i '`' in
+      let e = closingTicks s (i + n) n in
+      if e < 0 then bracketEnd s (i + n) depth else bracketEnd s (e + n) depth
+    '[' -> bracketEnd s (i + 1) (depth + 1)
+    ']' -> if depth == 0 then i else bracketEnd s (i + 1) (depth - 1)
+    _ -> bracketEnd s (i + 1) depth
 
 inlineLink :: List Ref -> String -> Int -> Int -> Bool -> String -> Int -> List Tok
 inlineLink refs s st i img text close =
@@ -886,9 +890,7 @@ renderToks :: List Tok -> String
 renderToks ts = strConcat (tokPieces ts)
 
 tokPieces :: List Tok -> List String
-tokPieces ts = case ts of
-  Nil -> Nil
-  Cons t rest -> Cons (tokHtml t) (tokPieces rest)
+tokPieces ts = map (\t -> tokHtml t) ts
 
 tokHtml :: Tok -> String
 tokHtml t = case t of
@@ -902,9 +904,7 @@ tokHtml t = case t of
 -- list `++` copies only its left list's cells, where a String `++` copies both strings, so
 -- building the document with String `++` would copy the growing output at every block.
 render :: List Ref -> List Block -> List String
-render refs bs = case bs of
-  Nil -> Nil
-  Cons b rest -> blockHtml refs b ++ render refs rest
+render refs bs = concatMap (\b -> blockHtml refs b) bs
 
 blockHtml :: List Ref -> Block -> List String
 blockHtml refs b = case b of

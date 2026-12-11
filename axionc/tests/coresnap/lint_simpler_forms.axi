@@ -40,6 +40,8 @@
 
 
 
+
+        drop rest : List$Int
         let _t2 = call evens rest  ; Δ{rest y} · moves{rest} · makes List$Int
         ret 0  ; Δ{b}
         ret 0  ; Δ{}
@@ -55,14 +57,16 @@
         ret call hasBig rest  ; Δ{}
         ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y} · makes List$Int
         ret con Cons y rest  ; Δ{rest y} · moves{rest y} · makes List$Int
+        ret con Cons y rest  ; Δ{rest y} · moves{rest y} · makes List$Int
         ret con Just y  ; Δ{} · makes Maybe$Int
+        ret con Nil  ; Δ{y} · makes List$Int
         ret rest  ; Δ{rest y} · moves{rest}
       drop _d1000000 : List$Int
       drop _t4
       drop _t4 : Maybe$Int
-      drop _t59 : P
-      drop _t70
-      drop _t70 : Either$String$Int
+      drop _t65 : P
+      drop _t76
+      drop _t76 : Either$String$Int
       drop e : String
       drop p
       drop r
@@ -83,10 +87,13 @@
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs
       drop xs : List$Int
       drop xs : List$Int
       drop xs : List$Int
       drop xs : List$Int
+      else
       else
       else
       else
@@ -105,6 +112,7 @@
       let _t0 = + y 1  ; Δ{rest y}
       let _t0 = + y 1  ; Δ{}
       let _t0 = < y 5  ; Δ{}
+      let _t0 = > n 100  ; Δ{rest y}
       let _t0 = > y 100  ; Δ{rest y}
       let _t0 = > y 5  ; Δ{}
       let _t0 = > y 5  ; Δ{}
@@ -130,18 +138,18 @@
       let _t1 = call showListItems$Int ys  ; Δ{_t0} · makes List$String
       let _t1 = call showListItems$Int$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
       let _t2 = == k 3  ; Δ{}
-      let _t60 = * a 10  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t59 _t6 _t8}
+      let _t66 = * a 10  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t65 _t8}
       ret * _t0 y  ; Δ{y}
       ret * _t0 y  ; Δ{}
       ret + 1 _t0  ; Δ{}
       ret + 1 _t0  ; Δ{}
-      ret + _t60 b$1  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t8}
+      ret + _t66 b$1  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t8}
       ret + a b  ; Δ{}
       ret + a b  ; Δ{}
       ret + y _t0  ; Δ{}
       ret - y _t0  ; Δ{y}
       ret - y _t0  ; Δ{}
-      ret 0  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t67 _t8}
+      ret 0  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t73 _t8}
       ret 0  ; Δ{xs}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -176,6 +184,7 @@
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
+      ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nothing  ; Δ{} · makes Maybe$Int
@@ -187,14 +196,16 @@
       ret if _t0 then
       ret if _t0 then
       ret if _t0 then
+      ret if _t0 then
       ret if _t1 then
       ret if _t2 then
-      ret n  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t67 _t8 n} · moves{n}
-    --> axionc/tests/fixtures/lint_simpler_forms.axi:101:32
+      ret n  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t73 _t8 n} · moves{n}
+    --> axionc/tests/fixtures/lint_simpler_forms.axi:107:32
     Cons _ rest ->
     Cons _ rest ->
     Cons y _ ->
     Cons y _ ->
+    Cons y rest ->
     Cons y rest ->
     Cons y rest ->
     Cons y rest ->
@@ -217,6 +228,7 @@
     Left _ ->
     Left e ->
     Left e ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -304,8 +316,8 @@
    --> axionc/tests/fixtures/lint_simpler_forms.axi:49:12
    --> axionc/tests/fixtures/lint_simpler_forms.axi:54:11
    --> axionc/tests/fixtures/lint_simpler_forms.axi:59:10
-   --> axionc/tests/fixtures/lint_simpler_forms.axi:71:44
-   --> axionc/tests/fixtures/lint_simpler_forms.axi:91:20
+   --> axionc/tests/fixtures/lint_simpler_forms.axi:71:43
+   --> axionc/tests/fixtures/lint_simpler_forms.axi:97:20
    |
    |
    |
@@ -319,7 +331,7 @@
    |
    |
    |
-   |                                            ^^^^^^^^^^^ write `xs`
+   |                                           ^^^^^^^^^^^ write `xs`
    |                    ^ this is `foldl` with a function of the accumulator and the element
    |               ^ this is `all` with a function of the element
    |               ^ this is `find` with a function of the element
@@ -332,12 +344,14 @@
    |           ^ this is `product`
    |           ^^^^^ write `-x` (`(-x)` as an argument)
    |          ^ this is `foldr` with a function of the element and the rest's result
-  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t59 _t6 _t8}
-  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t67 _t70 _t8}
+  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t65 _t8}
+  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t73 _t76 _t8}
   ; Δ{_t4 xs}
   ; Δ{b}
   ; Δ{rest y}
   ; Δ{rest y}
+  ; Δ{rest y}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -399,8 +413,10 @@
   drop _t1 : String
   drop _t2 : String
   drop _t2 : String
-  drop _t87 : List$String
-  drop _t88 : String
+  drop _t57 : String
+  drop _t62 : String
+  drop _t93 : List$String
+  drop _t94 : String
   else
   else
   else
@@ -411,7 +427,7 @@
   else
   else
   else
-  let _d1000000 = putStrLn _t88  ; Δ{_t88}
+  let _d1000000 = putStrLn _t94  ; Δ{_t94}
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _dd0 = band _p 1  ; Δ{}
@@ -481,42 +497,48 @@
   let _t53 = con Nil  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t8} · makes List$Int
   let _t54 = con Cons 200 _t53  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t53 _t6 _t8} · moves{_t53} · makes List$Int
   let _t55 = con Cons 1 _t54  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t54 _t6 _t8} · moves{_t54} · makes List$Int
-  let _t56 = call same _t55  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t55 _t6 _t8} · moves{_t55} · makes List$Int
+  let _t56 = call same 1 _t55  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t55 _t6 _t8} · moves{_t55} · makes List$Int
   let _t57 = call show$List$Int$own0 _t56  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t56 _t6 _t8} · moves{_t56} · makes String
-  let _t58 = con P 1 2  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t8} · makes P
-  let _t59 = call swap$own0 _t58  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t58 _t6 _t8} · moves{_t58} · makes P
+  let _t58 = con Nil  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t8} · makes List$Int
+  let _t59 = con Cons 200 _t58  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t58 _t6 _t8} · moves{_t58} · makes List$Int
   let _t6 = call show$Int _t5  ; Δ{xs} · makes String
-  let _t61 = case _t59 of
-  let _t62 = call show$Int _t61  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t8} · makes String
-  let _t63 = con Nil  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t8} · makes List$Int
-  let _t64 = con Cons 5 _t63  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t63 _t8} · moves{_t63} · makes List$Int
-  let _t65 = con Cons 4 _t64  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t64 _t8} · moves{_t64} · makes List$Int
-  let _t66 = call headOr$own0 _t65  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t65 _t8} · moves{_t65} · makes List$Int
-  let _t67 = call show$List$Int$own0 _t66  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t66 _t8} · moves{_t66} · makes String
-  let _t68 = 1  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t67 _t8}
-  let _t69 = con Right _t68  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t67 _t8} · makes Either$String$Bool
+  let _t60 = con Cons 1 _t59  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t59 _t6 _t8} · moves{_t59} · makes List$Int
+  let _t61 = call same2 _t60  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t60 _t8} · moves{_t60} · makes List$Int
+  let _t62 = call show$List$Int$own0 _t61  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t61 _t8} · moves{_t61} · makes String
+  let _t63 = rtcall axion_strcat _t57 _t62  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t8} · makes String
+  let _t64 = con P 1 2  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t8} · makes P
+  let _t65 = call swap$own0 _t64  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t64 _t8} · moves{_t64} · makes P
+  let _t67 = case _t65 of
+  let _t68 = call show$Int _t67  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t8} · makes String
+  let _t69 = con Nil  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t8} · makes List$Int
   let _t7 = call flipS 2  ; Δ{_t6 xs}
-  let _t70 = call lenOf$own0 _t69  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t67 _t69 _t8} · moves{_t69} · makes Either$String$Int
-  let _t71 = case _t70 of
-  let _t72 = call show$Int _t71  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t67 _t8} · makes String
-  let _t73 = con Nil  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t67 _t72 _t8} · makes List$String
-  let _t74 = con Cons _t72 _t73  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t67 _t72 _t73 _t8} · moves{_t72 _t73} · makes List$String
-  let _t75 = con Cons _t67 _t74  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t67 _t74 _t8} · moves{_t67 _t74} · makes List$String
-  let _t76 = con Cons _t62 _t75  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t62 _t75 _t8} · moves{_t62 _t75} · makes List$String
-  let _t77 = con Cons _t57 _t76  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t57 _t6 _t76 _t8} · moves{_t57 _t76} · makes List$String
-  let _t78 = con Cons _t52 _t77  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t77 _t8} · moves{_t52 _t77} · makes List$String
-  let _t79 = con Cons _t32 _t78  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t6 _t78 _t8} · moves{_t32 _t78} · makes List$String
+  let _t70 = con Cons 5 _t69  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t69 _t8} · moves{_t69} · makes List$Int
+  let _t71 = con Cons 4 _t70  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t70 _t8} · moves{_t70} · makes List$Int
+  let _t72 = call headOr$own0 _t71  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t71 _t8} · moves{_t71} · makes List$Int
+  let _t73 = call show$List$Int$own0 _t72  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t72 _t8} · moves{_t72} · makes String
+  let _t74 = 1  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t73 _t8}
+  let _t75 = con Right _t74  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t73 _t8} · makes Either$String$Bool
+  let _t76 = call lenOf$own0 _t75  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t73 _t75 _t8} · moves{_t75} · makes Either$String$Int
+  let _t77 = case _t76 of
+  let _t78 = call show$Int _t77  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t73 _t8} · makes String
+  let _t79 = con Nil  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t73 _t78 _t8} · makes List$String
   let _t8 = call show$Int _t7  ; Δ{_t6 xs} · makes String
-  let _t80 = con Cons _t24 _t79  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t6 _t79 _t8} · moves{_t24 _t79} · makes List$String
-  let _t81 = con Cons _t18 _t80  ; Δ{_t11 _t13 _t15 _t16 _t18 _t6 _t8 _t80} · moves{_t18 _t80} · makes List$String
-  let _t82 = con Cons _t16 _t81  ; Δ{_t11 _t13 _t15 _t16 _t6 _t8 _t81} · moves{_t16 _t81} · makes List$String
-  let _t83 = con Cons _t15 _t82  ; Δ{_t11 _t13 _t15 _t6 _t8 _t82} · moves{_t15 _t82} · makes List$String
-  let _t84 = con Cons _t13 _t83  ; Δ{_t11 _t13 _t6 _t8 _t83} · moves{_t13 _t83} · makes List$String
-  let _t85 = con Cons _t11 _t84  ; Δ{_t11 _t6 _t8 _t84} · moves{_t11 _t84} · makes List$String
-  let _t86 = con Cons _t8 _t85  ; Δ{_t6 _t8 _t85} · moves{_t8 _t85} · makes List$String
-  let _t87 = con Cons _t6 _t86  ; Δ{_t6 _t86} · moves{_t6 _t86} · makes List$String
-  let _t88 = rtcall axion_str_join " " _t87  ; Δ{_t87} · makes String
+  let _t80 = con Cons _t78 _t79  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t73 _t78 _t79 _t8} · moves{_t78 _t79} · makes List$String
+  let _t81 = con Cons _t73 _t80  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t73 _t8 _t80} · moves{_t73 _t80} · makes List$String
+  let _t82 = con Cons _t68 _t81  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t68 _t8 _t81} · moves{_t68 _t81} · makes List$String
+  let _t83 = con Cons _t63 _t82  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t63 _t8 _t82} · moves{_t63 _t82} · makes List$String
+  let _t84 = con Cons _t52 _t83  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t52 _t6 _t8 _t83} · moves{_t52 _t83} · makes List$String
+  let _t85 = con Cons _t32 _t84  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t32 _t6 _t8 _t84} · moves{_t32 _t84} · makes List$String
+  let _t86 = con Cons _t24 _t85  ; Δ{_t11 _t13 _t15 _t16 _t18 _t24 _t6 _t8 _t85} · moves{_t24 _t85} · makes List$String
+  let _t87 = con Cons _t18 _t86  ; Δ{_t11 _t13 _t15 _t16 _t18 _t6 _t8 _t86} · moves{_t18 _t86} · makes List$String
+  let _t88 = con Cons _t16 _t87  ; Δ{_t11 _t13 _t15 _t16 _t6 _t8 _t87} · moves{_t16 _t87} · makes List$String
+  let _t89 = con Cons _t15 _t88  ; Δ{_t11 _t13 _t15 _t6 _t8 _t88} · moves{_t15 _t88} · makes List$String
   let _t9 = call twoChain 2  ; Δ{_t6 _t8 xs}
+  let _t90 = con Cons _t13 _t89  ; Δ{_t11 _t13 _t6 _t8 _t89} · moves{_t13 _t89} · makes List$String
+  let _t91 = con Cons _t11 _t90  ; Δ{_t11 _t6 _t8 _t90} · moves{_t11 _t90} · makes List$String
+  let _t92 = con Cons _t8 _t91  ; Δ{_t6 _t8 _t91} · moves{_t8 _t91} · makes List$String
+  let _t93 = con Cons _t6 _t92  ; Δ{_t6 _t92} · moves{_t6 _t92} · makes List$String
+  let _t94 = rtcall axion_str_join " " _t93  ; Δ{_t93} · makes String
   let _tag = loadraw _p+0  ; Δ{}
   let _tag = loadraw _p+0  ; Δ{}
   let _tag = loadraw _p+0  ; Δ{}
@@ -552,6 +574,7 @@
   ret case xs of
   ret case xs of
   ret case xs of
+  ret case xs of
   ret if _dd0 then
   ret if _dd1 then
   ret if _dd1 then
@@ -565,7 +588,7 @@
   ret rtcall axion_array_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
 10 | classify k = if k == 1 then 10 else if k == 2 then 20 else if k == 3 then 30 else 0
-101 |   putStrLn (strJoin " " [show (0 - 3), show (flipS 2), show (twoChain 2 / 10), show (hasBig xs), show (allSmall xs), show big, show (evens xs), show (bump [1, 2, 3]), show (keepState 0 [2, 3, 4] + classify 9), show (count [1, 2, 3] + prod [2, 3] + alt [5, 1] + twoAcc 0 1 [2]), show (same [1, 200]), show (case swap (P 1 2) of
+107 |   putStrLn (strJoin " " [show (0 - 3), show (flipS 2), show (twoChain 2 / 10), show (hasBig xs), show (allSmall xs), show big, show (evens xs), show (bump [1, 2, 3]), show (keepState 0 [2, 3, 4] + classify 9), show (count [1, 2, 3] + prod [2, 3] + alt [5, 1] + twoAcc 0 1 [2]), show (same 1 [1, 200]) ++ show (same2 [1, 200]), show (case swap (P 1 2) of
 16 | hasBig xs = case xs of
 21 | allSmall xs = case xs of
 26 | firstBig xs = case xs of
@@ -576,8 +599,8 @@
 49 | count xs = case xs of
 54 | prod xs = case xs of
 59 | alt xs = case xs of
-71 |   Cons y rest -> if y > 100 then rest else Cons y rest
-91 | keepState acc xs = case xs of
+71 |   Cons y rest -> if n > 100 then Nil else Cons y rest
+97 | keepState acc xs = case xs of
 allSmall xs  =
 alt xs  =
 alt$own0 xs  =
@@ -621,7 +644,8 @@ lenOf$own0 r  =
 main  =
 prod xs  =
 prod$own0 xs  =
-same xs  =
+same n xs  =
+same2 xs  =
 show$Bool x  =
 show$Int x  =
 show$List$Int xs  =

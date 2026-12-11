@@ -80,7 +80,7 @@ data Player = Player
 newPlayer :: Int -> Player
 newPlayer n = Player
   { pos = 0, dur = 0, vol = 100, muted = False, paused = False, speed = 100
-  , loopA = 0 - 1, loopB = 0 - 1, subOn = True, subDelay = 0, osdOn = False, osdPing = False
+  , loopA = -1, loopB = -1, subOn = True, subDelay = 0, osdOn = False, osdPing = False
   , infoOn = False, fullscreen = False, idx = 0, nfiles = n, effect = 0, seekTo = 0, keys = "", loopFile = False
   , zoom = 100, panX = 0, panY = 0, rot = 0, zoomStep = 10, panStep = 5, focusPause = False
   , autoPaused = False }
@@ -133,7 +133,7 @@ abLoop :: Player -> Player
 abLoop p =
   if loopA p < 0 then ping (p { loopA = pos p })
   else if loopB p < 0 then ping (p { loopB = imax (pos p) (loopA p + 100) })
-  else ping (p { loopA = 0 - 1, loopB = 0 - 1 })
+  else ping (p { loopA = -1, loopB = -1 })
 
 -- after the clock advanced: past the B point of an A-B loop → seek back to A
 loopCheck :: Player -> Player
@@ -148,11 +148,11 @@ actions :: List Action
 actions =
   [ Action "pause" togglePause
   , Action "seek_forward" (seekBy 5000)
-  , Action "seek_backward" (seekBy (0 - 5000))
+  , Action "seek_backward" (seekBy (-5000))
   , Action "seek_forward_long" (seekBy 60000)
-  , Action "seek_backward_long" (seekBy (0 - 60000))
+  , Action "seek_backward_long" (seekBy (-60000))
   , Action "volume_up" (volumeBy 2)
-  , Action "volume_down" (volumeBy (0 - 2))
+  , Action "volume_down" (volumeBy (-2))
   , Action "mute" toggleMute
   , Action "speed_up" (speedTimes 110)
   , Action "speed_down" (speedTimes 90)
@@ -177,7 +177,7 @@ actions =
   , Action "sub_delay_up" (\p -> ping (p { subDelay = subDelay p + 100 }))
   , Action "sub_delay_down" (\p -> ping (p { subDelay = subDelay p - 100 }))
   , Action "playlist_next" (gotoBy 1)
-  , Action "playlist_prev" (gotoBy (0 - 1))
+  , Action "playlist_prev" (gotoBy (-1))
   , Action "quit" (\p -> p { effect = effQuit })
   ]
 
@@ -232,25 +232,40 @@ keyBase key =
   else if key == keyDown  then "<Down>"
   else if key == keyHome  then "<Home>"
   else if key == keyEnd   then "<End>"
-  else if key == 27 then "<Esc>"
-  else if key == 32 then "<Space>"
-  else if key == 13 then "<Enter>"
-  else if key == 8 then "<BS>"
-  else if key == 9 then "<Tab>"
-  else if (key > 32) && (key < 127) then chr key
-  else ""
+  else case key of
+    27 -> "<Esc>"
+    32 -> "<Space>"
+    13 -> "<Enter>"
+    8 -> "<BS>"
+    9 -> "<Tab>"
+    _ -> if (key > 32) && (key < 127) then chr key else ""
 
 shiftGlyph :: Int -> String
 shiftGlyph key =
   if (key >= 97) && (key <= 122) then chr (key - 32)
-  else if key == 44 then "<" else if key == 46 then ">" else if key == 47 then "?"
-  else if key == 45 then "_" else if key == 61 then "+" else if key == 59 then ":"
-  else if key == 39 then "\"" else if key == 91 then "{" else if key == 93 then "}"
-  else if key == 92 then "|" else if key == 96 then "~"
-  else if key == 49 then "!" else if key == 50 then "@" else if key == 51 then "#"
-  else if key == 52 then "$" else if key == 53 then "%" else if key == 54 then "^"
-  else if key == 55 then "&" else if key == 56 then "*" else if key == 57 then "("
-  else if key == 48 then ")" else chr key
+  else case key of
+    44 -> "<"
+    46 -> ">"
+    47 -> "?"
+    45 -> "_"
+    61 -> "+"
+    59 -> ":"
+    39 -> "\""
+    91 -> "{"
+    93 -> "}"
+    92 -> "|"
+    96 -> "~"
+    49 -> "!"
+    50 -> "@"
+    51 -> "#"
+    52 -> "$"
+    53 -> "%"
+    54 -> "^"
+    55 -> "&"
+    56 -> "*"
+    57 -> "("
+    48 -> ")"
+    _ -> chr key
 
 keyToken :: Int -> Int -> String
 keyToken key md =
@@ -299,7 +314,7 @@ defaultAction t =
 
 -- ─── config keymap (`key<TAB>action` lines, built from config.lua by a sed pass) ─────────────────
 tabScan :: String -> Int -> Int
-tabScan s i = if i >= strLen s then (0 - 1) else if charAt i s == '\t' then i else tabScan s (i + 1)
+tabScan s i = if i >= strLen s then (-1) else if charAt i s == '\t' then i else tabScan s (i + 1)
 
 kmKey :: String -> String
 kmKey line = let i = tabScan line 0 in if i < 0 then dup line else substr 0 i line
@@ -461,7 +476,7 @@ timingTo l = let i = arrowAt l 0 in if i < 0 then 0 else srtTime (substr (i + 3)
 
 arrowAt :: String -> Int -> Int
 arrowAt s i =
-  if i + 3 > strLen s then (0 - 1)
+  if i + 3 > strLen s then (-1)
   else if substr i 3 s == "-->" then i else arrowAt s (i + 1)
 
 -- Parse an .srt file into cues, in file order: a block is an index line, a timing line and text
@@ -500,7 +515,7 @@ cueAt a ms = caFind a ms 0 (lenArray a - 1)
 
 caFind :: Array Cue -> Int -> Int -> Int -> Int
 caFind a ms lo hi =
-  if lo > hi then (0 - 1)
+  if lo > hi then (-1)
   else let mid = (lo + hi) / 2 in
        let c = getArray a mid in
        if ms < cueStart c then caFind a ms lo (mid - 1)
@@ -517,7 +532,7 @@ subtitleAt a ms = let i = cueAt a ms in if i < 0 then "" else cueText (getArray 
 scaleSample :: Int -> Int -> Int
 scaleSample u pct =
   let s = if u >= 32768 then u - 65536 else u in
-  let v = clamp (0 - 32768) 32767 (s * pct / 100) in
+  let v = clamp (-32768) 32767 (s * pct / 100) in
   if v < 0 then v + 65536 else v
 
 -- the effective volume in percent (mute → 0)
@@ -598,7 +613,7 @@ psLine t i =
   else Step (intOr 0 (substr 0 i t)) (trim (substr (i + 1) (strLen t - i - 1) t))
 
 spaceAt :: String -> Int -> Int
-spaceAt s i = if i >= strLen s then (0 - 1) else if charAt i s == ' ' then i else spaceAt s (i + 1)
+spaceAt s i = if i >= strLen s then (-1) else if charAt i s == ' ' then i else spaceAt s (i + 1)
 
 -- the final status line (the headless tests assert on it)
 statusLine :: Player -> Int -> Int -> Int -> String
@@ -650,7 +665,7 @@ trGo t i x y s =
 glyphRects :: Int -> Int -> Int -> Int -> Int -> List Rect -> List Rect
 glyphRects c r x y s acc =
   if r >= 7 then acc
-  else runRects (glyphRow c r) 0 (0 - 1) x (y + r * s) s (glyphRects c (r + 1) x y s acc)
+  else runRects (glyphRow c r) 0 (-1) x (y + r * s) s (glyphRects c (r + 1) x y s acc)
 
 -- the runs of row bits `b` from column `col`; `start` = where the current run began (-1: none)
 runRects :: Int -> Int -> Int -> Int -> Int -> Int -> List Rect -> List Rect
@@ -659,7 +674,7 @@ runRects b col start x y s acc =
   else if mod (b / pow2 (4 - col)) 2 == 1
     then runRects b (col + 1) (if start >= 0 then start else col) x y s acc
   else if start >= 0
-    then Cons (Rect (x + start * s) y ((col - start) * s) s) (runRects b (col + 1) (0 - 1) x y s acc)
+    then Cons (Rect (x + start * s) y ((col - start) * s) s) (runRects b (col + 1) (-1) x y s acc)
   else runRects b (col + 1) start x y s acc
 
 textWidth :: String -> Int -> Int
@@ -729,17 +744,19 @@ scCleanParts :: String -> Int -> Int -> List String
 scCleanParts t i n =
   if i >= n then Nil
   else let c = charAt i t in
-       if c == '<' then scCleanParts t (closeAt t (i + 1) n '>' + 1) n
-       else if c == '{' then scCleanParts t (closeAt t (i + 1) n '}' + 1) n
-       else if c == '\r' then scCleanParts t (i + 1) n
-       else if c < 128 then Cons (chr c) (scCleanParts t (i + 1) n)
-       else if c == 195 && i + 1 < n then Cons (latin1 (charAt (i + 1) t)) (scCleanParts t (i + 2) n)
-       else if c == 194 && i + 1 < n then Cons (latinPunct (charAt (i + 1) t)) (scCleanParts t (i + 2) n)
-       else if c == 226 && i + 2 < n then Cons (generalPunct (charAt (i + 1) t) (charAt (i + 2) t)) (scCleanParts t (i + 3) n)
-       else if c >= 240 then Cons "?" (scCleanParts t (i + 4) n)
-       else if c >= 224 then Cons "?" (scCleanParts t (i + 3) n)
-       else if c >= 192 then Cons "?" (scCleanParts t (i + 2) n)
-       else scCleanParts t (i + 1) n                                      -- a stray continuation byte
+       case c of
+         '<' -> scCleanParts t (closeAt t (i + 1) n '>' + 1) n
+         '{' -> scCleanParts t (closeAt t (i + 1) n '}' + 1) n
+         '\r' -> scCleanParts t (i + 1) n
+         _ ->
+           if c < 128 then Cons (chr c) (scCleanParts t (i + 1) n)
+           else if c == 195 && i + 1 < n then Cons (latin1 (charAt (i + 1) t)) (scCleanParts t (i + 2) n)
+           else if c == 194 && i + 1 < n then Cons (latinPunct (charAt (i + 1) t)) (scCleanParts t (i + 2) n)
+           else if c == 226 && i + 2 < n then Cons (generalPunct (charAt (i + 1) t) (charAt (i + 2) t)) (scCleanParts t (i + 3) n)
+           else if c >= 240 then Cons "?" (scCleanParts t (i + 4) n)
+           else if c >= 224 then Cons "?" (scCleanParts t (i + 3) n)
+           else if c >= 192 then Cons "?" (scCleanParts t (i + 2) n)
+           else scCleanParts t (i + 1) n                                      -- a stray continuation byte
 
 -- the index of the first `close` from `i` (or the end)
 closeAt :: String -> Int -> Int -> Int -> Int
@@ -821,7 +838,7 @@ srtPathFor f =
   if d < 0 then f ++ ".srt" else substr 0 d f ++ ".srt"
 
 lastDot :: String -> Int -> Int
-lastDot f i = if i < 0 then (0 - 1) else if charAt i f == '/' then (0 - 1) else if charAt i f == '.' then i else lastDot f (i - 1)
+lastDot f i = if i < 0 then (-1) else if charAt i f == '/' then (-1) else if charAt i f == '.' then i else lastDot f (i - 1)
 
 -- ─── screenshots ─────────────────────────────────────────────────────────────────────────────────
 -- `axmpv-shot-0001.ppm`, `…0002.ppm`, …: the screenshot files, numbered from 1 in the working

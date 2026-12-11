@@ -454,7 +454,7 @@ spGoParts cmd rep i =
   else Cons (substr i 1 cmd) (spGoParts cmd rep (i + 1))
 -- a keymap line is `key<TAB>action`
 tabScan :: String -> Int -> Int
-tabScan s i = if i >= strLen s then (0 - 1) else if charAt i s == '\t' then i else tabScan s (i + 1)
+tabScan s i = if i >= strLen s then (-1) else if charAt i s == '\t' then i else tabScan s (i + 1)
 tabIdx :: String -> Int
 tabIdx s = tabScan s 0
 kmKey :: String -> String
@@ -474,9 +474,7 @@ seqStarts b acc = (strLen b > strLen acc) && hasPrefix acc b
 isProperPrefix :: String -> String -> Bool
 isProperPrefix km acc = ippGo (lines km) acc
 ippGo :: List String -> String -> Bool
-ippGo xs acc = case xs of
-  Nil -> False
-  Cons y ys -> if seqStarts (kmKey y) acc then True else ippGo ys acc
+ippGo xs acc = any (\y -> seqStarts (kmKey y) acc) xs
 
 -- The config TOKEN for a pressed key: a printable char (`b`), a bracketed name for a special key
 -- (`<Right>`/`<Up>`/`<Esc>`/…), each optionally prefixed by held modifiers — `C-` for Ctrl, `M-` for
@@ -490,30 +488,47 @@ shiftHeld :: Int -> Bool
 shiftHeld md = (md `mod` 4) > 0                 -- KMOD_LSHIFT 1 | KMOD_RSHIFT 2
 keyBase :: Int -> String
 keyBase key =
-  if      key == KeyRight then "<Right>"
-  else if key == KeyLeft  then "<Left>"
-  else if key == KeyUp    then "<Up>"
-  else if key == KeyDown  then "<Down>"
-  else if key == KeyHome  then "<Home>"
-  else if key == KeyEnd   then "<End>"
-  else if key == KeyEsc   then "<Esc>"
-  else if key == KeySpace then "<Space>"
-  else if (key > 32) && (key < 127) then chr key    -- printable ASCII (the UNSHIFTED symbol)
-  else ""
+  case key of
+    KeyRight -> "<Right>"
+    KeyLeft -> "<Left>"
+    KeyUp -> "<Up>"
+    KeyDown -> "<Down>"
+    KeyHome -> "<Home>"
+    KeyEnd -> "<End>"
+    KeyEsc -> "<Esc>"
+    KeySpace -> "<Space>"
+    _ ->
+      if (key > 32) && (key < 127) then chr key    -- printable ASCII (the UNSHIFTED symbol)
+      else ""
 -- The US-layout SHIFTED glyph of a printable base keycode, so a config key is written as it reads on
 -- the cap (`<`, `?`, `A`, `+`). Letters a–z → A–Z; the number row and punctuation per US layout. (On a
 -- non-US layout the shifted punctuation differs — use the unshifted key, or `C-`/`M-` combos.)
 shiftGlyph :: Int -> String
 shiftGlyph key =
   if (key >= 97) && (key <= 122) then chr (key - 32)   -- a–z → A–Z
-  else if key == 44 then "<" else if key == 46 then ">" else if key == 47 then "?"
-  else if key == 45 then "_" else if key == 61 then "+" else if key == 59 then ":"
-  else if key == 39 then "\"" else if key == 91 then "{" else if key == 93 then "}"
-  else if key == 92 then "|" else if key == 96 then "~"
-  else if key == 49 then "!" else if key == 50 then "@" else if key == 51 then "#"
-  else if key == 52 then "$" else if key == 53 then "%" else if key == 54 then "^"
-  else if key == 55 then "&" else if key == 56 then "*" else if key == 57 then "("
-  else if key == 48 then ")" else chr key              -- otherwise the base char
+  else case key of
+    44 -> "<"
+    46 -> ">"
+    47 -> "?"
+    45 -> "_"
+    61 -> "+"
+    59 -> ":"
+    39 -> "\""
+    91 -> "{"
+    93 -> "}"
+    92 -> "|"
+    96 -> "~"
+    49 -> "!"
+    50 -> "@"
+    51 -> "#"
+    52 -> "$"
+    53 -> "%"
+    54 -> "^"
+    55 -> "&"
+    56 -> "*"
+    57 -> "("
+    48 -> ")"
+    _ -> chr key    -- otherwise the base char
 keyToken :: Int -> Int -> String
 keyToken key md =
   let base = keyBase key in
@@ -639,5 +654,5 @@ main =
         buildKeymap 0                                                 -- parse ~/.config/aximv/config.lua
         sdlInit 32                                                    -- SDL_INIT_VIDEO
         let win = sdlCreateWindow "aximv" 805240832 805240832 1000 700 36 -- CENTERED, SHOWN|RESIZABLE
-        let ren = sdlCreateRenderer win (0 - 1) 0                     -- borrows win
+        let ren = sdlCreateRenderer win (-1) 0                     -- borrows win
         openImage win ren n (if ac == 0 then 0 else startIndex (getArg 0)) 0 0 0 0

@@ -74,11 +74,12 @@ asInt v = case v of
 
 applyOp :: Int -> Int -> Int -> Int
 applyOp op x y =
-  if op == 0 then x + y
-  else if op == 1 then x - y
-  else if op == 2 then x * y
-  else if op == 3 then (if x == y then 1 else 0)
-  else (if x < y then 1 else 0)
+  case op of
+    0 -> x + y
+    1 -> x - y
+    2 -> x * y
+    3 -> (if x == y then 1 else 0)
+    _ -> (if x < y then 1 else 0)
 
 eval :: List (String, Value) -> Expr -> Either String Value
 eval env e = case e of
@@ -176,9 +177,7 @@ reverseToks :: List Tok -> List Tok
 reverseToks ts = revToksGo ts Nil
 
 revToksGo :: List Tok -> List Tok -> List Tok
-revToksGo ts acc = case ts of
-  Nil -> acc
-  Cons t rest -> revToksGo rest (Cons t acc)
+revToksGo ts acc = foldl (\a t -> Cons t a) acc ts
 
 tokenize :: String -> List Tok
 tokenize s = tokLoop s 0 Nil
@@ -234,10 +233,11 @@ isKeyword x =
 startsAtomAt :: List Tok -> Int -> Bool
 startsAtomAt toks p =
   let k = kindAt toks p in
-  if k == 0 then True
-  else if k == 1 then not (isKeyword (wordAt toks p))
-  else if k == 2 then strCmp (wordAt toks p) "(" == 0
-  else False
+  case k of
+    0 -> True
+    1 -> not (isKeyword (wordAt toks p))
+    2 -> strCmp (wordAt toks p) "(" == 0
+    _ -> False
 
 -- expr := cmp
 pExpr :: List Tok -> Int -> Either String (Expr, Int)
@@ -263,11 +263,12 @@ pCmpTail toks op l p = do
 
 mkBin :: Int -> Expr -> Expr -> Expr
 mkBin op l r =
-  if op == 0 then Add l r
-  else if op == 1 then Sub l r
-  else if op == 2 then Mul l r
-  else if op == 3 then Eq l r
-  else Lt l r
+  case op of
+    0 -> Add l r
+    1 -> Sub l r
+    2 -> Mul l r
+    3 -> Eq l r
+    _ -> Lt l r
 
 -- add := mul (('+'|'-') mul)*
 pAdd :: List Tok -> Int -> Either String (Expr, Int)
@@ -324,10 +325,11 @@ pAppStep toks l p = do
 pAtom :: List Tok -> Int -> Either String (Expr, Int)
 pAtom toks p =
   let k = kindAt toks p in
-  if k == 0 then Right (Num (numAt toks p), p + 1)
-  else if k == 1 then pAtomName toks p
-  else if k == 2 then pAtomSym toks p
-  else Left "unexpected end of input"
+  case k of
+    0 -> Right (Num (numAt toks p), p + 1)
+    1 -> pAtomName toks p
+    2 -> pAtomSym toks p
+    _ -> Left "unexpected end of input"
 
 -- The name text is read FRESH per use (`wordAt toks p`), not bound once as a value that is
 -- conditionally moved: a keyword branch borrows the temp in `strCmp` (reclaimed as an owned

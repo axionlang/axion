@@ -65,8 +65,14 @@ twoAcc a b xs = case xs of
   Nil -> a + b
   Cons y rest -> twoAcc (a + y) (b * y) rest
 
-same :: List Int -> List Int
-same xs = case xs of
+same :: Int -> List Int -> List Int
+same n xs = case xs of
+  Nil -> Nil
+  Cons y rest -> if n > 100 then Nil else Cons y rest
+
+-- not flagged: `rest` is used on the other branch too (the arm moves it out of `xs`)
+same2 :: List Int -> List Int
+same2 xs = case xs of
   Nil -> Nil
   Cons y rest -> if y > 100 then rest else Cons y rest
 
@@ -98,7 +104,7 @@ main = do
   let big = case firstBig xs of
         Just b -> b
         Nothing -> 0
-  putStrLn (strJoin " " [show (0 - 3), show (flipS 2), show (twoChain 2 / 10), show (hasBig xs), show (allSmall xs), show big, show (evens xs), show (bump [1, 2, 3]), show (keepState 0 [2, 3, 4] + classify 9), show (count [1, 2, 3] + prod [2, 3] + alt [5, 1] + twoAcc 0 1 [2]), show (same [1, 200]), show (case swap (P 1 2) of
+  putStrLn (strJoin " " [show (0 - 3), show (flipS 2), show (twoChain 2 / 10), show (hasBig xs), show (allSmall xs), show big, show (evens xs), show (bump [1, 2, 3]), show (keepState 0 [2, 3, 4] + classify 9), show (count [1, 2, 3] + prod [2, 3] + alt [5, 1] + twoAcc 0 1 [2]), show (same 1 [1, 200]) ++ show (same2 [1, 200]), show (case swap (P 1 2) of
     P a b -> a * 10 + b), show (headOr [4, 5]), show (case lenOf (Right True) of
     Left _ -> 0
     Right n -> n)])

@@ -107,6 +107,9 @@
 
 
 
+
+
+
                                                 let _t33 = + fi 1  ; Δ{}
                                                 let _t34 = mod _t33 nf  ; Δ{}
                                                 ret call animAct win ren n idx anim nf fp dp fi ty key md  ; Δ{}
@@ -117,38 +120,24 @@
                                               let key = rtcall axion_peek_u32 ev 20  ; Δ{ev}
                                               let md = rtcall axion_peek_u16 ev 24  ; Δ{ev}
                                               let ty = rtcall axion_peek_u32 ev 0  ; Δ{ev}
-                                              ret ")"  ; Δ{}
                                               ret if _t32 then
-                                              ret rtcall axion_chr key  ; Δ{} · makes String
                                             _ ->
-                                            else
-                                            let _t23 = == key 48  ; Δ{}
-                                            ret "("  ; Δ{}
-                                            ret if _t23 then
-                                          else
-                                          let _t22 = == key 57  ; Δ{}
                                           let _t31 = ffi SDL_DestroyTexture tex [o]  ; Δ{ev}
-                                          ret "*"  ; Δ{}
                                           ret case _t31 of
-                                          ret if _t22 then
                                         _ ->
                                         drop _t33 : String
                                         drop _t34 : String
                                         drop acc2 : String
                                         drop acc2 : String
-                                        else
                                         let _d1000002 = call isProperPrefix _t34 acc2  ; Δ{_t34}
                                         let _rcl2000001 = call frame win ren n idx tex tw th z px py rot acc2  ; Δ{}
-                                        let _t21 = == key 56  ; Δ{}
                                         let _t33 = call keymapFile 0  ; Δ{} · makes String
                                         let _t34 = rtcall axion_read_file _t33  ; Δ{_t33} · makes String
-                                        ret "&"  ; Δ{}
                                         ret 0  ; Δ{}
                                         ret 100  ; Δ{ev}
                                         ret _d1000002  ; Δ{}
                                         ret _rcl2000001  ; Δ{}
                                         ret call dispatch win ren n idx tex tw th z px py rot fitPct ty key md  ; Δ{}
-                                        ret if _t21 then
                                         ret ms  ; Δ{ev}
                                       drop acc2 : String
                                       drop act : String
@@ -156,9 +145,7 @@
                                       else
                                       else
                                       else
-                                      else
                                       let _d1000001 = call runNamed win ren n idx tex tw th z px py rot curPct act  ; Δ{act}
-                                      let _t20 = == key 55  ; Δ{}
                                       let _t27 = rtcall axion_buf_ptr_n ev 128  ; Δ{ev}
                                       let _t28 = call <=$Int ms 0  ; Δ{ev}
                                       let _t29 = if _t28 then
@@ -168,27 +155,21 @@
                                       let _t35 = if _t32 then
                                       let ev = rtcall axion_buf_new 128  ; Δ{} · makes Buffer
                                       let got = ffi SDL_WaitEventTimeout _t27 _t29  ; Δ{ev}
-                                      ret "^"  ; Δ{}
                                       ret _d1000001  ; Δ{}
                                       ret case _t30 of
-                                      ret if _t20 then
                                       ret if _t35 then
                                     _ ->
                                     drop _t25 : String
                                     drop acc2 : String
                                     drop act : String
                                     else
-                                    else
                                     let _d1000000 = call runConfigCmd win ren n idx tex act  ; Δ{act}
                                     let _d1000003 = rtcall axion_strcat acc _t25  ; Δ{_t25} · makes String
-                                    let _t19 = == key 54  ; Δ{}
                                     let _t25 = call keyToken key md  ; Δ{} · makes String
                                     let _t29 = rtcall axion_str_len act  ; Δ{act}
                                     let _t30 = > _t29 0  ; Δ{act}
-                                    ret "%"  ; Δ{}
                                     ret _d1000000  ; Δ{}
                                     ret _d1000003  ; Δ{_d1000003} · moves{_d1000003}
-                                    ret if _t19 then
                                     ret if _t30 then
                                     ret rtcall axion_strcat "" ""  ; Δ{} · makes String
                                   drop _t26 : String
@@ -196,8 +177,6 @@
                                   drop ev : Buffer
                                   else
                                   else
-                                  else
-                                  let _t18 = == key 53  ; Δ{}
                                   let _t24 = == ty 768  ; Δ{}
                                   let _t26 = call keymapFile 0  ; Δ{} · makes String
                                   let _t26 = ffi SDL_RenderPresent ren  ; Δ{}
@@ -208,44 +187,28 @@
                                   let key = rtcall axion_peek_u32 ev 20  ; Δ{ev}
                                   let md = rtcall axion_peek_u16 ev 24  ; Δ{ev}
                                   let ty = rtcall axion_peek_u32 ev 0  ; Δ{ev}
-                                  ret "$"  ; Δ{}
                                   ret case _t26 of
-                                  ret if _t18 then
                                   ret if _t28 then
                                 _ ->
                                 _ ->
-                                else
-                                let _t17 = == key 52  ; Δ{}
-                                ret "#"  ; Δ{}
-                                ret if _t17 then
-                              else
-                              let _t16 = == key 51  ; Δ{}
                               let _t23 = ffi SDL_FlushEvent 768  ; Δ{ev}
                               let _t25 = call renderAt ren tex 0 fitPct tw th ow oh 0 0  ; Δ{}
                               let _t47 = call panPx ren 1  ; Δ{}
                               let _t48 = + py _t47  ; Δ{}
-                              ret "@"  ; Δ{}
                               ret call frame win ren n idx tex tw th panZ px _t48 rot ""  ; Δ{}
                               ret call frame win ren n idx tex tw th z px py rot ""  ; Δ{}
                               ret case _t23 of
                               ret case _t25 of
-                              ret if _t16 then
                             _ ->
                             _ ->
                             else
-                            else
-                            let _t15 = == key 50  ; Δ{}
                             let _t43 = call panPx ren 1  ; Δ{}
                             let _t44 = - py _t43  ; Δ{}
                             let _t45 = rtcall axion_str_cmp act "pan_down"  ; Δ{}
                             let _t46 = == _t45 0  ; Δ{}
-                            ret "!"  ; Δ{}
                             ret call frame win ren n idx tex tw th panZ px _t44 rot ""  ; Δ{}
-                            ret if _t15 then
                             ret if _t46 then
                           else
-                          else
-                          let _t14 = == key 49  ; Δ{}
                           let _t21 = rtcall axion_buf_ptr_n ev 128  ; Δ{ev}
                           let _t22 = ffi SDL_WaitEvent _t21  ; Δ{ev}
                           let _t24 = ffi SDL_RenderClear ren  ; Δ{}
@@ -254,28 +217,20 @@
                           let _t41 = rtcall axion_str_cmp act "pan_up"  ; Δ{}
                           let _t42 = == _t41 0  ; Δ{}
                           let ev = rtcall axion_buf_new 128  ; Δ{} · makes Buffer
-                          ret "~"  ; Δ{}
                           ret call frame win ren n idx tex tw th panZ _t40 py rot ""  ; Δ{}
                           ret case _t22 of
                           ret case _t24 of
-                          ret if _t14 then
                           ret if _t42 then
                         _ ->
                         _ ->
                         else
-                        else
-                        let _t13 = == key 96  ; Δ{}
                         let _t35 = call panPx ren 0  ; Δ{}
                         let _t36 = - px _t35  ; Δ{}
                         let _t37 = rtcall axion_str_cmp act "pan_right"  ; Δ{}
                         let _t38 = == _t37 0  ; Δ{}
-                        ret "|"  ; Δ{}
                         ret call frame win ren n idx tex tw th panZ _t36 py rot ""  ; Δ{}
-                        ret if _t13 then
                         ret if _t38 then
                       else
-                      else
-                      let _t12 = == key 92  ; Δ{}
                       let _t16 = * ow 100  ; Δ{}
                       let _t17 = div _t16 tw  ; Δ{}
                       let _t18 = * oh 100  ; Δ{}
@@ -286,47 +241,33 @@
                       let _t32 = mod _t31 360  ; Δ{}
                       let _t33 = rtcall axion_str_cmp act "pan_left"  ; Δ{}
                       let _t34 = == _t33 0  ; Δ{}
-                      ret "}"  ; Δ{}
                       ret 100  ; Δ{}
                       ret call frame win ren n idx tex tw th z px py _t32 ""  ; Δ{}
                       ret call imin _t17 _t19  ; Δ{}
                       ret case _t20 of
                       ret case _t23 of
-                      ret if _t12 then
                       ret if _t34 then
                     _ ->
                     _ ->
                     else
                     else
-                    else
-                    let _t11 = == key 93  ; Δ{}
                     let _t15 = > th 0  ; Δ{}
                     let _t27 = + rot 90  ; Δ{}
                     let _t28 = mod _t27 360  ; Δ{}
                     let _t29 = rtcall axion_str_cmp act "rotate_ccw"  ; Δ{}
                     let _t30 = == _t29 0  ; Δ{}
-                    ret ""  ; Δ{}
-                    ret "{"  ; Δ{}
-                    ret 0  ; Δ{}
                     ret 100  ; Δ{}
-                    ret < key 127  ; Δ{}
                     ret call frame win ren n idx tex tw th z px py _t28 ""  ; Δ{}
-                    ret if _t11 then
                     ret if _t15 then
                     ret if _t30 then
-                    ret rtcall axion_chr key  ; Δ{} · makes String
                   drop _t20 : String
                   drop _t21 : String
-                  drop _t8 : String
+                  drop _t7 : String
                   drop ohb : Buffer
                   drop owb : Buffer
                   else
                   else
-                  else
-                  else
-                  else
-                  let _d1000000 = call startIndex _t8  ; Δ{_t8}
-                  let _t10 = == key 91  ; Δ{}
+                  let _d1000000 = call startIndex _t7  ; Δ{_t7}
                   let _t14 = > tw 0  ; Δ{}
                   let _t19 = call renderAt ren tex rot curPct tw th ow oh px py  ; Δ{}
                   let _t20 = call imagePath idx  ; Δ{} · makes String
@@ -334,51 +275,34 @@
                   let _t22 = ffi SDL_SetWindowTitle win _t21  ; Δ{_t21}
                   let _t25 = rtcall axion_str_cmp act "rotate"  ; Δ{}
                   let _t26 = == _t25 0  ; Δ{}
-                  let _t8 = > key 32  ; Δ{}
-                  let _t8 = rtcall axion_getarg 0  ; Δ{} · makes String
-                  let _t9 = if _t8 then
+                  let _t7 = rtcall axion_getarg 0  ; Δ{} · makes String
                   let fitPct = if _t14 then
                   let oh = rtcall axion_peek_u32 ohb 0  ; Δ{ohb}
                   let ow = rtcall axion_peek_u32 owb 0  ; Δ{ohb owb}
-                  ret "<Space>"  ; Δ{}
-                  ret "\""  ; Δ{}
                   ret 0  ; Δ{}
                   ret _d1000000  ; Δ{}
                   ret call frame win ren n idx tex tw th 0 0 0 rot ""  ; Δ{}
                   ret case _t19 of
                   ret case _t22 of
-                  ret if _t10 then
                   ret if _t26 then
-                  ret if _t9 then
                 _ ->
                 _ ->
                 drop _t1 : String
                 else
                 else
-                else
-                else
                 let _t22 = call zoomedOut curPct  ; Δ{}
                 let _t23 = rtcall axion_str_cmp act "fit"  ; Δ{}
                 let _t24 = == _t23 0  ; Δ{}
-                let _t6 = - 0 1  ; Δ{}
-                let _t7 = == ac 0  ; Δ{}
-                let _t7 = == key 32  ; Δ{}
-                let _t9 = == key 39  ; Δ{}
-                let _t9 = if _t7 then
-                let ren = ffi SDL_CreateRenderer win _t6 0  ; Δ{}
+                let _t6 = == ac 0  ; Δ{}
+                let _t8 = if _t6 then
+                let ren = ffi SDL_CreateRenderer win -1 0  ; Δ{}
                 let win = ffi SDL_CreateWindow "aximv" 805240832 805240832 1000 700 36  ; Δ{}
-                ret ":"  ; Δ{}
-                ret "<Esc>"  ; Δ{}
                 ret call frame win ren n idx tex tw th _t22 px py rot ""  ; Δ{}
-                ret call openImage win ren n _t9 0 0 0 0  ; Δ{}
+                ret call openImage win ren n _t8 0 0 0 0  ; Δ{}
                 ret if _t24 then
-                ret if _t7 then
-                ret if _t9 then
               _ ->
               drop hbuf : Buffer
               drop wbuf : Buffer
-              else
-              else
               else
               let _t11 = rtcall axion_buf_ptr_n owb 4  ; Δ{ohb owb}
               let _t12 = rtcall axion_buf_ptr_n ohb 4  ; Δ{ohb owb}
@@ -387,21 +311,15 @@
               let _t19 = call zoomedIn curPct  ; Δ{}
               let _t20 = rtcall axion_str_cmp act "zoom_out"  ; Δ{}
               let _t21 = == _t20 0  ; Δ{}
-              let _t6 = == key 27  ; Δ{}
-              let _t8 = == key 59  ; Δ{}
               let ohb = rtcall axion_buf_new 4  ; Δ{owb} · makes Buffer
               let owb = rtcall axion_buf_new 4  ; Δ{} · makes Buffer
               let th = rtcall axion_peek_u32 hbuf 0  ; Δ{hbuf}
               let tw = rtcall axion_peek_u32 wbuf 0  ; Δ{hbuf wbuf}
-              ret "+"  ; Δ{}
-              ret "<End>"  ; Δ{}
               ret call frame win ren n idx tex tw th _t19 px py rot ""  ; Δ{}
               ret call staticTry win ren n idx 0 0 0 0 tries  ; Δ{}
               ret case _t13 of
               ret case _t18 of
               ret if _t21 then
-              ret if _t6 then
-              ret if _t8 then
               ret putStrLn "bye"  ; Δ{}
             _ ->
             _ ->
@@ -410,27 +328,19 @@
             drop hbuf : Buffer
             drop wbuf : Buffer
             else
-            else
-            else
             let _t12 = rtcall axion_peek_u32 wbuf 0  ; Δ{hbuf wbuf}
             let _t13 = rtcall axion_peek_u32 hbuf 0  ; Δ{hbuf}
             let _t15 = - n 1  ; Δ{}
             let _t16 = - n 1  ; Δ{}
             let _t17 = rtcall axion_str_cmp act "zoom_in"  ; Δ{}
             let _t18 = == _t17 0  ; Δ{}
-            let _t5 = == key 1073741901  ; Δ{}
             let _t5 = ffi SDL_Init 32  ; Δ{}
-            let _t7 = == key 61  ; Δ{}
-            ret "<Home>"  ; Δ{}
-            ret "_"  ; Δ{}
             ret call animPlay win ren n idx anim nf fp dp fi  ; Δ{}
             ret call animReopen win ren anim n _t15  ; Δ{}
             ret call frame win ren n idx tex _t12 _t13 z px py rot ""  ; Δ{}
             ret call reopen win ren tex n _t16  ; Δ{}
             ret case _t5 of
             ret if _t18 then
-            ret if _t5 then
-            ret if _t7 then
           _ ->
           _ ->
           drop cact : String
@@ -438,8 +348,6 @@
           drop db : Buffer
           drop hdr : Buffer
           drop hdr : Buffer
-          else
-          else
           else
           else
           let _d1000001 = rtcall axion_strcat cact ""  ; Δ{cact} · makes String
@@ -457,11 +365,9 @@
           let _t17 = ffi SDL_SetRenderDrawColor ren 0 0 0 255  ; Δ{}
           let _t2 = ffi SDL_Quit 0  ; Δ{}
           let _t4 = + idx 1  ; Δ{}
-          let _t4 = == key 1073741898  ; Δ{}
           let _t5 = + idx 1  ; Δ{}
           let _t5 = mod _t4 n  ; Δ{}
           let _t6 = - tries 1  ; Δ{}
-          let _t6 = == key 45  ; Δ{}
           let _t6 = mod _t5 n  ; Δ{}
           let _t7 = - tries 1  ; Δ{}
           let _t8 = rtcall axion_buf_ptr_n wbuf 4  ; Δ{hbuf wbuf}
@@ -471,8 +377,6 @@
           let ms = rtcall axion_peek_u32 db 0  ; Δ{db}
           let tex = ffi SDL_CreateTextureFromSurface ren surf  ; Δ{}
           let wbuf = rtcall axion_buf_new 4  ; Δ{} · makes Buffer
-          ret "<Down>"  ; Δ{}
-          ret "?"  ; Δ{}
           ret 100  ; Δ{}
           ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
           ret call animPlay win ren n idx anim nf _t11 _t12 0  ; Δ{}
@@ -492,8 +396,6 @@
           ret case _t2 of
           ret if _t14 then
           ret if _t15 then
-          ret if _t4 then
-          ret if _t6 then
         _ ->
         _ ->
         _ ->
@@ -510,8 +412,6 @@
         drop ys : List$String
         drop ys : List$String
         drop ys : List$String
-        else
-        else
         else
         else
         else
@@ -536,11 +436,9 @@
         let _t13 = == _t12 0  ; Δ{}
         let _t3 = + i 1  ; Δ{ys}
         let _t3 = + i 1  ; Δ{}
-        let _t3 = == key 1073741905  ; Δ{}
         let _t3 = > tries 0  ; Δ{}
         let _t4 = > tries 0  ; Δ{}
         let _t4 = call buildKeymap 0  ; Δ{}
-        let _t5 = == key 47  ; Δ{}
         let _t6 = rtcall axion_str_len cact  ; Δ{cact}
         let _t7 = > _t6 0  ; Δ{cact}
         let _t8 = + idx n  ; Δ{}
@@ -553,25 +451,47 @@
         let hbuf = rtcall axion_buf_new 4  ; Δ{wbuf} · makes Buffer
         let nf = rtcall axion_peek_u32 hdr 8  ; Δ{hdr}
         let wbuf = rtcall axion_buf_new 4  ; Δ{} · makes Buffer
-        ret "<Up>"  ; Δ{}
+        ret "!"  ; Δ{}
+        ret ""  ; Δ{}
+        ret "#"  ; Δ{}
+        ret "$"  ; Δ{}
+        ret "%"  ; Δ{}
+        ret "&"  ; Δ{}
+        ret "("  ; Δ{}
+        ret ")"  ; Δ{}
+        ret "*"  ; Δ{}
+        ret "+"  ; Δ{}
+        ret ":"  ; Δ{}
+        ret "<"  ; Δ{}
         ret ">"  ; Δ{}
+        ret "?"  ; Δ{}
+        ret "@"  ; Δ{}
+        ret "\""  ; Δ{}
+        ret "^"  ; Δ{}
+        ret "_"  ; Δ{}
         ret "rotate"  ; Δ{}
         ret "rotate_ccw"  ; Δ{}
+        ret "{"  ; Δ{}
+        ret "|"  ; Δ{}
+        ret "}"  ; Δ{}
+        ret "~"  ; Δ{}
+        ret 0  ; Δ{}
         ret 1  ; Δ{}
         ret 1  ; Δ{}
         ret 1  ; Δ{}
         ret 100  ; Δ{}
+        ret < key 127  ; Δ{}
         ret == c 13  ; Δ{}
         ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
         ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
         ret _d1000000  ; Δ{}
         ret _rcl2000000  ; Δ{}
         ret call animReopen win ren anim n _t10  ; Δ{}
+        ret call any$$hoflamcap0 _cap0 ys  ; Δ{}
+        ret call any$$hoflamcap0$own1 _cap0 ys  ; Δ{ys} · moves{ys}
         ret call dup y  ; Δ{} · makes String
         ret call findByBase ys b _t3  ; Δ{}
         ret call findByBase$own0 ys b _t3  ; Δ{ys} · moves{ys}
-        ret call ippGo ys acc  ; Δ{}
-        ret call ippGo$own0 ys acc  ; Δ{ys} · moves{ys}
         ret call kmVal y  ; Δ{} · makes String
         ret call laGo ys k  ; Δ{} · makes String
         ret call laGo$own0 ys k  ; Δ{ys} · moves{ys} · makes String
@@ -586,23 +506,43 @@
         ret if _t12 then
         ret if _t13 then
         ret if _t3 then
-        ret if _t3 then
         ret if _t4 then
-        ret if _t5 then
         ret if _t8 then
         ret if _t9 then
+        ret rtcall axion_chr key  ; Δ{} · makes String
+        ret rtcall axion_chr key  ; Δ{} · makes String
         ret rtcall axion_eputs "aximv: no images in this folder"  ; Δ{}
         ret th  ; Δ{}
         ret th  ; Δ{}
         ret tw  ; Δ{}
         ret tw  ; Δ{}
         ret z  ; Δ{}
+      39 ->
+      44 ->
+      45 ->
+      46 ->
+      47 ->
+      48 ->
+      49 ->
+      50 ->
+      51 ->
+      52 ->
+      53 ->
+      54 ->
+      55 ->
+      56 ->
+      57 ->
+      59 ->
+      61 ->
+      91 ->
+      92 ->
+      93 ->
+      96 ->
       _ ->
       _ ->
       _ ->
       _ ->
-      drop _t0 : String
-      drop _t0 : String
+      _ ->
       drop _t0 : String
       drop _t0 : String
       drop _t0 : String
@@ -652,17 +592,17 @@
       let _d1000001 = rtcall axion_strcat base ""  ; Δ{base} · makes String
       let _t0 = == i 0  ; Δ{y ys}
       let _t0 = == i 0  ; Δ{}
+      let _t0 = > key 32  ; Δ{}
       let _t0 = call baseName y  ; Δ{y ys} · makes String
       let _t0 = call baseName y  ; Δ{} · makes String
+      let _t0 = call hoflamcap0 _cap0 y  ; Δ{y ys}
+      let _t0 = call hoflamcap0 _cap0 y  ; Δ{}
       let _t0 = call kmKey y  ; Δ{y ys} · makes String
-      let _t0 = call kmKey y  ; Δ{y ys} · makes String
-      let _t0 = call kmKey y  ; Δ{} · makes String
       let _t0 = call kmKey y  ; Δ{} · makes String
       let _t0 = call length ys  ; Δ{}
       let _t0 = call shiftHeld md  ; Δ{}
-      let _t1 = call seqStarts _t0 acc  ; Δ{_t0 ys}
-      let _t1 = call seqStarts _t0 acc  ; Δ{_t0}
       let _t1 = ffi SDL_DestroyWindow win [o]  ; Δ{}
+      let _t1 = if _t0 then
       let _t1 = rtcall axion_str_cmp _t0 b  ; Δ{_t0 ys}
       let _t1 = rtcall axion_str_cmp _t0 b  ; Δ{_t0}
       let _t1 = rtcall axion_str_cmp _t0 k  ; Δ{_t0 y ys}
@@ -676,7 +616,6 @@
       let _t2 = == _t1 0  ; Δ{}
       let _t2 = == _t1 0  ; Δ{}
       let _t2 = == c 10  ; Δ{}
-      let _t2 = == key 1073741906  ; Δ{}
       let _t2 = call keymapFile 0  ; Δ{} · makes String
       let _t3 = + i 1  ; Δ{}
       let _t3 = + i 1  ; Δ{}
@@ -692,7 +631,6 @@
       let _t4 = + idx 1  ; Δ{}
       let _t4 = - j 1  ; Δ{}
       let _t4 = == _t3 90  ; Δ{}
-      let _t4 = == key 46  ; Δ{}
       let _t4 = call keyToken key md  ; Δ{_t3} · makes String
       let _t4 = call shEscParts s _t3 n  ; Δ{} · makes List$String
       let _t4 = rtcall axion_buf_ptr_n db 4  ; Δ{db}
@@ -742,8 +680,14 @@
       ret ""  ; Δ{}
       ret ""  ; Δ{}
       ret ""  ; Δ{}
-      ret "<"  ; Δ{}
+      ret "<Down>"  ; Δ{}
+      ret "<End>"  ; Δ{}
+      ret "<Esc>"  ; Δ{}
+      ret "<Home>"  ; Δ{}
       ret "<Left>"  ; Δ{}
+      ret "<Right>"  ; Δ{}
+      ret "<Space>"  ; Δ{}
+      ret "<Up>"  ; Δ{}
       ret "C-"  ; Δ{}
       ret "M-"  ; Δ{}
       ret "first"  ; Δ{}
@@ -816,33 +760,33 @@
       ret if _t0 then
       ret if _t0 then
       ret if _t0 then
+      ret if _t0 then
+      ret if _t0 then
       ret if _t1 then
-      ret if _t1 then
-      ret if _t2 then
       ret if _t2 then
       ret if _t2 then
       ret if _t2 then
       ret if _t2 then
       ret if _t2 then
       ret if _t3 then
-      ret if _t4 then
       ret if _t5 then
       ret if _t7 then
       ret if _t8 then
       ret j  ; Δ{}
-    --> examples/aximv.axi:457:38
-    --> examples/aximv.axi:477:16
-    --> examples/aximv.axi:493:3
-    --> examples/aximv.axi:509:8
-    --> examples/aximv.axi:642:42
     103 ->
     104 ->
     106 ->
     107 ->
     1073741898 ->
+    1073741898 ->
+    1073741901 ->
     1073741901 ->
     1073741903 ->
+    1073741903 ->
     1073741904 ->
+    1073741904 ->
+    1073741905 ->
+    1073741906 ->
     108 ->
     110 ->
     112 ->
@@ -850,6 +794,8 @@
     114 ->
     256 ->
     27 ->
+    27 ->
+    32 ->
     32 ->
     43 ->
     45 ->
@@ -876,6 +822,7 @@
     Nil ->
     Nil ->
     Nothing ->
+    _ ->
     _ ->
     _ ->
     _ ->
@@ -916,8 +863,6 @@
     else
     else
     else
-    else
-    else
     let _d1000000 = call findByBase$own0 _t2 _t3 0  ; Δ{_t2 _t3} · moves{_t2}
     let _d1000000 = rtcall axion_strcat _t6 _t9  ; Δ{_t9} · makes String
     let _d1000001 = rtcall axion_strcat _t5 "%"  ; Δ{_t0 _t2 _t3 _t5} · makes String
@@ -932,7 +877,6 @@
     let _t1 = + k 1  ; Δ{}
     let _t1 = - j 1  ; Δ{}
     let _t1 = == c 9  ; Δ{}
-    let _t1 = == key 1073741904  ; Δ{}
     let _t1 = == ty 768  ; Δ{}
     let _t1 = call <=$Int c 90  ; Δ{}
     let _t1 = call findChar 10 s i n  ; Δ{}
@@ -963,7 +907,6 @@
     let _t3 = == _t2 1  ; Δ{base}
     let _t3 = == _t2 9  ; Δ{}
     let _t3 = == _t2 c  ; Δ{}
-    let _t3 = == key 44  ; Δ{}
     let _t3 = call baseName seed  ; Δ{_t2} · makes String
     let _t3 = call isDigit _t2  ; Δ{}
     let _t3 = call isSpace _t2  ; Δ{}
@@ -1003,8 +946,7 @@
     let tex = ffi SDL_CreateTextureFromSurface ren surf  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
-    ret "<Right>"  ; Δ{}
-    ret - 0 1  ; Δ{}
+    ret -1  ; Δ{}
     ret 0  ; Δ{b}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -1055,6 +997,7 @@
     ret case _t3 of
     ret case _t8 of
     ret case _t8 of
+    ret case key of
     ret con Cons _t3 _t5  ; Δ{_t3 _t5} · moves{_t3 _t5} · makes List$String
     ret con Just acc  ; Δ{} · makes Maybe$Int
     ret con Nil  ; Δ{} · makes List$String
@@ -1069,11 +1012,9 @@
     ret if _t1 then
     ret if _t1 then
     ret if _t1 then
-    ret if _t1 then
     ret if _t2 then
     ret if _t2 then
     ret if _t2 then
-    ret if _t3 then
     ret if _t3 then
     ret if _t3 then
     ret if _t3 then
@@ -1095,16 +1036,6 @@
     ret v  ; Δ{v} · moves{v}
     ret z  ; Δ{}
     ret z  ; Δ{}
-    |
-    |
-    |
-    |
-    |
-    |                                          ^^^^^ write `-1` (`(-1)` as an argument)
-    |                                      ^^^^^ write `-1` (`(-1)` as an argument)
-    |                ^ this is `any` with a function of the element
-    |        ^ `case key of 44 -> …; …; _ -> …`
-    |   ^ `case key of 1073741903 -> …; …; _ -> …`
   ; Δ{_t0 _t2 _t3}
   ; Δ{act}
   ; Δ{act}
@@ -1271,38 +1202,9 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  ; Δ{}
-  = help: `any (\y -> …) xs` reads (or consumes) the list the same way, natively too
-  = help: a `case` on integer literals names each value once and is checked for repeats
-  = help: a `case` on integer literals names each value once and is checked for repeats
   drop _t0
   drop _t0 : List$String
+  drop _t0 : String
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
@@ -1417,12 +1319,12 @@
   else
   else
   else
-  else
   let _d1000000 = call isAnimLc _t0  ; Δ{_t0}
   let _d1000000 = call length _t0  ; Δ{_t0}
   let _d1000000 = call lines _t1  ; Δ{_t1} · makes List$String
   let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call runNamed win ren n idx tex tw th z px py rot curPct _t0  ; Δ{_t0}
+  let _d1000000 = call seqStarts _t0 acc  ; Δ{_t0}
   let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
   let _d1000000 = rtcall axion_strcat "'" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "f=" _t4  ; Δ{_t4} · makes String
@@ -1450,7 +1352,6 @@
   let _t0 = < x y  ; Δ{}
   let _t0 = == ac 0  ; Δ{}
   let _t0 = == c 32  ; Δ{}
-  let _t0 = == key 1073741903  ; Δ{}
   let _t0 = == ty 256  ; Δ{}
   let _t0 = == z 0  ; Δ{}
   let _t0 = == z 0  ; Δ{}
@@ -1478,6 +1379,7 @@
   let _t0 = call imin hi x  ; Δ{}
   let _t0 = call keyName key md  ; Δ{} · makes String
   let _t0 = call keymapFile 0  ; Δ{} · makes String
+  let _t0 = call kmKey y  ; Δ{} · makes String
   let _t0 = call lines km  ; Δ{} · makes List$String
   let _t0 = call lines km  ; Δ{} · makes List$String
   let _t0 = call shEscParts s i n  ; Δ{} · makes List$String
@@ -1691,6 +1593,9 @@
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
+  ret _d1000000  ; Δ{}
+  ret call any$$hoflamcap0 acc xs  ; Δ{}
+  ret call any$$hoflamcap0$own1 acc xs  ; Δ{}
   ret call baseAfter s _t1  ; Δ{} · makes String
   ret call clamp lo hi _t5  ; Δ{}
   ret call imax 1 _t9  ; Δ{}
@@ -1721,6 +1626,7 @@
   ret case _t5 of
   ret case _t5 of
   ret case key of
+  ret case key of
   ret case m of
   ret case ty of
   ret case xs of
@@ -1736,7 +1642,6 @@
   ret if _dd0 then
   ret if _dd1 then
   ret if _dd3 then
-  ret if _t0 then
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then
@@ -1783,11 +1688,6 @@
   ret rtcall axion_substr 0 _t0 s  ; Δ{} · makes String
   ret rtcall axion_substr _t0 _t4 s  ; Δ{} · makes String
   ret x  ; Δ{}
-457 | tabScan s i = if i >= strLen s then (0 - 1) else if charAt i s == '\t' then i else tabScan s (i + 1)
-477 | ippGo xs acc = case xs of
-493 |   if      key == KeyRight then "<Right>"
-509 |   else if key == 44 then "<" else if key == 46 then ">" else if key == 47 then "?"
-642 |         let ren = sdlCreateRenderer win (0 - 1) 0                     -- borrows win
 <=$Int x y  =
 >=$Int x y  =
 altHeld md  =
@@ -1798,6 +1698,8 @@ animPlay win ren n idx anim nf fp dp fi  =
 animQuit win ren anim  =
 animReopen win ren anim n idx  =
 animStart win ren n idx anim tries  =
+any$$hoflamcap0 _cap0 xs  =
+any$$hoflamcap0$own1 _cap0 xs  =
 argCount i  =
 axion_drop_Array _p  =
 axion_drop_List _p  =
@@ -1822,11 +1724,7 @@ fromMaybe$Int d m  =
 h axsr  =
 hasPrefix p s  =
 hasSuffix q s  =
-hint[AX0925]: `0 - 1` is the literal `-1`
-hint[AX0925]: `0 - 1` is the literal `-1`
-hint[AX0926]: this `if` chain tests `key` against 21 integers: it is a `case`
-hint[AX0926]: this `if` chain tests `key` against 8 integers: it is a `case`
-hint[AX0927]: `ippGo` walks its list as the prelude's `any` does
+hoflamcap0 acc y  =
 imageCount d  =
 imagePath idx  =
 imax a b  =

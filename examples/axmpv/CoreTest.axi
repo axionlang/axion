@@ -43,17 +43,13 @@ showRects rs = strConcat (rectPieces rs)
 
 -- (the helpers that print lists collect pieces and join them once with `strConcat`)
 rectPieces :: List Rect -> List String
-rectPieces rs = case rs of
-  Nil -> Nil
-  Cons r rest -> Cons ("[" ++ showRect r ++ "]") (rectPieces rest)
+rectPieces rs = map (\r -> "[" ++ showRect r ++ "]") rs
 
 showLines :: List String -> String
 showLines ls = strConcat (linePieces ls)
 
 linePieces :: List String -> List String
-linePieces ls = case ls of
-  Nil -> Nil
-  Cons l rest -> Cons ("<" ++ l ++ ">") (linePieces rest)
+linePieces ls = map (\l -> "<" ++ l ++ ">") ls
 
 showSteps :: List Step -> IO ()
 showSteps ss = case ss of
@@ -89,14 +85,10 @@ bitCount :: Int -> Int
 bitCount b = if b <= 0 then 0 else mod b 2 + bitCount (b / 2)
 
 area :: List Rect -> Int
-area rs = case rs of
-  Nil -> 0
-  Cons r rest -> rw r * rh r + area rest
+area rs = foldl (\a r -> a + rw r * rh r) 0 rs
 
 count :: List Rect -> Int
-count rs = case rs of
-  Nil -> 0
-  Cons _ rest -> 1 + count rest
+count rs = length rs
 
 srtSample :: String
 srtSample = "1\n00:00:01,000 --> 00:00:02,500\nHello\n\n2\n00:00:03,000 --> 00:00:04,250\nTwo\nlines\n\n3\n00:01:02,345 --> 00:01:03,000\nlast"
@@ -106,7 +98,7 @@ keymapSample = "dd\t!rm %s\nC-<Right>\tseek_forward_long\n\x01volume\t70\nS\tscr
 
 main :: IO ()
 main = do
-  putStrLn (fmtTime 0 ++ " " ++ fmtTime 61999 ++ " " ++ fmtTime 3723000 ++ " " ++ fmtTime (0 - 5))
+  putStrLn (fmtTime 0 ++ " " ++ fmtTime 61999 ++ " " ++ fmtTime 3723000 ++ " " ++ fmtTime (-5))
   let pr = Probe { pw = 640, ph = 360, fpsN = 24, fpsD = 1, durMs = 10000 }
   putStrLn (showProbe pr)
   putStrLn (showInt (frameMs pr 0) ++ " " ++ showInt (frameMs pr 24) ++ " " ++ showInt (frameAt pr 1500))
@@ -139,7 +131,7 @@ main = do
   putStrLn ("sub back " ++ showRects (osdBack sl) ++ " text rects=" ++ showInt (count (osdText sl)) ++ " empty=" ++ showInt (count (osdBack (subLayout "" 960 540))))
   putStrLn ("[" ++ subtitleNow cues ((newPlayer 1) { pos = 3500 }) ++ "] [" ++ subtitleNow cues ((newPlayer 1) { pos = 3500, subDelay = 2600 }) ++ "] [" ++ subtitleNow cues ((newPlayer 1) { pos = 3500, subOn = False }) ++ "]")
   putStrLn (srtPathFor "/a/b.c/movie.mkv" ++ " " ++ srtPathFor "/a/b.c/movie" ++ " " ++ srtPathFor "clip.x.mp4")
-  putStrLn (osdStatus ((newPlayer 1) { subDelay = 0 - 300 }) ++ " |" ++ osdStatus ((newPlayer 1) { subOn = False }))
+  putStrLn (osdStatus ((newPlayer 1) { subDelay = -300 }) ++ " |" ++ osdStatus ((newPlayer 1) { subOn = False }))
   putStrLn (shotName 1 ++ " " ++ shotName 42 ++ " " ++ shotName 1234 ++ " [" ++ ppmHeader 320 240 ++ "]")
   putStrLn (showP (loopCheck ((newPlayer 1) { loopA = 1000, loopB = 2000, pos = 1500 })) ++ " | " ++ showP (loopCheck ((newPlayer 1) { loopA = 1000, loopB = 2000, pos = 2000 })))
   putStrLn (defaultAction "L" ++ " " ++ defaultAction "l" ++ " " ++ showB (loopFile (runAction "loop_file" (newPlayer 1))) ++ showB (loopFile (runAction "loop_file" (runAction "loop_file" (newPlayer 1)))) ++ " " ++ showB (loopFile (configured "\x01loop\tyes" (newPlayer 1))) ++ showB (loopFile (configured "" (newPlayer 1))))

@@ -80,13 +80,13 @@ cString b i n acc =
   else cString b (i + 1) n (Cons (chr (peekU8 b i)) acc)
 
 noPts :: Int
-noPts = 0 - 9223372036854775807 - 1
+noPts = -9223372036854775807 - 1
 
 int64Max :: Int
 int64Max = 9223372036854775807
 
 eagain :: Int
-eagain = 0 - 11
+eagain = -11
 
 -- the decoder's slot `k`
 slot :: Handle Dec -> Int -> Int
@@ -128,7 +128,7 @@ openDec f kind = do
   rel <- ffRelease 0
   setSlot d 152 rel
   setSlot d 144 kind
-  r <- if rel > 0 then avOpenInput (handleAddr d) f 0 0 else 0 - 1
+  r <- if rel > 0 then avOpenInput (handleAddr d) f 0 0 else -1
   ok <- if r < 0 then 0 else openStream d kind
   setSlot d 104 ok
   d
@@ -137,7 +137,7 @@ openStream :: Handle Dec -> Int -> Int
 openStream d kind = do
   fmt <- slot d 0
   info <- avFindStreamInfo fmt 0
-  idx <- if info < 0 then 0 - 1 else avFindBestStream fmt kind (0 - 1) (0 - 1) (handleAddr d + 112) 0
+  idx <- if info < 0 then -1 else avFindBestStream fmt kind (-1) (-1) (handleAddr d + 112) 0
   if idx < 0 then 0
   else do
     st <- peekAddrU64 (peekAddrU64 fmt 48) (idx * 8)
@@ -160,7 +160,7 @@ openStream d kind = do
     pokeAddrU32 cctx tb num
     pokeAddrU32 cctx (tb + 4) den
     avOptSet cctx "threads" "auto" 0
-    o <- if p < 0 then 0 - 1 else avOpen2 cctx (slot d 112) 0
+    o <- if p < 0 then -1 else avOpen2 cctx (slot d 112) 0
     setSlot d 16 (avFrameAlloc 0)
     setSlot d 24 (avPacketAlloc 0)
     if o < 0 then 0 else 1
@@ -218,7 +218,7 @@ feed d = do
 framePtsMs :: Handle Dec -> Int
 framePtsMs d =
   let t = peekAddrU64 (slot d 16) (frameTsOff (slot d 152)) in
-  if t == noPts then 0 - 1
+  if t == noPts then -1
   else (t - slot d 64) * 1000 * slot d 48 / slot d 56
 
 -- What the player needs to know of the file (Core.Probe): the coded size of the video, its frame
@@ -263,9 +263,9 @@ toBgra d buf w h = do
 -- that keyframe; `decodeTo` (video) and `nextAudio` (audio) then go on to `ms` itself.
 seekDec :: Handle Dec -> Int -> Int
 seekDec d ms =
-  if opened d == 0 then 0 - 1 else do
+  if opened d == 0 then -1 else do
   ts <- ms * slot d 56 / (1000 * slot d 48) + slot d 64
-  r <- avSeekFile (slot d 0) (slot d 40) (0 - int64Max) ts ts 0
+  r <- avSeekFile (slot d 0) (slot d 40) (-int64Max) ts ts 0
   avFlushBuffers (slot d 8)
   setSlot d 72 0
   r

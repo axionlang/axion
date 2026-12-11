@@ -210,7 +210,7 @@ main = do
       sdlInit 48                                                    -- SDL_INIT_VIDEO | SDL_INIT_AUDIO
       let win = sdlCreateWindow "axmpv" 805240832 805240832 960 540 36 -- CENTERED, SHOWN|RESIZABLE
       sdlSetFullscreen win (if fullscreen p then 4097 else 0)
-      let ren = sdlCreateRenderer win (0 - 1) 0
+      let ren = sdlCreateRenderer win (-1) 0
       let aud = openAudio 0
       sdlPauseAudio aud 0
       openFile win ren aud fs p steps (sdlGetTicks 0) 0 0 0

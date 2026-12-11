@@ -380,9 +380,7 @@ allEntries dir rel = collectList dir rel (entriesOf dir)
 collectList :: String -> String -> List String -> String
 collectList dir rel es = strConcat (collectEach dir rel es)
 collectEach :: String -> String -> List String -> List String
-collectEach dir rel es = case es of
-  Nil -> Nil
-  Cons e rest -> Cons (collectNode dir rel e) (collectEach dir rel rest)
+collectEach dir rel es = map (\e -> collectNode dir rel e) es
 
 collectNode :: String -> String -> String -> String
 collectNode dir rel name =
@@ -774,7 +772,7 @@ posArg r = getArg (posBase 1 + r)
 -- Index of byte `c` in `s[i..n)`, or -1.
 idxOf :: Int -> String -> Int -> Int -> Int
 idxOf c s i n =
-  if i >= n then 0 - 1
+  if i >= n then -1
   else if charAt i s == c then i
   else idxOf c s (i + 1) n
 

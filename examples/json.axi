@@ -31,9 +31,7 @@ showArr :: List Json -> String
 showArr xs = strJoin "," (showEach xs)
 
 showEach :: List Json -> List String
-showEach xs = case xs of
-  Nil -> Nil
-  Cons y ys -> Cons (showJson y) (showEach ys)
+showEach xs = map (\y -> showJson y) xs
 
 -- comma-separated "key":value members
 showObj :: List (String, Json) -> String
@@ -88,7 +86,7 @@ parseNum s i =
 
 -- string: scan from the opening quote to the closing quote; substr the content (no escapes in v1).
 strEnd :: String -> Int -> Int
-strEnd s i = if charAt i s == 34 then i else if charAt i s == 0 - 1 then i else strEnd s (i + 1)
+strEnd s i = if charAt i s == 34 then i else if charAt i s == -1 then i else strEnd s (i + 1)
 parseStr :: String -> Int -> Either String (Json, Int)
 parseStr s i =
   let e = strEnd s (i + 1) in
@@ -105,15 +103,17 @@ parseVal :: String -> Int -> Either String (Json, Int)
 parseVal s i0 =
   let i = skipWs s i0 in
   let c = charAt i s in
-  if c == 110 then (if litMatch s i "null" 0 then Right (JNull, i + 4) else Left "bad literal")
-  else if c == 116 then (if litMatch s i "true" 0 then Right (JBool True, i + 4) else Left "bad literal")
-  else if c == 102 then (if litMatch s i "false" 0 then Right (JBool False, i + 5) else Left "bad literal")
-  else if c == 34 then parseStr s i
-  else if c == 45 then parseNum s i
-  else if isDigitCh c then parseNum s i
-  else if c == 91 then parseArr s (i + 1) Nil
-  else if c == 123 then parseObj s (i + 1) Nil
-  else Left (strAppend "unexpected char at index " (showInt i))
+  case c of
+    110 -> (if litMatch s i "null" 0 then Right (JNull, i + 4) else Left "bad literal")
+    116 -> (if litMatch s i "true" 0 then Right (JBool True, i + 4) else Left "bad literal")
+    102 -> (if litMatch s i "false" 0 then Right (JBool False, i + 5) else Left "bad literal")
+    34 -> parseStr s i
+    45 -> parseNum s i
+    _ ->
+      if isDigitCh c then parseNum s i
+      else if c == 91 then parseArr s (i + 1) Nil
+      else if c == 123 then parseObj s (i + 1) Nil
+      else Left (strAppend "unexpected char at index " (showInt i))
 
 -- array: elements accumulated reversed, then reversed at the close.
 parseArr :: String -> Int -> List Json -> Either String (Json, Int)

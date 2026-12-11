@@ -312,7 +312,7 @@ colorCell cell i sel col =
 -- "" if the name has no dot. (.JPG and .jpg land in the same bucket.)
 extOf :: String -> String
 extOf s =
-  let k = lastIndex '.' s 0 (0 - 1) in
+  let k = lastIndex '.' s 0 (-1) in
   if k < 0 then "" else toLower (substr (k + 1) (strLen s - k - 1) s)
 
 -- The user's $LS_COLORS (a `key=val:key=val:…` string; "" if unset). Read per lookup — getEnv is a
@@ -653,7 +653,7 @@ captureMetaCmd cwd start winNames =
 metaStampOk :: String -> Int -> Bool
 metaStampOk cwd start =
   let mc = readFile (metaFile 0) in
-  (strCmp (firstLine mc) cwd == 0) && (fromMaybe (0 - 1) (readInt (trim (pick 1 (lines mc)))) == start)
+  (strCmp (firstLine mc) cwd == 0) && (fromMaybe (-1) (readInt (trim (pick 1 (lines mc)))) == start)
 -- Refresh the window cache if stale, SYNCHRONOUSLY (the window is ~one screen, so it is cheap and the
 -- cache is ready for the very next `render`). Skipped entirely when the page is already cached. Int.
 captureMeta :: String -> Int -> String -> Int
@@ -704,13 +704,13 @@ keepNonEmpty :: List String -> List String
 keepNonEmpty xs = case xs of
   Nil -> Nil
   Cons y ys -> if strLen y == 0 then keepNonEmpty ys else Cons y (keepNonEmpty ys)
--- 0 or 1 tab → no bar (the lone entry is dropped); ≥2 → render all (rebuild the destructured list).
+-- 0 or 1 tab → no bar (the lone entry is dropped); ≥2 → render all.
 tabBarPick :: List String -> Int -> String
 tabBarPick ps ai = case ps of
   Nil -> ""
   Cons p rest -> case rest of
     Nil -> ""
-    Cons q qs -> tabBarGo (Cons p (Cons q qs)) ai 0
+    Cons _ _ -> tabBarGo ps ai 0
 tabBarGo :: List String -> Int -> Int -> String
 tabBarGo xs ai k = strConcat (tabBarGoParts xs ai k)
 tabBarGoParts :: List String -> Int -> Int -> List String
@@ -730,7 +730,7 @@ pathBase p =
   let i = lastSlash p (strLen p - 1) in
   if i < 0 then onEmpty (dup p) "/" else onEmpty (substr (i + 1) (strLen p - i - 1) p) "/"
 lastSlash :: String -> Int -> Int
-lastSlash p i = if i < 0 then 0 - 1 else if charAt i p == '/' then i else lastSlash p (i - 1)
+lastSlash p i = if i < 0 then -1 else if charAt i p == '/' then i else lastSlash p (i - 1)
 onEmpty :: String -> String -> String
 onEmpty s dflt = if strLen s == 0 then dup dflt else s
 
@@ -1174,21 +1174,14 @@ rdtVisible hidden fq ln =
   let nm = rdtName ln in
   (if hidden == 1 then True else (if hasPrefix "." nm then False else True))
     && (if strLen fq == 0 then True else hasInfix (toLower fq) (toLower nm))
--- explicit recursive filter (no closure capture of the owned `fq` String — safer than `filter (f fq)`)
 rdtKeep :: Int -> String -> List String -> List String
-rdtKeep hidden fq xs = case xs of
-  Nil -> Nil
-  Cons y ys -> if rdtVisible hidden fq y
-               then Cons y (rdtKeep hidden fq ys)
-               else rdtKeep hidden fq ys
+rdtKeep hidden fq xs = filter (\y -> rdtVisible hidden fq y) xs
 rdtApp :: List String -> List String -> List String
 rdtApp xs ys = case xs of
   Nil -> ys
   Cons z zs -> Cons z (rdtApp zs ys)
 rdtRev :: List String -> List String -> List String
-rdtRev xs acc = case xs of
-  Nil -> acc
-  Cons z zs -> rdtRev zs (Cons z acc)
+rdtRev xs acc = foldl (\a z -> Cons z a) acc xs
 -- single pass → dirs (in name order) ++ non-dirs (in name order); avoids consuming the list twice
 rdtPartGo :: List String -> List String -> List String -> List String
 rdtPartGo xs ds fs = case xs of
@@ -1474,7 +1467,7 @@ actionKey a =
 tabIdx :: String -> Int
 tabIdx s = tabScan s 0
 tabScan :: String -> Int -> Int
-tabScan s i = if i >= strLen s then (0 - 1) else if charAt i s == '\t' then i else tabScan s (i + 1)
+tabScan s i = if i >= strLen s then (-1) else if charAt i s == '\t' then i else tabScan s (i + 1)
 kmKey :: String -> String
 kmKey line = let i = tabIdx line in if i < 0 then dup line else substr 0 i line
 kmVal :: String -> String
@@ -1492,9 +1485,7 @@ laGo xs k = case xs of
 isProperPrefix :: String -> String -> Bool
 isProperPrefix km acc = ippGo (lines km) acc
 ippGo :: List String -> String -> Bool
-ippGo xs acc = case xs of
-  Nil -> False
-  Cons y ys -> if seqStarts (kmKey y) acc then True else ippGo ys acc
+ippGo xs acc = any (\y -> seqStarts (kmKey y) acc) xs
 -- `b` is a binding longer than `acc` that begins with `acc` (so `acc` can still grow into `b`).
 seqStarts :: String -> String -> Bool
 seqStarts b acc = (strLen b > strLen acc) && hasPrefix acc b
@@ -1899,9 +1890,7 @@ allPathsOf cwd raw = joinPaths cwd (lines raw)
 joinPaths :: String -> List String -> String
 joinPaths cwd xs = strConcat (joinPathsParts cwd xs)
 joinPathsParts :: String -> List String -> List String
-joinPathsParts cwd xs = case xs of
-  Nil -> Nil
-  Cons y ys -> Cons (strAppend (cwd </> stripSlash y) "\n") (joinPathsParts cwd ys)
+joinPathsParts cwd xs = map (\y -> strAppend (cwd </> stripSlash y) "\n") xs
 
 ------------------------------------------------------------------- operations
 
@@ -2166,7 +2155,7 @@ doFilter cwd sel marked prog hidden rows = do
 -- dir "foo/" matches "foo". `lines raw` is re-split fresh per pass → each list is owned+consumed.
 matchFrom :: List String -> String -> Int -> Int -> Int
 matchFrom xs q i lo = case xs of
-  Nil -> 0 - 1
+  Nil -> -1
   Cons y ys -> if i >= lo && hasInfix q (stripSlash y) then i else matchFrom ys q (i + 1) lo
 -- Highest matching index < hi, else -1 (tracks the best match in one forward pass).
 matchBefore :: List String -> String -> Int -> Int -> Int -> Int
@@ -2186,11 +2175,11 @@ topMatch raw q from = clampNeg (matchFrom (lines raw) q 0 0) from
 searchPrev :: String -> String -> Int -> Int
 searchPrev raw q from =
   if strLen q == 0 then from
-  else prevOrBottom raw q from (matchBefore (lines raw) q 0 from (0 - 1))
+  else prevOrBottom raw q from (matchBefore (lines raw) q 0 from (-1))
 prevOrBottom :: String -> String -> Int -> Int -> Int
 prevOrBottom raw q from a = if a >= 0 then a else bottomMatch raw q from
 bottomMatch :: String -> String -> Int -> Int
-bottomMatch raw q from = clampNeg (matchBefore (lines raw) q 0 (countLines raw) (0 - 1)) from
+bottomMatch raw q from = clampNeg (matchBefore (lines raw) q 0 (countLines raw) (-1)) from
 -- a match index, or `from` when there was none (-1).
 clampNeg :: Int -> Int -> Int
 clampNeg a from = if a >= 0 then a else from
@@ -2420,7 +2409,7 @@ dropFirstLine s = let i = nlIdx s in if i < 0 then "" else substr (i + 1) (strLe
 nlIdx :: String -> Int
 nlIdx s = nlScan s 0
 nlScan :: String -> Int -> Int
-nlScan s i = if i >= strLen s then (0 - 1) else if charAt i s == '\n' then i else nlScan s (i + 1)
+nlScan s i = if i >= strLen s then (-1) else if charAt i s == '\n' then i else nlScan s (i + 1)
 
 -- Pop the first queued item: rewrite the file without it (the write runs — strict arg — before the
 -- popped item is returned), and return that item.

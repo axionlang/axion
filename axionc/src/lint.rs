@@ -166,7 +166,12 @@ fn walk(e: &Expr, diags: &mut Diagnostics, seen: &mut Walk) {
             });
             if let (Expr::Var(v, _), false) = (s.as_ref(), copy) {
                 for (p, a) in arms {
-                    rebuilt_in(v, p, a, seen.same_type, diags);
+                    // only an arm using its pattern's variables in the rebuild alone: one that
+                    // also reads or hands them on elsewhere moves them out of the scrutinee, and
+                    // handing the scrutinee on whole beside them is not compiled natively
+                    if pattern_vars_used_once(p, a) {
+                        rebuilt_in(v, p, a, seen.same_type, diags);
+                    }
                 }
             }
             walk(s, diags, seen);
@@ -211,6 +216,50 @@ fn rebuilt_in(v: &str, p: &Pat, e: &Expr, same: &HashSet<String>, diags: &mut Di
             .iter()
             .for_each(|(_, x)| rebuilt_in(v, p, x, same, diags)),
         _ => {}
+    }
+}
+
+/// Each variable `p` binds occurs once in `e`.
+fn pattern_vars_used_once(p: &Pat, e: &Expr) -> bool {
+    let Pat::Con(_, sub, _) = p else {
+        return false;
+    };
+    sub.iter().all(|q| match q {
+        Pat::Var(n, _) => occurrences(e, n) == 1,
+        _ => true,
+    })
+}
+
+/// How many times `e` mentions the variable `v`.
+fn occurrences(e: &Expr, v: &str) -> usize {
+    match e {
+        Expr::Var(n, _) => usize::from(n == v),
+        Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) => 0,
+        Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => occurrences(a, v) + occurrences(b, v),
+        Expr::If(a, b, c, _) => occurrences(a, v) + occurrences(b, v) + occurrences(c, v),
+        Expr::Let(binds, body, _) => {
+            occurrences(body, v)
+                + binds
+                    .iter()
+                    .flat_map(|b| &b.clauses)
+                    .map(|c| match &c.body {
+                        Body::Plain(x) => occurrences(x, v),
+                        Body::Guarded(gs) => gs
+                            .iter()
+                            .map(|(g, x)| occurrences(g, v) + occurrences(x, v))
+                            .sum(),
+                    })
+                    .sum::<usize>()
+        }
+        Expr::Case(s, arms, _) => {
+            occurrences(s, v) + arms.iter().map(|(_, a)| occurrences(a, v)).sum::<usize>()
+        }
+        Expr::Tuple(es, _) => es.iter().map(|x| occurrences(x, v)).sum(),
+        Expr::RecordCon(_, fs, _) => fs.iter().map(|(_, x)| occurrences(x, v)).sum(),
+        Expr::RecordUpd(b, fs, _) => {
+            occurrences(b, v) + fs.iter().map(|(_, x)| occurrences(x, v)).sum::<usize>()
+        }
+        Expr::Lam(_, b, _) => occurrences(b, v),
     }
 }
 
@@ -312,7 +361,17 @@ fn if_chain(e: &Expr, diags: &mut Diagnostics, seen: &mut HashSet<(usize, usize)
             _ => break,
         }
     }
-    if lits.len() >= 3 {
+    // (`c == 1 || c == 2 || c == 3` is such a chain once `||` is desugared, every branch
+    // `True`: a set of values, not a dispatch — a `case` is no clearer)
+    let mut all_true = true;
+    let mut cur = e;
+    for _ in 0..lits.len() {
+        if let Expr::If(_, t, el, _) = cur {
+            all_true &= matches!(t.as_ref(), Expr::Con(c, _) if c == "True");
+            cur = el;
+        }
+    }
+    if lits.len() >= 3 && !all_true {
         diags.push(
             Diagnostic::hint(
                 "AX0926",

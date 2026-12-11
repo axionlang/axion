@@ -278,9 +278,6 @@
     ret w  ; Δ{}
     ret w  ; Δ{}
     ret w  ; Δ{}
-   --> axionc/tests/fixtures/record_field_consume.axi:27:37
-   |
-   |                                     ^^^^^^^^^^^ write `l`
   ; Δ{_t1 _t14 _t6 a w}
   ; Δ{_t1 _t14 _t6}
   ; Δ{_t1 _t14 _t6}
@@ -306,7 +303,6 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  = help: the scrutinee is the same value; building it again allocates a copy
   drop _t1 : W skip{0}
   drop _t10 : String
   drop _t11 : String
@@ -422,7 +418,6 @@
   ret record W { cs = _t6 f = k}  ; Δ{_t6} · moves{_t6} · makes W
   ret rtcall axion_array_free _p  ; Δ{}
   ret update w { cs = _t2}  ; Δ{_t2} · moves{_t2} · makes heap
-27 |   Cons c rest -> if cid c == w then Cons c rest else Cons c (rebuild w rest)
 always w  =
 always$own0 w  =
 axion_drop_Array _p  =
@@ -435,7 +430,6 @@ axion_drop_W_skip_1 _p  =
 change w l  =
 grab w k  =
 grab$own0 w k  =
-hint[AX0928]: this builds again the `Cons` it matched: it is `l`
 justList w  =
 justList$own0 w  =
 keyAct i ks  =

@@ -744,7 +744,7 @@ fn simpler_forms_are_suggested() {
     );
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        "-3 -2 2 true false 7 [2, 4] [2, 3, 4] 9 17 [1, 200] 21 [4] 1\n"
+        "-3 -2 2 true false 7 [2, 4] [2, 3, 4] 9 17 [1, 200][1, 200] 21 [4] 1\n"
     );
     assert!(!String::from_utf8_lossy(&out.stderr).contains("[AX092"));
     let out = axionc().arg("--check").arg(&fx).output().unwrap();
@@ -772,7 +772,7 @@ fn simpler_forms_are_suggested() {
             "{f} not flagged as {prelude}: {err}"
         );
     }
-    for f in ["twoChain", "twoAcc", "swap", "headOr", "lenOf"] {
+    for f in ["twoChain", "twoAcc", "swap", "headOr", "lenOf", "same2"] {
         assert!(!err.contains(&format!("`{f}`")), "{f} flagged: {err}");
     }
     // `same`'s rebuilt `Cons y rest` is `xs`; `lenOf`'s `Left e` is another type
