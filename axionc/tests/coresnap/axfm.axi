@@ -531,6 +531,10 @@
 
 
 
+
+
+
+
                                                                                                     ret ""  ; Δ{}
                                                                                                     ret "K"  ; Δ{}
                                                                                                   else
@@ -1345,6 +1349,7 @@
           drop _t8 : String
           drop _t8 : String
           drop _t8 : String
+          drop _t8 : String
           drop a : String
           drop a : String
           drop acc : String
@@ -1389,6 +1394,7 @@
           else
           let _d1000000 = call fileColor lsc _t8  ; Δ{_t8} · makes String
           let _d1000000 = call fileIcon icfg _t8  ; Δ{_t8} · makes String
+          let _d1000000 = call fileIconColor icfg _t8  ; Δ{_t8} · makes String
           let _d1000000 = call pixThen cwd sel marked prog hidden rows cols raw poff _t5 _t7  ; Δ{_t5}
           let _d1000000 = call searchKey cwd sel marked prog hidden rows cols raw osel acc _t7  ; Δ{_t7}
           let _d1000000 = call searchLoop cwd sel marked prog hidden rows cols raw osel _t16  ; Δ{_t16}
@@ -1524,6 +1530,7 @@
           let _t8 = call docExts  ; Δ{} · makes List$String
           let _t8 = call extOf raw  ; Δ{} · makes String
           let _t8 = call extOf raw  ; Δ{} · makes String
+          let _t8 = call extOf raw  ; Δ{} · makes String
           let _t8 = call markCount marked  ; Δ{}
           let _t8 = call setupSeq  ; Δ{} · makes String
           let _t8 = call setupSeq  ; Δ{} · makes String
@@ -1571,6 +1578,7 @@
           ret == _t7 33  ; Δ{}
           ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
           ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+          ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
           ret _d1000000  ; Δ{}
           ret _d1000000  ; Δ{}
           ret _d1000000  ; Δ{}
@@ -1585,6 +1593,7 @@
           ret call exColor lsc  ; Δ{} · makes String
           ret call exIcon icfg  ; Δ{} · makes String
           ret call loop cwd _t17 marked prog hidden rows cols raw  ; Δ{}
+          ret call lscVal icfg "ic.ex"  ; Δ{} · makes String
           ret call pixHeader "[pdf] " path mime px pw ph  ; Δ{} · makes String
           ret call reloop cwd _t10 "" "" hidden rows  ; Δ{}
           ret call reloop cwd sel marked prog hidden rows  ; Δ{}
@@ -1751,6 +1760,7 @@
         else
         else
         else
+        else
         let _d1000000 = call arrowKey b2  ; Δ{b2 k} · makes String
         let _d1000000 = call doUserCmdTty cwd sel marked prog hidden rows raw _t11  ; Δ{_t11}
         let _d1000000 = call dup y  ; Δ{y ys} · makes String
@@ -1860,10 +1870,12 @@
         let _t6 = rtcall axion_str_cmp prog "trash"  ; Δ{}
         let _t6 = rtcall axion_str_cmp ty "x"  ; Δ{}
         let _t6 = rtcall axion_str_cmp ty "x"  ; Δ{}
+        let _t6 = rtcall axion_str_cmp ty "x"  ; Δ{}
         let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5 y ys} · makes String
         let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5 y ys} · makes String
         let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5} · makes String
         let _t6 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5} · makes String
+        let _t7 = == _t6 0  ; Δ{}
         let _t7 = == _t6 0  ; Δ{}
         let _t7 = == _t6 0  ; Δ{}
         let _t7 = == _t6 0  ; Δ{}
@@ -1970,6 +1982,7 @@
         ret call laGo$own0 ys k  ; Δ{ys} · moves{ys} · makes String
         ret call loop cwd 0 marked prog hidden rows cols raw  ; Δ{}
         ret call loop cwd osel marked prog hidden rows cols raw  ; Δ{}
+        ret call lscVal icfg "ic.or"  ; Δ{} · makes String
         ret call matchFrom ys q _t3 lo  ; Δ{}
         ret call matchFrom$own0 ys q _t3 lo  ; Δ{ys} · moves{ys}
         ret call matchIndex ys q _t1 dflt  ; Δ{}
@@ -2017,6 +2030,7 @@
         ret if _t3 then
         ret if _t6 then
         ret if _t6 then
+        ret if _t7 then
         ret if _t7 then
         ret if _t7 then
         ret if _t7 then
@@ -2164,6 +2178,7 @@
       drop y : String
       drop y : String
       drop y : String
+      else
       else
       else
       else
@@ -2425,6 +2440,7 @@
       let _t4 = rtcall axion_str_cmp prog "ln -s"  ; Δ{}
       let _t4 = rtcall axion_str_cmp ty "b"  ; Δ{}
       let _t4 = rtcall axion_str_cmp ty "b"  ; Δ{}
+      let _t4 = rtcall axion_str_cmp ty "b"  ; Δ{}
       let _t4 = rtcall axion_str_len b1  ; Δ{b1 k}
       let _t4 = rtcall axion_strcat " && " _t3  ; Δ{_t2 _t3} · makes String
       let _t4 = rtcall axion_strcat "stat -- " _t3  ; Δ{_t3} · makes String
@@ -2435,6 +2451,7 @@
       let _t5 = + i 1  ; Δ{}
       let _t5 = + i 1  ; Δ{}
       let _t5 = == _t4 0  ; Δ{k}
+      let _t5 = == _t4 0  ; Δ{}
       let _t5 = == _t4 0  ; Δ{}
       let _t5 = == _t4 0  ; Δ{}
       let _t5 = == _t4 0  ; Δ{}
@@ -2635,6 +2652,7 @@
       ret call lscEnd s _t3 n  ; Δ{}
       ret call lscScan s pat _t10 n plen  ; Δ{} · makes String
       ret call lscTake s _t9 n  ; Δ{} · makes String
+      ret call lscVal icfg "ic.ln"  ; Δ{} · makes String
       ret call matchBefore ys q _t0 hi _t4  ; Δ{}
       ret call matchBefore$own0 ys q _t0 hi _t4  ; Δ{ys} · moves{ys}
       ret call nlScan s _t4  ; Δ{}
@@ -2779,6 +2797,7 @@
       ret if _t4 then
       ret if _t4 then
       ret if _t4 then
+      ret if _t5 then
       ret if _t5 then
       ret if _t5 then
       ret if _t5 then
@@ -3026,6 +3045,8 @@
     drop _t2 : String
     drop _t2 : String
     drop _t2 : String
+    drop _t2 : String
+    drop _t2 : String
     drop _t20 : String
     drop _t20 : String
     drop _t21 : String
@@ -3038,6 +3059,8 @@
     drop _t27 : String
     drop _t28 : String
     drop _t29 : String
+    drop _t3 : String
+    drop _t3 : String
     drop _t3 : String
     drop _t3 : String
     drop _t3 : String
@@ -3088,6 +3111,8 @@
     drop _t4 : String
     drop _t4 : String
     drop _t4 : String
+    drop _t4 : String
+    drop _t4 : String
     drop _t40 : String
     drop _t41 : String
     drop _t42 : String
@@ -3106,6 +3131,9 @@
     drop _t5 : String
     drop _t5 : String
     drop _t5 : String
+    drop _t5 : String
+    drop _t5 : String
+    drop _t6 : String
     drop _t6 : String
     drop _t6 : String
     drop _t6 : String
@@ -3127,6 +3155,8 @@
     drop _t7 : String
     drop _t7 : String
     drop _t7 : String
+    drop _t7 : String
+    drop _t8 : String
     drop _t8 : String
     drop _t8 : String
     drop _t8 : String
@@ -3164,6 +3194,8 @@
     drop c : String
     drop c : String
     drop c : String
+    drop c : String
+    drop c : String
     drop cc : String
     drop cc : String
     drop cc : String
@@ -3173,6 +3205,10 @@
     drop e : String
     drop fav : String
     drop fav : String
+    drop ic : String
+    drop ic : String
+    drop ic : String
+    drop ic : String
     drop k : String
     drop kc : String
     drop key : String
@@ -3273,9 +3309,11 @@
     else
     else
     else
+    else
     let _d1000000 = call bulkRun cwd marked _t2  ; Δ{_t2}
     let _d1000000 = call doUserCmdTty cwd sel marked prog hidden rows raw _t3  ; Δ{_t3}
     let _d1000000 = call drawPreview _t0 _t1 _t2 mx mime poff hidden  ; Δ{_t0} · makes String
+    let _d1000000 = call dup c  ; Δ{c} · makes String
     let _d1000000 = call dup c  ; Δ{c} · makes String
     let _d1000000 = call dup c  ; Δ{c} · makes String
     let _d1000000 = call dup c  ; Δ{c} · makes String
@@ -3299,6 +3337,7 @@
     let _d1000000 = call paint _t2 _t3  ; Δ{_t2 _t3} · makes String
     let _d1000000 = call paint _t2 _t3  ; Δ{_t2 _t3} · makes String
     let _d1000000 = call paint _t3 _t4  ; Δ{_t3 _t4} · makes String
+    let _d1000000 = call paint ic _t2  ; Δ{_t2 ic} · makes String
     let _d1000000 = call reloop _t1 0 marked prog hidden rows  ; Δ{_t1}
     let _d1000000 = call reloop _t2 0 marked prog hidden rows  ; Δ{_t2}
     let _d1000000 = call reloop fav 0 marked prog hidden rows  ; Δ{fav}
@@ -3319,6 +3358,7 @@
     let _d1000000 = rtcall axion_strcat "src=" _t6  ; Δ{_t6} · makes String
     let _d1000000 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1} · makes String
     let _d1000000 = rtcall axion_strcat _t1 "\n"  ; Δ{_t1} · makes String
+    let _d1000000 = rtcall axion_strcat _t3 _t8  ; Δ{_t3 _t8} · makes String
     let _d1000000 = rtcall axion_strcat a _t0  ; Δ{_t0} · makes String
     let _d1000000 = rtcall axion_strcat m _t3  ; Δ{_t3} · makes String
     let _d1000000 = rtcall axion_strcat new _t2  ; Δ{_t2} · makes String
@@ -3331,6 +3371,7 @@
     let _d1000000 = rtcall axion_system _t6  ; Δ{_t6}
     let _d1000000 = rtcall axion_write_file _t3 ""  ; Δ{_t3}
     let _d1000001 = call buildInfo "" "" "" "" _t12  ; Δ{_t12} · makes String
+    let _d1000001 = call lscVal icfg _t5  ; Δ{_t5} · makes String
     let _d1000001 = call warmLoop _t5 _t8  ; Δ{_t5 _t8} · makes String
     let _d1000001 = rtcall axion_strcat " " label  ; Δ{label} · makes String
     let _d1000001 = rtcall axion_strcat "src=" _t24  ; Δ{_t24} · makes String
@@ -3351,6 +3392,7 @@
     let _t0 = + lw 1  ; Δ{}
     let _t0 = call markCount paths  ; Δ{}
     let _t0 = call selPathOf cwd raw sel  ; Δ{} · makes String
+    let _t0 = rtcall axion_str_len ic  ; Δ{ic}
     let _t0 = rtcall axion_strcat "/" b  ; Δ{} · makes String
     let _t1 = * rel 4  ; Δ{}
     let _t1 = + i 1  ; Δ{}
@@ -3468,6 +3510,7 @@
     let _t2 = call bulkTmp 0  ; Δ{} · makes String
     let _t2 = call dup mime  ; Δ{_t1} · makes String
     let _t2 = call entryColor lsc ty nm  ; Δ{nm ty} · makes String
+    let _t2 = call entryIcon icfg ty nm  ; Δ{ic} · makes String
     let _t2 = call expandDir cwd nm  ; Δ{} · makes String
     let _t2 = call filter$$neStr p _t1  ; Δ{_t1} · moves{_t1} · makes List$String
     let _t2 = call hasInfix "\t" key  ; Δ{}
@@ -3520,6 +3563,7 @@
     let _t2 = rtcall axion_str_cmp s "-t"  ; Δ{}
     let _t2 = rtcall axion_str_cmp ty "l"  ; Δ{}
     let _t2 = rtcall axion_str_cmp ty "l"  ; Δ{}
+    let _t2 = rtcall axion_str_cmp ty "l"  ; Δ{}
     let _t2 = rtcall axion_str_len e  ; Δ{e v}
     let _t2 = rtcall axion_str_len line  ; Δ{}
     let _t2 = rtcall axion_str_len prog  ; Δ{}
@@ -3534,6 +3578,7 @@
     let _t2 = rtcall axion_strcat "\n" old  ; Δ{} · makes String
     let _t2 = rtcall axion_strcat _t1 " ) &"  ; Δ{_t1} · makes String
     let _t2 = rtcall axion_strcat acc k  ; Δ{} · makes String
+    let _t2 = rtcall axion_strcat ic "m"  ; Δ{ic} · makes String
     let _t2 = rtcall axion_strcat s s  ; Δ{} · makes String
     let _t2 = rtcall axion_substr i _t1 s  ; Δ{} · makes String
     let _t2 = showInt col  ; Δ{_t1} · makes String
@@ -3569,6 +3614,7 @@
     let _t3 = == _t2 0  ; Δ{}
     let _t3 = == _t2 0  ; Δ{}
     let _t3 = == _t2 0  ; Δ{}
+    let _t3 = == _t2 0  ; Δ{}
     let _t3 = == _t2 1  ; Δ{}
     let _t3 = == _t2 1  ; Δ{}
     let _t3 = == _t2 10  ; Δ{}
@@ -3584,9 +3630,11 @@
     let _t3 = call >=$Int _t2 49  ; Δ{}
     let _t3 = call absPath _t2  ; Δ{_t2} · makes String
     let _t3 = call bookmarkFile 0  ; Δ{_t2} · makes String
+    let _t3 = call catOf ext  ; Δ{} · makes String
     let _t3 = call clip nm pw  ; Δ{_t2 nm} · makes String
     let _t3 = call codeExts  ; Δ{e} · makes List$String
     let _t3 = call countLines raw  ; Δ{}
+    let _t3 = call csi _t2  ; Δ{_t2} · makes String
     let _t3 = call dup p  ; Δ{} · makes String
     let _t3 = call elemBy$String$own1 e _t2  ; Δ{_t2} · moves{_t2}
     let _t3 = call elemBy$String$own1 e _t2  ; Δ{_t2} · moves{_t2}
@@ -3655,10 +3703,10 @@
     let _t4 = call classifyBody cwd hidden  ; Δ{} · makes String
     let _t4 = call csi _t3  ; Δ{_t3 label} · makes String
     let _t4 = call dropFirstLine c  ; Δ{c} · makes String
-    let _t4 = call entryIcon icfg ty nm  ; Δ{nm ty} · makes String
-    let _t4 = call entryIcon icfg ty raw  ; Δ{} · makes String
+    let _t4 = call entryIcon icfg ty raw  ; Δ{_t3} · makes String
     let _t4 = call hasInfix "\t" a  ; Δ{a}
     let _t4 = call hasPrefix "!" item  ; Δ{}
+    let _t4 = call iconPart icfg ty raw cur col  ; Δ{} · makes String
     let _t4 = call kittenShow cols rows  ; Δ{_t3} · makes String
     let _t4 = call lines mc  ; Δ{mc} · makes List$String
     let _t4 = call lines mc  ; Δ{mc} · makes List$String
@@ -3667,6 +3715,7 @@
     let _t4 = call okToClobber _t2 _t3 rows  ; Δ{_t2 _t3}
     let _t4 = call popItem 0  ; Δ{} · makes String
     let _t4 = call prefetchBodyKitten  ; Δ{_t3} · makes String
+    let _t4 = call prevIcon icfg ty nm  ; Δ{nm ty} · makes String
     let _t4 = call quoteLines marked  ; Δ{_t3} · makes String
     let _t4 = call shQuote _t3  ; Δ{_t2 _t3} · makes String
     let _t4 = call thumbFresh  ; Δ{_t3} · makes String
@@ -3679,6 +3728,7 @@
     let _t4 = rtcall axion_str_len q  ; Δ{}
     let _t4 = rtcall axion_strcat ";" _t3  ; Δ{_t1 _t3} · makes String
     let _t4 = rtcall axion_strcat _t1 _t3  ; Δ{_t1 _t3} · makes String
+    let _t4 = rtcall axion_strcat _t3 "/*"  ; Δ{_t3} · makes String
     let _t4 = rtcall axion_substr 0 _t3 s  ; Δ{} · makes String
     let _t4 = rtcall axion_substr i 1 p  ; Δ{_t3} · makes String
     let _t40 = rtcall axion_strcat "ok=0; " _t39  ; Δ{_t16 _t39} · makes String
@@ -3710,8 +3760,10 @@
     let _t5 = rtcall axion_str_cmp key "k"  ; Δ{}
     let _t5 = rtcall axion_str_len p  ; Δ{}
     let _t5 = rtcall axion_strcat "; " _t4  ; Δ{_t3 _t4} · makes String
+    let _t5 = rtcall axion_strcat "ic." _t4  ; Δ{_t4} · makes String
     let _t5 = rtcall axion_strcat _t1 _t4  ; Δ{_t1 _t4} · makes String
     let _t5 = rtcall axion_strcat _t4 "; t=$(printf '\\t'); [ -f \"$f\" ] && while IFS=\"$t\" read -r k v; do [ \"$k\" = \"$L\" ] && { printf '%s' \"$v\"; break; }; done < \"$f\""  ; Δ{_t2 _t4} · makes String
+    let _t5 = rtcall axion_strcat col "m"  ; Δ{_t3 _t4} · makes String
     let _t5 = rtcall axion_strcat label _t4  ; Δ{_t4} · makes String
     let _t5 = rtcall axion_substr _t1 _t4 s  ; Δ{} · makes String
     let _t6 = + i 1  ; Δ{_t5}
@@ -3730,12 +3782,14 @@
     let _t6 = if _t3 then
     let _t6 = rtcall axion_run _t5  ; Δ{_t5} · makes String
     let _t6 = rtcall axion_str_len q  ; Δ{}
+    let _t6 = rtcall axion_strcat "0;" _t5  ; Δ{_t3 _t4 _t5} · makes String
     let _t6 = rtcall axion_strcat "; do b=${src##*/}; dest=\"$d/$b\"; n=1; while [ -e \"$dest\" ]; do dest=\"$d/$b.$n\"; n=$((n+1)); done; mv -- \"$src\" \"$dest\" && printf '%s\\t%s\\n' \"$dest\" \"$src\" >> \"$L\"; done" _t5  ; Δ{_t3 _t4 _t5} · makes String
     let _t6 = rtcall axion_strcat "; f=" _t5  ; Δ{_t2 _t5} · makes String
     let _t6 = rtcall axion_strcat _t3 _t5  ; Δ{_t3 _t5} · makes String
     let _t6 = rtcall axion_strcat _t5 "m"  ; Δ{_t4 _t5 label} · makes String
     let _t7 = - _t6 1  ; Δ{}
     let _t7 = call clip nm _t6  ; Δ{_t4 _t5 nm} · makes String
+    let _t7 = call csi _t6  ; Δ{_t3 _t4 _t6} · makes String
     let _t7 = call csi _t6  ; Δ{_t4 _t6 label} · makes String
     let _t7 = call lines _t6  ; Δ{_t6} · makes List$String
     let _t7 = call maxItems rows  ; Δ{_t5}
@@ -3763,6 +3817,7 @@
     let _t8 = rtcall axion_strcat "; L=\"$HOME/.cache/axfm/trashlog\"; mkdir -p \"$d\" \"${L%/*}\" && for src in " _t7  ; Δ{_t3 _t7} · makes String
     let _t8 = rtcall axion_strcat "; else " _t7  ; Δ{_t3 _t4 _t5 _t7} · makes String
     let _t8 = rtcall axion_strcat "L=" _t7  ; Δ{_t7} · makes String
+    let _t8 = rtcall axion_strcat _t4 _t7  ; Δ{_t3 _t4 _t7} · makes String
     let _t8 = rtcall axion_strcat _t6 _t7  ; Δ{_t6 _t7} · makes String
     let _t8 = rtcall axion_strcat _t7 "]"  ; Δ{_t4 _t7 label} · makes String
     let _t8 = rtcall axion_substr _t4 _t7 p  ; Δ{} · makes String
@@ -3870,6 +3925,7 @@
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
+    ret 1  ; Δ{ic}
     ret 1  ; Δ{nm}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
@@ -3886,6 +3942,7 @@
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret < n 300  ; Δ{}
+    ret == _t0 0  ; Δ{ic}
     ret == _t2 0  ; Δ{}
     ret == _t2 27  ; Δ{k}
     ret == _t5 0  ; Δ{}
@@ -3934,6 +3991,9 @@
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+    ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
@@ -3953,6 +4013,7 @@
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
     ret _d1000000  ; Δ{}
+    ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
@@ -4010,6 +4071,8 @@
     ret call dup s  ; Δ{} · makes String
     ret call dup s  ; Δ{} · makes String
     ret call endSearch cwd marked prog hidden rows cols raw acc _t3  ; Δ{}
+    ret call entryIcon icfg ty nm  ; Δ{} · makes String
+    ret call entryIcon icfg ty raw  ; Δ{} · makes String
     ret call fit plain listW  ; Δ{} · makes String
     ret call flashFail label rows  ; Δ{}
     ret call frameInfoAt ls _t2 tabs  ; Δ{} · makes String
@@ -4024,6 +4087,7 @@
     ret call loop cwd _t4 marked prog hidden rows cols raw  ; Δ{}
     ret call loop cwd sel marked prog hidden rows cols raw  ; Δ{}
     ret call loop cwd sel marked prog hidden rows cols raw  ; Δ{}
+    ret call lscVal icfg "ic.di"  ; Δ{} · makes String
     ret call markToggle marked path  ; Δ{} · makes String
     ret call matchIndex xs acc 0 dflt  ; Δ{}
     ret call matchIndex$own0 xs acc 0 dflt  ; Δ{}
@@ -4146,6 +4210,7 @@
     ret if _t3 then
     ret if _t3 then
     ret if _t3 then
+    ret if _t3 then
     ret if _t4 then
     ret if _t4 then
     ret if _t4 then
@@ -4217,12 +4282,16 @@
   ; Δ{c}
   ; Δ{c}
   ; Δ{c}
+  ; Δ{c}
   ; Δ{e v}
   ; Δ{e}
   ; Δ{fav}
   ; Δ{fav}
   ; Δ{fav}
   ; Δ{fav}
+  ; Δ{ic}
+  ; Δ{ic}
+  ; Δ{ic}
   ; Δ{km}
   ; Δ{k}
   ; Δ{k}
@@ -4275,6 +4344,10 @@
   ; Δ{ys}
   ; Δ{ys}
   ; Δ{ys}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -4958,6 +5031,7 @@
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
+  drop _t0 : String
   drop _t1 : List$String
   drop _t1 : String
   drop _t1 : String
@@ -5326,7 +5400,6 @@
   drop _t4 : String
   drop _t4 : String
   drop _t4 : String
-  drop _t4 : String
   drop _t5 : String
   drop _t5 : String
   drop _t5 : String
@@ -5462,6 +5535,8 @@
   drop _t8 : String
   drop _t8 : String
   drop _t8 : String
+  drop _t8 : String
+  drop _t9 : String
   drop _t9 : String
   drop _t9 : String
   drop _t9 : String
@@ -5488,6 +5563,11 @@
   drop sed : String
   drop x : List$String
   drop xs : List$String
+  else
+  else
+  else
+  else
+  else
   else
   else
   else
@@ -5812,7 +5892,7 @@
   let _d1000000 = rtcall axion_strcat _t1 _t3  ; Δ{_t1 _t3} · makes String
   let _d1000000 = rtcall axion_strcat _t2 _t10  ; Δ{_t10 _t2} · makes String
   let _d1000000 = rtcall axion_strcat _t2 _t7  ; Δ{_t2 _t7} · makes String
-  let _d1000000 = rtcall axion_strcat _t2 _t7  ; Δ{_t2 _t7} · makes String
+  let _d1000000 = rtcall axion_strcat _t2 _t9  ; Δ{_t2 _t9} · makes String
   let _d1000000 = rtcall axion_strcat _t3 _t16  ; Δ{_t16 _t3} · makes String
   let _d1000000 = rtcall axion_strcat _t3 _t7  ; Δ{_t3 _t7} · makes String
   let _d1000000 = rtcall axion_strcat c _t2  ; Δ{_t2 c} · makes String
@@ -6149,6 +6229,7 @@
   let _t0 = rtcall axion_str_cmp s "-S"  ; Δ{}
   let _t0 = rtcall axion_str_cmp ty "d"  ; Δ{}
   let _t0 = rtcall axion_str_cmp ty "d"  ; Δ{}
+  let _t0 = rtcall axion_str_cmp ty "d"  ; Δ{}
   let _t0 = rtcall axion_str_cmp x y  ; Δ{}
   let _t0 = rtcall axion_str_len a  ; Δ{a}
   let _t0 = rtcall axion_str_len a  ; Δ{}
@@ -6169,6 +6250,7 @@
   let _t0 = rtcall axion_str_len comp  ; Δ{}
   let _t0 = rtcall axion_str_len d  ; Δ{}
   let _t0 = rtcall axion_str_len dest  ; Δ{}
+  let _t0 = rtcall axion_str_len ic  ; Δ{ic}
   let _t0 = rtcall axion_str_len icfg  ; Δ{nm ty}
   let _t0 = rtcall axion_str_len icfg  ; Δ{}
   let _t0 = rtcall axion_str_len k  ; Δ{k}
@@ -6231,6 +6313,7 @@
   let _t0 = rtcall axion_strcat "FFF_FAV" key  ; Δ{} · makes String
   let _t0 = rtcall axion_strcat "[ -n \"${1:-}\" ] && [ -n \"${2:-}\" ] || exit 0; sz=$(stty size <&3 2>/dev/null); rr=${sz%% *}; cc=${sz##* }; " "[ \"${rr:-0}\" -gt 0 ] && [ \"${cc:-0}\" -gt 0 ] || exit 0; cw=$(( $2 / cc )); ch=$(( $1 / rr )); [ \"$cw\" -gt 0 ] && [ \"$ch\" -gt 0 ] || exit 0; printf '%s %s' \"$cw\" \"$ch\" > \"$HOME/.cache/axfm/cell\""  ; Δ{} · makes String
   let _t0 = rtcall axion_strcat "\n" tabs  ; Δ{} · makes String
+  let _t0 = rtcall axion_strcat "ic.*." ext  ; Δ{} · makes String
   let _t0 = rtcall axion_strcat body "; done >/dev/null 2>&1 &"  ; Δ{} · makes String
   let _t0 = rtcall axion_strcat c "m"  ; Δ{} · makes String
   let _t0 = rtcall axion_strcat ext "\"; mkdir -p \"${th%/*}\"; "  ; Δ{} · makes String
@@ -6256,11 +6339,13 @@
   let _t1 = < i _t0  ; Δ{}
   let _t1 = < p 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{a}
+  let _t1 = == _t0 0  ; Δ{ic}
   let _t1 = == _t0 0  ; Δ{k}
   let _t1 = == _t0 0  ; Δ{l}
   let _t1 = == _t0 0  ; Δ{nm ty}
   let _t1 = == _t0 0  ; Δ{p}
   let _t1 = == _t0 0  ; Δ{tb}
+  let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
@@ -6436,6 +6521,7 @@
   let _t1 = if _t0 then
   let _t1 = if _t0 then
   let _t1 = if _t0 then
+  let _t1 = if cur then
   let _t1 = putStr _t0  ; Δ{_t0}
   let _t1 = putStr _t0  ; Δ{_t0}
   let _t1 = putStr _t0  ; Δ{_t0}
@@ -6460,6 +6546,7 @@
   let _t1 = rtcall axion_str_len _t0  ; Δ{_t0}
   let _t1 = rtcall axion_str_len _t0  ; Δ{_t0}
   let _t1 = rtcall axion_str_len acc  ; Δ{}
+  let _t1 = rtcall axion_str_len c  ; Δ{c}
   let _t1 = rtcall axion_str_len c  ; Δ{c}
   let _t1 = rtcall axion_str_len c  ; Δ{c}
   let _t1 = rtcall axion_str_len cmd  ; Δ{}
@@ -6602,6 +6689,7 @@
   let _t2 = > _t0 _t1  ; Δ{}
   let _t2 = > _t1 0  ; Δ{_t0}
   let _t2 = > _t1 0  ; Δ{_t0}
+  let _t2 = > _t1 0  ; Δ{c}
   let _t2 = > _t1 0  ; Δ{c}
   let _t2 = > _t1 0  ; Δ{c}
   let _t2 = > _t1 0  ; Δ{fav}
@@ -6840,6 +6928,7 @@
   let _t39 = con Cons "zsh" _t38  ; Δ{_t38} · moves{_t38} · makes List$String
   let _t4 = - _t2 _t3  ; Δ{}
   let _t4 = - sel 2  ; Δ{_t3}
+  let _t4 = == i sel  ; Δ{_t2 _t3}
   let _t4 = call cmdLine _t3 rows cwd  ; Δ{_t3} · makes String
   let _t4 = call csi "K"  ; Δ{_t2 _t3} · makes String
   let _t4 = call csi "K"  ; Δ{_t2 _t3} · makes String
@@ -6856,7 +6945,6 @@
   let _t4 = call okOr _t3 "bulk-rename: some renames failed" rows  ; Δ{}
   let _t4 = call pick _t3 ls  ; Δ{_t2} · makes String
   let _t4 = call progVerb prog  ; Δ{_t2 _t3} · makes String
-  let _t4 = call rowCell icfg ty raw _t3 listW prev  ; Δ{_t2 _t3} · makes String
   let _t4 = call shQuote _t3  ; Δ{_t0 _t2 _t3} · makes String
   let _t4 = call shQuote _t3  ; Δ{_t0 _t2 _t3} · makes String
   let _t4 = call shQuote _t3  ; Δ{_t3} · makes String
@@ -6903,8 +6991,8 @@
   let _t4 = rtcall axion_strcat _t3 " -- \"$src\"; printf '\\033[?25l'"  ; Δ{_t0 _t1 _t2 _t3} · makes String
   let _t4 = rtcall axion_strcat _t3 " ; } >/dev/null 2>&1"  ; Δ{_t0 _t2 _t3} · makes String
   let _t4 = rtcall axion_strcat _t3 "; mkdir -p \"${f%/*}\"; t=$(printf '\\t'); tmp=\"$f.$$\"; : > \"$tmp\"; [ -f \"$f\" ] && while IFS=\"$t\" read -r k v; do [ \"$k\" = \"$L\" ] || printf '%s\\t%s\\n' \"$k\" \"$v\"; done < \"$f\" >> \"$tmp\"; printf '%s\\t%s\\n' \"$L\" \"$P\" >> \"$tmp\" && mv \"$tmp\" \"$f\""  ; Δ{_t0 _t1 _t3} · makes String
-  let _t4 = rtcall axion_strcat _t3 "; tmp=\"$cf.$$\"; mkdir -p \"${cf%/*}\"; : > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *color*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*color[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] || continue; case \"$v\" in \\#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) r=$((0x$(printf %s \"$v\"|cut -c2-3))); g=$((0x$(printf %s \"$v\"|cut -c4-5))); b=$((0x$(printf %s \"$v\"|cut -c6-7))); v=\"38;2;$r;$g;$b\" ;; esac; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; mv \"$tmp\" \"$cf\"; true"  ; Δ{_t1 _t3} · makes String
-  let _t4 = rtcall axion_strcat _t3 "; tmp=\"$icf.$$\"; mkdir -p \"${icf%/*}\"; : > \"$tmp\"; if [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | grep -qE 'icons[[:space:]]*=[[:space:]]*false'; then :; else printf ':' > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] || continue; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; fi; mv \"$tmp\" \"$icf\"; true"  ; Δ{_t1 _t3} · makes String
+  let _t4 = rtcall axion_strcat _t3 "; tmp=\"$cf.$$\"; mkdir -p \"${cf%/*}\"; : > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *color*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf ' %s\\n' \"$line\" | sed -n 's/.*[^_[:alnum:]]color[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] && [ -n \"$v\" ] || continue; case \"$v\" in \\#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) r=$((0x$(printf %s \"$v\"|cut -c2-3))); g=$((0x$(printf %s \"$v\"|cut -c4-5))); b=$((0x$(printf %s \"$v\"|cut -c6-7))); v=\"38;2;$r;$g;$b\" ;; esac; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; mv \"$tmp\" \"$cf\"; true"  ; Δ{_t1 _t3} · makes String
+  let _t4 = rtcall axion_strcat _t3 "; tmp=\"$icf.$$\"; mkdir -p \"${icf%/*}\"; : > \"$tmp\"; if [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | grep -qE 'icons[[:space:]]*=[[:space:]]*false'; then :; else printf ':' > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] || continue; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon_color*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon_color[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] && [ -n \"$v\" ] || continue; case \"$v\" in \\#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) r=$((0x$(printf %s \"$v\"|cut -c2-3))); g=$((0x$(printf %s \"$v\"|cut -c4-5))); b=$((0x$(printf %s \"$v\"|cut -c6-7))); v=\"38;2;$r;$g;$b\" ;; esac; printf 'ic.%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; fi; mv \"$tmp\" \"$icf\"; true"  ; Δ{_t1 _t3} · makes String
   let _t4 = rtcall axion_strcat _t3 "\n"  ; Δ{_t0 _t3} · makes String
   let _t4 = rtcall axion_strcat delta " + n) % n )); printf '%s' \"$ni\" > \"$i\"; sed -n \"$((ni+1))p\" \"$f\""  ; Δ{_t1 _t3} · makes String
   let _t4 = rtcall axion_system _t3  ; Δ{_t3}
@@ -6922,7 +7010,7 @@
   let _t49 = con Cons "rs" _t48  ; Δ{_t48} · moves{_t48} · makes List$String
   let _t5 = + poff 1  ; Δ{rng}
   let _t5 = call clampSel _t4 n  ; Δ{_t3}
-  let _t5 = call entryColor lsc ty raw  ; Δ{_t2 _t4} · makes String
+  let _t5 = call entryColor lsc ty raw  ; Δ{_t2 _t3} · makes String
   let _t5 = call errRedir  ; Δ{_t4} · makes String
   let _t5 = call listCodes _t3  ; Δ{_t3 _t4} · makes String
   let _t5 = call listCodes _t3  ; Δ{_t3 _t4} · makes String
@@ -6983,12 +7071,12 @@
   let _t53 = con Cons "h" _t52  ; Δ{_t52} · moves{_t52} · makes List$String
   let _t6 = + b 3  ; Δ{_t2 _t5}
   let _t6 = - sel 1  ; Δ{_t3}
-  let _t6 = call colorCell _t4 i sel _t5  ; Δ{_t2 _t4 _t5} · makes String
   let _t6 = call configFile 0  ; Δ{_t1 _t3 _t5} · makes String
   let _t6 = call drawRows$own2_3 _t3 _t4 _t5 tys start sel marked prog cwd lw prev  ; Δ{_t1 _t2 _t3 _t4 _t5 tys} · moves{_t5 tys} · makes String
   let _t6 = call drawRows$own2_3 _t3 _t4 _t5 tys start sel marked prog cwd lw prev  ; Δ{_t1 _t2 _t3 _t4 _t5 tys} · moves{_t5 tys} · makes String
   let _t6 = call okOr _t5 "rename failed" rows  ; Δ{}
   let _t6 = call previewOn cols  ; Δ{_t0 _t1 _t2 _t3 _t4}
+  let _t6 = call rowCell icfg ty raw _t3 listW prev _t4 _t5  ; Δ{_t2 _t3 _t5} · makes String
   let _t6 = call shQuote winNames  ; Δ{_t0 _t2 _t3 _t5} · makes String
   let _t6 = call stMetaC info  ; Δ{_t3 _t4 _t5} · makes String
   let _t6 = con Cons "avi" _t5  ; Δ{_t5} · moves{_t5} · makes List$String
@@ -7028,6 +7116,7 @@
   let _t6 = rtcall axion_system _t5  ; Δ{_t5}
   let _t6 = showInt _t5  ; Δ{rng} · makes String
   let _t7 = + poff ph  ; Δ{_t6 rng}
+  let _t7 = call entryColor lsc ty raw  ; Δ{_t2 _t6} · makes String
   let _t7 = call pick _t6 ls  ; Δ{_t2 _t5} · makes String
   let _t7 = call sepSeg lw mx prev  ; Δ{_t1 _t2 _t6} · makes String
   let _t7 = call sepSeg lw mx prev  ; Δ{_t1 _t2 _t6} · makes String
@@ -7063,10 +7152,10 @@
   let _t7 = rtcall axion_strcat _t3 _t6  ; Δ{_t2 _t3 _t6} · makes String
   let _t7 = rtcall axion_strcat _t4 _t6  ; Δ{_t2 _t3 _t4 _t6} · makes String
   let _t7 = rtcall axion_strcat _t4 _t6  ; Δ{_t2 _t3 _t4 _t6} · makes String
-  let _t7 = rtcall axion_strcat _t6 "\n"  ; Δ{_t2 _t6} · makes String
   let _t7 = rtcall axion_strcat cwd _t6  ; Δ{_t3 _t4 _t6} · makes String
   let _t7 = rtcall axion_strcat cwd _t6  ; Δ{_t3 _t4 _t6} · makes String
   let _t7 = rtcall axion_strcat size _t6  ; Δ{_t6} · makes String
+  let _t8 = call colorCell _t6 i sel _t7  ; Δ{_t2 _t6 _t7} · makes String
   let _t8 = call drawRows$own2_3 _t1 _t2 _t3 _t4 start sel paths "trash" cwd _t5 _t7  ; Δ{_t0 _t1 _t2 _t3 _t4} · moves{_t3 _t4} · makes String
   let _t8 = call frameInfo cwd sel  ; Δ{_t1 _t2 _t6 _t7} · makes String
   let _t8 = call infoMime info  ; Δ{_t1 _t2 _t6 _t7} · makes String
@@ -7125,6 +7214,7 @@
   let _t9 = rtcall axion_strcat _t2 _t8  ; Δ{_t0 _t2 _t8} · makes String
   let _t9 = rtcall axion_strcat _t2 _t8  ; Δ{_t2 _t8} · makes String
   let _t9 = rtcall axion_strcat _t2 _t8  ; Δ{_t2 _t8} · makes String
+  let _t9 = rtcall axion_strcat _t8 "\n"  ; Δ{_t2 _t8} · makes String
   let _t9 = rtcall axion_strcat _t8 "p"  ; Δ{_t6 _t8 rng} · makes String
   let a = call lookupAction km s  ; Δ{} · makes String
   let c = call clip s w  ; Δ{} · makes String
@@ -7132,6 +7222,7 @@
   let c = call lscVal icfg "ex"  ; Δ{} · makes String
   let c = call lscVal icfg "ln"  ; Δ{} · makes String
   let c = call lscVal icfg "or"  ; Δ{} · makes String
+  let c = call lscVal icfg _t0  ; Δ{_t0} · makes String
   let c = call lscVal icfg _t0  ; Δ{_t0} · makes String
   let c = call lscVal lsc "di"  ; Δ{} · makes String
   let c = call lscVal lsc "ex"  ; Δ{} · makes String
@@ -7151,6 +7242,8 @@
   let i = call nlIdx s  ; Δ{}
   let i = call tabIdx line  ; Δ{}
   let i = call tabIdx line  ; Δ{}
+  let ic = call iconColor icfg ty nm  ; Δ{} · makes String
+  let ic = call iconColor icfg ty raw  ; Δ{} · makes String
   let k = call lastIndex 46 s 0 -1  ; Δ{}
   let k = rtcall axion_read_key 0  ; Δ{} · makes String
   let k = rtcall axion_read_key_timeout ms  ; Δ{} · makes String
@@ -7680,6 +7773,10 @@
   ret if _t1 then
   ret if _t1 then
   ret if _t1 then
+  ret if _t1 then
+  ret if _t1 then
+  ret if _t1 then
+  ret if _t2 then
   ret if _t2 then
   ret if _t2 then
   ret if _t2 then
@@ -7895,6 +7992,7 @@ favOrIgnore cwd sel marked prog hidden rows key  =
 ffFrame ss  =
 fileColor lsc ext  =
 fileIcon icfg ext  =
+fileIconColor icfg ext  =
 filter$$hoflamcap0 _cap0 _cap1 xs  =
 filter$$neStr _cap0 xs  =
 filter$$nonEmpty xs  =
@@ -7931,7 +8029,9 @@ hoflamcap0 fq hidden y  =
 hoflamcap1 acc y  =
 hoflamcap2 cwd y  =
 homeClear  =
+iconColor icfg ty raw  =
 iconForExt e  =
+iconPart icfg ty raw cur col  =
 iconsFile d  =
 iconsOf d  =
 imageCmd spawn path cols rows  =
@@ -8072,6 +8172,7 @@ prefetch cwd sel rows raw cols  =
 prefetchBodyKitten  =
 prefetchBodySixel pwc phc  =
 prefetchCmd cwd sel rows raw cols  =
+prevIcon icfg ty nm  =
 prevOrBottom raw q from a  =
 previewImage spawn cwd sel rows raw cols mime  =
 previewOn cols  =
@@ -8116,7 +8217,7 @@ resizeCheck cwd sel marked prog hidden rows cols raw poff  =
 resolveSeq km acc  =
 restoreCmd d  =
 rootIfEmpty d  =
-rowCell icfg ty raw name listW prev  =
+rowCell icfg ty raw name listW prev cur col  =
 rowFor lsc icfg raw ty i sel marked prog cwd listW prev  =
 runBuiltin cwd sel marked prog hidden rows cols raw k  =
 runItem cwd sel marked prog hidden rows cols raw item  =

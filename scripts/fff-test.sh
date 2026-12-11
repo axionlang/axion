@@ -210,6 +210,14 @@ for be in "${backends[@]}"; do
   ctout="$(printf 'gq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
   ok "$be" "$([ "$(printf '%s' "$ctout" | grep -oaF "$(printf '\033[38;2;245;73;39m')" | wc -l)" -ge 2 ] && echo Y)" "Y" "config colors (category image/*)"
 
+  # `icon_color`: the glyph in its own colour, the name in `color` (sub/ and b.txt are off the cursor
+  # after j); a row with only `icon_color` (*.txt) must not become a TEXT colour — the colours cache
+  # gets di's `color` (17;34;51), never its icon colour, and no *.txt entry at all.
+  seed "$S"; mkdir -p "$S/.config/axfm"
+  printf 'local colors = {\n  { match = "di", color = "#112233", icon_color = "#445566" },\n  { match = "*.txt", icon_color = "#778899" },\n}\n' > "$S/.config/axfm/config.lua"
+  icout="$(printf 'jq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$(printf '%s' "$icout" | grep -qaF "$(printf '\033[38;2;68;85;102m')" && printf '%s' "$icout" | grep -qaF "$(printf '\033[38;2;17;34;51m')" && printf '%s' "$icout" | grep -qaF "$(printf '\033[38;2;119;136;153m')" && grep -qF 'di=38;2;17;34;51:' "$S/.cache/axfm/colors" && ! grep -qF '68;85;102' "$S/.cache/axfm/colors" && ! grep -qF '*.txt' "$S/.cache/axfm/colors" && echo Y)" "Y" "config icon_color (own colour, never a text colour)"
+
   # symlink target + broken in the status line. Minimal store (ONLY the link) so g/top selects it —
   # not a dir (seed's sub/ sorts first). A broken link shows "-> <target> (broken)".
   rm -rf "$S"; mkdir -p "$S"; ln -s nowhere.xyz "$S/bad.lnk"

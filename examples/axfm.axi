@@ -471,17 +471,41 @@ iconForExt e =
 -- multi-byte literal) NEVER enters `sizedCell`/`clip` (byte-based), so it can't be sliced mid-codepoint.
 -- The conditional is in tail position (a helper); a `let x = if … heap` would now be reclaimed as
 -- well (that early reclamation gotcha is long fixed).
-rowCell :: String -> String -> String -> String -> Int -> Bool -> String
-rowCell icfg ty raw name listW prev =
+rowCell :: String -> String -> String -> String -> Int -> Bool -> Bool -> String -> String
+rowCell icfg ty raw name listW prev cur col =
   if strLen icfg == 0 then sizedCell (" " ++ name) (listW - 1) prev
-  else entryIcon icfg ty raw ++ " " ++ sizedCell name (listW - 3) prev
+  else iconPart icfg ty raw cur col ++ " " ++ sizedCell name (listW - 3) prev
+
+-- The glyph in its own colour when the config gives one (`icon_color`), then back to the row's text
+-- colour `col` (the whole cell is painted with it by `colorCell`); the cursor row (`cur`, reverse
+-- video) and an entry with no icon colour keep the glyph in the text colour, as before.
+iconPart :: String -> String -> String -> Bool -> String -> String
+iconPart icfg ty raw cur col =
+  let ic = iconColor icfg ty raw in
+  if cur || strLen ic == 0 then entryIcon icfg ty raw
+  else csi (ic ++ "m") ++ entryIcon icfg ty raw ++ csi ("0;" ++ col ++ "m")
+
+-- config.lua's `icon_color` for an entry (cached in the icons string as `ic.<match>=<sgr>`), same keys
+-- and precedence as `color`: a type `di`/`ln`/`or`/`ex`, an exact `*.ext`, then its category `cat/*`;
+-- "" when none (the glyph then follows the text colour — no built-in icon palette)
+iconColor :: String -> String -> String -> String
+iconColor icfg ty raw =
+  if ty == "d" then lscVal icfg "ic.di"
+  else if ty == "l" then lscVal icfg "ic.ln"
+  else if ty == "b" then lscVal icfg "ic.or"
+  else if ty == "x" then lscVal icfg "ic.ex"
+  else fileIconColor icfg (extOf raw)
+fileIconColor :: String -> String -> String
+fileIconColor icfg ext =
+  let c = lscVal icfg ("ic.*." ++ ext) in
+  if strLen c > 0 then dup c else lscVal icfg ("ic." ++ catOf ext ++ "/*")
 
 -- A list row is just its colored fixed-width cell + newline. The pane separator is NOT appended per
 -- row (that left gaps on rows with no entry) — it is drawn as one continuous line by `drawSep`.
 rowFor :: String -> String -> String -> String -> Int -> Int -> String -> String -> String -> Int -> Bool -> String
 rowFor lsc icfg raw ty i sel marked prog cwd listW prev =
   markBar marked prog (cwd </> stripSlash raw)
-  ++ colorCell (rowCell icfg ty raw (stripSlash raw) listW prev)
+  ++ colorCell (rowCell icfg ty raw (stripSlash raw) listW prev (i == sel) (entryColor lsc ty raw))
             i sel (entryColor lsc ty raw)
   ++ "\n"
 
@@ -818,7 +842,12 @@ dirPrevRow lsc icfg pw ln =
   let nm = rdtName ln in
   if strLen icfg == 0
   then paint (entryColor lsc ty nm) (clip nm pw)
-  else strAppend (entryIcon icfg ty nm) (strAppend " " (paint (entryColor lsc ty nm) (clip nm (pw - 2))))
+  else strAppend (prevIcon icfg ty nm) (strAppend " " (paint (entryColor lsc ty nm) (clip nm (pw - 2))))
+-- the preview's glyph, in its `icon_color` when the config gives one (else uncoloured, as before)
+prevIcon :: String -> String -> String -> String
+prevIcon icfg ty nm =
+  let ic = iconColor icfg ty nm in
+  if strLen ic == 0 then entryIcon icfg ty nm else paint ic (entryIcon icfg ty nm)
 -- Draw the preview for `path` into columns [px..], rows [1..ph]: directory → ls, text → head,
 -- image/video/pdf → a header (pixels are an IO overlay in previewImage/previewPix), archive →
 -- member listing, else a `file` description. `poff` scrolls the TEXTUAL previews (J/K): text reads
@@ -1408,7 +1437,7 @@ iconsOf d = readFile (iconsFile 0)
 buildColorsCmd :: String
 buildColorsCmd =
   "cfg=" ++ shQuote (configFile 0) ++ "; cf=" ++ shQuote (colorsFile 0)
-  ++ "; tmp=\"$cf.$$\"; mkdir -p \"${cf%/*}\"; : > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *color*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*color[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] || continue; case \"$v\" in \\#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) r=$((0x$(printf %s \"$v\"|cut -c2-3))); g=$((0x$(printf %s \"$v\"|cut -c4-5))); b=$((0x$(printf %s \"$v\"|cut -c6-7))); v=\"38;2;$r;$g;$b\" ;; esac; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; mv \"$tmp\" \"$cf\"; true"
+  ++ "; tmp=\"$cf.$$\"; mkdir -p \"${cf%/*}\"; : > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *color*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf ' %s\\n' \"$line\" | sed -n 's/.*[^_[:alnum:]]color[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] && [ -n \"$v\" ] || continue; case \"$v\" in \\#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) r=$((0x$(printf %s \"$v\"|cut -c2-3))); g=$((0x$(printf %s \"$v\"|cut -c4-5))); b=$((0x$(printf %s \"$v\"|cut -c6-7))); v=\"38;2;$r;$g;$b\" ;; esac; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; mv \"$tmp\" \"$cf\"; true"
 -- Parse config.lua ONCE at startup in a SINGLE fork: run the colours pass then the keymap pass in one
 -- `sh -c` (colours FIRST — it never `exit`s; the keymap pass's no-config `exit 0` is harmless as the last
 -- statement). Same two cache files as before, one fork instead of two. CACHED: a leading freshness guard
@@ -1423,7 +1452,7 @@ buildColorsCmd =
 buildIconsCmd :: String
 buildIconsCmd =
   "cfg=" ++ shQuote (configFile 0) ++ "; icf=" ++ shQuote (iconsFile 0)
-  ++ "; tmp=\"$icf.$$\"; mkdir -p \"${icf%/*}\"; : > \"$tmp\"; if [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | grep -qE 'icons[[:space:]]*=[[:space:]]*false'; then :; else printf ':' > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] || continue; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; fi; mv \"$tmp\" \"$icf\"; true"
+  ++ "; tmp=\"$icf.$$\"; mkdir -p \"${icf%/*}\"; : > \"$tmp\"; if [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | grep -qE 'icons[[:space:]]*=[[:space:]]*false'; then :; else printf ':' > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] || continue; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon_color*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon_color[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] && [ -n \"$v\" ] || continue; case \"$v\" in \\#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) r=$((0x$(printf %s \"$v\"|cut -c2-3))); g=$((0x$(printf %s \"$v\"|cut -c4-5))); b=$((0x$(printf %s \"$v\"|cut -c6-7))); v=\"38;2;$r;$g;$b\" ;; esac; printf 'ic.%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; fi; mv \"$tmp\" \"$icf\"; true"
 buildConfig :: Int -> Int
 buildConfig d = runStatus (strAppend buildConfigGuard (strAppend buildColorsCmd (strAppend "; " (strAppend buildIconsCmd (strAppend "; " buildKeymapCmd)))))
 buildConfigGuard :: String

@@ -87,6 +87,9 @@ local keys = {
 --   color = "#RRGGBB"  a hex colour (needs a truecolor terminal — foot has it), OR
 --           a raw ANSI SGR string ("0;33", "01;34", "38;5;208" for 256-colour, "01;38;2;R;G;B" bold+rgb)
 -- These OVERRIDE your shell's $LS_COLORS for the same key; $LS_COLORS still fills in anything omitted.
+--   icon_color = the ICON's own colour (same values as `color`), on the same row: the name keeps
+--           `color`, the glyph takes `icon_color`. Without it the glyph follows the name's colour.
+--           A row may give only `icon_color` (the name then keeps its usual colour).
 -- Uncomment / edit:
 local colors = {
   -- { match = "di",    color = "#5FA8FF" },   -- directories
@@ -97,6 +100,8 @@ local colors = {
   -- { match = "*.rs",  color = "#F54927" },   -- .rs files
   -- { match = "*.png", color = "#4FC3F7" },   -- a *.ext rule overrides its category rule
   -- { match = "*.log", color = "0;33"    },   -- raw SGR is still accepted
+  -- { match = "di",    color = "#7aa2f7", icon_color = "#e0af68" },  -- blue name, amber folder icon
+  -- { match = "*.md",  icon_color = "#519aba" },                     -- only the icon coloured
 }
 
 -- ─── FILE-TYPE ICONS ──────────────────────────────────────────────────────────────────────────
@@ -116,4 +121,5 @@ local icons = {
   -- { match = "image/*", icon = "" },   -- ALL image extensions at once (category)
   -- { match = "*.rs",    icon = "" },   -- a *.ext rule overrides its category rule
   -- { match = "*.pdf",   icon = "" },
+  -- { match = "*.rs",    icon = "R", icon_color = "#dea584" },  -- a glyph (paste yours) and its colour
 }
