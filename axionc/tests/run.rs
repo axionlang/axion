@@ -6049,7 +6049,8 @@ fn deep_drop_reclaims_nested_objects() {
         core.contains("head1$Maybe$P") && core.contains("axion_drop_List$Maybe$P"),
         "expected 'head1$Maybe$P' and 'axion_drop_List$Maybe$P' in Core"
     );
-    // transitive: `wipe` pulls `probe$P`; the compose spec calls it directly.
+    // transitive: `wipe` pulls a `probe` clone at the type of the `Nil` it passes, whose element
+    // no signature fixes (`Int`, as the `Nil` is built: `List$Int`), not `wipe`'s `P`.
     let core = axionc()
         .args([
             "--emit",
@@ -6060,8 +6061,8 @@ fn deep_drop_reclaims_nested_objects() {
         .unwrap();
     let core = String::from_utf8_lossy(&core.stdout);
     assert!(
-        core.contains("wipe$P") && core.contains("probe$P"),
-        "expected the transitive specs 'wipe$P' and 'probe$P' in Core"
+        core.contains("wipe$P") && core.contains("call probe$Int"),
+        "expected the transitive specs 'wipe$P' and 'probe$Int' in Core"
     );
 }
 

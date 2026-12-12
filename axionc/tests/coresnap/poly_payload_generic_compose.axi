@@ -6,12 +6,12 @@
 
 
 
-      drop xs : List$P
-      drop xs : List$P
+      drop xs : List$Int
+      drop xs : List$Int
       drop xs : List$P
       drop xs : List$P
       let _t0 = con Nil  ; Δ{xs} · makes List$Int
-      let _t1 = call probe$P _t0  ; Δ{_t0 xs} · moves{_t0}
+      let _t1 = call probe$Int _t0  ; Δ{_t0 xs} · moves{_t0}
       ret + 1 _t1  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -68,5 +68,5 @@ axion_drop_List$Int _p  =
 axion_drop_List$P _p  =
 build n  =
 main  =
-probe$P xs  =
+probe$Int xs  =
 wipe$P xs  =

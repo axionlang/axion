@@ -1,10 +1,12 @@
 -- Phase B, TRANSITIVE specialization: a generic-owning function (`wipe`) that
--- calls ANOTHER generic-owning function (`probe`) over the SAME type var. The
--- seed `(wipe, P)` from `main` pulls `(probe, P)` by worklist: `probe`'s call
--- is still polymorphic (`Nil :: List a`) in `wipe`'s body, so it is rewritten
--- to `probe$P` when `wipe$P` is materialized. Both specializations deep-drop
--- their owned params (`wipe$P` via `axion_drop_List$P`; `probe$P` drops the
--- `Nil` it receives, a no-op). build 3 → 6 allocs, all freed; = 1.
+-- calls ANOTHER generic-owning function (`probe`). The seed `(wipe, P)` from
+-- `main` pulls a `probe` clone by worklist, at the type `probe` is called at in
+-- `wipe`'s body: `Nil :: List a` with an element no signature fixes, so `Int`
+-- (as the `Nil` is built, `List$Int`) — `probe$Int`, not `wipe`'s `P` (a clone
+-- at the caller's type was the wrong-type class the verifier's type-key check
+-- refuses). Both specializations deep-drop their owned params (`wipe$P` via
+-- `axion_drop_List$P`; `probe$Int` drops the `Nil` it receives, a no-op).
+-- build 3 → 6 allocs, all freed; = 1.
 data P = P { a :: Int }
 data List a = Nil | Cons a (List a)
 

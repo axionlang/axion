@@ -428,6 +428,7 @@ pub struct SpecPlan {
 /// [`Infer::check_body`] and [`Infer::finish`] so the salsa engine can run
 /// inference for a SUBSET of functions (`crate::db`).
 pub fn infer(module: &Module, diags: &mut Diagnostics) -> Mono {
+    crate::verify::reset_defaulted();
     let (mut inf, env) = setup(module, diags);
     crate::phase_mark("  inference: setup");
     for f in &module.funcs {
@@ -1804,7 +1805,11 @@ impl Infer<'_> {
             .into_iter()
             .filter_map(|(sp, ty)| {
                 let resolved = inf.apply(&rename_vars(&inf.apply(&ty), &one_inst));
+                let before = resolved.clone();
                 let resolved = default_free_vars(&resolved, &own_vars);
+                if resolved != before {
+                    crate::verify::note_defaulted(sp);
+                }
                 ty_to_ast(&resolved).map(|ast| (sp, ast))
             })
             .collect();
@@ -5381,7 +5386,11 @@ impl<'a> Infer<'a> {
                     break;
                 };
                 if self.mono_fns.contains(&o.func) {
-                    sub = default_free_vars(&self.apply(&sub), &own_vars);
+                    let before = self.apply(&sub);
+                    sub = default_free_vars(&before, &own_vars);
+                    if sub != before {
+                        crate::verify::note_defaulted(o.span);
+                    }
                 }
                 // `apply`, not `resolve`: the arguments of a constructor must be substituted too
                 // (`Maybe String` resolved only at its head read `Maybe ?`, so the call stayed on the
@@ -5631,7 +5640,12 @@ impl<'a> Infer<'a> {
                     continue;
                 };
                 let t = if ids.is_none() && self.mono_fns.contains(&o.func) {
-                    default_free_vars(&self.apply(&t), &own_vars)
+                    let before = self.apply(&t);
+                    let d = default_free_vars(&before, &own_vars);
+                    if d != before {
+                        crate::verify::note_defaulted(o.span);
+                    }
+                    d
                 } else {
                     t
                 };
@@ -5754,20 +5768,31 @@ impl<'a> Infer<'a> {
                     .filter(|_| !scalar || needs.contains(g))
             };
         // an owning call in the clone of `f` at `repls`: the callee's types there (its variables
-        // as typed in `f`, substituted), or the clone's own when they do not resolve
-        let owning_target = |f: &str, repls: &[Type], ts: &Option<Vec<Ty>>| -> Vec<Type> {
+        // as typed in `f`, substituted; one no signature fixes defaults to `Int`, as the
+        // constructors built at it do: `probe Nil` inside `wipe$P` calls `probe$Int`), or the
+        // clone's own when they still do not resolve
+        // (and whether a variable was defaulted: the call's result then holds no such element)
+        let owning_target = |f: &str, repls: &[Type], ts: &Option<Vec<Ty>>| -> (Vec<Type>, bool) {
             let ids = self.clone_subst(f, &subs_for(f, repls));
-            ts.as_ref()
-                .and_then(|ts| {
-                    ts.iter()
-                        .map(|t| self.subst_to_ast(t, &ids))
-                        .collect::<Option<Vec<_>>>()
-                })
-                .unwrap_or_else(|| repls.to_vec())
+            let mut defaulted = false;
+            let got = ts.as_ref().and_then(|ts| {
+                ts.iter()
+                    .map(|t| {
+                        let before = self.apply(t);
+                        let t = default_free_vars(&before, &own_vars);
+                        defaulted |= t != before;
+                        self.subst_to_ast(&t, &ids)
+                    })
+                    .collect::<Option<Vec<_>>>()
+            });
+            match got {
+                Some(g) => (g, defaulted),
+                None => (repls.to_vec(), false),
+            }
         };
         while let Some((f, repls)) = queue.pop() {
             for (_, g, ts) in poly_owns.get(&f).into_iter().flatten() {
-                let gr = owning_target(&f, &repls, ts);
+                let (gr, _) = owning_target(&f, &repls, ts);
                 let m = mangled(&gr);
                 if cands.insert((g.clone(), m.clone())) {
                     all_repls.insert(m, gr.clone());
@@ -5792,7 +5817,11 @@ impl<'a> Infer<'a> {
             let mut rewrites: Map<Span, String> = Map::default();
             let repls = all_repls.get(m).cloned().unwrap_or_default();
             for (sp, g, ts) in poly_owns.get(f).into_iter().flatten() {
-                let gm = mangled(&owning_target(f, &repls, ts));
+                let (gt, defaulted) = owning_target(f, &repls, ts);
+                if defaulted {
+                    crate::verify::note_defaulted(*sp);
+                }
+                let gm = mangled(&gt);
                 rewrites.insert(*sp, format!("{g}${gm}"));
             }
             for (sp, g, t, es) in poly_interior.get(f).into_iter().flatten() {

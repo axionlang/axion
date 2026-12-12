@@ -88,6 +88,12 @@ pub enum Cat {
     /// — returned, stored or freed — owns a piece the caller frees too. Auto-Drop copies such a
     /// read (`copy_embedded_field_reads`); this finds one it did not.
     EmbeddedBorrow,
+    /// a value handed to code for another type: an argument whose type key differs from the
+    /// callee's parameter key (`copy~$String xss` with `xss : List (List String)`), or a `drop`
+    /// whose destructor key differs from the value's own. The value would be copied, read or
+    /// freed as the wrong type (the clone-selection class: `map$String` called on a
+    /// `List (List String)`), which the balance analysis cannot see.
+    TypeMismatch,
     /// an owned resource still live at a `ret` and not returned — a (soft) leak.
     Leak,
 }
@@ -104,6 +110,7 @@ impl Cat {
                 | Cat::WrongDropKey
                 | Cat::Duplicated
                 | Cat::EmbeddedBorrow
+                | Cat::TypeMismatch
         )
     }
 }
@@ -493,7 +500,7 @@ pub fn verify_some(lowered: &Lowered, check: &dyn Fn(&str) -> bool) -> Vec<Findi
     // verifier catches the conditional-param-return alias on its own (a sound net).
     let ret_alias = ret_alias_summary(&lowered.fns);
     let frees_heap = frees_heap_params(&lowered.fns);
-    let mut out = Vec::new();
+    let mut out = type_mismatches(lowered, check);
     for f in &lowered.fns {
         if is_generated(&f.name) || !check(&f.name) {
             continue;
@@ -712,6 +719,30 @@ thread_local! {
     /// element of `xs` — a number).
     static SCALAR_RESULTS: std::cell::RefCell<HashSet<String>> =
         std::cell::RefCell::new(HashSet::default());
+}
+
+thread_local! {
+    /// The start offsets of the expressions whose type inference DEFAULTED (a variable nothing
+    /// constrains → `Int`: `let y = Nothing` used at `Maybe (Int, String)`, a clone
+    /// `mapDelete$String$Int` building a generalized `let m1`): such a value holds no element of
+    /// that variable's type, so its key's arguments say nothing about the value, only its
+    /// constructor does (`type_mismatches`).
+    static DEFAULTED: std::cell::RefCell<HashSet<usize>> =
+        std::cell::RefCell::new(HashSet::default());
+}
+
+/// Forgets the defaulted expressions (a new inference starts).
+pub fn reset_defaulted() {
+    DEFAULTED.with(|s| s.borrow_mut().clear());
+}
+
+/// Records an expression (by its span) whose type inference defaulted (see `DEFAULTED`).
+pub fn note_defaulted(sp: Span) {
+    DEFAULTED.with(|s| s.borrow_mut().insert(sp.0));
+}
+
+fn is_defaulted(sp: Span) -> bool {
+    DEFAULTED.with(|s| s.borrow().contains(&sp.0))
 }
 
 /// Records the functions with a scalar declared result (see `SCALAR_RESULTS`), for the
@@ -3242,6 +3273,186 @@ impl Verifier<'_> {
     }
 }
 
+/// The known type key of each parameter of `f` (signature keys: a container's mono key, a heap
+/// leaf's `String`/`Integer`/…), aligned with `params` (a lifted local's leading captures have
+/// none). `None` where the type is generic, scalar or unknown.
+fn sig_param_keys(lowered: &Lowered, f: &str, n_params: usize) -> Vec<Option<String>> {
+    let keys = lowered.param_keys.get(f);
+    let leaf = lowered.param_leaf.get(f);
+    let n = keys.map_or(0, Vec::len).max(leaf.map_or(0, Vec::len));
+    let mut out = vec![None; n_params.saturating_sub(n)];
+    for i in 0..n {
+        let k = keys
+            .and_then(|v| v.get(i).cloned().flatten())
+            .or_else(|| leaf.and_then(|v| v.get(i).cloned().flatten()));
+        out.push(k);
+    }
+    out.truncate(n_params);
+    out
+}
+
+/// Two type keys that may name the same type: equal, or one a bare constructor whose arguments
+/// are unknown (`List` against `List$String`, the key a generic callee's result carries).
+fn keys_agree(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    !short.contains('$') && long.split('$').next() == Some(short)
+}
+
+/// The type-key check: every value handed to a direct call has the callee's parameter type, and
+/// every `drop x : K` frees `x` with its own type's destructor, wherever both keys are known.
+/// A clone chosen at the wrong type (`map$String` on a `List (List String)`) balances its frees
+/// perfectly, so the drop analysis passes it; this catches it.
+pub fn type_mismatches(lowered: &Lowered, check: &dyn Fn(&str) -> bool) -> Vec<Finding> {
+    let n_params: HashMap<&str, usize> = lowered
+        .fns
+        .iter()
+        .map(|f| (f.name.as_str(), f.params.len()))
+        .collect();
+    let mut out = Vec::new();
+    for f in &lowered.fns {
+        if is_generated(&f.name) || !check(&f.name) {
+            continue;
+        }
+        let mut env: TyEnv = HashMap::default();
+        for (p, k) in f
+            .params
+            .iter()
+            .zip(sig_param_keys(lowered, &f.name, f.params.len()))
+        {
+            if let Some(k) = k {
+                env.insert(p.clone(), (k, false));
+            }
+        }
+        let cx = TyCx {
+            lowered,
+            n_params: &n_params,
+            func: &f.name,
+        };
+        cx.term(&f.body, &mut env, &mut out);
+    }
+    out
+}
+
+/// Each variable's type key, and whether it came from a defaulted expression (only its
+/// constructor is then known: see `DEFAULTED`).
+type TyEnv = HashMap<String, (String, bool)>;
+
+struct TyCx<'a> {
+    lowered: &'a Lowered,
+    n_params: &'a HashMap<&'a str, usize>,
+    func: &'a str,
+}
+
+impl TyCx<'_> {
+    fn atom_key(env: &TyEnv, a: &Atom) -> Option<(String, bool)> {
+        match a {
+            Atom::Var(v) => env.get(v).cloned(),
+            Atom::Str(_) => Some(("String".to_string(), false)),
+            _ => None,
+        }
+    }
+
+    /// The keys agree; for a value from a defaulted expression, their constructors do.
+    fn agree(k: &str, (ka, poly): &(String, bool)) -> bool {
+        keys_agree(k, ka) || (*poly && ctor_base(k) == ctor_base(ka))
+    }
+
+    fn finding(&self, var: &str, span: Span, out: &mut Vec<Finding>) {
+        out.push(Finding {
+            cat: Cat::TypeMismatch,
+            func: self.func.to_string(),
+            var: var.to_string(),
+            span,
+        });
+    }
+
+    /// Checks an operation and returns the key of its result, when known.
+    fn op(
+        &self,
+        op: &Op,
+        span: Span,
+        env: &TyEnv,
+        out: &mut Vec<Finding>,
+    ) -> Option<(String, bool)> {
+        let poly = is_defaulted(span);
+        match op {
+            Op::Atom(a) => Self::atom_key(env, a),
+            Op::CallDirect(g, args, ty) => {
+                let n = self.n_params.get(g.as_str()).copied().unwrap_or(args.len());
+                if n == args.len() {
+                    for (a, k) in args.iter().zip(sig_param_keys(self.lowered, g, n)) {
+                        let (Some(k), Some(ka)) = (k, Self::atom_key(env, a)) else {
+                            continue;
+                        };
+                        if !Self::agree(&k, &ka) {
+                            let v = match a {
+                                Atom::Var(v) => v.as_str(),
+                                _ => g.as_str(),
+                            };
+                            self.finding(v, span, out);
+                        }
+                    }
+                }
+                ty.clone().map(|k| (k, poly))
+            }
+            Op::MakeCon { ty, .. } | Op::MakeRecord { ty, .. } => ty.clone().map(|k| (k, poly)),
+            _ => None,
+        }
+    }
+
+    fn rhs(
+        &self,
+        rhs: &Rhs,
+        span: Span,
+        env: &mut TyEnv,
+        out: &mut Vec<Finding>,
+    ) -> Option<(String, bool)> {
+        match rhs {
+            Rhs::Op(op) => self.op(op, span, env, out),
+            Rhs::If(_, t, e) => {
+                self.term(t, &mut env.clone(), out);
+                self.term(e, &mut env.clone(), out);
+                None
+            }
+            Rhs::Case(_, arms) => {
+                for (_, t) in arms {
+                    self.term(t, &mut env.clone(), out);
+                }
+                None
+            }
+        }
+    }
+
+    fn term(&self, t: &Term, env: &mut TyEnv, out: &mut Vec<Finding>) {
+        match t {
+            Term::Let(x, rhs, sp, rest) => {
+                match self.rhs(rhs, *sp, env, out) {
+                    Some(k) => {
+                        env.insert(x.clone(), k);
+                    }
+                    None => {
+                        env.remove(x);
+                    }
+                }
+                self.term(rest, env, out);
+            }
+            Term::Drop(x, Some(k), _, sp, rest) => {
+                if env.get(x).is_some_and(|kx| !Self::agree(k, kx)) {
+                    self.finding(x, *sp, out);
+                }
+                self.term(rest, env, out);
+            }
+            Term::Drop(_, None, _, _, rest) => self.term(rest, env, out),
+            Term::Ret(rhs, sp) => {
+                self.rhs(rhs, *sp, env, out);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3626,6 +3837,62 @@ mod tests {
             !fs.iter().any(|f| f.cat == Cat::WrongDropKey),
             "a correctly-keyed Integer drop must not flag, got {fs:?}"
         );
+    }
+
+    /// The type-key check: a clone chosen at the wrong type (`lens$String` calling `map$String` on
+    /// its `List (List String)`) balances every free, so only the keys show it. A `List (List
+    /// String)` handed to a `String` parameter is flagged; the same call at the right type, or
+    /// with a bare `List` key (element unknown), is not.
+    #[test]
+    fn flags_argument_of_another_type() {
+        let mk = |caller_key: &str| {
+            let g_fn = CoreFn {
+                name: "g".into(),
+                params: vec!["s".into()],
+                captures: vec![],
+                is_closure: false,
+                owned_params: vec![],
+                owned_drop_ty: vec![],
+                body: Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), (0, 0)),
+            };
+            let f_fn = CoreFn {
+                name: "f".into(),
+                params: vec!["xss".into()],
+                captures: vec![],
+                is_closure: false,
+                owned_params: vec![],
+                owned_drop_ty: vec![],
+                body: Term::Ret(
+                    Rhs::Op(Op::CallDirect(
+                        "g".into(),
+                        vec![Atom::Var("xss".into())],
+                        None,
+                    )),
+                    (0, 0),
+                ),
+            };
+            let mut param_keys = crate::fxhash::HashMap::default();
+            param_keys.insert("f".to_string(), vec![Some(caller_key.to_string())]);
+            let mut param_leaf = crate::fxhash::HashMap::default();
+            param_leaf.insert("g".to_string(), vec![Some("String".to_string())]);
+            verify(&Lowered {
+                fns: vec![g_fn, f_fn],
+                borrow_args: BorrowArgs::default(),
+                recinfo: RecordInfo::default(),
+                param_keys,
+                param_leaf,
+                not_native: crate::fxhash::HashMap::default(),
+            })
+        };
+        let bad = mk("List$List$String");
+        assert!(
+            bad.iter()
+                .any(|f| f.cat == Cat::TypeMismatch && f.var == "xss"),
+            "expected TypeMismatch, got {bad:?}"
+        );
+        assert!(keys_agree("List", "List$String"));
+        assert!(!keys_agree("List$String", "List$List$String"));
+        assert!(!keys_agree("String", "List$String"));
     }
 
     /// The drop-key check reaches a PARAMETER's key too (seeded from `owned_drop_ty`): a `%1`

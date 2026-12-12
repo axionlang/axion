@@ -1024,6 +1024,10 @@ pub fn run_cli() -> ExitCode {
                             core::source_name(&f.var)
                         )
                     }
+                    verify::Cat::TypeMismatch => format!(
+                        "`{}` would be handed to code compiled for another type",
+                        core::source_name(&f.var)
+                    ),
                     _ => format!(
                         "the frees of `{}` do not balance here",
                         core::source_name(&f.var)

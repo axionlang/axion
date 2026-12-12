@@ -2837,8 +2837,10 @@ def gen(rng):
         return gen_map(rng)             # prelude Map/Set at heap/scalar types, exact oracle
     if r < 0.22:
         return gen_wrappers(rng)        # borrowed pieces through generic wrappers (verifier net)
-    if r < 0.23:
+    if r < 0.225:
         return gen_generic_lambdas(rng) # lambdas over generic heap values, cloned per type
+    if r < 0.23:
+        return gen_capture_consume(rng) # a lambda's capture handed to a consuming parameter
     if r < 0.25:
         return gen_tuple_elems(rng)     # lists of tuples through hand-written functions
     r = (r - 0.25) / 0.75               # the rest keep their relative weights
@@ -3415,6 +3417,66 @@ def gen_generic_lambdas(rng):
             lines.append(f"  putStrLn (show ({n} l{c}))")
         lines.append(f"  putStrLn (show (length l{c}))")
     return ("-- fuzz:genlam\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
+            + "\n".join(lines) + "\n")
+
+def gen_capture_consume(rng):
+    """Lambdas whose CAPTURE goes to a parameter that consumes it: `\\ys -> firstOr d ys`, where
+    `firstOr` returns `d` on one path and frees it on the other, through `map`, `foldl`, a direct
+    application, a closure returned from a function and called twice, and two captures at once —
+    at String and `List Int`, concrete or generic, the captured value used again after the call.
+    A closure only borrows its captures (or owns them in its environment) and may run many times,
+    so each consuming use gets a copy (`copy_consumed_captures`). Safe by construction: a native
+    refusal is a gap."""
+    ty, val, sh = rng.choice([
+        ("String", lambda i: f'("s{i}" ++ "")', lambda x: x),
+        ("List Int", lambda i: f"[{i}, {i + 1}]", lambda x: f"show ({x})"),
+    ])
+    generic = rng.random() < 0.4
+    t = "a" if generic else (f"({ty})" if " " in ty else ty)
+    funs = [f"firstOr :: {t} -> List {t} -> {t}\nfirstOr d xs = case xs of\n  Nil -> d\n"
+            f"  Cons y _ -> y",
+            f"lastOr :: {t} -> List {t} -> {t}\nlastOr d xs = case xs of\n  Nil -> d\n"
+            f"  Cons y rest -> lastOr y rest"]
+    shapes = [
+        ("fills", f"{t} -> List (List {t}) -> List {t}",
+         "fills d xss = map (\\xs -> {g} d xs) xss", "map"),
+        ("pick", f"{t} -> List {t} -> {t}", "pick d xs = (\\ys -> {g} d ys) xs", "one"),
+        ("count", f"{t} -> List (List {t}) -> Int",
+         "count d xss = foldl (\\n xs -> n + 1 + 0 * length [{g} d xs]) 0 xss", "fold"),
+        ("mk", f"{t} -> (List {t} -> {t})", "mk d = \\xs -> {g} d xs", "mk"),
+        ("two", f"{t} -> {t} -> List (List {t}) -> List {t}",
+         "two a b xss = map (\\xs -> {g} a ({g2} b xs : Nil)) xss", "two"),
+    ]
+    picks = rng.sample(shapes, rng.randint(1, 3))
+    for n, sig, body, _ in picks:
+        g, g2 = rng.choice(["firstOr", "lastOr"]), rng.choice(["firstOr", "lastOr"])
+        b = body.replace("{g}", g).replace("{g2}", g2).replace(" : Nil", "")
+        if n == "two":
+            b = f"two a b xss = map (\\xs -> {g} a (Cons ({g2} b xs) Nil)) xss"
+        funs.append(f"{n} :: {sig}\n{b}")
+    lines = [f"  let d = {val(0)}", f"  let e = {val(5)}"]
+    for c in range(rng.randint(1, 3)):
+        n, _, _, kind = rng.choice(picks)
+        if kind in ("map", "two"):
+            lines.append(f"  let l{c} = [[{val(c + 1)}], [], [{val(c + 2)}, {val(c + 3)}]]")
+            call = f"fills d l{c}" if kind == "map" else f"two d e l{c}"
+            lines.append(f"  putStrLn (show (length ({call})))")
+            lines.append(f"  putStrLn (show (length l{c}))")
+        elif kind == "one":
+            lines.append(f"  let l{c} = [{val(c + 1)}, {val(c + 2)}]")
+            lines.append(f"  putStrLn ({sh(f'pick d l{c}')})")
+            lines.append(f"  putStrLn ({sh('pick d []')})")
+            lines.append(f"  putStrLn (show (length l{c}))")
+        elif kind == "fold":
+            lines.append(f"  let l{c} = [[{val(c + 1)}], []]")
+            lines.append(f"  putStrLn (show (count d l{c}))")
+        else:
+            lines.append(f"  let f{c} = mk {val(c + 7)}")
+            lines.append(f"  putStrLn ({sh(f'f{c} []')})")
+            lines.append(f"  putStrLn ({sh(f'f{c} [{val(c + 8)}]')})")
+    lines.append(f"  putStrLn ({sh('d')})")
+    lines.append(f"  putStrLn ({sh('e')})")
+    return ("-- fuzz:capcons\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
             + "\n".join(lines) + "\n")
 
 def gen_tuple_elems(rng):
@@ -4185,13 +4247,13 @@ def _safe_by_construction(prog):
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
     `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`,
-    `gen_field_embed`, `gen_field_consume`, `gen_wm`."""
+    `gen_field_embed`, `gen_field_consume`, `gen_wm`, `gen_capture_consume`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
             or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
             or "fuzz:userborrow" in prog or "fuzz:embed" in prog or "fuzz:consume" in prog
-            or "fuzz:wm" in prog)
+            or "fuzz:wm" in prog or "fuzz:capcons" in prog)
 
 # ─── scheduler stress: session programs with an exact expected result ─────────────────────────
 # `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than

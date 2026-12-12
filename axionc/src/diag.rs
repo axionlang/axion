@@ -133,10 +133,28 @@ impl Diagnostic {
                 Some((p, s, l)) => (*p, *s, l),
                 None => (path, src, lines),
             };
+            // a span of generated code (a synthetic band past the end of the file) points at no
+            // source: name the file and give the message alone
+            if start > src.len() {
+                if i == 0 {
+                    out.push_str(&format!(
+                        " --> {path}
+"
+                    ));
+                }
+                out.push_str(&format!("  = note: {} (in generated code)\n", lbl.message));
+                continue;
+            }
             let (line, col) = lines.pos(start);
             let (_, end_col) = lines.pos(end.max(start));
-            let width = (end_col.saturating_sub(col)).max(1);
             let src_line = src.lines().nth(line - 1).unwrap_or("");
+            let width = (end_col.saturating_sub(col)).max(1).min(
+                src_line
+                    .chars()
+                    .count()
+                    .saturating_sub(col.saturating_sub(1))
+                    .max(1),
+            );
             let gutter = format!("{line}");
             let pad = " ".repeat(gutter.len());
             if i == 0 {

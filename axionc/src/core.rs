@@ -8512,6 +8512,23 @@ pub fn lower_with(
         };
         let owning = own_escaping_closures(&mut out, &cx, &mut copy_seeds, &mut mono_seeds);
         copy_closure_call_params(&mut out, &cx, &mut copy_seeds, &mut mono_seeds);
+        // a lambda lifted for a higher-order call (`hoflamcap<N> d acc xs`) takes its captures
+        // as its leading parameters, each written at the lambda's own span
+        let lifted: HashMap<String, usize> = module
+            .funcs
+            .iter()
+            .filter(|f| f.name.starts_with("hoflamc"))
+            .filter_map(|f| {
+                let c = f.clauses.first()?;
+                let n = c
+                    .pats
+                    .iter()
+                    .take_while(|p| matches!(p, Pat::Var(_, sp) if *sp == c.span))
+                    .count();
+                (n > 0).then(|| (f.name.clone(), n))
+            })
+            .collect();
+        copy_consumed_captures(&mut out, &cx, &lifted, &mut copy_seeds, &mut mono_seeds);
         key_fresh_closure_calls(&mut out);
         // AXION_NO_CLOSURE_COPIES (test hook): leave out the closure copies below, to check that the
         // drop verifier refuses the double frees they prevent
@@ -10646,6 +10663,204 @@ fn copy_closure_call_params(
             Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
         );
         f.body = copy_callclo_args(body, &kinds, &mut ctr);
+    }
+}
+
+/// A lambda's captures are not its own: a closure BORROWS them from the scope that made it, or
+/// owns them in its environment, which its destructor frees (an escaping closure), and either way
+/// it may be called more than once. A capture handed to a parameter that CONSUMES it
+/// (`\ys -> firstOr d ys`, where `firstOr` returns `d` on one path and frees it on the other) is
+/// therefore passed as a COPY, so every call gets a value of its own and the capture stays
+/// intact. Without it the lambda freed the caller's `d` (the verifier refused it: DropOfAlias).
+/// The capture's type comes from the site that builds the closure; a lambda built at sites that
+/// disagree, or at a type with no copier, is left as is.
+fn copy_consumed_captures(
+    out: &mut [CoreFn],
+    cx: &ClosureOwnCx,
+    lifted: &HashMap<String, usize>,
+    copy_seeds: &mut Vec<Type>,
+    mono_seeds: &mut Vec<Type>,
+) {
+    // lambda → how to copy each capture (by capture name); `None` once two sites disagree
+    let mut kinds: HashMap<String, Option<Vec<Option<Option<String>>>>> = HashMap::default();
+    fn sites(t: &Term, out: &mut Vec<(String, Vec<Atom>)>) {
+        let mut op = |r: &Rhs| match r {
+            Rhs::Op(Op::MakeClosure { func, captures, .. }) => {
+                out.push((func.clone(), captures.clone()));
+            }
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                sites(a, out);
+                sites(b, out);
+            }
+            Rhs::Case(_, arms) => arms.iter().for_each(|(_, b)| sites(b, out)),
+        };
+        match t {
+            Term::Let(_, r, _, body) => {
+                op(r);
+                sites(body, out);
+            }
+            Term::Drop(_, _, _, _, body) => sites(body, out),
+            Term::Ret(r, _) => op(r),
+        }
+    }
+    for f in out.iter() {
+        let mut found = Vec::new();
+        sites(&f.body, &mut found);
+        if found.is_empty() {
+            continue;
+        }
+        let mut lets: HashMap<String, Op> = HashMap::default();
+        collect_let_ops(&f.body, &mut lets);
+        for (lam, caps) in found {
+            let ks: Vec<Option<Option<String>>> = caps
+                .iter()
+                .map(|a| match a {
+                    Atom::Var(v) => capture_kind(v, f, &lets, cx),
+                    Atom::Str(_) => Some(Some("String".to_string())),
+                    _ => Some(None),
+                })
+                .collect();
+            match kinds.get(&lam) {
+                None => {
+                    kinds.insert(lam, Some(ks));
+                }
+                Some(Some(prev)) if *prev != ks => {
+                    kinds.insert(lam, None);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut ctr = 0usize;
+    for f in out.iter_mut() {
+        // the captures and their kinds: a closure's environment (kinds from its sites), or a
+        // lifted lambda's leading parameters (kinds from its signature)
+        let (caps, ks): (Vec<String>, Vec<Option<Option<String>>>) =
+            if let Some(&n) = lifted.get(&f.name) {
+                let Some(tys) = cx.fn_param_types.get(&f.name) else {
+                    continue;
+                };
+                (
+                    f.params.iter().take(n).cloned().collect(),
+                    tys.iter()
+                        .take(n)
+                        .map(|t| capture_kind_of_type(t, cx))
+                        .collect(),
+                )
+            } else if f.is_closure && !f.captures.is_empty() {
+                let Some(Some(ks)) = kinds.get(&f.name) else {
+                    continue;
+                };
+                (f.captures.clone(), ks.clone())
+            } else {
+                continue;
+            };
+        let mut copy: HashMap<String, CopyKind> = HashMap::default();
+        for (c, k) in caps.iter().zip(&ks) {
+            let Some(Some(k)) = k else { continue };
+            let kind = match k.as_str() {
+                "String" => CopyKind::Str,
+                "Integer" => CopyKind::Int,
+                "Closure" => CopyKind::Closure,
+                _ => match cx.type_by_key.get(k) {
+                    Some(t) => {
+                        if matches!(t, Type::Tuple(_) | Type::App(..)) {
+                            mono_seeds.push(t.clone());
+                        }
+                        copy_seeds.push(t.clone());
+                        CopyKind::Container(k.clone())
+                    }
+                    None => continue,
+                },
+            };
+            copy.insert(c.clone(), kind);
+        }
+        if copy.is_empty() {
+            continue;
+        }
+        let body = std::mem::replace(
+            &mut f.body,
+            Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
+        );
+        f.body = copy_consumed_args(body, &copy, cx.ba, &mut ctr);
+    }
+}
+
+/// [`copy_consumed_captures`]' rewrite: each `CallDirect` argument in `copy` at a position the
+/// callee consumes becomes a fresh copy made just before the call.
+fn copy_consumed_args(
+    t: Term,
+    copy: &HashMap<String, CopyKind>,
+    ba: &BorrowArgs,
+    ctr: &mut usize,
+) -> Term {
+    let fix = |op: &mut Op, ctr: &mut usize| -> Vec<(String, Op)> {
+        let mut copies = Vec::new();
+        if let Op::CallDirect(g, args, _) = op {
+            let borrowed = ba.get(g.as_str());
+            for (i, a) in args.iter_mut().enumerate() {
+                if borrowed.is_some_and(|s| s.contains(&i)) {
+                    continue;
+                }
+                if let Atom::Var(v) = a {
+                    if let Some(kind) = copy.get(v) {
+                        let c = format!("$capcopy{ctr}");
+                        *ctr += 1;
+                        copies.push((c.clone(), alias_copy_op(v, kind)));
+                        *a = Atom::Var(c);
+                    }
+                }
+            }
+        }
+        copies
+    };
+    let wrap = |copies: Vec<(String, Op)>, sp: Span, inner: Term| {
+        copies.into_iter().rev().fold(inner, |acc, (c, op)| {
+            Term::Let(c, Rhs::Op(op), sp, Box::new(acc))
+        })
+    };
+    let sub = |r: Rhs, ctr: &mut usize| -> Rhs {
+        match r {
+            Rhs::If(c, a, b) => Rhs::If(
+                c,
+                Box::new(copy_consumed_args(*a, copy, ba, ctr)),
+                Box::new(copy_consumed_args(*b, copy, ba, ctr)),
+            ),
+            Rhs::Case(s, arms) => Rhs::Case(
+                s,
+                arms.into_iter()
+                    .map(|(p, b)| (p, copy_consumed_args(b, copy, ba, ctr)))
+                    .collect(),
+            ),
+            other => other,
+        }
+    };
+    match t {
+        Term::Let(x, rhs, sp, body) => {
+            let body = copy_consumed_args(*body, copy, ba, ctr);
+            match rhs {
+                Rhs::Op(mut op) => {
+                    let copies = fix(&mut op, ctr);
+                    wrap(copies, sp, Term::Let(x, Rhs::Op(op), sp, Box::new(body)))
+                }
+                other => Term::Let(x, sub(other, ctr), sp, Box::new(body)),
+            }
+        }
+        Term::Drop(x, k, skip, sp, body) => Term::Drop(
+            x,
+            k,
+            skip,
+            sp,
+            Box::new(copy_consumed_args(*body, copy, ba, ctr)),
+        ),
+        Term::Ret(rhs, sp) => match rhs {
+            Rhs::Op(mut op) => {
+                let copies = fix(&mut op, ctr);
+                wrap(copies, sp, Term::Ret(Rhs::Op(op), sp))
+            }
+            other => Term::Ret(sub(other, ctr), sp),
+        },
     }
 }
 
