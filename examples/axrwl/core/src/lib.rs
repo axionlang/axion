@@ -54,7 +54,10 @@ use smithay::input::pointer::AxisFrame;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::backend::winit::{self, WinitEvent};
-use smithay::desktop::{PopupKind, PopupManager, Space, Window, WindowSurfaceType};
+use smithay::desktop::{
+    PopupKind, PopupManager, Space, Window, WindowSurfaceType, find_popup_root_surface,
+    get_popup_toplevel_coords,
+};
 use smithay::input::keyboard::FilterResult;
 use smithay::input::pointer::{ButtonEvent, MotionEvent};
 use smithay::input::{Seat, SeatHandler, SeatState};
@@ -446,6 +449,56 @@ thread_local! {
 }
 
 impl Core {
+    /// Keeps a popup (a right-click menu, a dropdown) on its screen: the positioner's own rules
+    /// (flip to the other side, slide, resize — what the client allowed) applied against the
+    /// screen the popup's window or layer surface is on. Without it a menu opened near the right
+    /// edge was placed past it, out of sight.
+    fn unconstrain_popup(&self, popup: &PopupSurface) {
+        let kind = PopupKind::Xdg(popup.clone());
+        let Ok(root) = find_popup_root_surface(&kind) else {
+            return;
+        };
+        // the popup's position is relative to its parent, whose origin is the root's (window
+        // geometry or layer surface) plus the parent popups' offsets
+        let (screen, root_loc) = if let Some(w) = self
+            .windows
+            .values()
+            .find(|w| w.wl_surface().is_some_and(|s| *s == root))
+        {
+            let Some(geo) = self.space.element_geometry(w) else {
+                return;
+            };
+            let Some(screen) = self
+                .space
+                .outputs_for_element(w)
+                .into_iter()
+                .filter_map(|o| self.space.output_geometry(&o))
+                .reduce(|a, b| a.merge(b))
+            else {
+                return;
+            };
+            (screen, geo.loc)
+        } else {
+            let found = self.space.outputs().find_map(|o| {
+                let map = layer_map_for_output(o);
+                let layer = map.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)?;
+                let at = map.layer_geometry(layer)?.loc;
+                let out = self.space.output_geometry(o)?;
+                Some((out, out.loc + at))
+            });
+            let Some(found) = found else {
+                return;
+            };
+            found
+        };
+        let mut target = screen;
+        target.loc -= get_popup_toplevel_coords(&kind);
+        target.loc -= root_loc;
+        popup.with_pending_state(|state| {
+            state.geometry = state.positioner.get_unconstrained_geometry(target);
+        });
+    }
+
     fn id_of(&self, surface: &WlSurface) -> Option<i64> {
         self.windows
             .iter()
@@ -1571,6 +1624,7 @@ impl XdgShellHandler for Core {
         }
     }
     fn new_popup(&mut self, surface: PopupSurface, _: PositionerState) {
+        self.unconstrain_popup(&surface);
         let _ = self.popups.track_popup(PopupKind::Xdg(surface));
     }
     fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {
@@ -1578,6 +1632,7 @@ impl XdgShellHandler for Core {
             state.geometry = positioner.get_geometry();
             state.positioner = positioner;
         });
+        self.unconstrain_popup(&surface);
         surface.send_repositioned(token);
     }
     fn move_request(&mut self, _: ToplevelSurface, _: wl_seat::WlSeat, _: Serial) {}
