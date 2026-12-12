@@ -50,7 +50,9 @@ and `--save-refusals DIR` keeps each refused program with the verifier's message
 consume-of-borrowed-interior-tuple-field class: OWNED variants must RUN + agree + be ASan-clean,
 while BORROWED variants must be AX0910-rejected — and any variant the verifier MISSES compiles
 and double-frees, which the ASan leg catches as corruption. Failing programs are saved to
-fuzz-fail/ for a deterministic repro (the seed + index reproduce any run).
+fuzz-fail/ for a deterministic repro (the seed + index reproduce any run), each with a shrunk
+copy (`.min.axi`: the same failure with every definition, line and inline `let` that could go cut
+away; `--no-shrink` skips it, `--shrink FILE` shrinks a saved repro).
 
 `gen_sched` (`--only sched`, a step of its own in the nightly job) stresses the M:N session
 scheduler: fan-out/fan-in, looping client/server pairs, nested-spawn pipelines and servers that
@@ -4571,6 +4573,116 @@ def check(prog, work):
         return ("divergence", f"interp={oi!r} cranelift={oc!r}")
     return asan_run(src, work, oi)
 
+# ─── shrinking: cut a failing program down to what still fails the same way ──────────────────
+# A hard finding is saved whole (often 50+ lines of generated noise). `shrink` deletes what it can
+# — whole top-level definitions (a signature with its clauses), then runs of lines (ddmin: halves,
+# quarters, … single lines), then single `let x = e in` segments inside a line — keeping each cut
+# after which `check` still gives the SAME failure: the same verdict, the same AX error codes and,
+# for corruption, the same ASan error kind. A candidate that no longer parses or type-checks gives
+# another verdict and is dropped, so every kept step is still a valid failing program.
+#
+# Generators judged against an expected result of their own (`fuzz:exact` expect-out, contracts,
+# order, pure, sched, parFor's expect marker, capwrite's must-refuse) would "still fail" after any
+# deletion that changes the output, so their markers are removed first and the program is shrunk
+# under the plain interp ≡ cranelift ≡ ASan oracle — only when it fails that oracle the same way.
+_SELF_ORACLE = ("fuzz:exact", "fuzz:contracts", "fuzz:pure", "fuzz:order", "fuzz:sched",
+                "fuzz:parfor", "fuzz:capwrite", "expect-out:", "expect:")
+_ASAN_KINDS = ("use-after-free", "double-free", "invalid pointer", "heap-buffer-overflow")
+
+def _signature(verdict, detail):
+    d = detail or ""
+    codes = tuple(sorted(set(re.findall(r"AX\d{4}", d))))
+    kind = next((k for k in _ASAN_KINDS if k in d), None) if verdict == "corruption" else None
+    return (verdict, codes, kind)
+
+def _blocks(lines):
+    """Top-level definitions as line ranges: a column-0 line and the indented lines after it,
+    consecutive column-0 lines naming the same identifier (a signature and its clauses) merged."""
+    starts = [i for i, l in enumerate(lines) if l and not l[0].isspace()]
+    spans = [(s, starts[k + 1] if k + 1 < len(starts) else len(lines))
+             for k, s in enumerate(starts)]
+    head = lambda i: re.match(r"[A-Za-z_][\w']*", lines[i])
+    out = []
+    for s, e in spans:
+        h = head(s)
+        if out and h and out[-1][2] == h.group(0):
+            out[-1] = (out[-1][0], e, out[-1][2])
+        else:
+            out.append((s, e, h.group(0) if h else None))
+    return out
+
+def shrink(prog, work, budget=300, log=print):
+    """Return a smaller program failing exactly as `prog` does (or None if `prog` does not fail, or
+    fails only against its own expected result)."""
+    tries = [0]
+    def fails(p):
+        tries[0] += 1
+        return _signature(*check(p, work)) == want
+    want = _signature(*check(prog, work))
+    if want[0] in ("ok", "reject", "hang"):
+        return None          # nothing to keep failing (a hang would cost HANG_SECS per try)
+    if any(m in prog for m in _SELF_ORACLE):
+        plain = "\n".join(l for l in prog.split("\n")
+                          if not (l.startswith("--") and any(m in l for m in _SELF_ORACLE)))
+        sig = _signature(*check(plain, work))
+        if sig != want:
+            log(f"  shrink: fails only against its own expected result ({want[0]}), not shrunk")
+            return None
+        prog = plain
+    keep = lambda l: "fuzz:" in l          # markers steer `check`: never cut them
+    lines = prog.split("\n")
+    # 1. whole top-level definitions, last first (main stays: everything starts there)
+    for s, e, name in reversed(_blocks(lines)):
+        if tries[0] >= budget:
+            break
+        if name == "main" or any(keep(l) for l in lines[s:e]):
+            continue
+        cand = lines[:s] + lines[e:]
+        if fails("\n".join(cand)):
+            lines = cand
+    # 2. runs of lines, halving the run length down to single lines, until nothing more goes
+    n = max(1, len(lines) // 2)
+    while n >= 1 and tries[0] < budget:
+        i, cut_any = 0, False
+        while i < len(lines) and tries[0] < budget:
+            chunk = lines[i:i + n]
+            if any(keep(l) for l in chunk) or not any(l.strip() for l in chunk):
+                i += n
+                continue
+            cand = lines[:i] + lines[i + n:]
+            if fails("\n".join(cand)):
+                lines, cut_any = cand, True
+            else:
+                i += n
+        if not cut_any:
+            n //= 2
+    # 3. a single `let x = e in ` inside a line (the generators chain them on one line)
+    seg = re.compile(r"let [\w']+ = [^\n]*? in ")
+    for li in range(len(lines)):
+        m_at = 0
+        while tries[0] < budget:
+            m = seg.search(lines[li], m_at)
+            if not m:
+                break
+            cand_line = lines[li][:m.start()] + lines[li][m.end():]
+            cand = lines[:li] + [cand_line] + lines[li + 1:]
+            if fails("\n".join(cand)):
+                lines = cand
+            else:
+                m_at = m.start() + 1
+    # blank runs left by the cuts
+    out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip("\n") + "\n"
+    log(f"  shrink: {len(prog.splitlines())} → {len(out.splitlines())} lines in {tries[0]} tries")
+    return out
+
+def _shrink_to_file(prog, dest, budget):
+    with tempfile.TemporaryDirectory() as td:
+        small = shrink(prog, pathlib.Path(td), budget)
+    if small is not None:
+        dest.write_text(small)
+        print(f"  shrunk → {dest}")
+    return small
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--count", type=int, default=200)
@@ -4584,11 +4696,25 @@ def main():
                     help="fail when more than N programs are refused natively (AX0910): the "
                          "generators' shapes are all compiled today, so a new refusal is a "
                          "regression in what native code accepts (nightly runs with 0)")
+    ap.add_argument("--shrink", metavar="FILE",
+                    help="don't fuzz: cut FILE (a saved repro) down to what still fails the same "
+                         "way and write it next to it as FILE.min.axi")
+    ap.add_argument("--no-shrink", action="store_true",
+                    help="save hard findings whole, without the shrunk .min.axi next to them")
+    ap.add_argument("--shrink-budget", type=int, default=300, metavar="N",
+                    help="at most N checks per shrink (default 300)")
     a = ap.parse_args()
     generate = globals()[f"gen_{a.only}"] if a.only else gen
     if not os.path.exists(AXIONC):
         print(f"no axionc at {AXIONC} — build it first"); return 2
     _ensure_rt_a()  # build the Rust runtime staticlib so the ASan link resolves ported symbols
+    if a.shrink:
+        src = pathlib.Path(a.shrink)
+        small = _shrink_to_file(src.read_text(), src.with_suffix(".min.axi"), a.shrink_budget)
+        if small is None:
+            print("not shrunk: the program does not fail (or fails only its own expected result)")
+            return 1
+        return 0
     print(f"fuzz: seed={a.seed} count={a.count} axionc={AXIONC}")
     tally = {}
     hard = 0
@@ -4606,6 +4732,8 @@ def main():
                 f = FAILDIR / f"seed{a.seed}_i{i}_{verdict}.axi"
                 f.write_text(prog)
                 print(f"\n[{verdict.upper()}] i={i} saved {f}\n{detail}\n")
+                if not a.no_shrink and verdict != "hang":
+                    _shrink_to_file(prog, f.with_suffix(".min.axi"), a.shrink_budget)
                 if not a.keep_going:
                     break
             elif verdict == "ax0910" and a.save_refusals:
