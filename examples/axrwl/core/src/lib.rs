@@ -397,10 +397,24 @@ mod rounded;
 mod screencopy;
 
 /// Frame callbacks to `output`'s layer surfaces (the bar), after a frame.
+/// Now on CLOCK_MONOTONIC, the clock libinput stamps its events with: every time a client is
+/// sent (input events made up here — a warp, a re-point, a typed key — and frame callbacks)
+/// counts from the same origin as the real input events. They used to count from axrwl's start,
+/// so a made-up pointer motion went hours back in time between two libinput ones, which
+/// Chromium (Electron apps: Signal) reads as the pointer's own history.
+pub(crate) fn monotonic() -> Duration {
+    smithay::utils::Clock::<smithay::utils::Monotonic>::new().now().into()
+}
+
+/// [`monotonic`] in milliseconds, as input events carry it (wrapping, as libinput's does).
+pub(crate) fn input_time() -> u32 {
+    monotonic().as_millis() as u32
+}
+
 /// Every surface on `output` told a frame went out (also when a frame is held: a client waiting
 /// for one before drawing its resize would wait for ever).
 pub(crate) fn frame_callbacks(core: &Core, output: &Output) {
-    let elapsed = core.start.elapsed();
+    let elapsed = monotonic();
     core.space.elements().for_each(|w| {
         w.send_frame(output, elapsed, Some(Duration::ZERO), |_, _| Some(output.clone()));
     });
@@ -559,7 +573,25 @@ impl Core {
             None => w.geometry().size,
         };
         let size = if size.w > 0 && size.h > 0 { size } else { Size::from((r.size.w / 2, r.size.h / 2)) };
-        let loc = Point::from((r.loc.x + (r.size.w - size.w) / 2, r.loc.y + (r.size.h - size.h) / 2));
+        // the window and its border stay inside the area (the bar's exclusive zone is not
+        // in it): a window wanting more than fits is asked for what fits and kept at the
+        // area's corner meanwhile (an Electron window asking near the whole screen sat its
+        // border over the bar)
+        let bw = self.borders.get(&id).map_or(0, |b| b.width);
+        let (room_w, room_h) = ((r.size.w - 2 * bw).max(1), (r.size.h - 2 * bw).max(1));
+        if size.w > room_w || size.h > room_h {
+            if let Some(t) = w.toplevel() {
+                let fit = Size::from((size.w.min(room_w), size.h.min(room_h)));
+                t.with_pending_state(|s| s.size = Some(fit));
+                if t.is_initial_configure_sent() {
+                    t.send_pending_configure();
+                }
+            }
+        }
+        let loc = Point::from((
+            (r.loc.x + (r.size.w - size.w) / 2).max(r.loc.x + bw),
+            (r.loc.y + (r.size.h - size.h) / 2).max(r.loc.y + bw),
+        ));
         if self.space.element_location(&w) != Some(loc) {
             self.space.map_element(w.clone(), loc, false);
         }
@@ -851,7 +883,7 @@ impl Core {
         }
         self.pointer_under = under.clone();
         let serial = SERIAL_COUNTER.next_serial();
-        let time = self.start.elapsed().as_millis() as u32;
+        let time = input_time();
         pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
         pointer.frame(self);
     }
@@ -942,7 +974,7 @@ impl Core {
                 found
             });
             let Some(code) = code else { continue };
-            let time = self.start.elapsed().as_millis() as u32;
+            let time = input_time();
             for state in [KeyState::Pressed, KeyState::Released] {
                 let serial = SERIAL_COUNTER.next_serial();
                 let _ = kb.input::<(), _>(self, code, state, serial, time, |_, _, _| FilterResult::Forward);
@@ -1500,6 +1532,11 @@ impl CompositorHandler for Core {
             .expect("every client is inserted with a ClientState or XWayland's data")
             .compositor_state
     }
+    fn new_surface(&mut self, surface: &WlSurface) {
+        smithay::wayland::compositor::add_pre_commit_hook::<Self, _>(surface, |core, _dh, surface| {
+            crate::udev::pre_commit(core, surface);
+        });
+    }
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         if !is_sync_subsurface(surface) {
@@ -1769,6 +1806,12 @@ struct FocusAllowed;
 
 // Buffers a client renders on the GPU (on a TTY, imported on the first GPU; no GPU of ours in a
 // window or headless: refused, and the client falls back to shared memory)
+impl smithay::wayland::drm_syncobj::DrmSyncobjHandler for Core {
+    fn drm_syncobj_state(&mut self) -> Option<&mut smithay::wayland::drm_syncobj::DrmSyncobjState> {
+        self.udev.as_mut()?.syncobj.as_mut()
+    }
+}
+
 impl DmabufHandler for Core {
     fn dmabuf_state(&mut self) -> &mut DmabufState {
         &mut self.dmabuf_state
@@ -2246,7 +2289,7 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
                     }
                 }
                 let _ = backend.submit(Some(&[Rectangle::from_size(size)]));
-                let elapsed = core.start.elapsed();
+                let elapsed = monotonic();
                 core.space.elements().for_each(|w| {
                     w.send_frame(&output, elapsed, Some(Duration::ZERO), |_, _| Some(output.clone()));
                 });
@@ -2656,7 +2699,7 @@ pub extern "C" fn axrwl_warp(x: i64, y: i64) -> i64 {
         }
         core.cursor_activity();
         core.warping = true;
-        core.pointer_to(pos, core.start.elapsed().as_millis() as u32);
+        core.pointer_to(pos, input_time());
         core.warping = false;
         1
     })

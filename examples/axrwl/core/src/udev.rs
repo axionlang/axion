@@ -76,6 +76,10 @@ pub struct Udev {
     /// every input device, for the config's touchpad / mouse settings on a reload
     devices: Vec<libinput::Device>,
     dmabuf_global: Option<DmabufGlobal>,
+    /// explicit sync (`wp_linux_drm_syncobj_manager_v1`), on the first GPU whose driver can
+    /// wait on a timeline point with an eventfd: without it Chromium/Electron on NVIDIA
+    /// flicker (the driver has no implicit sync to fall back on)
+    pub(crate) syncobj: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
     /// time spent suspended so far (the boot clock less the monotonic one), to notice a resume
     slept: Duration,
     /// when the gamma ramps are put back again (after a resume or a VT switch)
@@ -134,6 +138,7 @@ pub fn init(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Optio
         libinput: li,
         devices: Vec::new(),
         dmabuf_global: None,
+        syncobj: None,
         slept: slept(),
         regamma: Vec::new(),
         handle,
@@ -300,6 +305,9 @@ fn open(core: &mut Core, id: libc::dev_t, path: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
     let (drm, notifier) = DrmDevice::new(fd.clone(), false).map_err(|e| e.to_string())?;
+    if u.syncobj.is_none() && smithay::wayland::drm_syncobj::supports_syncobj_eventfd(&fd) {
+        u.syncobj = Some(smithay::wayland::drm_syncobj::DrmSyncobjState::new::<Core>(&core.dh, fd.clone()));
+    }
     let gbm = GbmDevice::new(fd).map_err(|e| e.to_string())?;
     // SAFETY: the EGL display and context are made over the GBM device held in `Gpu` for as
     // long as the renderer lives (as rwl)
@@ -857,6 +865,53 @@ pub fn change_vt(core: &mut Core, vt: i32) {
     if let Some(u) = core.udev.as_mut() {
         if let Err(e) = u.session.change_vt(vt) {
             eprintln!("axrwl: VT {vt}: {e}");
+        }
+    }
+}
+
+/// Before a commit that brings a dmabuf takes effect, waits (without blocking the compositor)
+/// until the client's GPU has finished drawing into it: its explicit-sync acquire point when it
+/// gave one, else the buffer's implicit fence (as Smithay's anvil). Without this a frame still
+/// being drawn could be shown — a flicker. Only with a session (it needs the event loop).
+pub fn pre_commit(core: &mut Core, surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface) {
+    use smithay::reexports::calloop::Interest;
+    use smithay::reexports::wayland_server::Resource as _;
+    use smithay::wayland::compositor::{BufferAssignment, SurfaceAttributes, add_blocker, with_states};
+    use smithay::wayland::drm_syncobj::DrmSyncobjCachedState;
+    use smithay::wayland::compositor::CompositorHandler as _;
+    let Some(handle) = core.udev.as_ref().map(|u| u.handle.clone()) else { return };
+    let Some(client) = surface.client() else { return };
+    let (acquire, dmabuf) = with_states(surface, |st| {
+        let acquire = st.cached_state.get::<DrmSyncobjCachedState>().pending().acquire_point.clone();
+        let dmabuf = match st.cached_state.get::<SurfaceAttributes>().pending().buffer.as_ref() {
+            Some(BufferAssignment::NewBuffer(b)) => smithay::wayland::dmabuf::get_dmabuf(b).cloned().ok(),
+            _ => None,
+        };
+        (acquire, dmabuf)
+    });
+    let Some(dmabuf) = dmabuf else { return };
+    if let Some(point) = acquire {
+        if let Ok((blocker, source)) = point.generate_blocker() {
+            let c = client.clone();
+            let ok = handle.insert_source(source, move |_, _, core| {
+                let dh = core.dh.clone();
+                core.client_compositor_state(&c).blocker_cleared(core, &dh);
+                Ok(())
+            });
+            if ok.is_ok() {
+                add_blocker(surface, blocker);
+                return;
+            }
+        }
+    }
+    if let Ok((blocker, source)) = dmabuf.generate_blocker(Interest::READ) {
+        let ok = handle.insert_source(source, move |_, _, core| {
+            let dh = core.dh.clone();
+            core.client_compositor_state(&client).blocker_cleared(core, &dh);
+            Ok(())
+        });
+        if ok.is_ok() {
+            add_blocker(surface, blocker);
         }
     }
 }
