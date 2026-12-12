@@ -11,6 +11,7 @@
 #   scripts/compare.sh            table on stdout
 #   scripts/compare.sh --csv F    also write kernel,lang,ms,kb rows to F
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 cd "$(dirname "$0")/.."
 
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"

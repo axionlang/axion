@@ -5,6 +5,7 @@
 #
 # Run:  ./scripts/differential.sh
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 cd "$(dirname "$0")/.."
 
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"

@@ -73,8 +73,9 @@ CLANG = os.environ.get("AXION_CLANG", "clang")
 RT_A = str(ROOT / "axion-rt/target/release/libaxion_rt.a")
 def _ensure_rt_a():
     if CLANG_OK:  # only needed for the ASan/LLVM leg
-        subprocess.run(["cargo", "build", "--release", "--manifest-path",
-                        str(ROOT / "axion-rt/Cargo.toml")],
+        # through scripts/lib/toolchain.sh, which puts cargo on PATH (nix) when it is missing
+        subprocess.run(["bash", "-c", 'source "$1/scripts/lib/toolchain.sh" && exec cargo build '
+                        '--release --manifest-path "$1/axion-rt/Cargo.toml"', "_", str(ROOT)],
                        capture_output=True, text=True)
 FAILDIR = ROOT / "fuzz-fail"
 
@@ -2841,12 +2842,14 @@ def gen(rng):
         return gen_wrappers(rng)        # borrowed pieces through generic wrappers (verifier net)
     if r < 0.225:
         return gen_generic_lambdas(rng) # lambdas over generic heap values, cloned per type
-    if r < 0.23:
-        return gen_capture_consume(rng) # a lambda's capture handed to a consuming parameter
+    if r < 0.23:                        # a lambda's capture handed to a consuming parameter /
+        return gen_capture_consume(rng) if rng.random() < 0.5 else gen_capture_values(rng)  # built into values
     if r < 0.235:
         return gen_local_lambdas(rng)   # lambdas inside where/let local functions
-    if r < 0.24:
-        return gen_local_fns(rng)       # local functions passed by name, nested `where`s
+    if r < 0.24:                        # local functions: the general shapes / passed by name
+        return gen_local_fns(rng) if rng.random() < 0.5 else gen_local_fn_values(rng)
+    if r < 0.245:
+        return gen_bytes(rng)           # non-ASCII / non-UTF-8 Strings, byte for byte
     if r < 0.25:
         return gen_tuple_elems(rng)     # lists of tuples through hand-written functions
     r = (r - 0.25) / 0.75               # the rest keep their relative weights
@@ -3488,7 +3491,7 @@ def gen_local_lambdas(rng):
     return ("-- fuzz:loclam\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
             + "\n".join(lines) + "\n")
 
-def gen_local_fns(rng):
+def gen_local_fn_values(rng):
     """LOCAL functions used as values and nested: a `where`/`let` function handed by name to a
     higher-order function (`map mark ys`, `foldl step 0 ys`, `filter keep ys`) or partially
     applied (`map (add k) ys`) — rewritten to a lambda calling it (`letlift::eta_expand_local_fns`),
@@ -3606,6 +3609,69 @@ def gen_capture_consume(rng):
     lines.append(f"  putStrLn ({sh('d')})")
     lines.append(f"  putStrLn ({sh('e')})")
     return ("-- fuzz:capcons\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
+            + "\n".join(lines) + "\n")
+
+def gen_capture_values(rng):
+    """Lambdas that build a CAPTURE into the values they make (spec R15): `\\x -> Cons x ys`,
+    `\\_ -> Box s`, a tuple or record field, through `map`, `foldr`, a `let`-bound lambda called
+    twice and a closure returned from a function and called twice, at String and `List Int`,
+    concrete or generic, the captured value used again afterwards. A lambda only lends what it
+    captures and each run builds in a copy of its own, so the capture stays usable and is freed
+    once, by its owner. Safe by construction: a refusal or a leak is a gap."""
+    ty, val, sh = rng.choice([
+        ("String", lambda i: f'("s{i}" ++ "")', lambda x: x),
+        ("List Int", lambda i: f"[{i}, {i + 1}]", lambda x: f"show ({x})"),
+    ])
+    generic = rng.random() < 0.3
+    t = "a" if generic else (f"({ty})" if " " in ty else ty)
+    tc = f"({ty})" if " " in ty else ty
+    funs = [f"data Box = Box {tc}", f"data R = R {{ rv :: {tc}, rk :: Int }}",
+            f"unbox :: Box -> {tc}\nunbox b = case b of\n  Box v -> v"]
+    shapes = [
+        ("cons", f"List {t} -> List {t} -> List (List {t})",
+         "cons xs ys = map (\\x -> Cons x ys) xs", "lists"),
+        ("pairs", f"{t} -> List Int -> List ({t}, Int)",
+         "pairs s ns = map (\\n -> (s, n)) ns", "pairs"),
+        ("twice", f"{t} -> List {t} -> Int",
+         "twice v ys = let g = \\x -> Cons x ys in length (g v) + length (g v) + length ys", "int"),
+    ]
+    if not generic:
+        shapes += [
+            ("boxes", f"{tc} -> List Int -> List Box", "boxes s ns = map (\\_ -> Box s) ns", "boxes"),
+            ("folded", f"{tc} -> List Int -> List Box",
+             "folded s ns = foldr (\\n acc -> Cons (Box s) acc) Nil ns", "boxes"),
+            ("recs", f"{tc} -> List Int -> List R",
+             "recs s ns = map (\\n -> R { rv = s, rk = n }) ns", "recs"),
+            ("mkbox", f"{tc} -> (Int -> Box)", "mkbox s = \\n -> Box s", "mk"),
+        ]
+    picks = rng.sample(shapes, rng.randint(1, min(3, len(shapes))))
+    funs += [f"{n} :: {sig}\n{body}" for n, sig, body, _ in picks]
+    lines = []
+    for c in range(rng.randint(1, 3)):
+        n, _, _, kind = rng.choice(picks)
+        lines.append(f"  let v{c} = {val(c)}")
+        if kind == "lists":
+            lines.append(f"  let ys{c} = [{val(c + 1)}, {val(c + 2)}]")
+            lines.append(f"  putStrLn (show (foldl (\\a l -> a + length l) 0 (cons [{val(c + 4)}, {val(c + 5)}] ys{c})))")
+            lines.append(f"  putStrLn (show (length ys{c}))")
+        elif kind == "pairs":
+            lines.append(f"  putStrLn (show (length (pairs v{c} [1, 2, 3])))")
+        elif kind == "int":
+            lines.append(f"  let ys{c} = [{val(c + 3)}]")
+            lines.append(f"  putStrLn (show (twice v{c} ys{c}))")
+            lines.append(f"  putStrLn (show (length ys{c}))")
+        elif kind == "boxes":
+            lines.append(f"  putStrLn (show (length ({n} v{c} [1, 2])))")
+            lines.append(f"  putStrLn ({sh(f'unbox (headOr (Box v{c}) ({n} v{c} [7]))')})")
+        elif kind == "recs":
+            lines.append(f"  putStrLn (show (foldl (\\a r -> a + rk r) 0 (recs v{c} [1, 2])))")
+        else:
+            lines.append(f"  let f{c} = mkbox v{c}")
+            lines.append(f"  putStrLn ({sh(f'unbox (f{c} 1)')})")
+            lines.append(f"  putStrLn ({sh(f'unbox (f{c} 2)')})")
+        lines.append(f"  putStrLn ({sh(f'v{c}')})")
+    funs.append("headOr :: Box -> List Box -> Box\nheadOr d bs = case bs of\n  Nil -> d\n  Cons b _ -> b")
+    return ("-- fuzz:capval\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
             + "\n".join(lines) + "\n")
 
 def gen_tuple_elems(rng):
@@ -4371,19 +4437,74 @@ def gen_wm(rng):
                  f"showInt (view {cur}), strJoin \",\" (picked {cur})])")
     return "\n".join(out) + "\n" + "\n".join(lines) + "\n"
 
+# `gen_bytes` (`--only bytes`): a String is bytes on every backend, not necessarily UTF-8. Strings
+# built from non-ASCII literals (`ç`, `€`, an emoji, `\xNN` escapes), `chr` of any byte 1..255,
+# `substr` cuts that may split a multi-byte character, `++`, `strConcat`/`strJoin`, `toUpper`/
+# `toLower`/`trim`, then measured — `strLen`, a checksum of every `charAt`, `strCmp`, `==`,
+# `strIndex`/`strFind`/`hasPrefix` — and only the numbers printed (stdout stays text). The
+# interpreter once held Strings as Rust `String`s: `chr 200` was two bytes there and a cut through
+# `ç` became U+FFFD, where native code has the raw bytes.
+_BYTE_LITS = ["ação", "naïve", "€uro", "😀!", "ç", "Ünï cödé", "日本", "a\\xffb", "\\xc3", "plain", "", " x "]
+
+def gen_bytes(rng):
+    vs = []
+    lines = []
+    def pick():
+        return rng.choice(vs) if vs else '"seed"'
+    for i in range(rng.randint(3, 8)):
+        k = rng.random()
+        if k < 0.25 or not vs:
+            e = '"' + rng.choice(_BYTE_LITS) + '"'
+        elif k < 0.40:
+            e = f"chr {rng.randint(1, 255)} ++ chr {rng.randint(1, 255)}"
+        elif k < 0.60:
+            e = f"substr {rng.randint(0, 6)} {rng.randint(0, 6)} {pick()}"
+        elif k < 0.72:
+            e = f"{pick()} ++ {pick()}"
+        elif k < 0.80:
+            e = f"strJoin \"{rng.choice(['', '·', ','])}\" [{pick()}, {pick()}]"
+        elif k < 0.86:
+            e = f"strConcat [{pick()}, chr {rng.randint(128, 255)}, {pick()}]"
+        else:
+            e = f"{rng.choice(['toUpper', 'toLower', 'trim'])} {pick()}"
+        v = f"s{i}"
+        lines.append(f"  let {v} = {e}")
+        vs.append(v)
+    terms = []
+    for v in vs:
+        terms.append(f"strLen {v}")
+        terms.append(f"sumB {v} 0")
+    for _ in range(rng.randint(2, 5)):
+        a, b = rng.choice(vs), rng.choice(vs)
+        terms.append(rng.choice([
+            f"strCmp {a} {b}",
+            f"(if {a} == {b} then 1 else 0)",
+            f"strIndex {rng.randint(1, 255)} {a}",
+            f"strFind {b} {a}",
+            f"(if hasPrefix {b} {a} then 1 else 0)",
+            f"charAt {rng.randint(-1, 8)} {a}",
+        ]))
+    body = "\n".join(lines)
+    out = "\n".join(f"  putStrLn (showInt ({t}))" for t in terms)
+    return ("-- fuzz:bytes\n"
+            "sumB :: String -> Int -> Int\n"
+            "sumB s i = if i >= strLen s then 0 else (charAt i s * (i + 1)) + sumB s (i + 1)\n\n"
+            "main :: IO ()\nmain = do\n" + body + "\n" + out + "\n")
+
 def _safe_by_construction(prog):
     """Generators whose every program is safe value-semantics code: a native AX0910/AX0911 on one is
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
     `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`,
-    `gen_field_embed`, `gen_field_consume`, `gen_wm`, `gen_capture_consume`, `gen_local_lambdas`, `gen_local_fns`."""
+    `gen_field_embed`, `gen_field_consume`, `gen_wm`, `gen_capture_consume`, `gen_local_lambdas`,
+    `gen_local_fn_values`, `gen_bytes`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
             or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
             or "fuzz:userborrow" in prog or "fuzz:embed" in prog or "fuzz:consume" in prog
-            or "fuzz:wm" in prog or "fuzz:capcons" in prog or "fuzz:loclam" in prog
-            or "fuzz:locfn" in prog)
+            or "fuzz:wm" in prog or "fuzz:capcons" in prog or "fuzz:capval" in prog or "fuzz:loclam" in prog
+            or "fuzz:locfn" in prog or "fuzz:bytes" in prog)
 
 # ─── scheduler stress: session programs with an exact expected result ─────────────────────────
 # `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than

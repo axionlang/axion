@@ -19,14 +19,14 @@
     let _dd2 = rtcall axion_free _dd0  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _t1 = record P { a = n}  ; Δ{} · makes P
-    let _t2 = - n 1  ; Δ{_t1}
-    let _t3 = call build _t2  ; Δ{_t1} · makes List$P
+    let _t2 = record P { a = n}  ; Δ{} · makes P
+    let _t3 = - n 1  ; Δ{_t2}
+    let _t4 = call build _t3  ; Δ{_t2} · makes List$P
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$P _dd1  ; Δ{}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$P
+    ret con Cons _t2 _t4  ; Δ{_t2 _t4} · moves{_t2 _t4} · makes List$P
     ret con Nil  ; Δ{} · makes List$P
   ; Δ{}
   ; Δ{}

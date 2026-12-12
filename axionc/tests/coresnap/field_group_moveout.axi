@@ -109,11 +109,11 @@
   drop _t0 : List$String
   drop _t1 : String
   drop _t10 : String
+  drop _t11 : String
   drop _t2 : String
   drop _t2 : String
   drop _t2 : String
   drop _t3 : String
-  drop _t9 : String
   drop a : String
   drop m : Mon
   drop m : Mon skip{0 1 3}
@@ -128,7 +128,7 @@
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t2} · makes String
-  let _d1000000 = rtcall axion_strcat a _t10  ; Δ{_t10 m} · makes String
+  let _d1000000 = rtcall axion_strcat a _t11  ; Δ{_t11 m} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+24  ; Δ{}
@@ -154,36 +154,36 @@
   let _t0 = field name m  ; Δ{}
   let _t0 = field name m  ; Δ{}
   let _t0 = showInt k  ; Δ{} · makes String
-  let _t1 = + k 1  ; Δ{_t0}
   let _t1 = con Cons 2 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   let _t1 = con Cons k _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   let _t1 = con Cons k _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   let _t1 = field tags m  ; Δ{}
   let _t1 = field tags m  ; Δ{}
   let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
-  let _t10 = rtcall axion_strcat z _t9  ; Δ{_t9 m} · makes String
+  let _t10 = showInt _t9  ; Δ{m} · makes String
+  let _t11 = rtcall axion_strcat z _t10  ; Δ{_t10 m} · makes String
+  let _t2 = + k 1  ; Δ{_t0}
   let _t2 = call show$List$Int _t1  ; Δ{} · makes String
   let _t2 = call show$List$Int _t1  ; Δ{} · makes String
   let _t2 = con Cons 1 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
   let _t2 = con Cons k _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
-  let _t2 = con Nil  ; Δ{_t0} · makes List$Int
   let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t3 = call label$own0 m  ; Δ{m} · moves{m} · makes String
-  let _t3 = con Cons _t1 _t2  ; Δ{_t0 _t2} · moves{_t2} · makes List$Int
-  let _t4 = con Cons k _t3  ; Δ{_t0 _t3} · moves{_t3} · makes List$Int
+  let _t3 = con Nil  ; Δ{_t0} · makes List$Int
+  let _t4 = con Cons _t2 _t3  ; Δ{_t0 _t3} · moves{_t3} · makes List$Int
   let _t4 = putStrLn _t3  ; Δ{_t3}
-  let _t5 = * k 2  ; Δ{_t0 _t4}
-  let _t6 = call sumL t  ; Δ{m}
-  let _t7 = + _t6 n  ; Δ{m}
-  let _t8 = + _t7 w  ; Δ{m}
-  let _t9 = showInt _t8  ; Δ{m} · makes String
+  let _t5 = con Cons k _t4  ; Δ{_t0 _t4} · moves{_t4} · makes List$Int
+  let _t6 = * k 2  ; Δ{_t0 _t5}
+  let _t7 = call sumL t  ; Δ{m}
+  let _t8 = + _t7 n  ; Δ{m}
+  let _t9 = + _t8 w  ; Δ{m}
   let a = field name m  ; Δ{m}
   let a = field name m  ; Δ{m}
   let a = field name m  ; Δ{m}
   let m = con Mon "left" _t2 k "right"  ; Δ{_t2} · moves{_t2} · makes Mon
   let m = con Mon "one" _t2 3 "x"  ; Δ{_t2} · moves{_t2} · makes Mon
   let m = con Mon "p" _t1 k "q"  ; Δ{_t1} · moves{_t1} · makes Mon
-  let m = con Mon _t0 _t4 _t5 "s"  ; Δ{_t0 _t4} · moves{_t0 _t4} · makes Mon
+  let m = con Mon _t0 _t5 _t6 "s"  ; Δ{_t0 _t5} · moves{_t0 _t5} · makes Mon
   let n = field num m  ; Δ{m}
   let t = field tags m  ; Δ{m}
   let t = field tags m  ; Δ{m}

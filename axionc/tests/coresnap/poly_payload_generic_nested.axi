@@ -20,17 +20,17 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _t1 = record P { a = n}  ; Δ{} · makes P
-    let _t2 = con Just _t1  ; Δ{_t1} · moves{_t1} · makes Maybe$P
-    let _t3 = - n 1  ; Δ{_t2}
-    let _t4 = call build _t3  ; Δ{_t2} · makes List$Maybe$P
+    let _t2 = record P { a = n}  ; Δ{} · makes P
+    let _t3 = con Just _t2  ; Δ{_t2} · moves{_t2} · makes Maybe$P
+    let _t4 = - n 1  ; Δ{_t3}
+    let _t5 = call build _t4  ; Δ{_t3} · makes List$Maybe$P
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Maybe$P _dd1  ; Δ{}
-    ret con Cons _t2 _t4  ; Δ{_t2 _t4} · moves{_t2 _t4} · makes List$Maybe$P
+    ret con Cons _t3 _t5  ; Δ{_t3 _t5} · moves{_t3 _t5} · makes List$Maybe$P
     ret con Nil  ; Δ{} · makes List$Maybe$P
   ; Δ{}
   ; Δ{}

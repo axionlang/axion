@@ -15,6 +15,7 @@
 # current behavior, so store it at a known-good state, then every change must
 # keep the oracle green BEFORE the sanitize/differential gates.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 cd "$(dirname "$0")/.."
 # note: `pipefail` off below — rejection fixtures exit non-zero BY DESIGN, and
 # the comparison is by content, not by the compiler's exit status.

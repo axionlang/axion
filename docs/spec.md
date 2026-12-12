@@ -132,7 +132,13 @@ it on). Any other variable's last use moves the value, with no copy. Natively, a
 callee (once specialized) only reads it is removed again. Calls to the program's own functions
 are not rewritten (R5, R6 apply).
 
-Pinned by: `move_or_copy.axi`
+The same holds for a variable placed in a constructor, tuple or record field (`Box a`, `Cons a
+xs`, `[a, b]`, `(a, n)`, `R { f = a }`) and used again after it: the field gets a copy and the
+variable stays usable; its last use moves it, and a `%1` parameter is never copied. A variable
+given to two fields of the same value is a duplication (R5, AX0001), except a `String` bound by a
+`let`, which is copied for each field but the last (`strConcat [s, "-", s]`).
+
+Pinned by: `move_or_copy.axi`, `constructor_field_reuse.axi`
 
 ## 4. Patterns
 
@@ -160,7 +166,12 @@ Pinned by: `nested_borrowed_embed.axi`, `borrowed_tuple_field_consume.axi`
 A lambda or partial application owns what it captures, keeps it alive until its last call, and
 is freed after that.
 
-Pinned by: `closure_reclaim.axi`
+A capture the lambda only builds into the values it makes (`\x -> Cons x ys`, `\_ -> Box s`, a
+tuple or record field) is lent to it: the lambda may run any number of times, and each run builds
+in a copy of its own. The captured variable stays usable after the lambda's calls (`map (\x ->
+Cons x ys) xs ++ [ys]`), and its owner frees it.
+
+Pinned by: `closure_reclaim.axi`, `capture_built_into_values.axi`
 
 <a id="r16"></a>
 ### R16. Local functions follow the same rules

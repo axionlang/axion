@@ -77,8 +77,8 @@
   drop _t0 : String
   drop _t1 : BoxS
   drop _t1 : BoxS
-  drop _t2 : BoxS
-  drop _t5 : W
+  drop _t3 : BoxS
+  drop _t6 : W
   drop w : W skip{0}
   else
   else
@@ -114,25 +114,25 @@
   let _t2 = + _t0 _t1  ; Δ{}
   let _t2 = call unboxS _t1  ; Δ{_t1}
   let _t2 = call unboxS _t1  ; Δ{_t1}
-  let _t2 = con BoxS _t1 n  ; Δ{_t1} · moves{_t1} · makes BoxS
   let _t2 = con Cons n _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
   let _t3 = call chained 42  ; Δ{}
-  let _t3 = call unboxS _t2  ; Δ{_t2}
+  let _t3 = con BoxS _t1 n  ; Δ{_t1} · moves{_t1} · makes BoxS
   let _t3 = con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
   let _t3 = con Nil  ; Δ{_t2} · makes List$Int
   let _t4 = + _t2 _t3  ; Δ{}
+  let _t4 = call unboxS _t3  ; Δ{_t3}
   let _t4 = con Cons 9 _t3  ; Δ{_t2 _t3} · moves{_t3} · makes List$Int
-  let _t4 = rtcall axion_str_len _t3  ; Δ{_t2}
-  let _t5 = call mk n  ; Δ{} · makes W
   let _t5 = call projected 3  ; Δ{}
+  let _t5 = rtcall axion_str_len _t4  ; Δ{_t3}
   let _t6 = + _t4 _t5  ; Δ{}
-  let _t6 = call getInner _t5  ; Δ{_t5}
-  let _t7 = call length _t6  ; Δ{_t5}
+  let _t6 = call mk n  ; Δ{} · makes W
+  let _t7 = call getInner _t6  ; Δ{_t6}
   let _t7 = call moved 77  ; Δ{}
+  let _t8 = call length _t7  ; Δ{_t6}
   let i = field inner w  ; Δ{w}
   let w = call mk n  ; Δ{} · makes W
   ret + _t0 _t1  ; Δ{w}
-  ret + _t4 _t7  ; Δ{}
+  ret + _t5 _t8  ; Δ{}
   ret + _t6 _t7  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{}

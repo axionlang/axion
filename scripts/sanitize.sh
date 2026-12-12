@@ -13,6 +13,7 @@
 # With arguments, only those files are checked (each must be on the NATIVE list below, so a
 # file that is not leak-gated cannot be passed in by mistake); without, every native fixture.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 cd "$(dirname "$0")/.."
 
 CLANG="${AXION_CLANG:-clang}"

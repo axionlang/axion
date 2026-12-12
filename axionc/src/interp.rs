@@ -48,7 +48,10 @@ enum Value {
     /// Arbitrary-precision `Integer` (§ Listing 1.4) — no overflow, at a runtime cost.
     Integer(crate::bigint::BigInt),
     Float(f64),
-    Str(String),
+    /// A `String`: its bytes, as natively — not necessarily UTF-8 (`chr 200`, a cut through a
+    /// multi-byte character, a byte read from a file or the keyboard), so `strLen`, `charAt`,
+    /// `substr`, `chr` and every I/O primitive agree with the native backends byte for byte.
+    Str(Vec<u8>),
     Bool(bool),
     #[allow(dead_code)] // `()` — still handled in the matches (main :: (), etc.)
     Unit,
@@ -206,25 +209,61 @@ fn build_program(module: &Module) -> Program {
     }
 }
 
+/// A `String` value from Rust text.
+fn vstr(s: impl Into<String>) -> Value {
+    Value::Str(s.into().into_bytes())
+}
+
+/// A `String`'s bytes as an OS string (a path, an environment variable, a command line): bytes
+/// pass through unchanged, as natively.
+fn os(b: &[u8]) -> &std::ffi::OsStr {
+    #[cfg(unix)]
+    {
+        std::os::unix::ffi::OsStrExt::from_bytes(b)
+    }
+    #[cfg(not(unix))]
+    {
+        std::ffi::OsStr::new(std::str::from_utf8(b).unwrap_or(""))
+    }
+}
+
+/// An OS string's bytes (a file name, an environment value), unchanged.
+fn os_bytes(s: &std::ffi::OsStr) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        std::os::unix::ffi::OsStrExt::as_bytes(s).to_vec()
+    }
+    #[cfg(not(unix))]
+    {
+        s.to_string_lossy().into_owned().into_bytes()
+    }
+}
+
+/// A `String`'s bytes as text, for a message (invalid UTF-8 shown as U+FFFD).
+fn txt(b: &[u8]) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(b)
+}
+
 thread_local! {
     /// The interpreter's stdout sink. `None` = STREAM: write immediately to the real
     /// stdout (matching the native backends, so output produced before an `exitWith` is
     /// not lost). `Some(buf)` = CAPTURE: accumulate into `buf` (the browser playground's
     /// `run_capture`). `putStr`/`putStrLn` route through [`emit`]; they no longer thread
     /// output through `Value::Io`, so ordering follows strict evaluation order.
-    static OUT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static OUT: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Write `s` to stdout: append to the capture buffer, or stream it immediately.
-fn emit(s: &str) {
+/// Write `s` (bytes, as natively) to stdout: append to the capture buffer, or stream it immediately.
+fn emit(s: &[u8]) {
     OUT.with(|o| {
         let mut o = o.borrow_mut();
         match o.as_mut() {
-            Some(buf) => buf.push_str(s),
+            Some(buf) => buf.extend_from_slice(s),
             None => {
                 use std::io::Write;
-                print!("{s}");
-                let _ = std::io::stdout().flush();
+                let mut out = std::io::stdout().lock();
+                let _ = out.write_all(s);
+                let _ = out.flush();
             }
         }
     });
@@ -247,11 +286,11 @@ pub fn run_capture(module: &Module) -> Result<String, RunError> {
         .clone();
     let base = empty_env();
     // CAPTURE mode: `putStr`/`putStrLn` accumulate into the sink during evaluation.
-    OUT.with(|o| *o.borrow_mut() = Some(String::new()));
+    OUT.with(|o| *o.borrow_mut() = Some(Vec::new()));
     let v = run_func(&prog, &main, &base, Vec::new());
     let captured = OUT.with(|o| o.borrow_mut().take().unwrap_or_default());
     let v = v?;
-    Ok(captured + &render_main(v)?)
+    Ok(String::from_utf8_lossy(&captured).into_owned() + &render_main(v)?)
 }
 
 /// The trailing rendering of `main`'s result: nothing for `IO ()`; the value for a
@@ -397,7 +436,7 @@ fn buf_poke(buf: &Value, off: &Value, val: i64, width: usize) -> Result<Value, S
 /// this is the echo-off passphrase read; a terminal has its echo disabled for the read
 /// via `stty` (a no-op on a pipe, so tests that feed stdin still work). Shared by the
 /// interpreter and — to avoid a second copy — the Cranelift runtime (`codegen.rs`).
-pub fn read_stdin_line(hide: bool) -> String {
+pub fn read_stdin_line(hide: bool) -> Vec<u8> {
     use std::io::BufRead;
     // Best-effort echo-off around the read; restored no matter how we return.
     struct EchoGuard(bool);
@@ -425,11 +464,11 @@ pub fn read_stdin_line(hide: bool) -> String {
         }
     }
     let _guard = hide.then(EchoGuard::on);
-    let mut s = String::new();
-    match std::io::stdin().lock().read_line(&mut s) {
-        Ok(0) | Err(_) => String::new(),
+    let mut s = Vec::new();
+    match std::io::stdin().lock().read_until(b'\n', &mut s) {
+        Ok(0) | Err(_) => Vec::new(),
         Ok(_) => {
-            while s.ends_with('\n') || s.ends_with('\r') {
+            while s.ends_with(b"\n") || s.ends_with(b"\r") {
                 s.pop();
             }
             s
@@ -444,7 +483,7 @@ static STDIN_EOF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// On a tty, `stty raw -echo` disables line-buffering + echo for the read and is restored via
 /// `stty sane` (a no-op on a pipe, so a scripted `printf 'jkq' | …` still works); the raw byte is
 /// read either way. Mirrors the native `read_key_impl` (axion-rt). Powers the TUI `readKey`.
-pub fn read_key() -> String {
+pub fn read_key() -> Vec<u8> {
     use std::io::Read;
     struct RawGuard(bool);
     impl RawGuard {
@@ -471,10 +510,10 @@ pub fn read_key() -> String {
     let _guard = RawGuard::on();
     let mut b = [0u8; 1];
     match std::io::stdin().lock().read(&mut b) {
-        Ok(1) => String::from_utf8_lossy(&b).into_owned(),
+        Ok(1) => b.to_vec(),
         _ => {
             STDIN_EOF.store(true, std::sync::atomic::Ordering::Relaxed);
-            String::new() // EOF or error
+            Vec::new() // EOF or error
         }
     }
 }
@@ -485,7 +524,7 @@ pub fn read_key() -> String {
 /// timeout; `stty sane` restores the tty. `time` is deciseconds (100 ms granularity) — `ms` rounds
 /// UP so a nonzero timeout never truncates to 0. A negative `ms` blocks (defers to `read_key`). On
 /// a pipe `stty` is a no-op, so the read returns available bytes or `""` at EOF, matching native.
-pub fn read_key_timeout(ms: i64) -> String {
+pub fn read_key_timeout(ms: i64) -> Vec<u8> {
     use std::io::Read;
     if ms < 0 {
         return read_key();
@@ -525,7 +564,7 @@ pub fn read_key_timeout(ms: i64) -> String {
     // With the tty in `min 0 time N`, 0 bytes is a timeout. Without it (`stty` failed: a pipe, a
     // file, or a terminal that hung up), 0 bytes is the end of input, and so is any read error.
     let ended = match r {
-        Ok(1) => return String::from_utf8_lossy(&b).into_owned(),
+        Ok(1) => return b.to_vec(),
         Ok(_) => !guard.0,
         Err(_) => true,
     };
@@ -536,7 +575,7 @@ pub fn read_key_timeout(ms: i64) -> String {
         let left = std::time::Duration::from_millis(ms as u64).saturating_sub(start.elapsed());
         std::thread::sleep(left);
     }
-    String::new() // timeout or EOF
+    Vec::new() // timeout or EOF
 }
 
 /// Run a program with an explicit argv (`joined`, elements separated by '\n', argv[0]
@@ -544,13 +583,13 @@ pub fn read_key_timeout(ms: i64) -> String {
 /// injection-prone and a secret can reach the child over the pipe. Returns the child's
 /// captured stdout and exit code (`("", -1)` if it can't be spawned). Shared by the
 /// interpreter and the Cranelift runtime (`codegen.rs`), matching the C `axion_exec_*`.
-pub fn run_exec(joined: &str, input: &str, want_stdout: bool) -> (String, i64) {
+pub fn run_exec(joined: &[u8], input: &[u8], want_stdout: bool) -> (Vec<u8>, i64) {
     use std::io::Write;
     use std::process::{Command, Stdio};
-    let mut parts = joined.split('\n');
+    let mut parts = joined.split(|&b| b == b'\n').map(os);
     let prog = match parts.next() {
         Some(p) if !p.is_empty() => p,
-        _ => return (String::new(), -1),
+        _ => return (Vec::new(), -1),
     };
     let mut cmd = Command::new(prog);
     // Only give the child a stdin PIPE when we actually have bytes to feed it. With no
@@ -568,22 +607,18 @@ pub fn run_exec(joined: &str, input: &str, want_stdout: bool) -> (String, i64) {
     });
     let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(_) => return (String::new(), -1),
+        Err(_) => return (Vec::new(), -1),
     };
     if let Some(mut si) = child.stdin.take() {
-        let _ = si.write_all(input.as_bytes()); // dropped here → the child sees EOF
+        let _ = si.write_all(input); // dropped here → the child sees EOF
     }
     match child.wait_with_output() {
         Ok(o) => {
             let code = o.status.code().unwrap_or(-1) as i64;
-            let out = if want_stdout {
-                String::from_utf8_lossy(&o.stdout).into_owned()
-            } else {
-                String::new()
-            };
+            let out = if want_stdout { o.stdout } else { Vec::new() };
             (out, code)
         }
-        Err(_) => (String::new(), -1),
+        Err(_) => (Vec::new(), -1),
     }
 }
 
@@ -670,7 +705,7 @@ fn eval_step(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunError> {
     match e {
         Expr::Int(n, _) => Ok(Value::Int(*n)),
         Expr::Float(f, _) => Ok(Value::Float(*f)),
-        Expr::Str(s, _) => Ok(Value::Str(s.clone())),
+        Expr::Str(s, _) => Ok(vstr(s.clone())),
         Expr::Con(name, _) => match name.as_str() {
             "True" => Ok(Value::Bool(true)),
             "False" => Ok(Value::Bool(false)),
@@ -767,7 +802,10 @@ fn eval_binop_expr(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunErro
                 // `++#str` is the String use resolved by inference (native path); `++#poly` one at
                 // a type variable (no native lowering).
                 "++" | "++#str" | "++#poly" => match (a, b) {
-                    (Value::Str(x), Value::Str(y)) => Ok(Value::Str(x + &y)),
+                    (Value::Str(mut x), Value::Str(y)) => {
+                        x.extend_from_slice(&y);
+                        Ok(Value::Str(x))
+                    }
                     (a, b) => {
                         let f = resolve_var(prog, env, "append")?;
                         apply(prog, apply(prog, f, a)?, b)
@@ -777,7 +815,7 @@ fn eval_binop_expr(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunErro
                 // inference from `== < >` when the operands are String.
                 "==#str" | "<#str" | ">#str" => match (a, b) {
                     (Value::Str(x), Value::Str(y)) => {
-                        let c = x.as_bytes().cmp(y.as_bytes());
+                        let c = x.cmp(&y);
                         Ok(Value::Bool(match op.as_str() {
                             "==#str" => c == std::cmp::Ordering::Equal,
                             "<#str" => c == std::cmp::Ordering::Less,
@@ -1580,7 +1618,7 @@ fn apply_other(prog: &Program, callee: Value, arg: Value) -> Result<Value, RunEr
 
 /// `fileOpenRaw` off-FFI: the raw fd of the opened file, or `-errno`.
 #[cfg(unix)]
-fn file_open(path: &str) -> i64 {
+fn file_open(path: &std::ffi::OsStr) -> i64 {
     use std::os::fd::IntoRawFd;
     match std::fs::File::open(path) {
         Ok(f) => i64::from(f.into_raw_fd()),
@@ -1588,7 +1626,7 @@ fn file_open(path: &str) -> i64 {
     }
 }
 #[cfg(not(unix))]
-fn file_open(_path: &str) -> i64 {
+fn file_open(_path: &std::ffi::OsStr) -> i64 {
     -i64::from(libc_eio())
 }
 
@@ -1682,7 +1720,7 @@ fn net_alias(name: &str) -> Option<&'static str> {
 #[cfg(feature = "native")]
 #[allow(unsafe_code)]
 fn net_call_foreign(name: &str, args: &[Value]) -> Option<Value> {
-    fn get_str(v: &Value) -> Option<&str> {
+    fn get_str(v: &Value) -> Option<&[u8]> {
         match v {
             Value::Str(s) => Some(s),
             _ => None,
@@ -1796,16 +1834,15 @@ fn net_call_foreign(name: &str, args: &[Value]) -> Option<Value> {
                 let mut buf = [0u8; 4096];
                 let n = libc::recv(fd, buf.as_mut_ptr().cast(), buf.len() - 1, 0);
                 if n <= 0 {
-                    return Some(Value::Str(String::new()));
+                    return Some(Value::Str(Vec::new()));
                 }
-                let mut s = String::with_capacity(n as usize);
-                for &byte in &buf[..n as usize] {
-                    let c = byte as char;
-                    if c != '\r' {
-                        s.push(c);
-                    }
-                }
-                Some(Value::Str(s))
+                Some(Value::Str(
+                    buf[..n as usize]
+                        .iter()
+                        .copied()
+                        .filter(|&b| b != b'\r')
+                        .collect(),
+                ))
             }
             "ax_net_close" => {
                 let fd = get_int(&args[0])? as i32;
@@ -1972,7 +2009,7 @@ fn match_pat(pat: &Pat, v: &Value, env: &Env) -> bool {
             _ => false,
         },
         // Normally desugared to `==` before we run; handled for robustness.
-        Pat::Str(s, _) => matches!(v, Value::Str(t) if t == s),
+        Pat::Str(s, _) => matches!(v, Value::Str(t) if t == s.as_bytes()),
     }
 }
 
@@ -2221,7 +2258,9 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
         // stdout writes go to the sink immediately (streamed or captured) and return
         // `()`; output ordering follows strict evaluation order, matching native.
         ("putStrLn", [Value::Str(s)]) => {
-            emit(&format!("{s}\n"));
+            let mut line = s.clone();
+            line.push(b'\n');
+            emit(&line);
             Ok(Value::Unit)
         }
         ("putStr", [Value::Str(s)]) => {
@@ -2229,21 +2268,25 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
             Ok(Value::Unit)
         }
         ("ePutStrLn", [Value::Str(s)]) => {
-            eprintln!("{s}");
+            use std::io::Write;
+            let mut e = std::io::stderr().lock();
+            let _ = e.write_all(s);
+            let _ = e.write_all(b"\n");
             Ok(Value::Unit)
         }
         ("ePutStr", [Value::Str(s)]) => {
-            eprint!("{s}");
+            use std::io::Write;
+            let _ = std::io::stderr().lock().write_all(s);
             Ok(Value::Unit)
         }
-        ("showInt", [Value::Int(n)]) => Ok(Value::Str(n.to_string())),
-        ("showFloat", [Value::Float(f)]) => Ok(Value::Str(f.to_string())),
+        ("showInt", [Value::Int(n)]) => Ok(vstr(n.to_string())),
+        ("showFloat", [Value::Float(f)]) => Ok(vstr(f.to_string())),
         // Integer (§ Listing 1.4): construct from an Int, show, convert back.
         ("fromInt", [Value::Int(n)]) => Ok(Value::Integer(crate::bigint::BigInt::from_i64(*n))),
         ("bignumFromStr", [Value::Str(s)]) => {
-            Ok(Value::Integer(crate::bigint::BigInt::from_str(s)))
+            Ok(Value::Integer(crate::bigint::BigInt::from_str(&txt(s))))
         }
-        ("showInteger", [Value::Integer(n)]) => Ok(Value::Str(n.to_string())),
+        ("showInteger", [Value::Integer(n)]) => Ok(vstr(n.to_string())),
         ("divInteger", [Value::Integer(a), Value::Integer(b)]) => a
             .divmod(b)
             .map(|(q, _)| Value::Integer(q))
@@ -2252,7 +2295,7 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
             .divmod(b)
             .map(|(_, r)| Value::Integer(r))
             .ok_or_else(|| "modInteger: divide by zero".to_string()),
-        ("strAppend", [Value::Str(x), Value::Str(y)]) => Ok(Value::Str(format!("{x}{y}"))),
+        ("strAppend", [Value::Str(x), Value::Str(y)]) => Ok(Value::Str([x.as_slice(), y].concat())),
         ("strJoin", [Value::Str(sep), xs]) => {
             let mut parts = Vec::new();
             for v in list_to_vec(xs)? {
@@ -2266,14 +2309,18 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
                     }
                 }
             }
-            Ok(Value::Str(parts.join(sep.as_str())))
+            Ok(Value::Str(parts.join(sep.as_slice())))
         }
         // char-level string primitives (§text). Byte-oriented, to agree with the
         // native (C/Rust) runtime exactly; ASCII in practice.
         ("strLen", [Value::Str(s)]) => Ok(Value::Int(s.len() as i64)),
         // OS capability layer (§pass): effectful primitives for CLI work. These
         // mirror axion_rt.c so the interpreter agrees with the native backends.
-        ("getEnv", [Value::Str(name)]) => Ok(Value::Str(std::env::var(name).unwrap_or_default())),
+        ("getEnv", [Value::Str(name)]) => Ok(Value::Str(
+            std::env::var_os(os(name))
+                .map(|v| os_bytes(&v))
+                .unwrap_or_default(),
+        )),
         ("runCapture", [Value::Str(cmd)]) => {
             use std::process::Stdio;
             // Inherit stdin + stderr (match the C runtime's `popen(cmd, "r")`), so a captured
@@ -2281,21 +2328,18 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
             // (pass's `insert -m`). `.output()` gives the child a closed stdin, which diverges.
             let out = std::process::Command::new("sh")
                 .arg("-c")
-                .arg(cmd)
+                .arg(os(cmd))
                 .stdin(Stdio::inherit())
                 .stderr(Stdio::inherit())
                 .stdout(Stdio::piped())
                 .spawn()
                 .and_then(|c| c.wait_with_output());
-            Ok(Value::Str(match out {
-                Ok(o) => String::from_utf8_lossy(&o.stdout).into_owned(),
-                Err(_) => String::new(),
-            }))
+            Ok(Value::Str(out.map(|o| o.stdout).unwrap_or_default()))
         }
         ("runStatus", [Value::Str(cmd)]) => {
             let code = std::process::Command::new("sh")
                 .arg("-c")
-                .arg(cmd)
+                .arg(os(cmd))
                 .status()
                 .ok()
                 .and_then(|s| s.code())
@@ -2303,7 +2347,7 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
             Ok(Value::Int(code))
         }
         // files: a `File` is the fd, or -errno for a failed open (as natively)
-        ("fileOpenRaw", [Value::Str(path)]) => Ok(Value::Int(file_open(path))),
+        ("fileOpenRaw", [Value::Str(path)]) => Ok(Value::Int(file_open(os(path)))),
         ("fileErrno", [Value::Int(f)]) => Ok(Value::Int(if *f < 0 { -f } else { 0 })),
         ("fileSize", [Value::Int(f)]) => Ok(Value::Int(file_size(*f))),
         ("fileRead", [Value::Int(f), Value::Int(n)]) => Ok(Value::Array(Rc::new(RefCell::new(
@@ -2343,63 +2387,59 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
                 .sum(),
         )),
         ("netSendBuf", _) => Err("netSendBuf: sockets run natively only".into()),
-        ("readFile", [Value::Str(path)]) => Ok(Value::Str(
-            std::fs::read(path)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-                .unwrap_or_default(),
-        )),
+        ("readFile", [Value::Str(path)]) => {
+            Ok(Value::Str(std::fs::read(os(path)).unwrap_or_default()))
+        }
         ("writeFile", [Value::Str(path), Value::Str(content)]) => {
             use std::io::Write;
             let mut opts = std::fs::OpenOptions::new();
             opts.write(true).create(true).truncate(true);
             owner_only(&mut opts);
-            let r = opts
-                .open(path)
-                .and_then(|mut f| f.write_all(content.as_bytes()));
+            let r = opts.open(os(path)).and_then(|mut f| f.write_all(content));
             Ok(Value::Int(if r.is_ok() { 0 } else { -1 }))
         }
-        ("fileExists", [Value::Str(path)]) => {
-            Ok(Value::Int(i64::from(std::path::Path::new(path).exists())))
-        }
+        ("fileExists", [Value::Str(path)]) => Ok(Value::Int(i64::from(
+            std::path::Path::new(os(path)).exists(),
+        ))),
         ("makeDir", [Value::Str(path)]) => Ok(Value::Int(
-            i64::from(std::fs::create_dir_all(path).is_ok()) - 1,
+            i64::from(std::fs::create_dir_all(os(path)).is_ok()) - 1,
         )),
         ("removeFile", [Value::Str(path)]) => Ok(Value::Int(
-            i64::from(std::fs::remove_file(path).is_ok()) - 1,
+            i64::from(std::fs::remove_file(os(path)).is_ok()) - 1,
         )),
-        ("renameFile", [Value::Str(from), Value::Str(to)]) => {
-            Ok(Value::Int(i64::from(std::fs::rename(from, to).is_ok()) - 1))
-        }
-        ("readDir", [Value::Str(path)]) => Ok(Value::Str(match std::fs::read_dir(path) {
+        ("renameFile", [Value::Str(from), Value::Str(to)]) => Ok(Value::Int(
+            i64::from(std::fs::rename(os(from), os(to)).is_ok()) - 1,
+        )),
+        ("readDir", [Value::Str(path)]) => Ok(Value::Str(match std::fs::read_dir(os(path)) {
             Ok(rd) => rd
                 .filter_map(|e| e.ok())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .map(|e| os_bytes(&e.file_name()))
                 .collect::<Vec<_>>()
-                .join("\n"),
-            Err(_) => String::new(),
+                .join(&b'\n'),
+            Err(_) => Vec::new(),
         })),
         // Mirrors axion_readdir_typed EXACTLY (oracle agreement): `<code><name>` per entry sorted by
         // NAME, code = d/l/b/x/f via file_type + a metadata read; symlinks classified before dir/exec.
-        ("readDirTyped", [Value::Str(path)]) => Ok(Value::Str(match std::fs::read_dir(path) {
+        ("readDirTyped", [Value::Str(path)]) => Ok(Value::Str(match std::fs::read_dir(os(path)) {
             Ok(rd) => {
-                let mut ents: Vec<(String, char)> = rd
+                let mut ents: Vec<(Vec<u8>, u8)> = rd
                     .filter_map(|e| e.ok())
                     .map(|e| {
                         let code = match e.file_type() {
                             Ok(ft) if ft.is_symlink() => {
                                 if std::fs::metadata(e.path()).is_ok() {
-                                    'l'
+                                    b'l'
                                 } else {
-                                    'b'
+                                    b'b'
                                 }
                             }
-                            Ok(ft) if ft.is_dir() => 'd',
+                            Ok(ft) if ft.is_dir() => b'd',
                             _ => match e.metadata() {
-                                Ok(m) if is_executable(&m) => 'x',
-                                _ => 'f',
+                                Ok(m) if is_executable(&m) => b'x',
+                                _ => b'f',
                             },
                         };
-                        (e.file_name().to_string_lossy().into_owned(), code)
+                        (os_bytes(&e.file_name()), code)
                     })
                     .collect();
                 // Case-INSENSITIVE name order (ASCII fold) + raw tiebreak — matches
@@ -2410,36 +2450,36 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
                         .then_with(|| a.0.cmp(&b.0))
                 });
                 ents.iter()
-                    .map(|(n, c)| format!("{c}{n}"))
+                    .map(|(n, c)| [&[*c][..], n].concat())
                     .collect::<Vec<_>>()
-                    .join("\n")
+                    .join(&b'\n')
             }
-            Err(_) => String::new(),
+            Err(_) => Vec::new(),
         })),
         // Mirrors axion_readdir_listing EXACTLY (oracle agreement): sorted case-insensitively, dirs-first
         // stable partition, `hidden`/`fq` filter, then "<raw>\n\n<codes>" (raw names with `/` on dirs,
         // then the matching type codes, same order). "\n\n" is the section separator (empty/error → it).
         ("readDirListing", [Value::Str(cwd), Value::Int(hidden), Value::Str(fq)]) => {
-            Ok(Value::Str(match std::fs::read_dir(cwd) {
+            Ok(Value::Str(match std::fs::read_dir(os(cwd)) {
                 Ok(rd) => {
-                    let mut ents: Vec<(String, char)> = rd
+                    let mut ents: Vec<(Vec<u8>, u8)> = rd
                         .filter_map(|e| e.ok())
                         .map(|e| {
                             let code = match e.file_type() {
                                 Ok(ft) if ft.is_symlink() => {
                                     if std::fs::metadata(e.path()).is_ok() {
-                                        'l'
+                                        b'l'
                                     } else {
-                                        'b'
+                                        b'b'
                                     }
                                 }
-                                Ok(ft) if ft.is_dir() => 'd',
+                                Ok(ft) if ft.is_dir() => b'd',
                                 _ => match e.metadata() {
-                                    Ok(m) if is_executable(&m) => 'x',
-                                    _ => 'f',
+                                    Ok(m) if is_executable(&m) => b'x',
+                                    _ => b'f',
                                 },
                             };
-                            (e.file_name().to_string_lossy().into_owned(), code)
+                            (os_bytes(&e.file_name()), code)
                         })
                         .collect();
                     ents.sort_by(|a, b| {
@@ -2448,43 +2488,46 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
                             .then_with(|| a.0.cmp(&b.0))
                     });
                     let fql = fq.to_ascii_lowercase();
-                    let kept = |n: &str| -> bool {
-                        if *hidden != 1 && n.starts_with('.') {
+                    let kept = |n: &[u8]| -> bool {
+                        if *hidden != 1 && n.starts_with(b".") {
                             return false;
                         }
-                        fql.is_empty() || n.to_ascii_lowercase().contains(&fql)
+                        fql.is_empty()
+                            || n.to_ascii_lowercase()
+                                .windows(fql.len())
+                                .any(|w| w == fql.as_slice())
                     };
-                    let mut raw: Vec<String> = Vec::new();
-                    let mut codes: Vec<String> = Vec::new();
+                    let mut raw: Vec<Vec<u8>> = Vec::new();
+                    let mut codes: Vec<Vec<u8>> = Vec::new();
                     for want_dir in [true, false] {
                         for (n, c) in &ents {
-                            if ((*c == 'd') != want_dir) || !kept(n) {
+                            if ((*c == b'd') != want_dir) || !kept(n) {
                                 continue;
                             }
-                            raw.push(if *c == 'd' {
-                                format!("{n}/")
+                            raw.push(if *c == b'd' {
+                                [n.as_slice(), b"/"].concat()
                             } else {
                                 n.clone()
                             });
-                            codes.push(c.to_string());
+                            codes.push(vec![*c]);
                         }
                     }
-                    format!("{}\n\n{}", raw.join("\n"), codes.join("\n"))
+                    [raw.join(&b'\n'), b"\n\n".to_vec(), codes.join(&b'\n')].concat()
                 }
-                Err(_) => "\n\n".to_string(),
+                Err(_) => b"\n\n".to_vec(),
             }))
         }
         ("randHex", [Value::Int(n)]) => {
             use std::io::Read;
             if *n <= 0 {
-                return Ok(Value::Str(String::new()));
+                return Ok(Value::Str(Vec::new()));
             }
             let mut bytes = vec![0u8; *n as usize];
             let s = std::fs::File::open("/dev/urandom")
                 .and_then(|mut f| f.read_exact(&mut bytes))
                 .map(|()| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>())
                 .unwrap_or_default();
-            Ok(Value::Str(s))
+            Ok(vstr(s))
         }
         ("execCapture", [Value::Str(argv), Value::Str(input)]) => {
             Ok(Value::Str(run_exec(argv, input, true).0))
@@ -2504,9 +2547,8 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
         ("stdinClosed", [Value::Int(_)]) => Ok(Value::Int(i64::from(
             STDIN_EOF.load(std::sync::atomic::Ordering::Relaxed),
         ))),
-        // `chr n`: the byte n as a 1-char String (inverse of charAt). Intended for 0-127 (ASCII +
-        // control, incl. ESC=27 for ANSI), where this matches the native raw-byte alloc exactly.
-        ("chr", [Value::Int(n)]) => Ok(Value::Str(((*n as u8) as char).to_string())),
+        // `chr n`: the byte n (its low 8 bits) as a 1-byte String, the inverse of charAt, as natively.
+        ("chr", [Value::Int(n)]) => Ok(Value::Str(vec![*n as u8])),
         // NOTE: the interpreter accumulates stdout as `Io` and prints it only when the
         // program ends, so any stdout produced BEFORE `exitWith` is lost here (the native
         // backends stream, so they print it). Write pre-exit output to stderr (`ePutStr*`,
@@ -2515,23 +2557,21 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
         ("getArgs", [Value::Int(_)]) => Ok(Value::Str(
             crate::PROG_ARGS
                 .get()
-                .map(|v| v.join("\n"))
+                .map(|v| v.join("\n").into_bytes())
                 .unwrap_or_default(),
         )),
         ("getArg", [Value::Int(i)]) => Ok(Value::Str(
             crate::PROG_ARGS
                 .get()
                 .and_then(|v| usize::try_from(*i).ok().and_then(|i| v.get(i)))
-                .cloned()
+                .map(|a| a.clone().into_bytes())
                 .unwrap_or_default(),
         )),
-        ("strCmp", [Value::Str(x), Value::Str(y)]) => {
-            Ok(Value::Int(match x.as_bytes().cmp(y.as_bytes()) {
-                std::cmp::Ordering::Less => -1,
-                std::cmp::Ordering::Equal => 0,
-                std::cmp::Ordering::Greater => 1,
-            }))
-        }
+        ("strCmp", [Value::Str(x), Value::Str(y)]) => Ok(Value::Int(match x.cmp(y) {
+            std::cmp::Ordering::Less => -1,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Greater => 1,
+        })),
         // Buffer peek/poke (§4): a Buffer is modelled as a `Value::Array` of per-byte `Int`s
         // (mirroring the native header+bytes layout), little-endian like the runtime. `bufPtr`
         // has no meaning off-FFI (interp does no C write-back), so it returns 0.
@@ -2581,16 +2621,14 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
         ("pokeU32", [b, o, Value::Int(v)]) => buf_poke(b, o, *v, 4),
         ("pokeU64", [b, o, Value::Int(v)]) => buf_poke(b, o, *v, 8),
         ("pokeF64", [b, o, Value::Float(v)]) => buf_poke(b, o, v.to_bits() as i64, 8),
-        ("charAt", [Value::Int(i), Value::Str(s)]) => {
-            let b = s.as_bytes();
+        ("charAt", [Value::Int(i), Value::Str(b)]) => {
             Ok(Value::Int(if *i < 0 || *i as usize >= b.len() {
                 -1
             } else {
                 i64::from(b[*i as usize])
             }))
         }
-        ("substr", [Value::Int(start), Value::Int(len), Value::Str(s)]) => {
-            let b = s.as_bytes();
+        ("substr", [Value::Int(start), Value::Int(len), Value::Str(b)]) => {
             let start = (*start).clamp(0, b.len() as i64) as usize;
             let avail = b.len() - start;
             let take = if *len < 0 {
@@ -2598,9 +2636,7 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
             } else {
                 (*len as usize).min(avail)
             };
-            Ok(Value::Str(
-                String::from_utf8_lossy(&b[start..start + take]).into_owned(),
-            ))
+            Ok(Value::Str(b[start..start + take].to_vec()))
         }
         // split divides into a pair of shared-read halves (they share the
         // value); join recombines — trivial semantics in the interpreter.
@@ -2644,7 +2680,7 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
         }
         ("imperative", [v]) => Ok(v.clone()),
         // a contract checked at run time failed: a run-time error, like a bounds failure
-        ("contractFailed", [Value::Str(msg)]) => Err(msg.to_string()),
+        ("contractFailed", [Value::Str(msg)]) => Err(txt(msg).into_owned()),
         ("intToPtr", [v]) | ("ptrToInt", [v]) | ("handleAddr", [v]) => Ok(v.clone()),
         ("lenArray", [Value::Array(a)]) => Ok(Value::Int(a.borrow().len() as i64)),
         ("arrayIota", [Value::Int(n)]) => {
@@ -2833,7 +2869,7 @@ fn perform_op(
                 _ => return Err("select: invalid label".into()),
             };
             let ep = ep_id(&eval(prog, env, args[1])?)?;
-            sched.send(ep, Value::Str(label));
+            sched.send(ep, vstr(label));
             Some(Value::Endpoint(ep))
         }
         "close" => {
@@ -2844,7 +2880,7 @@ fn perform_op(
             // §7: discards the endpoint and warns the peer with `Closed` (the label
             // the peer's `offer` receives as the cancellation branch — T5).
             let ep = ep_id(&eval(prog, env, args[0])?)?;
-            sched.send(ep, Value::Str("Closed".to_string()));
+            sched.send(ep, vstr("Closed"));
             Some(Value::Unit)
         }
         "offer" => return Err("`offer` must be the scrutinee of a `case`".into()),
@@ -2880,7 +2916,7 @@ fn step(
             let ep = ep_id(&eval(prog, &task.env, oargs[0])?)?;
             let label = match sched.recv(ep) {
                 None => return Ok(StepOut::Blocked(task)), // label not arrived yet
-                Some(Value::Str(l)) => l,
+                Some(Value::Str(l)) => txt(&l).into_owned(),
                 Some(other) => {
                     return Err(format!(
                         "offer: expected a label, got {}",

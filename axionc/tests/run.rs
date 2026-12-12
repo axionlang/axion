@@ -6758,7 +6758,11 @@ fn auto_drop_inserts_drop_nodes_in_core() {
         .unwrap();
     assert!(out.status.success());
     let ir = String::from_utf8_lossy(&out.stdout);
-    assert!(ir.contains("drop _t1"), "no drop node in Core:\n{ir}");
+    assert!(
+        ir.lines()
+            .any(|l| l.trim_start().starts_with("drop _t") && l.contains(": tuple2$Int$Int")),
+        "no drop node in Core:\n{ir}"
+    );
 }
 
 #[test]

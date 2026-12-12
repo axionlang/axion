@@ -368,13 +368,13 @@
   let _t2 = con Stop  ; Δ{_t1} · makes Act
   let _t2 = field cs _t1  ; Δ{_t1}
   let _t2 = record C { cid = 3 ct = 0}  ; Δ{_t0 _t1} · makes C
-  let _t2 = update w { cs = l f = g}  ; Δ{l} · moves{l} · makes heap
-  let _t2 = update w { cs = l f = g}  ; Δ{l} · moves{l} · makes heap
-  let _t3 = + g 1  ; Δ{_t2}
-  let _t3 = + g 1  ; Δ{_t2}
   let _t3 = call tot _t2  ; Δ{_t1}
   let _t3 = con Nil  ; Δ{_t0 _t1 _t2} · makes List$C
   let _t3 = record Key { ksym = 2 kact = _t2}  ; Δ{_t1 _t2} · moves{_t2} · makes Key
+  let _t3 = update w { cs = l f = g}  ; Δ{l} · moves{l} · makes heap
+  let _t3 = update w { cs = l f = g}  ; Δ{l} · moves{l} · makes heap
+  let _t4 = + g 1  ; Δ{_t3}
+  let _t4 = + g 1  ; Δ{_t3}
   let _t4 = con Cons _t2 _t3  ; Δ{_t0 _t1 _t2 _t3} · moves{_t2 _t3} · makes List$C
   let _t4 = con Nil  ; Δ{_t1 _t3} · makes List$Key
   let _t4 = showInt _t3  ; Δ{_t1} · makes String
@@ -397,8 +397,8 @@
   ret call axion_drop_List$C _dd0  ; Δ{}
   ret call change _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$C
   ret call change _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$C
-  ret call setF _t2 _t3  ; Δ{_t2} · moves{_t2} · makes W
-  ret call setF _t2 _t3  ; Δ{_t2} · moves{_t2} · makes W
+  ret call setF _t3 _t4  ; Δ{_t3} · moves{_t3} · makes W
+  ret call setF _t3 _t4  ; Δ{_t3} · moves{_t3} · makes W
   ret case _t12 of
   ret case a of
   ret case a of

@@ -464,8 +464,16 @@ pub fn build_and_run(
     let pid = std::process::id();
     let ll = dir.join(format!("axion-{pid}.ll"));
     let rta = dir.join(format!("axion-{pid}-rt.a"));
+    // `-o PATH`: linked to a temporary file beside PATH and renamed over it only once the link
+    // succeeded, so a failed build leaves an existing PATH as it was (the linker removes its output
+    // on failure, which had deleted an installed binary)
     let exe = match out {
-        Some(p) => p.to_path_buf(),
+        Some(p) => {
+            let name = p
+                .file_name()
+                .map_or_else(|| "out".into(), |n| n.to_string_lossy().into_owned());
+            p.with_file_name(format!(".{name}.axion-{pid}.tmp"))
+        }
         None => dir.join(format!("axion-{pid}.out")),
     };
     std::fs::write(&ll, ir).map_err(|e| e.to_string())?;
@@ -532,11 +540,17 @@ pub fn build_and_run(
     drop(std::fs::remove_file(&ll));
     drop(std::fs::remove_file(&rta));
     if !status.success() {
+        if out.is_some() {
+            drop(std::fs::remove_file(&exe));
+        }
         return Err("clang failed to compile the LLVM IR".into());
     }
     // `-o <path>`: built a standalone executable — do not run it.
-    if out.is_some() {
-        return Ok(());
+    if let Some(p) = out {
+        return std::fs::rename(&exe, p).map_err(|e| {
+            drop(std::fs::remove_file(&exe));
+            format!("could not write '{}': {e}", p.display())
+        });
     }
     // Forward the program's argv (from `axionc … -- <args>`) to the compiled binary
     // so its `getArgs` sees them (§pass).

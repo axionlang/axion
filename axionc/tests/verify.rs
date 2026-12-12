@@ -1173,3 +1173,85 @@ main = putStrLn (cat \"a\" \"b\")
     let (ok, text) = run_src("poly_concat_interp", &[], poly);
     assert!(ok && text.trim() == "ab", "{text}");
 }
+
+/// Values built into constructors and lambdas' captures: a String stored in a constructor and
+/// used again, the same String twice in a list (copied, the checker exempting Strings from
+/// AX0001); a lambda building its capture into the values it makes (`\x -> Cons x ys`, `\_ -> Box
+/// s`, a record, a tuple in a generic function — spec R11c: each run builds in a copy, the capture
+/// stays usable and its owner frees it), a record getter passed by name. Native and equal to the
+/// interpreter; the generic tuple double-freed natively, the others were refused or leaked.
+#[test]
+fn values_built_into_constructors_and_captures() {
+    let src = "data Box = Box String
+data P = P { nm :: String, k :: Int }
+
+unb :: Box -> String
+unb b = case b of
+  Box t -> t
+
+reuse :: String -> String
+reuse a = let p = Box a in unb p ++ a
+
+boxes :: String -> List Box
+boxes s = map (\\_ -> Box s) [1, 2]
+
+folded :: String -> List Box
+folded s = foldr (\\n acc -> Cons (Box s) acc) Nil [1, 2]
+
+prepend :: List String -> List (List String)
+prepend ys = map (\\x -> Cons x ys) [\"a\", \"b\"] ++ [ys]
+
+recs :: String -> List P
+recs s = map (\\i -> P { nm = s, k = i }) [1, 2]
+
+pairs :: a -> List Int -> List (a, Int)
+pairs s ns = map (\\n -> (s, n)) ns
+
+main :: IO ()
+main = do
+  let s = \"x\" ++ \"y\"
+  putStrLn (reuse s)
+  putStrLn (strConcat [s, chr 33, s])
+  putStrLn (strJoin \",\" (map unb (boxes s)))
+  putStrLn (strJoin \",\" (map unb (folded s)))
+  putStrLn (show (length (prepend [s, \"z\"])))
+  putStrLn (strJoin \",\" (map nm (recs s)))
+  putStrLn (show (length (pairs [1, 2] [1, 2, 3])))
+  putStrLn s
+";
+    let want = "xyxy\nxy!xy\nxy,xy\nxy,xy\n3\nxy,xy\n3\nxy";
+    let (ok, text) = run_src("built_in_interp", &[], src);
+    assert!(ok && text.trim() == want, "{text}");
+    let (ok, text) = run_src("built_in_native", &["--release"], src);
+    assert!(ok && text.trim() == want, "{text}");
+}
+
+/// Strings are bytes on every backend: `chr` of a byte above 127 is that one byte, `strLen` and
+/// `charAt` count bytes, `substr` may cut a UTF-8 character in two (the interpreter held UTF-8
+/// text: `chr 200` was two bytes there, a cut character became U+FFFD).
+#[test]
+fn strings_are_bytes_on_every_backend() {
+    let src = "sumB :: String -> Int -> Int
+sumB s i = if i >= strLen s then 0 else charAt i s * (i + 1) + sumB s (i + 1)
+
+main :: IO ()
+main = do
+  let c = chr 200
+  let t = \"aç\" ++ c
+  putStrLn (show (strLen c))
+  putStrLn (show (strLen t))
+  putStrLn (show (sumB t 0))
+  putStrLn (show (charAt 2 t))
+  putStrLn (show (strLen (substr 0 2 t)))
+  putStrLn (show (sumB (substr 2 2 t) 0))
+";
+    let want = "1\n4\n1788\n167\n2\n567";
+    for (name, args) in [
+        ("bytes_interp", &[][..]),
+        ("bytes_cranelift", &["--backend", "cranelift"][..]),
+        ("bytes_native", &["--release"][..]),
+    ] {
+        let (ok, text) = run_src(name, args, src);
+        assert!(ok && text.trim() == want, "{name}: {text}");
+    }
+}

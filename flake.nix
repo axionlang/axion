@@ -29,6 +29,11 @@
               pkgs.haskellPackages.fourmolu
               pkgs.hlint
               pkgs.haskell-language-server
+              # axionc (Rust): the same toolchain scripts/lib/toolchain.sh takes when cargo is missing
+              pkgs.cargo
+              pkgs.rustc
+              pkgs.clippy
+              pkgs.rustfmt
             ];
             # SDL and FFmpeg for media and graphics FFI: added to buildInputs so their
             # lib dirs reach NIX_LDFLAGS, and shellHook configures LIBRARY_PATH/LD_LIBRARY_PATH

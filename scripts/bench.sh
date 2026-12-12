@@ -24,6 +24,7 @@
 # bonus untouched by this change. Benchmarks compare like-for-like.
 # `-O3` is byte-identical to `-O2` on all six kernels; TCO already fires.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 cd "$(dirname "$0")/.."
 
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"

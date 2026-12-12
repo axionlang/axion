@@ -10914,21 +10914,35 @@ fn copy_consumed_args(
 ) -> Term {
     let fix = |op: &mut Op, ctr: &mut usize| -> Vec<(String, Op)> {
         let mut copies = Vec::new();
-        if let Op::CallDirect(g, args, _) = op {
-            let borrowed = ba.get(g.as_str());
-            for (i, a) in args.iter_mut().enumerate() {
-                if borrowed.is_some_and(|s| s.contains(&i)) {
-                    continue;
+        let mut give = |a: &mut Atom, ctr: &mut usize| {
+            if let Atom::Var(v) = a {
+                if let Some(kind) = copy.get(v) {
+                    let c = format!("$capcopy{ctr}");
+                    *ctr += 1;
+                    copies.push((c.clone(), alias_copy_op(v, kind)));
+                    *a = Atom::Var(c);
                 }
-                if let Atom::Var(v) = a {
-                    if let Some(kind) = copy.get(v) {
-                        let c = format!("$capcopy{ctr}");
-                        *ctr += 1;
-                        copies.push((c.clone(), alias_copy_op(v, kind)));
-                        *a = Atom::Var(c);
+            }
+        };
+        match op {
+            Op::CallDirect(g, args, _) => {
+                let borrowed = ba.get(g.as_str());
+                for (i, a) in args.iter_mut().enumerate() {
+                    if !borrowed.is_some_and(|s| s.contains(&i)) {
+                        give(a, ctr);
                     }
                 }
             }
+            // a capture built into a value the lambda makes (spec R15): each run builds in a
+            // copy of its own (it built the closure's one value into every result: a generic
+            // `pairs s ns = map (\n -> (s, n)) ns` freed `s` once per pair)
+            Op::MakeCon { args, .. } | Op::MakeTuple(args) => {
+                args.iter_mut().for_each(|a| give(a, ctr));
+            }
+            Op::MakeRecord { fields, .. } | Op::UpdateRecord { fields, .. } => {
+                fields.iter_mut().for_each(|(_, a)| give(a, ctr));
+            }
+            _ => {}
         }
         copies
     };
@@ -18474,7 +18488,12 @@ fn elide_borrowed_copies(
                 Atom::Var(x) => x.clone(),
                 _ => unreachable!(),
             };
-            if borrowed_once(&k, &c, &x, ba, ret_alias, borrow_ret) {
+            // the unspecialized `copy~` is the identity at a type with no copier (a constructor
+            // field of type `Int` read again, `copyreuse`): nothing to copy
+            if g == crate::copyreuse::COPY_FN {
+                *elided = true;
+                go(renamed(*k, &c, &x), elided)
+            } else if borrowed_once(&k, &c, &x, ba, ret_alias, borrow_ret) {
                 *elided = true;
                 go(subst(*k, &c, &x), elided)
             } else {

@@ -9,6 +9,7 @@
 #
 # Run:  AXION_CLANG=<clang> ./scripts/concurrency-bench.sh
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 export LC_ALL=C # decimal point (not comma) so `time %R` and awk agree
 cd "$(dirname "$0")/.."
 

@@ -45,14 +45,14 @@
   let _dd1 = band _p 1  ; Δ{}
   let _i = - _n 1  ; Δ{}
   let _n = rtcall axion_array_len _p  ; Δ{}
-  let _t0 = + n 1  ; Δ{}
   let _t0 = call mk 1  ; Δ{} · makes List$Int
   let _t0 = con Nil  ; Δ{}
+  let _t1 = + n 1  ; Δ{}
   let _t1 = call axion_arrop_get$List$Int a 0  ; Δ{a} · makes List$Int
-  let _t1 = con Nil  ; Δ{} · makes List$Int
   let _t2 = call reverse$Int _t1  ; Δ{_t1 a} · moves{_t1} · makes List$Int
-  let _t2 = con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
+  let _t2 = con Nil  ; Δ{} · makes List$Int
   let _t3 = call length _t2  ; Δ{_t2 a}
+  let _t3 = con Cons _t1 _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
   let _t4 = call axion_arrop_get$List$Int a 1  ; Δ{a} · makes List$Int
   let _t5 = call reverse$Int _t4  ; Δ{_t4} · moves{_t4} · makes List$Int
   let _t6 = call length _t5  ; Δ{_t5}
@@ -64,7 +64,7 @@
   ret call reverseOnto$Int xs _t0  ; Δ{} · makes List$Int
   ret case xs of
   ret case xs of
-  ret con Cons n _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
+  ret con Cons n _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
   ret if _dd1 then
   ret if _dd1 then
   ret newArray n x  ; Δ{} · makes Array

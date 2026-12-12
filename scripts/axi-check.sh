@@ -18,6 +18,7 @@
 # Exit: 0 = every available backend agreed (and matched --expect, if given); 1 = a mismatch;
 #       2 = usage / build error.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 cd "$(dirname "$0")/.."
 
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"

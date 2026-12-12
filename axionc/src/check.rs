@@ -3945,13 +3945,88 @@ fn analyze_with(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, pick: fn(Uses, Uses) -
         // gives away a value it captured, each run gives it away again — so that counts as more
         // than once (AX0001), unless the lambda provably runs once (applied on the spot, or the
         // argument of a built-in in `RUNS_ITS_LAMBDA_ONCE`: the `App` case above).
+        //
+        // A capture only built into the values the lambda makes (`\y -> Cons y ys`, `\_ -> Box
+        // s`) is read: each run builds in a copy of its own (spec R15), so the lambda lends it.
         Expr::Lam(pats, body, _) => {
             if binds_var(pats, x) {
                 (0, 0)
             } else {
                 let (c, b) = analyze(body, x, mode, ctx);
-                (if c > 0 { c.max(2) } else { 0 }, b)
+                if c > 0 && !consumed_outside_values(body, x, mode, ctx) {
+                    (0, b + c)
+                } else {
+                    (if c > 0 { c.max(2) } else { 0 }, b)
+                }
             }
+        }
+    }
+}
+
+/// `true` if `e` (in `mode`) gives `x` away other than as a field of a constructor, tuple or
+/// record it builds: returned bare, handed to a function that takes ownership, the base of a
+/// record update, or given away by a lambda it holds. Follows [`analyze`]'s modes.
+fn consumed_outside_values(e: &Expr, x: &str, mode: Mode, ctx: &Ctx) -> bool {
+    let is_x = |a: &Expr| matches!(a, Expr::Var(n, _) if n == x);
+    match e {
+        Expr::Var(n, _) => n == x && mode == Mode::Consume,
+        Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) => false,
+        Expr::BinOp(_, l, r, _) => {
+            consumed_outside_values(l, x, Mode::Borrow, ctx)
+                || consumed_outside_values(r, x, Mode::Borrow, ctx)
+        }
+        Expr::App(..) => {
+            let (head, args) = spine(e);
+            if matches!(head, Expr::Con(..)) {
+                return args
+                    .iter()
+                    .any(|a| !is_x(a) && consumed_outside_values(a, x, Mode::Consume, ctx));
+            }
+            let mults = call_mults(head, &args, ctx);
+            consumed_outside_values(head, x, Mode::Borrow, ctx)
+                || args
+                    .iter()
+                    .enumerate()
+                    .any(|(i, a)| consumed_outside_values(a, x, arg_mode(mults.get(i)), ctx))
+        }
+        Expr::If(c, t, el, _) => {
+            consumed_outside_values(c, x, Mode::Borrow, ctx)
+                || consumed_outside_values(t, x, mode, ctx)
+                || consumed_outside_values(el, x, mode, ctx)
+        }
+        Expr::Case(sc, arms, _) => {
+            consumed_outside_values(sc, x, Mode::Borrow, ctx)
+                || arms
+                    .iter()
+                    .any(|(p, b)| !pat_binds(p, x) && consumed_outside_values(b, x, mode, ctx))
+        }
+        Expr::Let(binds, body, _) => {
+            binds
+                .iter()
+                .flat_map(|b| &b.clauses)
+                .any(|c| match &c.body {
+                    Body::Plain(b) => consumed_outside_values(b, x, Mode::Consume, ctx),
+                    Body::Guarded(arms) => arms.iter().any(|(g, r)| {
+                        consumed_outside_values(g, x, Mode::Borrow, ctx)
+                            || consumed_outside_values(r, x, Mode::Consume, ctx)
+                    }),
+                })
+                || (!rebinds(binds, x) && consumed_outside_values(body, x, mode, ctx))
+        }
+        Expr::Tuple(es, _) => es
+            .iter()
+            .any(|a| !is_x(a) && consumed_outside_values(a, x, mode, ctx)),
+        Expr::RecordCon(_, fs, _) => fs
+            .iter()
+            .any(|(_, a)| !is_x(a) && consumed_outside_values(a, x, Mode::Consume, ctx)),
+        Expr::RecordUpd(base, fs, _) => {
+            consumed_outside_values(base, x, Mode::Consume, ctx)
+                || fs
+                    .iter()
+                    .any(|(_, a)| !is_x(a) && consumed_outside_values(a, x, Mode::Consume, ctx))
+        }
+        Expr::Lam(pats, body, _) => {
+            !binds_var(pats, x) && consumed_outside_values(body, x, mode, ctx)
         }
     }
 }

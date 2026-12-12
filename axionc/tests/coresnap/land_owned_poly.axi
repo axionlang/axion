@@ -15,13 +15,13 @@
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _t1 = - n 1  ; Δ{}
-    let _t2 = call build _t1  ; Δ{} · makes List$Int
+    let _t2 = - n 1  ; Δ{}
+    let _t3 = call build _t2  ; Δ{} · makes List$Int
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
-    ret con Cons n _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
+    ret con Cons n _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
     ret con Nil  ; Δ{} · makes List$Int
    --> axionc/tests/fixtures/land_owned_poly.axi:13:10
    |

@@ -25,7 +25,8 @@ use std::collections::BTreeSet;
 /// lending (`lambda_only_reads`), where a local passed by name made the caller own the list (a
 /// false AX0004). A name rebound around the use (a parameter, a `case` or lambda binder, a `let`
 /// value) is left alone. The lambda's nodes get spans of their own, counted down from the top of
-/// the function's span band (inference keys facts by span).
+/// the function's span band (inference keys facts by span). A record field's getter passed by
+/// name (`map nm ps`) is expanded the same way.
 pub fn eta_expand_local_fns(module: &mut ast::Module) {
     type Locals = HashMap<String, usize>;
     struct Eta {
@@ -190,15 +191,27 @@ pub fn eta_expand_local_fns(module: &mut ast::Module) {
             }
         }
     }
+    // A record field's getter used as a value (`map nm ps`) is a function of one argument too:
+    // it becomes `\r -> nm r` (a getter is no top-level function in native code, so passed by
+    // name it was an unbound variable there)
+    let fn_names: BTreeSet<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
+    let getters: Locals = module
+        .datas
+        .iter()
+        .flat_map(|d| &d.cons)
+        .flat_map(|c| &c.fields)
+        .filter(|fl| !fl.name.is_empty() && !fn_names.contains(fl.name.as_str()))
+        .map(|fl| (fl.name.clone(), 1))
+        .collect();
     // one counter per span band, across its functions: every generated span is distinct
     let mut ctrs: HashMap<usize, usize> = HashMap::default();
     for f in &mut module.funcs {
         let base = (f.span.0 / crate::diag::CLONE_SPAN_STRIDE) * crate::diag::CLONE_SPAN_STRIDE;
         let ctr = ctrs.entry(base).or_default();
         let mut eta = Eta { base, ctr: *ctr };
-        // a top-level function's own name is no local: an empty outer scope
+        // a top-level function's own name is no local: only the getters are in the outer scope
         for c in &mut f.clauses {
-            eta.clause(c, &HashMap::default());
+            eta.clause(c, &getters);
         }
         *ctr = eta.ctr;
     }

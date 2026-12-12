@@ -10,6 +10,7 @@
 #   ./scripts/markdown-test.sh --cmark    # also compare README.md, CONTRIBUTING.md and docs/*.md
 #                                         # with a live cmark (needs nix; not in CI: docs change)
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 cd "$(dirname "$0")/.."
 
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"

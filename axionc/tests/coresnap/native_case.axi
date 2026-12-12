@@ -4,7 +4,7 @@
 
 
 
-      drop _t1 : tuple2$Int$Int
+      drop _t2 : tuple2$Int$Int
       ret - b a  ; Δ{}
       ret 100  ; Δ{}
       ret 200  ; Δ{}
@@ -17,18 +17,18 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
-  ; Δ{_t1}
+  ; Δ{_t2}
   ; Δ{}
   ; Δ{}
   else
   let _dd1 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
-  let _t0 = + n 1  ; Δ{}
   let _t0 = call swapSum 10  ; Δ{}
-  let _t1 = tuple n _t0  ; Δ{} · makes heap
+  let _t1 = + n 1  ; Δ{}
+  let _t2 = tuple n _t1  ; Δ{} · makes heap
   ret 0  ; Δ{}
   ret call classify _t0  ; Δ{}
-  ret case _t1 of
+  ret case _t2 of
   ret case k of
   ret if _dd1 then
   ret rtcall axion_array_free _p  ; Δ{}

@@ -3257,6 +3257,8 @@ fn lift_capturing_lambdas(
         /// the `where` functions in scope: a lambda calling one is left to the closure
         /// conversion in Core, which passes it what the local captures
         local_fns: HashSet<String>,
+        /// (lifted lambda, capture position) for each capture it only builds into values
+        lent_caps: Vec<(String, usize)>,
     }
     fn walk(
         e: &mut ast::Expr,
@@ -3363,6 +3365,11 @@ fn lift_capturing_lambdas(
             .map(|c| ast::Pat::Var(c.clone(), lspan))
             .collect();
         hpats.extend(lam_pats);
+        for (i, c) in caps.iter().enumerate() {
+            if embedded_in_ctor(c, &lam_body) && !gives_away_outside_values(c, &lam_body) {
+                ctx.lent_caps.push((name.clone(), i));
+            }
+        }
         ctx.new_funcs.push(ast::Func {
             name: name.clone(),
             sig: Some(sig),
@@ -3445,11 +3452,15 @@ fn lift_capturing_lambdas(
         committed: HashSet::default(),
         counter: 0,
         local_fns: HashSet::default(),
+        lent_caps: Vec::new(),
     };
     for f in module.funcs.iter_mut().filter(|f| !skip.contains(&f.name)) {
         walk_func(f, &HashSet::default(), &HashMap::default(), &mut ctx);
     }
     module.funcs.extend(ctx.new_funcs);
+    // a capture the lambda only builds into the values it makes stays borrowed (spec R15: each
+    // run builds in a copy), so the consume inference of the clones does not make it owned
+    module.lends.kept_borrowed.extend(ctx.lent_caps);
     ctx.committed
 }
 
@@ -6101,6 +6112,52 @@ fn returned_directly(name: &str, e: &ast::Expr) -> bool {
         ast::Expr::Case(_, arms, _) => arms.iter().any(|(_, b)| returned_directly(name, b)),
         ast::Expr::Let(_, body, _) => returned_directly(name, body),
         _ => false,
+    }
+}
+
+/// `true` if `e` may give `name` away other than as a field of a constructor, tuple or record it
+/// builds: returned bare or passed whole to any call (a callee may take it), the base of a record
+/// update. Syntactic and conservative (no callee is assumed to only read).
+fn gives_away_outside_values(name: &str, e: &ast::Expr) -> bool {
+    use ast::Expr as E;
+    let is_n = |x: &E| matches!(x, E::Var(n, _) if n == name);
+    let g = |x: &E| gives_away_outside_values(name, x);
+    // `x` in a position whose value is kept: a bare occurrence there gives it away
+    let kept = |x: &E| is_n(x) || g(x);
+    match e {
+        E::Var(n, _) => n == name,
+        E::Int(..) | E::Float(..) | E::Str(..) | E::Con(..) => false,
+        // an operator's operands are read (`++` copies both)
+        E::BinOp(_, l, r, _) => (!is_n(l) && g(l)) || (!is_n(r) && g(r)),
+        E::App(..) => {
+            let (head, args) = core::spine(e);
+            if matches!(head, E::Con(..)) {
+                args.iter().any(|a| !is_n(a) && g(a))
+            } else {
+                kept(head) || args.iter().any(|a| kept(a))
+            }
+        }
+        E::If(c, t, el, _) => (!is_n(c) && g(c)) || g(t) || g(el),
+        E::Case(sc, arms, _) => (!is_n(sc) && g(sc)) || arms.iter().any(|(_, b)| g(b)),
+        E::Let(binds, body, _) => {
+            binds
+                .iter()
+                .flat_map(|b| &b.clauses)
+                .any(|c| match &c.body {
+                    ast::Body::Plain(x) => kept(x),
+                    ast::Body::Guarded(arms) => arms.iter().any(|(gg, r)| g(gg) || kept(r)),
+                })
+                || g(body)
+        }
+        E::Tuple(es, _) => es.iter().any(|a| !is_n(a) && g(a)),
+        E::RecordCon(_, fs, _) => fs.iter().any(|(_, a)| !is_n(a) && g(a)),
+        E::RecordUpd(b, fs, _) => kept(b) || fs.iter().any(|(_, a)| !is_n(a) && g(a)),
+        // a nested lambda capturing it may keep it
+        E::Lam(..) => {
+            let mut free = crate::fxhash::HashSet::default();
+            core::free_vars(e, &crate::fxhash::HashSet::default(), &mut free);
+            free.contains(name)
+        }
     }
 }
 

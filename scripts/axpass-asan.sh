@@ -7,6 +7,7 @@
 #
 # Run:  AXION_CLANG=<clang> ./scripts/pass-asan.sh
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 cd "$(dirname "$0")/.."
 
 CLANG="${AXION_CLANG:-clang}"

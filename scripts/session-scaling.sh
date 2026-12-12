@@ -19,6 +19,7 @@
 #
 # Run:  AXION_CLANG=<clang> ./scripts/session-scaling.sh
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 export LC_ALL=C # `time` prints 0.355, not 0,355, whatever the locale
 cd "$(dirname "$0")/.."
 

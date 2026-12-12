@@ -33,6 +33,7 @@
 # Exit status: 0 only when every step passed. An oracle difference fails the gate until it is
 # recorded. Uses AXIONC (default: the release build); AXION_JOBS caps the parallel scripts.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 cd "$(dirname "$0")/.."
 export AXIONC="${AXIONC:-axionc/target/release/axionc}"
 

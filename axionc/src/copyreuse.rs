@@ -96,6 +96,10 @@ struct Cand {
     /// the call is (inside) an argument of a call to the function itself: a loop handing its
     /// list on (`go (drop 1 xs)`), which moves it rather than copying it at every step
     in_self_call: bool,
+    /// a constructor's field (`Box a`, `Cons a xs`, `[a, b]`, `(a, b)`, `R { f = a }`): copied only
+    /// when the variable is read again later, never on a parameter's last use (a function storing
+    /// its parameter owns it, as written)
+    con: bool,
 }
 
 /// A copy given to a parameter on its last use, so the function only reads its parameter
@@ -125,6 +129,11 @@ struct Walk<'a> {
     /// the parameters of local functions holding a lambda (`lambda_local`): their last use is
     /// copied too
     local_params: HashSet<usize>,
+    /// `let` values bound to a new String: one given away twice (`[s, s]`) is copied. The
+    /// checker counts duplication only for `data` and tuple values (AX0001), never a String's
+    string_lets: HashSet<usize>,
+    /// the functions (top-level and built-in) returning a `String`, with their arity
+    string_fns: &'a HashMap<String, usize>,
 }
 
 impl Walk<'_> {
@@ -165,8 +174,42 @@ impl Walk<'_> {
         Some(self.occs.len() - 1)
     }
 
+    /// `e` is visibly a new String: a literal, `++` with a String side, or a complete call of a
+    /// function whose signature returns `String`.
+    fn string_valued(&self, e: &Expr) -> bool {
+        match e {
+            Expr::Str(..) => true,
+            Expr::BinOp(op, l, r, _) => {
+                op == "++" && (self.string_valued(l) || self.string_valued(r))
+            }
+            Expr::App(..) => {
+                let (head, args) = crate::core::spine(e);
+                matches!(head, Expr::Var(f, _)
+                    if !self.is_local(f) && self.string_fns.get(f) == Some(&args.len()))
+            }
+            _ => false,
+        }
+    }
+
     fn is_local(&self, name: &str) -> bool {
         self.env.get(name).is_some_and(|s| !s.is_empty())
+    }
+
+    /// A value built into a tuple or record field: a variable there is a candidate.
+    fn field(&mut self, x: &Expr) {
+        if let Expr::Var(n, sp) = x {
+            if let Some(o) = self.occ(n, *sp) {
+                let deferred = self.occs[o].deferred;
+                self.cands.push(Cand {
+                    occ: o,
+                    deferred,
+                    in_self_call: self.self_calls > 0,
+                    con: true,
+                });
+            }
+        } else {
+            self.expr(x);
+        }
     }
 
     fn expr(&mut self, e: &Expr) {
@@ -183,7 +226,12 @@ impl Walk<'_> {
                     }
                     _ => &[],
                 };
-                let consumed = consumed.to_vec();
+                let is_con = matches!(head, Expr::Con(..));
+                let consumed: Vec<usize> = if is_con {
+                    (0..args.len()).collect()
+                } else {
+                    consumed.to_vec()
+                };
                 let self_call =
                     matches!(head, Expr::Var(g, _) if g == self.fname && !self.is_local(g));
                 self.expr(head);
@@ -198,6 +246,7 @@ impl Walk<'_> {
                                     occ: o,
                                     deferred,
                                     in_self_call,
+                                    con: is_con,
                                 });
                             }
                         }
@@ -235,11 +284,11 @@ impl Walk<'_> {
                     }
                 }
             }
-            Expr::Tuple(es, _) => es.iter().for_each(|x| self.expr(x)),
-            Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, x)| self.expr(x)),
+            Expr::Tuple(es, _) => es.iter().for_each(|x| self.field(x)),
+            Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, x)| self.field(x)),
             Expr::RecordUpd(b, fs, _) => {
                 self.expr(b);
-                fs.iter().for_each(|(_, x)| self.expr(x));
+                fs.iter().for_each(|(_, x)| self.field(x));
             }
             Expr::Lam(ps, body, _) => {
                 self.depth += 1;
@@ -277,6 +326,16 @@ impl Walk<'_> {
                     .map(|f| f.name.clone())
                     .collect();
                 self.bind(&vals);
+                for f in binds.iter().filter(|f| vals.contains(&f.name)) {
+                    let string = matches!(f.clauses.as_slice(),
+                        [c] if c.pats.is_empty()
+                            && matches!(&c.body, Body::Plain(e) if self.string_valued(e)));
+                    if let (true, Some(&(id, _))) =
+                        (string, self.env.get(&f.name).and_then(|st| st.last()))
+                    {
+                        self.string_lets.insert(id);
+                    }
+                }
                 self.expr(body);
                 self.unbind(&vals);
                 self.unbind(&fn_names);
@@ -408,6 +467,7 @@ fn same_path(a: &Path, b: &Path) -> bool {
 fn to_copy(
     f: &Func,
     consumers: &HashMap<String, Vec<usize>>,
+    string_fns: &HashMap<String, usize>,
     params: &mut Vec<ParamCopy>,
 ) -> HashSet<Span> {
     let mut w = Walk {
@@ -423,6 +483,8 @@ fn to_copy(
         self_calls: 0,
         params: HashMap::default(),
         local_params: HashSet::default(),
+        string_lets: HashSet::default(),
+        string_fns,
     };
     let written_one: Vec<bool> = f.sig.as_ref().map_or_else(Vec::new, |t| {
         t.param_mults()
@@ -433,20 +495,47 @@ fn to_copy(
     for c in &f.clauses {
         w.clause_with(c, true, false);
     }
+    // how many times each variable is given away (to a constructor or a prelude consumer): one
+    // given away twice (`Two xs xs`, `(x, x)`) is a duplication the checker reports (AX0001), so
+    // its constructor fields are not copied
+    let mut given: HashMap<usize, usize> = HashMap::default();
+    for c in &w.cands {
+        *given.entry(w.occs[c.occ].binder).or_default() += 1;
+    }
     let mut out = HashSet::default();
     for c in &w.cands {
         let me = &w.occs[c.occ];
+        if c.con {
+            // a `%1` parameter is given away on purpose: its reuse is the checker's error
+            let linear = w
+                .params
+                .get(&me.binder)
+                .is_some_and(|&i| written_one.get(i).copied().unwrap_or(false));
+            let dup = given.get(&me.binder).copied().unwrap_or(0) > 1;
+            if linear || (dup && !w.string_lets.contains(&me.binder)) {
+                continue;
+            }
+        }
         // evaluation is left to right, so a later occurrence in the source runs after the call;
         // one inside a lambda or local function may run at any time
-        let reused = c.deferred
+        // a constructor field only counts later occurrences: a lambda made before it that
+        // captures the variable is lowered as a closure of its own (and one built inside a lambda
+        // is the checker's matter)
+        let reused = (c.deferred && !c.con)
             || w.occs.iter().enumerate().any(|(i, o)| {
                 i != c.occ
                     && o.binder == me.binder
-                    && (o.deferred || o.span.0 >= me.span.1)
+                    && (if c.con {
+                        o.span.0 >= me.span.1
+                    } else {
+                        o.deferred || o.span.0 >= me.span.1
+                    })
                     && same_path(&o.path, &me.path)
             });
         if reused {
             out.insert(me.span);
+        } else if c.con {
+            // a constructor's field moves on its last use
         } else if let Some(&i) = w.params.get(&me.binder) {
             // a parameter's last use: copy it, so the function only reads its parameter — not
             // in a loop handing the list on, and not when the program wrote `%1` (it gives the
@@ -553,9 +642,29 @@ pub fn copy_reused_prelude_args(
     if live.is_empty() {
         return params;
     }
+    // the functions returning a String, by their signatures (the program's, the prelude's and
+    // the built-ins')
+    let mut string_fns: HashMap<String, usize> = HashMap::default();
+    let returns_string = |t: &ast::Type| {
+        let mut r = t;
+        while let ast::Type::Arrow { to, .. } = r {
+            r = to;
+        }
+        matches!(r, ast::Type::Con(n) if n == "String")
+    };
+    for (n, t) in crate::infer::builtin_sigs() {
+        if returns_string(&t) {
+            string_fns.insert(n, t.param_types().len());
+        }
+    }
+    for f in &module.funcs {
+        if let Some(t) = f.sig.as_ref().filter(|t| returns_string(t)) {
+            string_fns.insert(f.name.clone(), t.param_types().len());
+        }
+    }
     let mut ctr = 0usize;
     for f in module.funcs.iter_mut().filter(|f| !in_prelude(f)) {
-        let spans = to_copy(f, &live, &mut params);
+        let spans = to_copy(f, &live, &string_fns, &mut params);
         if !spans.is_empty() {
             rewrite_func(f, &spans, &mut ctr);
         }
@@ -563,7 +672,7 @@ pub fn copy_reused_prelude_args(
     for i in &mut module.instances {
         for f in &mut i.methods {
             // (a method's parameter copies are not tracked: its signature is the class's)
-            let spans = to_copy(f, &live, &mut Vec::new());
+            let spans = to_copy(f, &live, &string_fns, &mut Vec::new());
             if !spans.is_empty() {
                 rewrite_func(f, &spans, &mut ctr);
             }

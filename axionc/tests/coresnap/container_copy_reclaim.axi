@@ -32,16 +32,16 @@
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _t1 = - n 1  ; Δ{}
-    let _t2 = call build _t1  ; Δ{} · makes Lst
+    let _t2 = - n 1  ; Δ{}
     let _t2 = con LNil  ; Δ{} · makes Lst
+    let _t3 = call build _t2  ; Δ{} · makes Lst
     ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_Lst _dd0  ; Δ{}
     ret con LCons 42 _t2  ; Δ{_t2} · moves{_t2} · makes Lst
-    ret con LCons n _t2  ; Δ{_t2} · moves{_t2} · makes Lst
+    ret con LCons n _t3  ; Δ{_t3} · moves{_t3} · makes Lst
     ret con LNil  ; Δ{} · makes Lst
   ; Δ{}
   ; Δ{}

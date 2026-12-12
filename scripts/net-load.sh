@@ -11,6 +11,7 @@
 # The client and the server share the machine, so requests per second are those of the pair; CPU
 # per request is the server's own and is the number to compare.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 SECS="${1:-3}"

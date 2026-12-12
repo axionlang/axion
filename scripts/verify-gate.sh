@@ -20,6 +20,7 @@
 #
 # Run:  ./scripts/verify-gate.sh
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix) if missing
 cd "$(dirname "$0")/.."
 # rejection fixtures exit non-zero by design; compare by content, not exit status.
 set +o pipefail

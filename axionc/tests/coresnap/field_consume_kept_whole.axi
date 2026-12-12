@@ -157,8 +157,8 @@
     Nil ->
     Nothing ->
     _ ->
-    drop _t1 : String
-    let _d1000000 = rtcall axion_strcat "c" _t1  ; Δ{_t1} · makes String
+    drop _t2 : String
+    let _d1000000 = rtcall axion_strcat "c" _t2  ; Δ{_t2} · makes String
     let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+0  ; Δ{}
@@ -173,7 +173,7 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _t1 = call show$Int i  ; Δ{} · makes String
+    let _t2 = call show$Int i  ; Δ{} · makes String
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
@@ -281,7 +281,6 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
-  let _t0 = == i 2  ; Δ{}
   let _t0 = call axion_copy_List$C $embedfield0  ; Δ{} · makes List$C
   let _t0 = call axion_copy_List$C $embedfield0  ; Δ{} · makes List$C
   let _t0 = call axion_copy_List$C $embedfield0  ; Δ{} · makes List$C
@@ -296,6 +295,7 @@
   let _t0 = rtcall axion_strcat $embedfield0 ""  ; Δ{c} · makes String
   let _t1 = + _t0 1  ; Δ{}
   let _t1 = + _t0 1  ; Δ{}
+  let _t1 = == i 2  ; Δ{}
   let _t1 = call axion_copy_List$C $embedfield0  ; Δ{} · makes List$C
   let _t1 = call keep _t0  ; Δ{_t0} · moves{_t0} · makes List$C
   let _t1 = call keep _t0  ; Δ{_t0} · moves{_t0} · makes List$C
@@ -315,7 +315,6 @@
   let _t2 = con Cons "!" _t1  ; Δ{_t0 _t1 c} · moves{_t1} · makes List$String
   let _t2 = field n w  ; Δ{}
   let _t2 = field n w  ; Δ{}
-  let _t2 = if _t0 then
   let _t3 = + _t2 k  ; Δ{}
   let _t3 = + _t2 k  ; Δ{}
   let _t3 = > _t2 2  ; Δ{}
@@ -323,6 +322,7 @@
   let _t3 = call show$Int _t2  ; Δ{} · makes String
   let _t3 = con Cons _t0 _t2  ; Δ{_t0 _t2 c} · moves{_t0 _t2} · makes List$String
   let _t3 = con Nil  ; Δ{_t0 _t1 _t2} · makes List$C
+  let _t3 = if _t1 then
   let _t4 = > k 0  ; Δ{}
   let _t4 = con Cons _t2 _t3  ; Δ{_t0 _t1 _t2 _t3} · moves{_t2 _t3} · makes List$C
   let _t4 = putStrLn _t3  ; Δ{_t3}
@@ -367,7 +367,7 @@
   ret case xs of
   ret case xs of
   ret case xs of
-  ret con C i _t2  ; Δ{} · makes C
+  ret con C i _t3  ; Δ{} · makes C
   ret if _dd1 then
   ret if _dd1 then
   ret if _dd1 then
