@@ -1033,6 +1033,14 @@ pub struct RecordInfo {
     /// (`Either$Integer$String` field of `Left` → arg 0 = Integer), not the leaky/unsound
     /// single-param `split_once('$')` assumption (`List$Elem`).
     con_field_param: HashMap<String, HashMap<usize, usize>>,
+    /// constructor → (field index → its declared type) for a TUPLE field built from type
+    /// parameters (`data Both a = Both (a, a)`): a poly field like a bare `a`, whose mono key
+    /// under an instantiation is its type with the arguments put in (`Both$String` →
+    /// `tuple2$String$String`, see `tmpl_field_key`). Without it such a field counted as a
+    /// scalar: moved out of an owned value, it and its contents were never freed.
+    con_field_tmpl: HashMap<String, HashMap<usize, Type>>,
+    /// data type → its type parameters, in order (for `con_field_tmpl`)
+    type_params: HashMap<String, Vec<String>>,
     /// constructor → field indices declared `%1` (linear — per-field ownership,
     /// docs/per-field-ownership.md): each such slot owns its own linear resource,
     /// so a remainder drop may skip the moved-out ones (`Term::Drop` skip set).
@@ -1091,6 +1099,7 @@ impl RecordInfo {
                 let mut poly = HashSet::default();
                 let mut owned = HashSet::default();
                 let mut field_param: HashMap<usize, usize> = HashMap::default();
+                let mut tmpl: HashMap<usize, Type> = HashMap::default();
                 for (i, f) in c.fields.iter().enumerate() {
                     if matches!(f.ty.head_con(), Some("Int" | "Float" | "Bool" | "Char"))
                         && !matches!(f.ty, Type::Arrow { .. } | Type::Tuple(_))
@@ -1127,6 +1136,11 @@ impl RecordInfo {
                             // `axion_drop_List` frees the spine and leaks them).
                             slots.push((r.field_offset(&c.name, i), f.ty.clone()));
                         }
+                    } else if matches!(f.ty, Type::Tuple(_)) {
+                        // a tuple built from type parameters (`(a, a)`; a concrete one is a drop
+                        // slot above): a poly field, resolved through its declared type
+                        poly.insert(i);
+                        tmpl.insert(i, f.ty.clone());
                     } else if let Type::Var(v) = &f.ty {
                         // a bare type variable: possibly-heap once instantiated. Record which
                         // type PARAMETER of the data decl it is, so a multi-param instantiation
@@ -1149,6 +1163,10 @@ impl RecordInfo {
                 }
                 if !field_param.is_empty() {
                     r.con_field_param.insert(c.name.clone(), field_param);
+                }
+                if !tmpl.is_empty() {
+                    r.con_field_tmpl.insert(c.name.clone(), tmpl);
+                    r.type_params.insert(d.name.clone(), d.params.clone());
                 }
                 if !owned.is_empty() {
                     r.con_owned_fields.insert(c.name.clone(), owned);
@@ -1348,6 +1366,9 @@ impl RecordInfo {
     }
 
     fn poly_field_elem_key(&self, con: &str, fi: usize, scrut_key: &str) -> Option<Option<String>> {
+        if let Some(k) = self.tmpl_field_key(con, fi, scrut_key) {
+            return self.classify_tuple_elem(&k);
+        }
         let param_idx = *self.con_field_param.get(con)?.get(&fi)?;
         let (_, args) = self.split_mono_key(scrut_key)?;
         let elem = args.get(param_idx)?;
@@ -1369,9 +1390,47 @@ impl RecordInfo {
             })
     }
 
+    /// The mono key of a tuple field built from type parameters (`con_field_tmpl`) under the
+    /// scrutinee's instantiation: `Both`'s `(a, a)` of `Both$String` → `tuple2$String$String`.
+    fn tmpl_field_key(&self, con: &str, fi: usize, scrut_key: &str) -> Option<String> {
+        fn key(t: &Type, params: &[String], args: &[String]) -> Option<String> {
+            match t {
+                Type::Var(v) => args.get(params.iter().position(|p| p == v)?).cloned(),
+                Type::Con(c) => Some(c.clone()),
+                Type::Tuple(ts) => {
+                    let parts = ts
+                        .iter()
+                        .map(|x| key(x, params, args))
+                        .collect::<Option<Vec<_>>>()?;
+                    Some(format!("tuple{}${}", parts.len(), parts.join("$")))
+                }
+                Type::App(..) => {
+                    let (head, targs) = ty_head_args(t);
+                    let mut k = head?.to_string();
+                    for a in targs {
+                        k.push('$');
+                        k.push_str(&key(a, params, args)?);
+                    }
+                    Some(k)
+                }
+                Type::Arrow { .. } | Type::Unit => None,
+            }
+        }
+        let t = self.con_field_tmpl.get(con)?.get(&fi)?;
+        let params = self.type_params.get(self.con_type.get(con)?)?;
+        let (_, args) = self.split_mono_key(scrut_key)?;
+        if args.len() != params.len() {
+            return None;
+        }
+        key(t, params, &args)
+    }
+
     /// The full mono key of polymorphic field `fi` of `con` under the scrutinee's instantiation
     /// (`Just`'s field of `Maybe$tuple2$List$Int$Int` → `tuple2$List$Int$Int`), `None` if unknown.
     pub fn field_full_key(&self, con: &str, fi: usize, scrut_key: &str) -> Option<String> {
+        if let Some(k) = self.tmpl_field_key(con, fi, scrut_key) {
+            return Some(k);
+        }
         let param_idx = *self.con_field_param.get(con)?.get(&fi)?;
         let (_, args) = self.split_mono_key(scrut_key)?;
         args.get(param_idx).cloned()
@@ -7151,6 +7210,15 @@ fn parmap_worker_steps(
     fns
 }
 
+/// A parameter type that is a copied scalar (`Int`, `Float`, `Bool`, an unboxed enum): it points
+/// into nothing (`Lowered::param_scalar`).
+fn scalar_ty(t: &Type, recinfo: &RecordInfo) -> bool {
+    match t {
+        Type::Con(h) => matches!(h.as_str(), "Int" | "Float" | "Bool") || recinfo.is_enum_type(h),
+        _ => false,
+    }
+}
+
 /// The lowering plus the analysis inputs the Δ checker reads (Δ-1):
 /// `borrow_args` (pure-borrow call positions) and `recinfo` (field ownership).
 pub struct Lowered {
@@ -7171,6 +7239,10 @@ pub struct Lowered {
     /// Each top-level function left out of the native build, and why (`NotNative`). The native
     /// build reads it to explain a `main` that is not native (AX0916).
     pub not_native: HashMap<String, NotNative>,
+    /// Per-function, whether each parameter is declared a scalar (`Int`, `Float`, `Bool`, an
+    /// unboxed enum): a copied value that points into nothing. `param_keys` gives `None` for these
+    /// and for an unresolved type variable alike; the model translation tells them apart with it.
+    pub param_scalar: HashMap<String, Vec<bool>>,
     /// Each `where`/`let` local function's parameter keys (captures first), from its inferred
     /// types — what `param_keys`/`param_leaf` give a signed function. Read only by the verifier's
     /// type-key check (`verify::type_mismatches`): a local has no signature, so a value of the
@@ -9385,6 +9457,13 @@ pub fn lower_with(
             (name.clone(), leaf)
         })
         .collect();
+    let mut param_scalar: HashMap<String, Vec<bool>> = fn_param_types
+        .iter()
+        .map(|(name, tys)| {
+            let sc = tys.iter().map(|t| scalar_ty(t, &recinfo)).collect();
+            (name.clone(), sc)
+        })
+        .collect();
     // the owning clones read their tables as the functions they copy, and the verifier checks
     // them: what it refuses is undone before anything else copies them
     let recinfo = if owning.clones.is_empty() {
@@ -9397,6 +9476,9 @@ pub fn lower_with(
             if let Some(k) = param_leaf.get(base).cloned() {
                 param_leaf.insert(clone.clone(), k);
             }
+            if let Some(k) = param_scalar.get(base).cloned() {
+                param_scalar.insert(clone.clone(), k);
+            }
         }
         let mut lowered = Lowered {
             fns: std::mem::take(&mut result),
@@ -9405,9 +9487,11 @@ pub fn lower_with(
             param_keys: std::mem::take(&mut param_keys),
             param_leaf: std::mem::take(&mut param_leaf),
             not_native: HashMap::default(),
+            param_scalar: std::mem::take(&mut param_scalar),
             local_param_keys: HashMap::default(),
         };
         undo_refused_owning_calls(&mut lowered, owning);
+        param_scalar = std::mem::take(&mut lowered.param_scalar);
 
         result = lowered.fns;
         borrow_args = lowered.borrow_args;
@@ -9434,6 +9518,9 @@ pub fn lower_with(
                 if let Some(k) = param_leaf.get(orig).cloned() {
                     param_leaf.insert(f.name.clone(), k);
                 }
+                if let Some(k) = param_scalar.get(orig).cloned() {
+                    param_scalar.insert(f.name.clone(), k);
+                }
             }
         }
     }
@@ -9457,6 +9544,12 @@ pub fn lower_with(
                     _ => None,
                 })
                 .collect();
+            if !param_scalar.contains_key(&f.name) {
+                param_scalar.insert(
+                    f.name.clone(),
+                    tys.iter().map(|t| scalar_ty(t, &recinfo)).collect(),
+                );
+            }
             Some((f.name.clone(), keys))
         })
         .collect();
@@ -9467,6 +9560,7 @@ pub fn lower_with(
         param_keys,
         param_leaf,
         not_native,
+        param_scalar,
         local_param_keys,
     }
 }
@@ -12489,6 +12583,81 @@ fn body_moves_var(v: &str, t: &Term, ba: &BorrowArgs) -> bool {
         Term::Let(_, rhs, _, body) => in_rhs(v, rhs, ba) || body_moves_var(v, body, ba),
         Term::Drop(_, _, _, _, body) => body_moves_var(v, body, ba),
         Term::Ret(rhs, _) => in_rhs(v, rhs, ba),
+    }
+}
+
+/// `t` with `drop v : key` at the start of every path that never mentions `v`, where the other
+/// paths move it (an op that moves it ends its path) or read it and then leave it unmentioned
+/// (dropped right after the read). `None` when a path does something else with it that a drop
+/// cannot be placed around — a `let`-bound conditional that mentions it, a tail op that only
+/// reads it, a `case` on it, a drop of it, or a move followed by another mention — so the
+/// caller keeps the term as it was.
+fn drop_where_unmoved(t: Term, v: &str, key: &Option<String>, ba: &BorrowArgs) -> Option<Term> {
+    let names: HashSet<String> = HashSet::from_iter([v.to_string()]);
+    if !term_mentions_any(&t, &names) {
+        let sp = term_span(&t);
+        return Some(Term::Drop(
+            v.to_string(),
+            key.clone(),
+            Vec::new(),
+            sp,
+            Box::new(t),
+        ));
+    }
+    let moves = |op: &Op, sp: Span| body_moves_var(v, &Term::Ret(Rhs::Op(op.clone()), sp), ba);
+    match t {
+        Term::Let(x, Rhs::Op(op), sp, b) => {
+            if moves(&op, sp) {
+                return (!term_mentions_any(&b, &names)).then_some(Term::Let(
+                    x,
+                    Rhs::Op(op),
+                    sp,
+                    b,
+                ));
+            }
+            let b = drop_where_unmoved(*b, v, key, ba)?;
+            Some(Term::Let(x, Rhs::Op(op), sp, Box::new(b)))
+        }
+        Term::Let(x, rhs, sp, b) => {
+            let uses = match &rhs {
+                Rhs::If(_, a, c) => term_mentions_any(a, &names) || term_mentions_any(c, &names),
+                Rhs::Case(sc, arms) => {
+                    atom_is(v, sc) || arms.iter().any(|(_, a)| term_mentions_any(a, &names))
+                }
+                Rhs::Op(_) => true,
+            };
+            if uses {
+                return None;
+            }
+            let b = drop_where_unmoved(*b, v, key, ba)?;
+            Some(Term::Let(x, rhs, sp, Box::new(b)))
+        }
+        Term::Drop(y, k, sk, sp, b) => {
+            if y == v {
+                return None;
+            }
+            let b = drop_where_unmoved(*b, v, key, ba)?;
+            Some(Term::Drop(y, k, sk, sp, Box::new(b)))
+        }
+        Term::Ret(Rhs::Op(op), sp) => moves(&op, sp).then_some(Term::Ret(Rhs::Op(op), sp)),
+        Term::Ret(Rhs::If(c, a, e), sp) => {
+            if atom_is(v, &c) {
+                return None;
+            }
+            let a = drop_where_unmoved(*a, v, key, ba)?;
+            let e = drop_where_unmoved(*e, v, key, ba)?;
+            Some(Term::Ret(Rhs::If(c, Box::new(a), Box::new(e)), sp))
+        }
+        Term::Ret(Rhs::Case(sc, arms), sp) => {
+            if atom_is(v, &sc) {
+                return None;
+            }
+            let arms = arms
+                .into_iter()
+                .map(|(p, a)| Some((p, drop_where_unmoved(a, v, key, ba)?)))
+                .collect::<Option<Vec<_>>>()?;
+            Some(Term::Ret(Rhs::Case(sc, arms), sp))
+        }
     }
 }
 
@@ -19256,6 +19425,7 @@ fn insert_drops(
         arm_fvs: HashMap::default(),
         ix: MentionIndex::build(&f.body),
         arm_heap: HashMap::default(),
+        params: f.params.iter().cloned().collect(),
     };
     let body = std::mem::replace(
         &mut f.body,
@@ -19279,6 +19449,8 @@ fn insert_drops(
 }
 
 struct Elab<'a> {
+    /// the function's parameters (`drop_tuple_fields_where_unmoved` leaves their tuples alone)
+    params: HashSet<String>,
     drp: HashSet<String>,
     /// A borrowed value (not itself droppable) → the variables whose memory it points into:
     /// the result of a call to a borrow-returning function (`unboxS b`), a heap field projection,
@@ -20601,6 +20773,9 @@ impl Elab<'_> {
                         }
                     }
                     self.collect_payload_aliases(&b, &mut alias);
+                    if let CPat::Tuple(subs) = &pat {
+                        b = self.drop_tuple_fields_where_unmoved(b, s, subs, &key, &skip);
+                    }
                     b = self.place_deep_drop_skip(b, s, &Some(key), &alias, &skip);
                 } else if let (false, CPat::Tuple(subs), Some(key)) = (deep_safe, &pat, self.dty(s))
                 {
@@ -20624,6 +20799,7 @@ impl Elab<'_> {
                     // nested-tuple-in-tuple residual; a leak, never a double-free).
                     if self.recinfo.tuple_elem_drops(&key, subs.len()).is_some() {
                         let skip: Vec<usize> = mentioned_slots.iter().copied().collect();
+                        b = self.drop_tuple_fields_where_unmoved(b, s, subs, &key, &skip);
                         self.tuple_skip_seeds
                             .push((key.clone(), subs.len(), skip.clone()));
                         b = Term::Drop(s.clone(), Some(key), skip, term_span(&b), Box::new(b));
@@ -20826,6 +21002,43 @@ impl Elab<'_> {
             }
             if let Some(Some(k)) = elems.get(i) {
                 b = Term::Drop(n.clone(), k.clone(), Vec::new(), term_span(&b), Box::new(b));
+            }
+        }
+        b
+    }
+
+    /// The heap fields of an owned tuple that its skip-destructor leaves to the arm (`skip`) and
+    /// that the arm moves on SOME paths only — into a consuming call, the result or a value on
+    /// one branch, untouched on another (`(key, val) -> if … then f val else g rest`) — are
+    /// dropped at the start of each path that never mentions them (see `drop_where_unmoved`).
+    /// Nothing else frees them there: the borrowed-then-dead rule (notion-2) takes only fields
+    /// never moved, and a tuple field is not a constructor payload the drop pass balances.
+    fn drop_tuple_fields_where_unmoved(
+        &self,
+        b: Term,
+        s: &str,
+        subs: &[CPat],
+        key: &str,
+        skip: &[usize],
+    ) -> Term {
+        // a parameter tuple's drop is rewritten later (owned-parameter reclamation, an owning
+        // clone's frees-as-it-reads), which may free a skipped slot itself: left as before
+        if self.params.contains(s) {
+            return b;
+        }
+        let Some(elems) = self.recinfo.tuple_elem_drops(key, subs.len()) else {
+            return b;
+        };
+        let mut b = b;
+        for &i in skip {
+            let (Some(CPat::Var(n)), Some(Some(k))) = (subs.get(i), elems.get(i)) else {
+                continue;
+            };
+            if self.drp.contains(n) || !body_moves_var(n, &b, self.ba) {
+                continue;
+            }
+            if let Some(nb) = drop_where_unmoved(b.clone(), n, k, self.ba) {
+                b = nb;
             }
         }
         b

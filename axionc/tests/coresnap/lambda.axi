@@ -189,7 +189,10 @@
             Left $bindErr$1 ->
             Right vb ->
             _ ->
+            drop e : Expr
+            drop e : Expr
             drop rest : List$tuple2$String$Value
+            drop val : Value
             else
             let _dd23 = == _tag 6  ; Δ{}
             let _dd24 = loadraw _p+8  ; Δ{}

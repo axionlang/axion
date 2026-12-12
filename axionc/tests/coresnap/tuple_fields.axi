@@ -62,15 +62,19 @@
           drop _t0 : String
           drop _t0 : String
           drop _t8 : String
+          drop p : tuple2$Int$Int
           drop p : tuple2$String$Int
+          drop p : tuple2$String$String skip{0 1}
           drop t : tuple2$tuple2$String$String$Int skip{0}
+          drop x : String
+          drop y : String
           else
           else
-          let _d1000000 = rtcall axion_strcat x _t0  ; Δ{_t0} · makes String
+          let _d1000000 = rtcall axion_strcat x _t0  ; Δ{_t0 p} · makes String
           let _d1000000 = rtcall axion_strcat x _t0  ; Δ{_t0} · makes String
           let _t0 = < x y  ; Δ{}
           let _t0 = < x y  ; Δ{}
-          let _t0 = rtcall axion_strcat "+" y  ; Δ{} · makes String
+          let _t0 = rtcall axion_strcat "+" y  ; Δ{p} · makes String
           let _t0 = rtcall axion_strcat "+" y  ; Δ{} · makes String
           let _t7 = call total$own0 e2  ; Δ{e2} · moves{e2}
           let _t8 = call show$Int _t7  ; Δ{} · makes String
@@ -78,7 +82,7 @@
           let e2 = call bump e  ; Δ{e} · moves{e} · makes Entry
           ret + k n  ; Δ{}
           ret + k n  ; Δ{}
-          ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+          ret _d1000000  ; Δ{_d1000000 p} · moves{_d1000000}
           ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
           ret case _t9 of
           ret case q of
@@ -135,10 +139,10 @@
   ; Δ{e}
   ; Δ{e}
   ; Δ{p}
+  ; Δ{p}
+  ; Δ{p}
   ; Δ{t}
   ; Δ{t}
-  ; Δ{}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}

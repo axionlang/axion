@@ -469,6 +469,7 @@ mod tests {
             param_leaf: crate::fxhash::HashMap::default(),
             not_native: crate::fxhash::HashMap::default(),
             local_param_keys: crate::fxhash::HashMap::default(),
+            param_scalar: crate::fxhash::HashMap::default(),
         }
     }
 
@@ -536,6 +537,7 @@ mod tests {
             param_leaf: crate::fxhash::HashMap::default(),
             not_native: crate::fxhash::HashMap::default(),
             local_param_keys: crate::fxhash::HashMap::default(),
+            param_scalar: crate::fxhash::HashMap::default(),
         };
         // destructor IR present → matches
         let ir_ok = "define i64 @\"ax_axion_drop_Foo\"(i64 %_p) {\nentry:\n  call void @axion_free(i64 %_p)\n  ret i64 0\n}\n";

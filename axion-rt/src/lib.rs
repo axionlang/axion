@@ -2036,8 +2036,10 @@ pub unsafe extern "C" fn axion_run_main(fnptr: i64) -> i64 {
         target_env = "gnu",
         any(target_arch = "x86_64", target_arch = "aarch64")
     ))]
-    if let Some(r) = big_stack::run(f, MAIN_STACK) {
-        return r;
+    if !sanitized() {
+        if let Some(r) = big_stack::run(f, MAIN_STACK) {
+            return r;
+        }
     }
     match std::thread::Builder::new()
         .stack_size(MAIN_STACK)
@@ -2048,6 +2050,20 @@ pub unsafe extern "C" fn axion_run_main(fnptr: i64) -> i64 {
         Ok(h) => h.join().unwrap_or(0),
         Err(_) => f(), // fallback: run on the current stack
     }
+}
+
+/// Is a sanitizer runtime linked in (an ASan or LSan build)? LeakSanitizer does not see the
+/// allocations made while the main thread runs on a `swapcontext` stack (a leak there went
+/// unreported, though ASan counted it live at exit), so such a build runs `main` on a thread,
+/// as before [`big_stack`]: the single-thread `malloc` fast path is a speed matter only.
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+fn sanitized() -> bool {
+    // the sanitizer runtimes export their interface; a plain build has no such symbol
+    unsafe { !libc::dlsym(libc::RTLD_DEFAULT, c"__lsan_do_leak_check".as_ptr()).is_null() }
 }
 
 /// Running a function on a fresh stack in the CURRENT thread (`makecontext`/`swapcontext`), so

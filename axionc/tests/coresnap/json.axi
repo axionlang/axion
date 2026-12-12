@@ -60,6 +60,7 @@
 
                                 drop acc : List$tuple2$String$Json
                                 drop key : String
+                                drop val : Json
                                 let _t18 = tuple key val  ; Δ{kp vp} · makes heap
                                 let _t19 = con Cons _t18 acc  ; Δ{_t18 kp vp} · moves{_t18} · makes List$tuple2$String$Json
                                 let _t20 = call reverse$(String,Json) _t19  ; Δ{_t19 kp vp} · moves{_t19} · makes List$tuple2$String$Json
@@ -108,6 +109,7 @@
                 JStr key ->
                 _ ->
                 drop acc : List$Json
+                drop v : Json
                 let _t11 = con Cons v acc  ; Δ{pr} · makes List$Json
                 let _t12 = call reverse$Json _t11  ; Δ{_t11 pr} · moves{_t11} · makes List$Json
                 let _t13 = con JArr _t12  ; Δ{_t12 pr} · moves{_t12} · makes Json

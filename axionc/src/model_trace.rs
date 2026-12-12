@@ -98,6 +98,10 @@ struct Tr<'a> {
     lent_params: HashSet<String>,
     /// each param's container key (`tuple2$String$Int`), as the verifier seeds it.
     keys: HashMap<String, String>,
+    /// each OWNED local's reclaim key as the verifier holds it: a produced value's `makes` key,
+    /// a field moved out of an owned scrutinee its tagged key (`bind_pattern`). An owned tuple
+    /// whose key segments has its heap fields tracked as owned children; one without a key, not.
+    own_keys: HashMap<String, String>,
     /// `let x = field r` of a HEAP field: `x` is an interior pointer into `r`'s cell (the verifier's
     /// `alias_target`). While `x` is only READ it is modeled as a second name for that cell: a read
     /// of `x` is a `use` of the cell, so reading it after `r` is freed or moved out is rejected,
@@ -700,6 +704,9 @@ impl Tr<'_> {
                     let id = self.fresh();
                     self.ids.insert(x.to_string(), id);
                     ops.push(MOp::Alloc(id));
+                    if let Some(k) = e.produces.as_ref().and_then(|r| r.key.clone()) {
+                        self.own_keys.insert(x.to_string(), k);
+                    }
                     // A call result may carry an interior alias of an arg — mark it so a later `case`
                     // on it does not mistake its extracted fields for owned (the owned-set model
                     // cannot see interprocedural aliasing; the verifier's summaries can). A value
@@ -711,7 +718,6 @@ impl Tr<'_> {
                 None => {
                     // escaping result: allocate then transfer out (returned to caller).
                     self.leaks_suspect |= moved_suspect || self.call_suspect(op);
-
                     let id = self.fresh();
                     ops.push(MOp::Alloc(id));
                     ops.push(MOp::MoveOut(id));
@@ -897,14 +903,64 @@ impl Tr<'_> {
                                 match sub {
                                     CPat::Var(v) => {
                                         let field_heap = self.recinfo.field_is_heap(con, fi);
+                                        // a polymorphic field the scrutinee's key resolves to a
+                                        // concrete heap type (`Cons kv rest` of a borrowed `List
+                                        // (String, Int)`): the verifier tracks it as an interior
+                                        // alias with that key (`bind_pattern`), so it is a B cell
+                                        let resolved_heap = !field_heap
+                                            && match scrut {
+                                                Atom::Var(sv) => {
+                                                    self.keys.get(sv).is_some_and(|sk| {
+                                                        self.recinfo
+                                                            .field_full_key(con, fi, sk)
+                                                            .is_some_and(|k| {
+                                                                matches!(
+                                                                    self.recinfo
+                                                                        .classify_tuple_elem(&k),
+                                                                    Some(Some(_))
+                                                                )
+                                                            })
+                                                    })
+                                                }
+                                                _ => false,
+                                            };
                                         if scrut_borrowed {
-                                            self.lent_derived.insert(v.clone());
+                                            // a field holding no heap (`Num n`'s `Int`) is a
+                                            // copied value, no pointer into the caller's: the
+                                            // verifier does not track it (`bind_pattern`)
+                                            let scalar_under = match scrut {
+                                                Atom::Var(sv) => {
+                                                    self.keys.get(sv).is_some_and(|sk| {
+                                                        self.recinfo
+                                                            .field_is_scalar_under(con, fi, sk)
+                                                    })
+                                                }
+                                                _ => false,
+                                            };
+                                            if self.recinfo.field_transfers_heap(con, fi)
+                                                && !scalar_under
+                                            {
+                                                self.lent_derived.insert(v.clone());
+                                            }
                                             // interior alias of a borrowed scrutinee → a B cell (high
                                             // id space; accumulated across arms into the final B). A
                                             // borrowed poly field stays untracked (AxionExtract
                                             // territory), as before.
-                                            if field_heap {
+                                            if field_heap || resolved_heap {
                                                 self.new_b(v, Some(sid));
+                                                if resolved_heap {
+                                                    if let Some(k) = match scrut {
+                                                        Atom::Var(sv) => {
+                                                            self.keys.get(sv).and_then(|sk| {
+                                                                self.recinfo
+                                                                    .field_full_key(con, fi, sk)
+                                                            })
+                                                        }
+                                                        _ => None,
+                                                    } {
+                                                        self.keys.insert(v.clone(), k);
+                                                    }
+                                                }
                                             }
                                         } else if field_heap || dropped_within(v, body) {
                                             // Owned child transferred out of the scrutinee: heap by
@@ -920,6 +976,13 @@ impl Tr<'_> {
                                                     .entry(sv.clone())
                                                     .or_default()
                                                     .push((fi, id));
+                                                if let Some(k) =
+                                                    self.own_keys.get(sv).and_then(|sk| {
+                                                        self.recinfo.field_tagged_key(con, fi, sk)
+                                                    })
+                                                {
+                                                    self.own_keys.insert(v.clone(), k);
+                                                }
                                             }
                                             pre.push(MOp::Alloc(id));
                                         }
@@ -957,6 +1020,56 @@ impl Tr<'_> {
                                     }
                                     CPat::Wild => {}
                                     _ => return Err("nested extraction pattern"),
+                                }
+                            }
+                        }
+                        // An OWNED tuple, as `verify.rs::bind_pattern`: when its reclaim key segments,
+                        // each heap field moves out as an owned child of the scrutinee (its deep drop
+                        // frees the slots it does not skip); without a key the fields stay untracked
+                        // there — unless they may share an owner's contents, which the owned-set
+                        // model cannot hold: refused when the tuple came from anything lent.
+                        CPat::Tuple(subs) => {
+                            let Atom::Var(sv) = scrut else {
+                                return Err("case extraction pattern");
+                            };
+                            let field_keys = self
+                                .own_keys
+                                .get(sv)
+                                .and_then(|k| self.recinfo.split_tuple_key(k, subs.len()));
+                            match field_keys {
+                                Some(ks) => {
+                                    for (fi, sub) in subs.iter().enumerate() {
+                                        match sub {
+                                            CPat::Var(v) => {
+                                                let Some(cls) = ks.get(fi).and_then(|el| {
+                                                    self.recinfo.classify_tuple_elem(el)
+                                                }) else {
+                                                    continue;
+                                                };
+                                                let id = self.fresh();
+                                                self.ids.insert(v.clone(), id);
+                                                self.children
+                                                    .entry(sv.clone())
+                                                    .or_default()
+                                                    .push((fi, id));
+                                                if let Some(k) = cls {
+                                                    self.own_keys.insert(v.clone(), k);
+                                                }
+                                                pre.push(MOp::Alloc(id));
+                                            }
+                                            CPat::Wild => {}
+                                            _ => return Err("nested extraction pattern"),
+                                        }
+                                    }
+                                }
+                                None => {
+                                    if self.lent_derived.contains(sv) {
+                                        return Err("case extraction pattern");
+                                    }
+                                    if subs.iter().any(|p| !matches!(p, CPat::Var(_) | CPat::Wild))
+                                    {
+                                        return Err("nested extraction pattern");
+                                    }
                                 }
                             }
                         }
@@ -1109,6 +1222,7 @@ fn tr_fn(
         result: None,
         lent_params: HashSet::default(),
         keys: HashMap::default(),
+        own_keys: HashMap::default(),
         aliases: HashMap::default(),
         children: HashMap::default(),
         field_kids: HashSet::default(),
@@ -1208,8 +1322,13 @@ fn tr_fn(
             }
         }
     }
-    for p in &f.params {
+    // a param declared a scalar (`Int`, an enum) holds no pointer: not lent, nothing derives
+    let scalar = lowered.param_scalar.get(&f.name);
+    for (i, p) in f.params.iter().enumerate() {
         if !tr.ids.contains_key(p) && !owned.contains(p) && !dropped_within(p, &f.body) {
+            if scalar.is_some_and(|s| s.len() == f.params.len() && s[i]) {
+                continue;
+            }
             tr.lent_params.insert(p.clone());
             tr.lent_derived.insert(p.clone());
         }

@@ -124,7 +124,9 @@ fn a_callee_returning_into_a_lent_argument_is_not_trusted() {
              main :: IO ()\nmain =\n  let l = Cons (\"a\", \"b\") Nil in\n  \
              case idL l of\n    Nil -> putStrLn \"none\"\n    Cons p _ -> case p of\n      \
              (x, _) -> putStrLn x\n",
-            false,
+            // `l` dies at the call, so `main` hands it over (R-1) and the result is its own:
+            // nothing it keeps is aliased, and the owned tuple `p` is in the fragment
+            true,
         ),
         (
             "via_let",

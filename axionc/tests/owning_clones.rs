@@ -105,3 +105,26 @@ fn a_clone_the_verifier_refuses_is_undone() {
         assert_eq!(String::from_utf8_lossy(&out.stdout), "30\n", "{flags:?}");
     }
 }
+
+#[test]
+fn heap_fields_moved_out_of_an_owned_tuple_are_freed_on_every_path() {
+    // a tuple entry's `val` consumed on one branch only (a `%1` list, and an owning copy of a
+    // borrowing lookup), and a `Both (a, a)` tuple field taken out of an owned value: each
+    // leaked before, round after round
+    for flags in [&["--backend", "cranelift"][..], &["--release"], &[]] {
+        let out = axionc()
+            .args(flags)
+            .arg(fixture("tuple_field_moved_out.axi"))
+            .env("AXION_HEAP_STATS", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{flags:?}: {out:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "15350\n", "{flags:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        if flags == ["--backend", "cranelift"] {
+            assert!(err.contains("3901 allocs, 3901 frees"), "{err}");
+        }
+    }
+    let core = core_of("tuple_field_moved_out.axi", &[]);
+    assert!(core.contains("lookupLent$own1"), "{core}");
+}
