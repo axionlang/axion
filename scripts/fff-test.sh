@@ -140,6 +140,19 @@ for be in "${backends[@]}"; do
   seed "$S"; run "$be" "$S" 'jyklpq'
   ok "$be" "$([ -e "$S/sub/a.txt" ] && [ -e "$S/a.txt" ] && echo Y)" "Y" "copy (y then p)"
 
+  # paste onto names already taken: nothing is overwritten and nothing asked — a.txt lands as the
+  # next free a_N.txt (a_1.txt taken too → a_2.txt); a copy into its own directory is a_1.txt; a
+  # move into the directory it is already in leaves it alone
+  seed "$S"; echo new >"$S/a.txt"; echo old >"$S/sub/a.txt"; echo one >"$S/sub/a_1.txt"
+  run "$be" "$S" 'jyklpq'
+  ok "$be" "$(cat "$S/sub/a.txt")|$(cat "$S/sub/a_1.txt")|$(cat "$S/sub/a_2.txt" 2>/dev/null)" "old|one|new" "paste onto a taken name (a_2.txt)"
+  seed "$S"; run "$be" "$S" 'jypq'
+  ok "$be" "$([ -e "$S/a.txt" ] && [ -e "$S/a_1.txt" ] && echo Y)" "Y" "copy into its own directory (a_1.txt)"
+  seed "$S"; run "$be" "$S" 'ypq'
+  ok "$be" "$([ -d "$S/sub" ] && [ -d "$S/sub_1" ] && echo Y)" "Y" "directory copy onto a taken name (sub_1)"
+  seed "$S"; run "$be" "$S" 'jmpq'
+  ok "$be" "$([ -e "$S/a.txt" ] && [ ! -e "$S/a_1.txt" ] && echo Y)" "Y" "move into its own directory (left alone)"
+
   # Y + R: mark all, bulk-rename via the scripted editor (prepends r_)
   seed "$S"; printf 'YRq' | HOME="$S" VISUAL= EDITOR="$ED" fff_run "$be" "$S" >/dev/null 2>&1
   ok "$be" "$([ -e "$S/r_a.txt" ] && [ -e "$S/r_b.txt" ] && [ ! -e "$S/a.txt" ] && echo Y)" "Y" "bulk-rename (Y then R)"

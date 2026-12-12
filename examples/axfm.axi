@@ -2295,8 +2295,9 @@ isExecPath :: String -> Bool
 isExecPath p = runStatus (strAppend "test -x " (shQuote p)) == 0
 
 -- `p` paste: run the pending program (cp/mv/ln) over every marked path into cwd. Entries selected
--- with space and no operation chosen have nothing to paste: a hint says how to choose one. The y/N
--- answer is threaded as a Bool param (not an effect inside the `if` condition).
+-- with space and no operation chosen have nothing to paste: a hint says how to choose one. Nothing
+-- is ever overwritten and nothing is asked: a name already taken in cwd is pasted under the next
+-- free `name_N` (`runPaste`).
 doPaste :: String -> Int -> String -> String -> Int -> Int -> IO ()
 doPaste cwd sel marked prog hidden rows =
   if markCount marked == 0
@@ -2304,25 +2305,7 @@ doPaste cwd sel marked prog hidden rows =
   else if strLen prog == 0 then do
     flashInfo "choose an operation for the selection: y copy · m move · s link" rows
     reloop cwd sel marked prog hidden rows
-  else pasteIfYes cwd sel marked prog hidden rows (pasteConfirmed cwd marked prog rows)
--- Whether to proceed with the paste: cp/mv ask ONLY when a marked name would OVERWRITE an existing
--- entry in cwd (the -i flags were dropped — they prompt invisibly in the TUI); ln and a
--- collision-free cp/mv proceed silently. Returns a Bool threaded into pasteIfYes.
-pasteConfirmed :: String -> String -> String -> Int -> Bool
-pasteConfirmed cwd marked prog rows =
-  if anyCollide cwd marked then confirm "overwrite existing file(s)? [y/N] " rows
-  else True
--- Does any marked entry's basename already exist in cwd? (one fork — a shell loop; exit 0 on the
--- first collision). cp -R / mv would clobber it, so pasteConfirmed asks first.
-anyCollide :: String -> String -> Bool
-anyCollide cwd marked =
-  runStatus (strAppend "d=" (strAppend (shQuote cwd)
-    (strAppend "; for src in " (strAppend (quoteLines marked)
-      "; do [ -e \"$d/$(basename -- \"$src\")\" ] && exit 0; done; exit 1")))) == 0
-pasteIfYes :: String -> Int -> String -> String -> Int -> Int -> Bool -> IO ()
-pasteIfYes cwd sel marked prog hidden rows yes =
-  if yes then doPasteRun cwd sel marked prog hidden rows
-  else reloop cwd sel marked prog hidden rows
+  else doPasteRun cwd sel marked prog hidden rows
 doPasteRun :: String -> Int -> String -> String -> Int -> Int -> IO ()
 doPasteRun cwd sel marked prog hidden rows = do
   putStr (workMsg prog (markCount marked) rows)
@@ -2368,7 +2351,18 @@ runPaste cwd marked prog =
   then runStatus (strAppend "d=" (strAppend (shQuote (trashDir 0))
          (strAppend "; L=\"$HOME/.cache/axfm/trashlog\"; mkdir -p \"$d\" \"${L%/*}\" && for src in " (strAppend (quoteLines marked)
            (strAppend "; do b=${src##*/}; dest=\"$d/$b\"; n=1; while [ -e \"$dest\" ]; do dest=\"$d/$b.$n\"; n=$((n+1)); done; mv -- \"$src\" \"$dest\" && printf '%s\\t%s\\n' \"$dest\" \"$src\" >> \"$L\"; done" errRedir)))))
-  else runStatus (strAppend prog (strAppend " -- " (strAppend (quoteLines marked) (strAppend " " (strAppend (shQuote cwd) errRedir)))))
+  else runStatus (strAppend "d=" (strAppend (shQuote cwd) (strAppend "; rc=0; for src in "
+         (strAppend (quoteLines marked) (strAppend (pasteLoop prog) errRedir)))))
+-- The paste loop over `$src` into `$d`, one `prog` (cp -R / mv / ln -s) per path: a name already
+-- in `$d` takes the next free `_N` before its extension (`notes.txt` → `notes_1.txt`, then
+-- `notes_2.txt`; a directory or a name without one: `photos_1`), so nothing is overwritten. Moving
+-- a path into the directory it is already in is left alone (it is there).
+pasteLoop :: String -> String
+pasteLoop prog =
+  strAppend "; do b=${src##*/}; dest=\"$d/$b\"; if [ -e \"$dest\" ] || [ -L \"$dest\" ]; then "
+    (strAppend (if prog == "mv" then "[ \"$(cd -- \"${src%/*}/\" && pwd -P)\" = \"$(cd -- \"$d\" && pwd -P)\" ] && continue; " else "")
+      (strAppend "stem=$b; ext=; if [ ! -d \"$src\" ]; then case $b in ?*.*) stem=${b%.*}; ext=.${b##*.};; esac; fi; n=1; while [ -e \"$d/${stem}_$n$ext\" ] || [ -L \"$d/${stem}_$n$ext\" ]; do n=$((n+1)); done; dest=\"$d/${stem}_$n$ext\"; fi; "
+        (strAppend prog " -- \"$src\" \"$dest\" || rc=1; done; exit $rc")))
 trashDir :: Int -> String
 trashDir d = strAppend (envOr "HOME" ".") "/.local/share/axfm/trash"
 
