@@ -2835,8 +2835,10 @@ def gen(rng):
         return gen_tuple_cmp(rng)       # tuple Eq/Ord + several constraints, exact oracle
     if r < 0.21:
         return gen_map(rng)             # prelude Map/Set at heap/scalar types, exact oracle
-    if r < 0.23:
+    if r < 0.22:
         return gen_wrappers(rng)        # borrowed pieces through generic wrappers (verifier net)
+    if r < 0.23:
+        return gen_generic_lambdas(rng) # lambdas over generic heap values, cloned per type
     if r < 0.25:
         return gen_tuple_elems(rng)     # lists of tuples through hand-written functions
     r = (r - 0.25) / 0.75               # the rest keep their relative weights
@@ -3370,6 +3372,49 @@ def gen_wrappers(rng):
             lines.append(f"  putStrLn (show (length m{c}))")
         lines.append(f"  putStrLn (show (length l{c}))")
     return ("-- fuzz:wrappers\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
+            + "\n".join(lines) + "\n")
+
+def gen_generic_lambdas(rng):
+    """Generic functions (one type variable) whose LAMBDAS take heap values of that variable's
+    types (`map (\\xs -> length xs) xss` over `List (List a)`, `(\\ys -> reverse ys) xs`, a
+    `foldl` step, a lambda taking a bare `a`), called at String, `List Int` and Int with the
+    argument used again after the call. Each call is cloned at its type (`lens$String`), where the
+    lambda's parameters are concrete, and an owning prelude call inside (`map` at `List a`) is
+    cloned at the callee's own type (`map$List$String`), not the caller's: a native build must run
+    it exactly like the interpreter, ASan/LSan clean (a refusal is a verdict mismatch: every
+    shape here compiles; only a lambda inside a local function stays AX0916)."""
+    shapes = [
+        ("heads", "List (List a) -> List (Maybe a)",
+         "heads xss = map (\\xs -> case xs of\n  Nil -> Nothing\n  Cons y _ -> Just y) xss", "nested"),
+        ("lens", "List (List a) -> List Int", "lens xss = map (\\xs -> length xs) xss", "nested"),
+        ("revs", "List (List a) -> List (List a)", "revs xss = map (\\xs -> reverse xs) xss", "nested"),
+        ("total", "List (List a) -> Int",
+         "total xss = foldl (\\n xs -> n + length xs) 0 xss", "nested"),
+        ("len1", "List a -> Int", "len1 xs = (\\ys -> length ys) xs", "flat"),
+        ("push", "a -> List a -> List a", "push d xs = (\\e ys -> Cons e ys) d xs", "push"),
+        ("rev1", "List a -> List a", "rev1 xs = (\\ys -> reverse ys) xs", "flat"),
+        ("both", "List a -> List a", "both xs = (\\u v -> append u v) xs xs", "flat"),
+        ("sized", "List a -> (Int, List a)", "sized xs = (\\ys -> (length ys, ys)) xs", "flat"),
+    ]
+    picks = rng.sample(shapes, rng.randint(2, 4))
+    funs = [f"{n} :: {sig}\n{body}" for n, sig, body, _ in picks]
+    tys = [("String", lambda i: f'("s{i}" ++ "")'), ("List Int", lambda i: f"[{i}, {i + 1}]"),
+           ("Int", lambda i: str(i))]
+    lines = []
+    for c in range(rng.randint(2, 4)):
+        n, _, _, kind = rng.choice(picks)
+        _, val = rng.choice(tys)
+        if kind == "nested":
+            lines.append(f"  let l{c} = [[{val(c)}, {val(c + 1)}], [], [{val(c + 2)}]]")
+            lines.append(f"  putStrLn (show ({n} l{c}))")
+        elif kind == "push":
+            lines.append(f"  let l{c} = [{val(c)}, {val(c + 1)}]")
+            lines.append(f"  putStrLn (show ({n} {val(c + 9)} l{c}))")
+        else:
+            lines.append(f"  let l{c} = [{val(c)}, {val(c + 1)}]")
+            lines.append(f"  putStrLn (show ({n} l{c}))")
+        lines.append(f"  putStrLn (show (length l{c}))")
+    return ("-- fuzz:genlam\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
             + "\n".join(lines) + "\n")
 
 def gen_tuple_elems(rng):

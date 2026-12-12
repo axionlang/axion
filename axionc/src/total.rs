@@ -702,13 +702,13 @@ pub fn check(module: &Module, diags: &mut Diagnostics) {
     // instances, constrained functions specialized; locals' parameter types. Type errors are
     // reported by the real pipeline.
     let mut scratch = Diagnostics::default();
-    let mono = crate::infer::infer(module, &mut scratch);
+    let mut mono = crate::infer::infer(module, &mut scratch);
     if scratch.has_errors() {
         return;
     }
     let mut m = module.clone();
     crate::resolve_methods(&mut m, &mono.resolutions);
-    crate::materialize_specs(&mut m, &mono.specs);
+    crate::materialize_specs(&mut m, &mono.specs, &mut mono.makecon_tys);
     for f in &mut m.funcs {
         restore_comparisons_fn(f);
     }

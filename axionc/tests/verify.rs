@@ -994,7 +994,14 @@ main = do
             .output()
             .unwrap();
         let ctext = String::from_utf8_lossy(&copied.stdout);
-        let cloned = matches!(name, "wrapper_two_vars" | "where_wrapper" | "nested_pair");
+        let cloned = matches!(
+            name,
+            "wrapper_two_vars"
+                | "where_wrapper"
+                | "nested_pair"
+                | "lambda_in_wrapper"
+                | "tuple_in_list_lookup"
+        );
         assert_eq!(
             ctext.contains("FAIL:"),
             !cloned,
@@ -1002,7 +1009,8 @@ main = do
 {ctext}"
         );
     }
-    // a lambda taking a generic heap value would own what it cannot free: refused (AX0916)
+    // a lambda taking a generic heap value: the function is cloned at the call's type
+    // (`firstOf$String`), where the lambda owns and frees a `List String`
     let path = std::env::temp_dir().join("axion_verify_wrapper_generic_lambda.axi");
     std::fs::write(
         &path,
@@ -1018,6 +1026,37 @@ main :: IO ()
 main = case firstOf (Cons (\"a\" ++ \"\") (Cons \"b\" Nil)) of
   Nothing -> putStrLn \"none\"
   Just x -> putStrLn x
+",
+    )
+    .unwrap();
+    let out = axionc()
+        .args(["--release", path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success() && text.trim() == "a", "{text}");
+    // inside a generic `where` function it stays refused (AX0916): the local owns its parameter
+    let path = std::env::temp_dir().join("axion_verify_wrapper_local_lambda.axi");
+    std::fs::write(
+        &path,
+        "wrap :: List a -> Maybe a
+wrap xs = go xs
+  where
+    go zs = (\\v -> case v of
+      Nil -> Nothing
+      Cons y _ -> Just y) zs
+
+main :: IO ()
+main = do
+  let s = [\"x\" ++ \"y\", \"z\"]
+  putStrLn (case wrap s of
+    Nothing -> \"-\"
+    Just x -> x)
+  putStrLn (show (length s))
 ",
     )
     .unwrap();

@@ -1760,7 +1760,8 @@ pub fn analyze_module(
     strbuild::warn_quadratic_appends(&module, &own_fns, diags);
     lint::warn_simpler_forms(&module, &own_fns, diags);
     rewrite_int_lits(&mut module, &mono.integer_lits, &mono.user_lits);
-    materialize_specs(&mut module, &mono.specs);
+    let mut mono = mono;
+    materialize_specs(&mut module, &mono.specs, &mut mono.makecon_tys);
     phase_mark("method resolution + specs");
     // Monomorphic `show`/`showArg` synthesized for tuples and multi-param derived
     // data (no usable nominal instance to specialize). Injected after
@@ -2370,10 +2371,17 @@ pub fn prepare_for_check_with(
 /// (constraint var → concrete type), rewrites the internal uses (methods→`m$T`,
 /// self-recursion→`f$T`), and appends to the module. So constrained polymorphism
 /// compiles natively (Rust-style monomorphization).
-fn materialize_specs(module: &mut ast::Module, specs: &[infer::SpecPlan]) {
+fn materialize_specs(
+    module: &mut ast::Module,
+    specs: &[infer::SpecPlan],
+    makecon_tys: &mut crate::fxhash::HashMap<ast::Span, ast::Type>,
+) {
     if specs.is_empty() {
         return;
     }
+    // the span band the next clone's lambda parameters move to: counting down from below the
+    // generated bands, far from the specialization clones counting up from 1
+    let mut lam_band = diag::STRUCT_SPAN_BAND - 1;
     let by_name: crate::fxhash::HashMap<&str, ast::Func> = module
         .funcs
         .iter()
@@ -2402,6 +2410,34 @@ fn materialize_specs(module: &mut ast::Module, specs: &[infer::SpecPlan]) {
             res.insert((plan.name.clone(), *span), name.clone());
         }
         rewrite_func(&mut clone, &plan.name.clone(), &res);
+        // its lambdas take the clone's types: each parameter moves to a span of its own, which
+        // holds its type here (the source's span holds the generic one), so the lifted lambda
+        // owns and frees a `List String`, not a `List a` it has no destructor for
+        if !plan.lam_tys.is_empty() {
+            let d = lam_band * diag::CLONE_SPAN_STRIDE;
+            lam_band -= 1;
+            let tys: crate::fxhash::HashMap<ast::Span, &ast::Type> =
+                plan.lam_tys.iter().map(|(sp, t)| (*sp, t)).collect();
+            fn walk(
+                e: &mut ast::Expr,
+                d: usize,
+                tys: &crate::fxhash::HashMap<ast::Span, &ast::Type>,
+                out: &mut crate::fxhash::HashMap<ast::Span, ast::Type>,
+            ) {
+                if let ast::Expr::Lam(pats, _, _) = e {
+                    for p in pats.iter_mut() {
+                        if let ast::Pat::Var(_, sp) = p {
+                            if let Some(t) = tys.get(sp) {
+                                offset_span(sp, d);
+                                out.insert(*sp, (*t).clone());
+                            }
+                        }
+                    }
+                }
+                for_each_subexpr_mut(e, &mut |x| walk(x, d, tys, out));
+            }
+            for_each_func_expr_mut(&mut clone, &mut |e| walk(e, d, &tys, makecon_tys));
+        }
         new_funcs.push(clone);
     }
     module.funcs.extend(new_funcs);

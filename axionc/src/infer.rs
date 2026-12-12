@@ -263,6 +263,13 @@ struct Infer<'a> {
     /// lambda instead derives them from the wrapped callable's signature). Merged into
     /// `makecon_tys`; param spans are disjoint from call/con/array spans.
     lam_param_tys: HashMap<Span, Ty>,
+    /// each function's lambda parameter spans (`lam_param_tys` keys), so a specialization clone
+    /// of it can give its lambdas the clone's types (`SpecPlan::lam_tys`)
+    lam_params_of: HashMap<String, Vec<Span>>,
+    /// the user's generic functions holding a lambda (outside local functions): their generic
+    /// body is not native (the lambda may own a value of a variable's type), so each call is
+    /// cloned, at a scalar type too
+    lambda_fns: HashSet<String>,
     /// Closure-argument linearity: each USER lambda's FULL type (`param… -> result`) keyed by
     /// the lambda's own span, so a CAPTURING lambda at a HOF arrow slot can be lifted to a
     /// concretely-signed top-level function (`infer_lambda_site_types`). Distinct from
@@ -389,6 +396,10 @@ pub struct Mono {
     pub where_param_tys: HashMap<String, Vec<Option<Type>>>,
 }
 
+/// An owning-generic call inside a generic function: (span, callee, the callee's variables at
+/// the caller's types, when they resolve).
+type OwningCall = (Span, String, Option<Vec<Ty>>);
+
 /// Instruction to clone `src` into a monomorphic function `name`, substituting
 /// the type variable `tyvar` by the concrete type `repl` in the signature, and
 /// rewriting the internal uses (span → direct name: methods→`m$T`,
@@ -401,6 +412,11 @@ pub struct SpecPlan {
     pub name: String,
     pub subs: Vec<(String, Type)>,
     pub rewrites: HashMap<Span, String>,
+    /// the clone's lambda parameters at its concrete types: (the parameter's `Pat::Var` span in
+    /// the source, its type in this clone). `materialize_specs` moves those parameters to spans of
+    /// their own and records these types there, so the lambdas the clone lifts own and free
+    /// values of the clone's types (the source's spans hold its generic `List a`).
+    pub lam_tys: Vec<(Span, Type)>,
 }
 
 /// Entry point: infers and checks the module's types. Returns the monomorphic
@@ -774,6 +790,8 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         body_insts: Vec::new(),
         call_ret_tys: HashMap::default(),
         lam_param_tys: HashMap::default(),
+        lam_params_of: HashMap::default(),
+        lambda_fns: HashSet::default(),
         lam_full_tys: HashMap::default(),
         var_use_tys: HashMap::default(),
         record_var_tys: false,
@@ -967,6 +985,10 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         let mut res_vars = HashSet::default();
         type_vars(sig_result(sig), &mut res_vars);
         let has_lambda = f.clauses.iter().any(clause_has_lambda);
+        // a lambda inside a local function (`where`/`let`): the local is generalized over its
+        // own variables and owns its parameters, so in a clone it consumes what the clone only
+        // borrows; such a function stays generic (not native, AX0916) as before
+        let local_lambda = f.clauses.iter().any(clause_local_has_lambda);
         // a param that is a container the function only BORROWS (not `%1`, not a bare var) whose
         // type variable is also in the result: the generic body can return the container's own
         // element (`Just b`), which the caller then frees along with the container
@@ -1050,8 +1072,9 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
             .collect();
         names.sort();
         names.dedup();
-        // not when the body holds a lambda: lambdas are lifted by span, and a clone duplicates
-        // the spans (the lifted lambda would not match the clone)
+        // a body holding a lambda is cloned too: the lambdas are lifted per function, and the
+        // clone's lambda parameters get spans and types of their own (`SpecPlan::lam_tys`) —
+        // except one inside a local function (`local_lambda`)
         // the borrowed-interior params, under the same one-variable rule (counting the owned
         // ones): the clone substitutes that variable
         let mut all: Vec<String> = names.iter().map(|n| (*n).clone()).collect();
@@ -1063,15 +1086,15 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         all.sort();
         all.dedup();
         let no_owned = names.is_empty();
-        if names.len() == 1 && !has_lambda {
+        if names.len() == 1 && !local_lambda {
             owned.extend(bare);
         }
-        if all.len() == 1 && !has_lambda {
+        if all.len() == 1 && !local_lambda {
             for (i, vs) in interior {
                 inf.interior_params.insert((f.name.clone(), i));
                 owned.push((i, vs));
             }
-        } else if all.len() > 1 && no_owned && !has_lambda && !interior.is_empty() {
+        } else if all.len() > 1 && no_owned && !local_lambda && !interior.is_empty() {
             // several variables, all in borrowed containers (`pairOf :: List a -> List b -> Maybe
             // (a, b)`): one clone substitutes them all (`pairOf$String$Int`). The obligation's
             // param is the TUPLE of the borrowed params (`MULTI_INTERIOR`), each variable's path
@@ -1093,6 +1116,31 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
                 .insert(f.name.clone(), interior.iter().map(|(i, _)| *i).collect());
             inf.interior_params.insert((f.name.clone(), MULTI_INTERIOR));
             owned.push((MULTI_INTERIOR, vars));
+        }
+        // a user function holding a lambda, generic in ONE variable that no rule above clones
+        // over (`lens :: List (List a) -> List Int`, `map (\\xs -> length xs) xss`): the lambda
+        // may own a `List a`, which the generic body cannot free, so it is cloned at every type
+        // it is called at (`lens$Int`), where the lambda's parameters are concrete (`lam_tys`)
+        let user = f.span.0 / crate::diag::CLONE_SPAN_STRIDE != crate::diag::PRELUDE_SPAN_BAND;
+        if has_lambda && !local_lambda && user {
+            inf.lambda_fns.insert(f.name.clone());
+        }
+        if owned.is_empty() && has_lambda && !local_lambda && user {
+            let mut vs: Vec<String> = Vec::new();
+            for p in &ptypes {
+                vs.extend(var_paths(p).into_iter().map(|(v, _)| v));
+            }
+            vs.sort();
+            vs.dedup();
+            if vs.len() == 1 {
+                if let Some((i, p)) = ptypes
+                    .iter()
+                    .enumerate()
+                    .find(|(_, p)| !matches!(p, Type::Var(_)) && !var_paths(p).is_empty())
+                {
+                    owned.push((i, var_paths(p)));
+                }
+            }
         }
         if !owned.is_empty() {
             inf.owned_meta.insert(f.name.clone(), owned);
@@ -2065,6 +2113,32 @@ fn default_free_vars(t: &Ty, keep: &HashSet<u32>) -> Ty {
         ),
         Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|a| default_free_vars(a, keep)).collect()),
     }
+}
+
+/// A lambda in a local function of the clause: a `where` function, or a `let`-bound one with
+/// parameters.
+fn clause_local_has_lambda(c: &Clause) -> bool {
+    fn ex(e: &Expr) -> bool {
+        let mut hit = false;
+        if let Expr::Let(fs, _, _) = e {
+            hit = fs.iter().any(|f| {
+                f.clauses
+                    .iter()
+                    .any(|c| !c.pats.is_empty() && clause_has_lambda(c))
+            });
+        }
+        let mut sub = false;
+        crate::for_each_subexpr(e, &mut |x| sub = sub || ex(x));
+        hit || sub
+    }
+    let body = match &c.body {
+        Body::Plain(e) => ex(e),
+        Body::Guarded(arms) => arms.iter().any(|(g, r)| ex(g) || ex(r)),
+    };
+    body || c
+        .wher
+        .iter()
+        .any(|w| w.clauses.iter().any(clause_has_lambda))
 }
 
 fn clause_has_lambda(c: &Clause) -> bool {
@@ -5219,6 +5293,7 @@ impl<'a> Infer<'a> {
                 name,
                 subs: cvars.into_iter().zip(types).collect(),
                 rewrites,
+                lam_tys: Vec::new(),
             });
         }
         // rewrites the seed call-sites whose specializations are valid.
@@ -5271,7 +5346,7 @@ impl<'a> Infer<'a> {
         use crate::fxhash::{HashMap as Map, HashSet as Set};
         // per caller: polymorphic owning calls (span → target) — rewritten to
         // `$T` when the caller is specialized.
-        let mut poly_owns: Map<String, Vec<(Span, String)>> = Map::default();
+        let mut poly_owns: Map<String, Vec<OwningCall>> = Map::default();
         // seeds: (caller, span, fn, replacement types) — one seed per concrete
         // call site.  The combined mangle of all repl types is the spec name.
         let mut seeds: Vec<(String, Span, String, Vec<Type>)> = Vec::new();
@@ -5396,10 +5471,15 @@ impl<'a> Infer<'a> {
                 }
                 poly_raw.push(o);
             } else {
-                poly_owns
-                    .entry(o.func.clone())
-                    .or_default()
-                    .push((o.span, o.target.clone()));
+                // the callee's variables at the caller's types (`map` called at `List a` inside
+                // `lens`): each clone of the caller maps them through its own substitution
+                let ts: Option<Vec<Ty>> =
+                    o.vars.iter().map(|(_, p)| self.obl_var_ty(&o, p)).collect();
+                poly_owns.entry(o.func.clone()).or_default().push((
+                    o.span,
+                    o.target.clone(),
+                    ts.filter(|ts| !ts.is_empty()),
+                ));
                 poly_raw.push(o);
             }
         }
@@ -5411,6 +5491,7 @@ impl<'a> Infer<'a> {
             .iter()
             .filter(|(f, es)| {
                 poly_owns.contains_key(*f)
+                    || self.lambda_fns.contains(*f)
                     || es
                         .iter()
                         .any(|(i, _)| !self.interior_params.contains(&((*f).clone(), *i)))
@@ -5610,6 +5691,7 @@ impl<'a> Infer<'a> {
                         name: name.clone(),
                         subs,
                         rewrites,
+                        lam_tys: Vec::new(),
                     });
                 }
                 match site {
@@ -5671,12 +5753,25 @@ impl<'a> Infer<'a> {
                     .collect::<Option<Vec<_>>>()
                     .filter(|_| !scalar || needs.contains(g))
             };
+        // an owning call in the clone of `f` at `repls`: the callee's types there (its variables
+        // as typed in `f`, substituted), or the clone's own when they do not resolve
+        let owning_target = |f: &str, repls: &[Type], ts: &Option<Vec<Ty>>| -> Vec<Type> {
+            let ids = self.clone_subst(f, &subs_for(f, repls));
+            ts.as_ref()
+                .and_then(|ts| {
+                    ts.iter()
+                        .map(|t| self.subst_to_ast(t, &ids))
+                        .collect::<Option<Vec<_>>>()
+                })
+                .unwrap_or_else(|| repls.to_vec())
+        };
         while let Some((f, repls)) = queue.pop() {
-            for (_, g) in poly_owns.get(&f).into_iter().flatten() {
-                let m = mangled(&repls);
+            for (_, g, ts) in poly_owns.get(&f).into_iter().flatten() {
+                let gr = owning_target(&f, &repls, ts);
+                let m = mangled(&gr);
                 if cands.insert((g.clone(), m.clone())) {
-                    all_repls.insert(m, repls.clone());
-                    queue.push((g.clone(), repls.clone()));
+                    all_repls.insert(m, gr.clone());
+                    queue.push((g.clone(), gr));
                 }
             }
             for (_, g, t, es) in poly_interior.get(&f).into_iter().flatten() {
@@ -5695,10 +5790,11 @@ impl<'a> Infer<'a> {
         let mut specs: Vec<SpecPlan> = Vec::new();
         for (f, m) in &cands {
             let mut rewrites: Map<Span, String> = Map::default();
-            for (sp, g) in poly_owns.get(f).into_iter().flatten() {
-                rewrites.insert(*sp, format!("{g}${m}"));
-            }
             let repls = all_repls.get(m).cloned().unwrap_or_default();
+            for (sp, g, ts) in poly_owns.get(f).into_iter().flatten() {
+                let gm = mangled(&owning_target(f, &repls, ts));
+                rewrites.insert(*sp, format!("{g}${gm}"));
+            }
             for (sp, g, t, es) in poly_interior.get(f).into_iter().flatten() {
                 if let Some(gt) = interior_target(f, &repls, g, t, es) {
                     let gm = mangled(&gt);
@@ -5708,11 +5804,25 @@ impl<'a> Infer<'a> {
                 }
             }
             let subs = subs_for(f, &repls);
+            // the lambdas in the clone take the clone's types (a parameter still generic there
+            // keeps the source's span and type)
+            let ids = self.clone_subst(f, &subs);
+            let lam_tys = self
+                .lam_params_of
+                .get(f)
+                .into_iter()
+                .flatten()
+                .filter_map(|sp| {
+                    let t = self.apply(self.lam_param_tys.get(sp)?);
+                    Some((*sp, self.subst_to_ast(&t, &ids)?))
+                })
+                .collect();
             specs.push(SpecPlan {
                 src: f.clone(),
                 name: format!("{f}${m}"),
                 subs,
                 rewrites,
+                lam_tys,
             });
         }
         for (pi, span, f, repls) in class_seeds {
@@ -6553,6 +6663,10 @@ impl<'a> Infer<'a> {
                 for (p, t) in pats.iter().zip(&params) {
                     if let Pat::Var(_, sp) = p {
                         self.lam_param_tys.insert(*sp, t.clone());
+                        self.lam_params_of
+                            .entry(self.cur_fn.clone())
+                            .or_default()
+                            .push(*sp);
                     }
                 }
                 let mut ty = self.infer_expr(env, body);
