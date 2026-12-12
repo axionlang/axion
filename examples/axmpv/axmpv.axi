@@ -90,6 +90,8 @@ foreign "libSDL2.so" sdlWaitEventTimeout = "SDL_WaitEventTimeout" :: Int -> I32 
 foreign "libSDL2.so" sdlGetTicks = "SDL_GetTicks" :: Int -> U32
 foreign "libSDL2.so" sdlPumpEvents = "SDL_PumpEvents" :: Int -> ()
 foreign "libSDL2.so" sdlPeepEvents = "SDL_PeepEvents" :: Int -> I32 -> I32 -> U32 -> U32 -> I32
+-- (takes no argument either: TEXTINPUT events, the typed characters, on — SDL's default, made sure)
+foreign "libSDL2.so" sdlStartTextInput = "SDL_StartTextInput" :: Int -> ()
 -- the audio device, in queue mode (no callback): an SDL device id, opened once, closed once
 foreign "libSDL2.so" sdlOpenAudio = "SDL_OpenAudioDevice" :: Int -> Int -> Int -> Int -> Int -> Handle Aud
 foreign "libSDL2.so" sdlCloseAudio = "SDL_CloseAudioDevice" :: Own (Handle Aud) -> ()
@@ -104,7 +106,7 @@ foreign "libc.so.6" writeStr = "write" :: I32 -> String -> Int -> Int
 foreign "libc.so.6" closeFd = "close" :: I32 -> I32
 
 foreign struct SDL_Rect { x :: I32, y :: I32, w :: I32, h :: I32 }
-foreign enum SdlEvent { SDL_QUIT = 256, SDL_WINDOWEVENT = 512, SDL_KEYDOWN = 768 }
+foreign enum SdlEvent { SDL_QUIT = 256, SDL_WINDOWEVENT = 512, SDL_KEYDOWN = 768, SDL_TEXTINPUT = 771 }
 
 -- SDL_PIXELFORMAT_ARGB8888 (= BGRA bytes in memory, ffmpeg's `bgra`), SDL_TEXTUREACCESS_STREAMING
 pixelFormat :: Int
@@ -210,6 +212,7 @@ main = do
       sdlInit 48                                                    -- SDL_INIT_VIDEO | SDL_INIT_AUDIO
       let win = sdlCreateWindow "axmpv" 805240832 805240832 960 540 36 -- CENTERED, SHOWN|RESIZABLE
       sdlSetFullscreen win (if fullscreen p then 4097 else 0)
+      sdlStartTextInput 0
       let ren = sdlCreateRenderer win (-1) 0
       let aud = openAudio 0
       sdlPauseAudio aud 0
@@ -402,8 +405,17 @@ waitInput win ren aud tex vd ad buf fs subs pr p v steps ms = do
       SDL_QUIT -> act win ren aud tex vd ad buf fs subs pr (p { effect = effQuit }) v steps
       SDL_KEYDOWN ->
         if peekU8 ev 13 /= 0 && releasedSince (peekU32 ev 16)
-          then loop win ren aud tex vd ad buf fs subs pr p v steps    -- a stale auto-repeat
+          then do                                                   -- a stale auto-repeat
+            let dropped = if typedKey (peekU32 ev 20) (peekU16 ev 24) then dropText 0 else 0
+            if dropped >= 0 then loop win ren aud tex vd ad buf fs subs pr p v steps else loop win ren aud tex vd ad buf fs subs pr p v steps
+        else if typedKey (peekU32 ev 20) (peekU16 ev 24)
+          then loop win ren aud tex vd ad buf fs subs pr p v steps    -- its TEXTINPUT follows
           else onKey win ren aud tex vd ad buf fs subs pr p v steps (keyToken (peekU32 ev 20) (peekU16 ev 24))
+      SDL_TEXTINPUT ->
+        let t = textToken (eventText ev 12) in
+        if strLen t == 0
+          then loop win ren aud tex vd ad buf fs subs pr p v steps
+          else onKey win ren aud tex vd ad buf fs subs pr p v steps t
       SDL_WINDOWEVENT ->
         if peekU8 ev 12 == 13 && focusPause p
           then act win ren aud tex vd ad buf fs subs pr (focusLost p) v steps
@@ -427,6 +439,17 @@ releasedSince sc = do
   sdlPumpEvents 0
   n <- sdlPeepEvents (bufPtrN b (32 * 56)) 32 1 769 769             -- SDL_PEEKEVENT, SDL_KEYUP
   scanAny b sc 0 n
+
+-- A stale auto-repeat of a typed key: take (SDL_GETEVENT) the TEXTINPUT queued with it, if any.
+dropText :: Int -> Int
+dropText _ = do
+  let b = newBuffer 56
+  n <- sdlPeepEvents (bufPtrN b 56) 1 2 771 771                     -- SDL_GETEVENT, SDL_TEXTINPUT
+  n
+
+-- SDL_TextInputEvent's text: char[32] UTF-8 at byte 12, NUL-terminated.
+eventText :: Buffer Int -> Int -> List Int
+eventText ev i = if i >= 44 then Nil else Cons (peekU8 ev i) (eventText ev (i + 1))
 
 scanAny :: Buffer Int -> Int -> Int -> Int -> Bool
 scanAny b sc i n =

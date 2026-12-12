@@ -6,9 +6,12 @@
 --   { option = "O", value = "V" }   set option O
 --
 -- KEYS are written as tokens, one after another for a sequence (`gg`): a printable character
--- (`a`, `A`, `<`, `?` — shifted keys as the glyph on a US keyboard), a special key (`<Space>`,
--- `<Enter>`, `<Esc>`, `<Tab>`, `<BS>`, `<Left>`, `<Right>`, `<Up>`, `<Down>`, `<Home>`, `<End>`),
--- optionally after a modifier prefix `C-` (Ctrl) or `M-` (Alt): `C-<Right>`, `M-m`.
+-- as your keyboard layout types it, with Shift or AltGr if that is how you type it (`a`, `A`,
+-- `[`, `(`, `?`, `ç`, `º` — on pt_PT `[` is AltGr+8, and it is still written `[`), a special key
+-- (`<Space>`, `<Enter>`, `<Esc>`, `<Tab>`, `<BS>`, `<Left>`, `<Right>`, `<Up>`, `<Down>`,
+-- `<Home>`, `<End>`), optionally after a modifier prefix `C-` (Ctrl) or `M-` (left Alt):
+-- `C-<Right>`, `M-m`. With Ctrl or Alt held a key is named by its unshifted character (`C-a`,
+-- `M-8`), Shift as on a US keyboard (`C-A`).
 -- A key bound here REPLACES its default below; every other key keeps its default.
 --
 -- ACTIONS are the built-in names

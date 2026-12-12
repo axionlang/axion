@@ -223,7 +223,8 @@ shiftHeld :: Int -> Bool
 shiftHeld md = (mod md 4) > 0             -- KMOD_LSHIFT 1 | KMOD_RSHIFT 2
 
 -- A pressed key → its config TOKEN: a printable char, `<Right>`/`<Space>`/…, optionally prefixed
--- with `C-` (Ctrl) / `M-` (Alt); Shift is folded into the glyph (US layout). "" for a bare modifier.
+-- with `C-` (Ctrl) / `M-` (Alt); Shift is folded into the glyph (US layout: only reached with Ctrl or
+-- Alt held, a plain printable key being typed text, see `typedKey`). "" for a bare modifier.
 keyBase :: Int -> String
 keyBase key =
   if      key == keyRight then "<Right>"
@@ -273,6 +274,27 @@ keyToken key md =
   if strLen base == 0 then ""
   else let glyph = if (strLen base == 1) && shiftHeld md then shiftGlyph key else base in
        (if ctrlHeld md then "C-" else "") ++ (if altHeld md then "M-" else "") ++ glyph
+
+-- Printable keys are TYPED TEXT: their token is the character SDL's TEXTINPUT event reports, from
+-- the keyboard layout itself, so `[` on pt_PT (AltGr+8), `(` (Shift+8 there) or `ç` bind exactly
+-- as written. `typedKey`: a KEYDOWN whose keysym is a printable character, without Ctrl or the
+-- LEFT Alt, is left to its TEXTINPUT (the right Alt is AltGr on most layouts, composing such
+-- characters). Space, Enter, the arrows… and Ctrl/Alt combinations keep `keyToken`.
+typedKey :: Int -> Int -> Bool
+typedKey key md = (key > 32) && (key < 127) && not (ctrlHeld md) && not (leftAltHeld md)
+
+leftAltHeld :: Int -> Bool
+leftAltHeld md = (mod (md / 256) 2) > 0   -- KMOD_LALT 256
+
+-- A TEXTINPUT's UTF-8 bytes (up to the NUL) → its token; "" for a space (the KEYDOWN gives
+-- `<Space>`) or a control character.
+textToken :: List Int -> String
+textToken bs = textChars (takeWhile (\b -> b /= 0) bs)
+
+textChars :: List Int -> String
+textChars bs = case bs of
+  Nil -> ""
+  Cons b rest -> if b <= 32 || b == 127 then "" else strConcat (map chr (Cons b rest))
 
 -- mpv's default bindings: key token → action name ("" when unbound)
 defaultAction :: String -> String

@@ -104,6 +104,7 @@ main = do
   putStrLn (showInt (frameMs pr 0) ++ " " ++ showInt (frameMs pr 24) ++ " " ++ showInt (frameAt pr 1500))
   runAll ["volume_up", "volume_down", "mute", "pause", "speed_up", "speed_down", "speed_reset", "seek_forward", "seek_backward", "ab_loop", "ab_loop", "ab_loop", "sub_toggle", "sub_delay_up", "playlist_next", "playlist_prev", "playlist_prev", "nonsense", "quit"] ((newPlayer 3) { dur = 60000, pos = 2000 })
   putStrLn (showP (loopCheck ((newPlayer 1) { loopA = 1000, loopB = 3000, pos = 3500 })))
+  putStrLn (textToken [91, 0, 120] ++ " " ++ textToken [40, 0] ++ " " ++ textToken [65] ++ " " ++ textToken [32, 0] ++ "|" ++ textToken [0] ++ "| " ++ showB (typedKey 56 512) ++ " " ++ showB (typedKey 91 0) ++ " " ++ showB (typedKey 91 64) ++ " " ++ showB (typedKey 109 256) ++ " " ++ showB (typedKey 32 0) ++ " " ++ showB (typedKey 1073741903 0))
   putStrLn (keyToken 1073741903 0 ++ " " ++ keyToken 1073741903 64 ++ " " ++ keyToken 97 1 ++ " " ++ keyToken 44 2 ++ " " ++ keyToken 109 256 ++ "|" ++ keyToken 1 0 ++ "|")
   putStrLn (defaultAction "<Space>" ++ " " ++ defaultAction "]" ++ " " ++ defaultAction "q" ++ " [" ++ defaultAction "Z" ++ "]")
   putStrLn (lookupAction keymapSample "dd" ++ " | " ++ lookupAction keymapSample "C-<Right>" ++ " | " ++ optionOr keymapSample "volume" "100" ++ " | " ++ optionOr keymapSample "speed" "100")
