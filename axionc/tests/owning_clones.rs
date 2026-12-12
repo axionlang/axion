@@ -128,3 +128,20 @@ fn heap_fields_moved_out_of_an_owned_tuple_are_freed_on_every_path() {
     let core = core_of("tuple_field_moved_out.axi", &[]);
     assert!(core.contains("lookupLent$own1"), "{core}");
 }
+
+#[test]
+fn a_tuple_freed_deep_after_its_field_was_consumed_is_a_double_free() {
+    // kept, the owning copy of the nested tuple `==` hands `b1` (a field of `y`) to an owning
+    // `==` and then frees `y` deep without skipping it: the verifier knew only constructor
+    // binders' slots, so this double free went unseen (a leak on the other path refused it)
+    let kept = axionc()
+        .env("AXION_OWNING_KEEP_REFUSED", "1")
+        .args(["--emit", "verify", &fixture("tuple_eq_ord.axi")])
+        .output()
+        .unwrap();
+    let kept = String::from_utf8_lossy(&kept.stdout);
+    assert!(
+        kept.contains("DoubleFree: `y` in `eq$(Int,(Int,String))$own0_1`"),
+        "{kept}"
+    );
+}

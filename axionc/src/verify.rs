@@ -2842,9 +2842,11 @@ impl Verifier<'_> {
         tail: bool,
     ) -> Val {
         self.bind_pattern(pat, scrut_var, scrut_owned, s);
-        // the arm's field binders → (scrutinee, slot), while the arm is checked
+        // the arm's field binders → (scrutinee, slot), while the arm is checked (a tuple's too:
+        // a tuple field consumed and the tuple then freed deep without skipping its slot is a
+        // double free, which went unseen when only constructor binders were known)
         let mut saved_binders: Vec<(String, Option<(String, usize)>)> = Vec::new();
-        if let (Atom::Var(sv), CPat::Con(_, subs)) = (scrut, pat) {
+        if let (Atom::Var(sv), CPat::Con(_, subs) | CPat::Tuple(subs)) = (scrut, pat) {
             for (i, sp) in subs.iter().enumerate() {
                 if let CPat::Var(n) = sp {
                     let old = self.binder_of.insert(n.clone(), (sv.clone(), i));
