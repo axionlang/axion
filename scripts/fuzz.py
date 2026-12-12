@@ -2843,6 +2843,8 @@ def gen(rng):
         return gen_generic_lambdas(rng) # lambdas over generic heap values, cloned per type
     if r < 0.23:
         return gen_capture_consume(rng) # a lambda's capture handed to a consuming parameter
+    if r < 0.235:
+        return gen_local_lambdas(rng)   # lambdas inside where/let local functions
     if r < 0.25:
         return gen_tuple_elems(rng)     # lists of tuples through hand-written functions
     r = (r - 0.25) / 0.75               # the rest keep their relative weights
@@ -3386,7 +3388,7 @@ def gen_generic_lambdas(rng):
     lambda's parameters are concrete, and an owning prelude call inside (`map` at `List a`) is
     cloned at the callee's own type (`map$List$String`), not the caller's: a native build must run
     it exactly like the interpreter, ASan/LSan clean (a refusal is a verdict mismatch: every
-    shape here compiles; only a lambda inside a local function stays AX0916)."""
+    shape here compiles; lambdas inside local functions are `gen_local_lambdas`')."""
     shapes = [
         ("heads", "List (List a) -> List (Maybe a)",
          "heads xss = map (\\xs -> case xs of\n  Nil -> Nothing\n  Cons y _ -> Just y) xss", "nested"),
@@ -3419,6 +3421,69 @@ def gen_generic_lambdas(rng):
             lines.append(f"  putStrLn (show ({n} l{c}))")
         lines.append(f"  putStrLn (show (length l{c}))")
     return ("-- fuzz:genlam\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
+            + "\n".join(lines) + "\n")
+
+def gen_local_lambdas(rng):
+    """LOCAL functions (`where`, or `let` with parameters) holding a lambda that takes a heap
+    value: `go ys = map (\\xs -> length xs) ys`, `go zs = (\\v -> case v of …) zs`, a `foldl`
+    step, a recursive local handing each element to a lambda, a lambda capturing the enclosing
+    function's parameter (`\\v -> firstOr d v`) — inside a generic function (cloned per type, the
+    local with it) or a concrete one (the generic local used at one type), called at String,
+    `List Int` and Int with the argument used again after the call. The local borrows what it
+    hands a lambda (a copy goes to the closure call), so every shape compiles: a native refusal is
+    a gap, an AX0916 a verdict mismatch."""
+    shapes = [  # name, local's type over `a`, local body, kind of argument, one-line body?
+        ("heads", "List (List a) -> List (Maybe a)",
+         "go ys = map (\\xs -> case xs of\n      Nil -> Nothing\n      Cons y _ -> Just y) ys",
+         "nested", False),
+        ("lens", "List (List a) -> List Int", "go ys = map (\\xs -> length xs) ys", "nested", True),
+        ("revs", "List (List a) -> List (List a)", "go ys = map (\\xs -> reverse xs) ys",
+         "nested", True),
+        ("total", "List (List a) -> Int", "go ys = foldl (\\n xs -> n + length xs) 0 ys",
+         "nested", True),
+        ("first", "List a -> Maybe a",
+         "go zs = (\\v -> case v of\n      Nil -> Nothing\n      Cons y _ -> Just y) zs",
+         "flat", False),
+        ("len1", "List a -> Int", "go zs = (\\v -> length v) zs", "flat", True),
+        ("rev1", "List a -> List a", "go zs = (\\v -> reverse v) zs", "flat", True),
+        ("hds", "List (List a) -> List a",
+         "go ys = case ys of\n      Nil -> Nil\n      Cons zs rest -> (\\v -> case v of\n"
+         "        Nil -> go rest\n        Cons h _ -> Cons h (go rest)) zs", "nested", False),
+        ("pick", "a -> List a -> a", "go zs = (\\v -> firstOr d v) zs", "pick", True),
+    ]
+    tys = [("String", lambda i: f'("s{i}" ++ "")'), ("List Int", lambda i: f"[{i}, {i + 1}]"),
+           ("Int", lambda i: str(i))]
+    funs = ["firstOr :: a -> List a -> a\nfirstOr d xs = case xs of\n  Nil -> d\n  Cons y _ -> y"]
+    calls = []
+    for n, sig, body, kind, oneline in rng.sample(shapes, rng.randint(2, 4)):
+        generic = rng.random() < 0.6
+        at = None if generic else rng.choice(tys)
+        t = sig if generic else re.sub(r"\ba\b", f"({at[0]})" if " " in at[0] else at[0], sig)
+        params = "d xs" if kind == "pick" else "xs"
+        if oneline and rng.random() < 0.4:
+            f = f"{n} :: {t}\n{n} {params} =\n  let {body}\n  in go xs"
+        else:
+            f = f"{n} :: {t}\n{n} {params} = go xs\n  where\n    {body}"
+        funs.append(f)
+        calls.append((n, kind, at))
+    lines = []
+    for c in range(rng.randint(2, 4)):
+        n, kind, at = rng.choice(calls)
+        _, val = at or rng.choice(tys)
+        if kind == "nested":
+            lines.append(f"  let l{c} = [[{val(c)}, {val(c + 1)}], [], [{val(c + 2)}]]")
+            lines.append(f"  putStrLn (show ({n} l{c}))")
+        elif kind == "pick":
+            lines.append(f"  let d{c} = {val(c + 7)}")
+            lines.append(f"  let l{c} = [{val(c)}, {val(c + 1)}]")
+            lines.append(f"  putStrLn (show ({n} d{c} l{c}))")
+            lines.append(f"  putStrLn (show ({n} d{c} []))")
+            lines.append(f"  putStrLn (show d{c})")
+        else:
+            lines.append(f"  let l{c} = [{val(c)}, {val(c + 1)}]")
+            lines.append(f"  putStrLn (show ({n} l{c}))")
+        lines.append(f"  putStrLn (show (length l{c}))")
+    return ("-- fuzz:loclam\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
             + "\n".join(lines) + "\n")
 
 def gen_capture_consume(rng):
@@ -4249,13 +4314,13 @@ def _safe_by_construction(prog):
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
     `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`,
-    `gen_field_embed`, `gen_field_consume`, `gen_wm`, `gen_capture_consume`."""
+    `gen_field_embed`, `gen_field_consume`, `gen_wm`, `gen_capture_consume`, `gen_local_lambdas`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
             or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
             or "fuzz:userborrow" in prog or "fuzz:embed" in prog or "fuzz:consume" in prog
-            or "fuzz:wm" in prog or "fuzz:capcons" in prog)
+            or "fuzz:wm" in prog or "fuzz:capcons" in prog or "fuzz:loclam" in prog)
 
 # ─── scheduler stress: session programs with an exact expected result ─────────────────────────
 # `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than

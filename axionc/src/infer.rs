@@ -986,10 +986,6 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         let mut res_vars = HashSet::default();
         type_vars(sig_result(sig), &mut res_vars);
         let has_lambda = f.clauses.iter().any(clause_has_lambda);
-        // a lambda inside a local function (`where`/`let`): the local is generalized over its
-        // own variables and owns its parameters, so in a clone it consumes what the clone only
-        // borrows; such a function stays generic (not native, AX0916) as before
-        let local_lambda = f.clauses.iter().any(clause_local_has_lambda);
         // a param that is a container the function only BORROWS (not `%1`, not a bare var) whose
         // type variable is also in the result: the generic body can return the container's own
         // element (`Just b`), which the caller then frees along with the container
@@ -1074,8 +1070,9 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         names.sort();
         names.dedup();
         // a body holding a lambda is cloned too: the lambdas are lifted per function, and the
-        // clone's lambda parameters get spans and types of their own (`SpecPlan::lam_tys`) —
-        // except one inside a local function (`local_lambda`)
+        // clone's lambda parameters get spans and types of their own (`SpecPlan::lam_tys`), a
+        // lambda inside a local function too (the local borrows a parameter it hands a lambda:
+        // core.rs copies it for the closure call)
         // the borrowed-interior params, under the same one-variable rule (counting the owned
         // ones): the clone substitutes that variable
         let mut all: Vec<String> = names.iter().map(|n| (*n).clone()).collect();
@@ -1087,15 +1084,15 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         all.sort();
         all.dedup();
         let no_owned = names.is_empty();
-        if names.len() == 1 && !local_lambda {
+        if names.len() == 1 {
             owned.extend(bare);
         }
-        if all.len() == 1 && !local_lambda {
+        if all.len() == 1 {
             for (i, vs) in interior {
                 inf.interior_params.insert((f.name.clone(), i));
                 owned.push((i, vs));
             }
-        } else if all.len() > 1 && no_owned && !local_lambda && !interior.is_empty() {
+        } else if all.len() > 1 && no_owned && !interior.is_empty() {
             // several variables, all in borrowed containers (`pairOf :: List a -> List b -> Maybe
             // (a, b)`): one clone substitutes them all (`pairOf$String$Int`). The obligation's
             // param is the TUPLE of the borrowed params (`MULTI_INTERIOR`), each variable's path
@@ -1123,10 +1120,10 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         // may own a `List a`, which the generic body cannot free, so it is cloned at every type
         // it is called at (`lens$Int`), where the lambda's parameters are concrete (`lam_tys`)
         let user = f.span.0 / crate::diag::CLONE_SPAN_STRIDE != crate::diag::PRELUDE_SPAN_BAND;
-        if has_lambda && !local_lambda && user {
+        if has_lambda && user {
             inf.lambda_fns.insert(f.name.clone());
         }
-        if owned.is_empty() && has_lambda && !local_lambda && user {
+        if owned.is_empty() && has_lambda && user {
             let mut vs: Vec<String> = Vec::new();
             for p in &ptypes {
                 vs.extend(var_paths(p).into_iter().map(|(v, _)| v));
@@ -1654,6 +1651,29 @@ impl Infer<'_> {
 
     /// The resolved ids of the type variables a signed function's body was checked against (its
     /// signature's variables, instantiated): they stand for the caller's types.
+    /// Each generic `where`-local variable used at ONE type (all the local's instantiations
+    /// agree) → the variable it is instantiated to.
+    fn single_where_insts(&self) -> HashMap<u32, u32> {
+        let mut seen: HashMap<u32, Option<(u32, Ty)>> = HashMap::default();
+        for (_, inst) in &self.where_insts {
+            for (q, u) in inst {
+                let t = self.apply(&Ty::Var(*u));
+                match seen.get(q) {
+                    None => {
+                        seen.insert(*q, Some((*u, t)));
+                    }
+                    Some(Some((_, prev))) if *prev != t => {
+                        seen.insert(*q, None);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        seen.into_iter()
+            .filter_map(|(q, v)| v.map(|(u, _)| (q, u)))
+            .collect()
+    }
+
     fn signature_vars(&self) -> HashSet<u32> {
         self.body_insts
             .iter()
@@ -1780,26 +1800,7 @@ impl Infer<'_> {
         // Left alone they defaulted to `Int`, and the cell's destructor key (`List$Int`) did not
         // free its Strings (a leak the verifier could not see), or disagreed with the parameters
         // it was built from (AX0910 for an unsigned local).
-        let one_inst: HashMap<u32, u32> = {
-            let mut seen: HashMap<u32, Option<(u32, Ty)>> = HashMap::default();
-            for (_, inst) in &inf.where_insts {
-                for (q, u) in inst {
-                    let t = inf.apply(&Ty::Var(*u));
-                    match seen.get(q) {
-                        None => {
-                            seen.insert(*q, Some((*u, t)));
-                        }
-                        Some(Some((_, prev))) if *prev != t => {
-                            seen.insert(*q, None);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            seen.into_iter()
-                .filter_map(|(q, v)| v.map(|(u, _)| (q, u)))
-                .collect()
-        };
+        let one_inst = inf.single_where_insts();
         let con_tys = std::mem::take(&mut inf.con_ret_tys);
         mono.makecon_tys = con_tys
             .into_iter()
@@ -1917,9 +1918,12 @@ impl Infer<'_> {
         // Closure-linearity: merge USER-lambda param types (keyed by the param's `Pat::Var`
         // span, disjoint from the above). Only CONCRETE types survive `ty_to_ast` — a param
         // that stays a bare type variable is skipped (no static drop key; Phase D residual).
+        // A lambda inside a generic `where`-local used at ONE type takes that type, as the
+        // local's parameters and cells do (`one_inst`): `go zs = (\\v -> …) zs` in a function
+        // on `List String` owns and frees a `List String`.
         let lam_tys = std::mem::take(&mut inf.lam_param_tys);
         for (sp, ty) in lam_tys {
-            let resolved = inf.apply(&ty);
+            let resolved = inf.apply(&rename_vars(&inf.apply(&ty), &one_inst));
             if let Some(ast) = ty_to_ast(&resolved) {
                 mono.makecon_tys.entry(sp).or_insert(ast);
             } else if let Some(ast) = ty_to_ast_vars(&resolved) {
@@ -2118,32 +2122,6 @@ fn default_free_vars(t: &Ty, keep: &HashSet<u32>) -> Ty {
         ),
         Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|a| default_free_vars(a, keep)).collect()),
     }
-}
-
-/// A lambda in a local function of the clause: a `where` function, or a `let`-bound one with
-/// parameters.
-fn clause_local_has_lambda(c: &Clause) -> bool {
-    fn ex(e: &Expr) -> bool {
-        let mut hit = false;
-        if let Expr::Let(fs, _, _) = e {
-            hit = fs.iter().any(|f| {
-                f.clauses
-                    .iter()
-                    .any(|c| !c.pats.is_empty() && clause_has_lambda(c))
-            });
-        }
-        let mut sub = false;
-        crate::for_each_subexpr(e, &mut |x| sub = sub || ex(x));
-        hit || sub
-    }
-    let body = match &c.body {
-        Body::Plain(e) => ex(e),
-        Body::Guarded(arms) => arms.iter().any(|(g, r)| ex(g) || ex(r)),
-    };
-    body || c
-        .wher
-        .iter()
-        .any(|w| w.clauses.iter().any(clause_has_lambda))
 }
 
 fn clause_has_lambda(c: &Clause) -> bool {
@@ -5361,6 +5339,7 @@ impl<'a> Infer<'a> {
         // parametricity), so it defaults to `Int`, as constructor types do; without it the call
         // stayed generic and `main` was not native.
         let own_vars = self.signature_vars();
+        let one_inst = self.single_where_insts();
         let mut poly_raw: Vec<OwnObl> = Vec::new();
         // per caller: borrowed-interior calls at a type of the caller's variables (span, callee,
         // the callee variable's type in the caller's body)
@@ -5386,7 +5365,11 @@ impl<'a> Infer<'a> {
                     break;
                 };
                 if self.mono_fns.contains(&o.func) {
-                    let before = self.apply(&sub);
+                    // a call inside a generic `where`-local is typed by the local's own variables:
+                    // where the local is used at one type, that type (`go ys = map (\\zs -> …) ys`
+                    // in a function on `List (List String)` calls `map$List$String`, not the
+                    // `map$List$Int` a defaulted variable gave, on a list of lists of Strings)
+                    let before = self.apply(&rename_vars(&self.apply(&sub), &one_inst));
                     sub = default_free_vars(&before, &own_vars);
                     if sub != before {
                         crate::verify::note_defaulted(o.span);
@@ -5775,11 +5758,16 @@ impl<'a> Infer<'a> {
         let owning_target = |f: &str, repls: &[Type], ts: &Option<Vec<Ty>>| -> (Vec<Type>, bool) {
             let ids = self.clone_subst(f, &subs_for(f, repls));
             let mut defaulted = false;
+            // the variables the clone substitutes are kept: a `where`-local's own (generalized)
+            // variables reach the clone's types only through `clone_subst`, so defaulting them
+            // first made `lens$String$go` call `map$List$Int` on a `List (List String)`
+            let mut keep = own_vars.clone();
+            keep.extend(ids.keys().copied());
             let got = ts.as_ref().and_then(|ts| {
                 ts.iter()
                     .map(|t| {
                         let before = self.apply(t);
-                        let t = default_free_vars(&before, &own_vars);
+                        let t = default_free_vars(&before, &keep);
                         defaulted |= t != before;
                         self.subst_to_ast(&t, &ids)
                     })

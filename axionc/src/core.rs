@@ -8276,6 +8276,21 @@ pub fn lower_with(
                 Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
             );
             f.body = collapse_param_aliases(body, &all);
+            // what a local hands a closure call is passed as a COPY when it is not the local's own:
+            // a parameter (`copy_closure_call_params`, below) or a part of one (`copy_moved_borrows`)
+            // of a borrowed parameter, so here it is only READ — the local borrows it and its caller
+            // keeps its argument (`go zs = (\\v -> …) zs` in a clone of a generic parent)
+            let mut vars = HashSet::default();
+            callclo_arg_vars(&f.body, &mut vars);
+            if !vars.is_empty() {
+                let kinds: HashMap<String, CopyKind> =
+                    vars.into_iter().map(|v| (v, CopyKind::Str)).collect();
+                let body = std::mem::replace(
+                    &mut f.body,
+                    Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
+                );
+                f.body = copy_callclo_args(body, &kinds, &mut 0);
+            }
         }
         let ba0 = loop {
             let mut trial = param_mults.clone();
@@ -8511,6 +8526,31 @@ pub fn lower_with(
             type_by_key: &type_by_key,
         };
         let owning = own_escaping_closures(&mut out, &cx, &mut copy_seeds, &mut mono_seeds);
+        // `where`-locals have no signature: their inferred parameter types (captures first)
+        let where_tys: HashMap<String, Vec<Type>> = out
+            .iter()
+            .filter(|f| where_names.contains(&f.name))
+            .filter_map(|f| {
+                where_local_param_types(
+                    &f.name,
+                    f.params.len(),
+                    module,
+                    &where_captures,
+                    where_param_tys,
+                )
+                .map(|ts| (f.name.clone(), ts))
+            })
+            .collect();
+        // the closure-argument and capture copies read them too: a local hands its parameter,
+        // or the enclosing variable it captures, to a lambda as a top-level function does
+        let mut local_param_types = fn_param_types.clone();
+        for (name, ts) in where_tys {
+            local_param_types.entry(name).or_insert(ts);
+        }
+        let cx = ClosureOwnCx {
+            fn_param_types: &local_param_types,
+            ..cx
+        };
         copy_closure_call_params(&mut out, &cx, &mut copy_seeds, &mut mono_seeds);
         // a lambda lifted for a higher-order call (`hoflamcap<N> d acc xs`) takes its captures
         // as its leading parameters, each written at the lambda's own span
@@ -10619,6 +10659,35 @@ fn own_in_rhs(
 /// value — as for a parameter returned whole (`normalize_alias_returns`). Without it the function
 /// silently consumed the parameter: the type checker (which sees `Player`, not `%1`) accepted
 /// a second use the native verifier then refused. Only declared, copyable heap types.
+/// The variables a term passes to closure calls (`callclo f x`).
+fn callclo_arg_vars(t: &Term, out: &mut HashSet<String>) {
+    let op = |o: &Op, out: &mut HashSet<String>| {
+        if let Op::CallClosure(_, args) = o {
+            for a in args {
+                if let Atom::Var(v) = a {
+                    out.insert(v.clone());
+                }
+            }
+        }
+    };
+    let rhs = |r: &Rhs, out: &mut HashSet<String>| match r {
+        Rhs::Op(o) => op(o, out),
+        Rhs::If(_, a, b) => {
+            callclo_arg_vars(a, out);
+            callclo_arg_vars(b, out);
+        }
+        Rhs::Case(_, arms) => arms.iter().for_each(|(_, b)| callclo_arg_vars(b, out)),
+    };
+    match t {
+        Term::Let(_, r, _, body) => {
+            rhs(r, out);
+            callclo_arg_vars(body, out);
+        }
+        Term::Drop(_, _, _, _, body) => callclo_arg_vars(body, out),
+        Term::Ret(r, _) => rhs(r, out),
+    }
+}
+
 fn copy_closure_call_params(
     out: &mut [CoreFn],
     cx: &ClosureOwnCx,
@@ -21065,7 +21134,8 @@ fn where_local_param_types(
     let caps = where_captures.get(name).map(Vec::as_slice).unwrap_or(&[]);
     let mut out = Vec::new();
     if !caps.is_empty() {
-        let parent_name = name.split_once('$')?.0;
+        // the local's own name has no `$`; a clone's parent does (`wrap$String$go`)
+        let parent_name = name.rsplit_once('$')?.0;
         let parent = module.funcs.iter().find(|g| g.name == parent_name)?;
         let ptys = parent.sig.as_ref()?.param_types();
         for cap in caps {

@@ -1039,7 +1039,8 @@ main = case firstOf (Cons (\"a\" ++ \"\") (Cons \"b\" Nil)) of
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(out.status.success() && text.trim() == "a", "{text}");
-    // inside a generic `where` function it stays refused (AX0916): the local owns its parameter
+    // inside a generic `where` function too: the local borrows the parameter it hands the lambda
+    // (a copy goes to the closure call), so the caller keeps `s`
     let path = std::env::temp_dir().join("axion_verify_wrapper_local_lambda.axi");
     std::fs::write(
         &path,
@@ -1057,6 +1058,32 @@ main = do
     Nothing -> \"-\"
     Just x -> x)
   putStrLn (show (length s))
+",
+    )
+    .unwrap();
+    let out = axionc()
+        .args(["--release", path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success() && text.trim() == "xy\n2", "{text}");
+    // a local holding a lambda used at TWO types keeps its generic type: still refused (AX0916)
+    let path = std::env::temp_dir().join("axion_verify_wrapper_local_two_types.axi");
+    std::fs::write(
+        &path,
+        "both :: List String -> List (List Int) -> (Int, Int)
+both xs ys = (go xs, go ys)
+  where
+    go zs = (\\v -> length v) zs
+
+main :: IO ()
+main = do
+  let a = [\"a\" ++ \"b\", \"c\"]
+  putStrLn (show (both a [[1], [2, 3]]))
 ",
     )
     .unwrap();

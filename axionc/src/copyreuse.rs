@@ -122,6 +122,9 @@ struct Walk<'a> {
     self_calls: usize,
     /// binder id → parameter index, for the function's own parameters
     params: HashMap<usize, usize>,
+    /// the parameters of local functions holding a lambda (`lambda_local`): their last use is
+    /// copied too
+    local_params: HashSet<usize>,
 }
 
 impl Walk<'_> {
@@ -260,8 +263,9 @@ impl Walk<'_> {
                     if is_fn {
                         self.depth += 1;
                     }
+                    let local = is_fn && lambda_local(f);
                     for c in &f.clauses {
-                        self.clause(c);
+                        self.clause_with(c, false, local);
                     }
                     if is_fn {
                         self.depth -= 1;
@@ -292,14 +296,18 @@ impl Walk<'_> {
     }
 
     /// A clause: its parameters, its `where` functions (which run whenever they are called),
-    /// then its body.
-    fn clause(&mut self, c: &ast::Clause) {
-        self.clause_with(c, false);
-    }
-
-    fn clause_with(&mut self, c: &ast::Clause, top: bool) {
+    /// then its body. `top`: the walked function's own clause; `local`: a local function's whose
+    /// parameters' last uses are copied (`lambda_local`).
+    fn clause_with(&mut self, c: &ast::Clause, top: bool, local: bool) {
         let vs = Self::pats_vars(&c.pats);
         self.bind(&vs);
+        if local {
+            for n in &vs {
+                if let Some(&(id, _)) = self.env.get(n).and_then(|s| s.last()) {
+                    self.local_params.insert(id);
+                }
+            }
+        }
         if top {
             for (i, p) in c.pats.iter().enumerate() {
                 if let Pat::Var(n, _) = p {
@@ -313,8 +321,9 @@ impl Walk<'_> {
         self.bind(&wn);
         for w in &c.wher {
             self.depth += 1;
+            let local = lambda_local(w);
             for wc in &w.clauses {
-                self.clause(wc);
+                self.clause_with(wc, false, local);
             }
             self.depth -= 1;
         }
@@ -335,6 +344,24 @@ impl Walk<'_> {
         self.unbind(&wn);
         self.unbind(&vs);
     }
+}
+
+/// A local function (`where`, or `let` with parameters) holding a lambda: the specializer may
+/// leave its higher-order calls alone (a generic local, or the clone of a generic function, calls
+/// the owning `map` with `\\xs -> length xs`), so a parameter the local hands on would be
+/// consumed where the type checker, seeing a borrowing local, lets the caller keep its argument.
+/// Its last use is copied, as a top-level function's is (and the copy is dropped again where
+/// the callee turns out to only read it).
+fn lambda_local(w: &Func) -> bool {
+    fn ex(e: &Expr) -> bool {
+        let mut hit = matches!(e, Expr::Lam(..));
+        crate::for_each_subexpr(e, &mut |x| hit = hit || ex(x));
+        hit
+    }
+    w.clauses.iter().any(|c| match &c.body {
+        Body::Plain(e) => ex(e),
+        Body::Guarded(arms) => arms.iter().any(|(g, r)| ex(g) || ex(r)),
+    })
 }
 
 fn spine(e: &Expr) -> (&Expr, Vec<&Expr>) {
@@ -395,6 +422,7 @@ fn to_copy(
         fname: &f.name,
         self_calls: 0,
         params: HashMap::default(),
+        local_params: HashSet::default(),
     };
     let written_one: Vec<bool> = f.sig.as_ref().map_or_else(Vec::new, |t| {
         t.param_mults()
@@ -403,7 +431,7 @@ fn to_copy(
             .collect()
     });
     for c in &f.clauses {
-        w.clause_with(c, true);
+        w.clause_with(c, true, false);
     }
     let mut out = HashSet::default();
     for c in &w.cands {
@@ -431,6 +459,8 @@ fn to_copy(
                     span: me.span,
                 });
             }
+        } else if w.local_params.contains(&me.binder) && !c.in_self_call {
+            out.insert(me.span);
         }
     }
     out

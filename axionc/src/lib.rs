@@ -4832,6 +4832,18 @@ fn infer_consumed_ownership(module: &mut ast::Module) -> crate::fxhash::HashSet<
             }
         }
     }
+    // The second pass (over the higher-order clones) reads the generic HOFs' `%1`s from their
+    // signatures, written by the first: which of them are owned only through the closure is what
+    // the first pass published (`module.lends`), as the checker reads it. Without it a call the
+    // specializer leaves alone (`map (\\zs -> length zs) ys` inside a `where`-local) looked
+    // consuming: the enclosing function then owned its argument (a false AX0004 at a caller
+    // using it again), though the checker's own rule lends through that lambda.
+    for (g, ps, k) in &module.lends.closure_owned {
+        consuming
+            .via_closure
+            .insert(g.clone(), ps.iter().copied().collect());
+        consuming.closure_params.insert(g.clone(), *k);
+    }
     // The built-ins that write an array in place consume it (their first argument): a function
     // handing its `Array` parameter to one owns that parameter (`bump a i = setArray a 0 i`), as
     // native code already treats it — so `bump cap 1` then `bump cap 2` is AX0001 here, not a
