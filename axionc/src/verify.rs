@@ -3643,6 +3643,68 @@ mod tests {
         ))
     }
 
+    /// `case t of (a, b) -> drop a ; drop t : tuple2$String$Int` frees `a` twice: the tuple's
+    /// field binders were not tied to their slots (`binder_of` held constructor binders only),
+    /// so the deep drop of a tuple whose field was already consumed went unseen. With the slot
+    /// skipped (`skip{0}`) it is the correct shape.
+    #[test]
+    fn flags_deep_drop_of_tuple_after_its_field_was_freed() {
+        // f t = case t of (a, b) -> drop a : String ; drop t : tuple2$String$Int{skip} ; ret 0,
+        // `t` an owned (`%1`) parameter, as in an owning clone
+        let key = "tuple2$String$Int".to_string();
+        let f = |skip: Vec<usize>| CoreFn {
+            name: "f".into(),
+            params: vec!["t".into()],
+            captures: vec![],
+            is_closure: false,
+            owned_params: vec!["t".into()],
+            owned_drop_ty: vec![("t".into(), Some(key.clone()))],
+            body: Term::Ret(
+                Rhs::Case(
+                    Atom::Var("t".into()),
+                    vec![(
+                        CPat::Tuple(vec![CPat::Var("a".into()), CPat::Var("b".into())]),
+                        Term::Drop(
+                            "a".into(),
+                            Some("String".into()),
+                            vec![],
+                            (0, 0),
+                            Box::new(Term::Drop(
+                                "t".into(),
+                                Some(key.clone()),
+                                skip,
+                                (0, 0),
+                                Box::new(Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), (0, 0))),
+                            )),
+                        ),
+                    )],
+                ),
+                (0, 0),
+            ),
+        };
+        let check = |skip: Vec<usize>| {
+            verify(&Lowered {
+                fns: vec![f(skip)],
+                borrow_args: BorrowArgs::default(),
+                recinfo: RecordInfo::default(),
+                param_keys: [("f".to_string(), vec![Some(key.clone())])]
+                    .into_iter()
+                    .collect(),
+                param_leaf: crate::fxhash::HashMap::default(),
+                not_native: crate::fxhash::HashMap::default(),
+                local_param_keys: crate::fxhash::HashMap::default(),
+                param_scalar: crate::fxhash::HashMap::default(),
+            })
+        };
+        let fs = check(vec![]);
+        assert!(
+            fs.iter().any(|f| f.cat == Cat::DoubleFree && f.var == "t"),
+            "expected a DoubleFree on `t`, got {fs:?}"
+        );
+        let fs = check(vec![0]);
+        assert!(fs.is_empty(), "the skipping drop must be clean, got {fs:?}");
+    }
+
     /// A flat (unkeyed) free of a tuple that owns a moved-in String frees only the cell: the
     /// String leaks. The verifier used to accept this (LSan caught it, the verifier did not).
     #[test]

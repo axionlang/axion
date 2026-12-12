@@ -154,6 +154,7 @@ NATIVE=(
   axionc/tests/fixtures/map_set.axi
   axionc/tests/fixtures/tuple_fields.axi
   axionc/tests/fixtures/tuple_field_moved_out.axi
+  axionc/tests/fixtures/nested_tuple_handoff.axi
   axionc/tests/fixtures/user_ord.axi
   axionc/tests/fixtures/multi_var_getters.axi
   axionc/tests/fixtures/user_alias_borrow.axi

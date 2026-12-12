@@ -130,18 +130,33 @@ fn heap_fields_moved_out_of_an_owned_tuple_are_freed_on_every_path() {
 }
 
 #[test]
-fn a_tuple_freed_deep_after_its_field_was_consumed_is_a_double_free() {
-    // kept, the owning copy of the nested tuple `==` hands `b1` (a field of `y`) to an owning
-    // `==` and then frees `y` deep without skipping it: the verifier knew only constructor
-    // binders' slots, so this double free went unseen (a leak on the other path refused it)
-    let kept = axionc()
+fn a_nested_tuple_clone_skips_the_slot_it_hands_on() {
+    // the owning copy of the nested tuple `==` hands `a1`/`b1` (fields of `x`/`y`) to an owning
+    // `==` on one path: both tuples' drops skip that slot, and the other path frees the fields.
+    // The outer tuple's drop placement used to rebuild the inner one without its skip, so `y`
+    // was freed deep after `b1` had gone (a double free, refused once the verifier saw it)
+    let core = core_of("tuple_eq_ord.axi", &[]);
+    let b = body(&core, "eq$(Int,(Int,String))$own0_1");
+    assert!(b.contains("call eq$(Int,String)$own0_1 a1 b1"), "{b}");
+    assert!(
+        b.contains("drop y : tuple2$Int$tuple2$Int$String skip{1}"),
+        "{b}"
+    );
+    assert!(b.contains("drop b1 : tuple2$Int$String"), "{b}");
+    let verify = axionc()
         .env("AXION_OWNING_KEEP_REFUSED", "1")
         .args(["--emit", "verify", &fixture("tuple_eq_ord.axi")])
         .output()
         .unwrap();
-    let kept = String::from_utf8_lossy(&kept.stdout);
-    assert!(
-        kept.contains("DoubleFree: `y` in `eq$(Int,(Int,String))$own0_1`"),
-        "{kept}"
-    );
+    let verify = String::from_utf8_lossy(&verify.stdout);
+    assert!(verify.contains("ok: no corruption findings"), "{verify}");
+    let out = axionc()
+        .args(["--backend", "cranelift"])
+        .arg(fixture("tuple_eq_ord.axi"))
+        .env("AXION_HEAP_STATS", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("173 allocs, 173 frees"), "{err}");
 }

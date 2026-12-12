@@ -19425,7 +19425,6 @@ fn insert_drops(
         arm_fvs: HashMap::default(),
         ix: MentionIndex::build(&f.body),
         arm_heap: HashMap::default(),
-        params: f.params.iter().cloned().collect(),
     };
     let body = std::mem::replace(
         &mut f.body,
@@ -19449,8 +19448,6 @@ fn insert_drops(
 }
 
 struct Elab<'a> {
-    /// the function's parameters (`drop_tuple_fields_where_unmoved` leaves their tuples alone)
-    params: HashSet<String>,
     drp: HashSet<String>,
     /// A borrowed value (not itself droppable) → the variables whose memory it points into:
     /// the result of a call to a borrow-returning function (`unboxS b`), a heap field projection,
@@ -20191,10 +20188,12 @@ impl Elab<'_> {
                 sp,
                 Box::new(self.place_deep_drop_skip(*body, s, ty, alias, skip)),
             ),
-            Term::Drop(v, ty2, _, _, body) => Term::Drop(
+            // an inner drop already placed keeps its own skip list (an inner tuple's moved-out
+            // slot: rebuilt without it, the inner tuple was freed deep, its moved field twice)
+            Term::Drop(v, ty2, skip2, _, body) => Term::Drop(
                 v,
                 ty2,
-                Vec::new(),
+                skip2,
                 sp,
                 Box::new(self.place_deep_drop_skip(*body, s, ty, alias, skip)),
             ),
@@ -20307,9 +20306,9 @@ impl Elab<'_> {
     fn go_fv(&mut self, t: Term, live_out: &HashSet<String>) -> (Term, HashSet<String>) {
         let sp = term_span(&t);
         match t {
-            Term::Drop(v, ty, _, _, body) => {
+            Term::Drop(v, ty, skip, _, body) => {
                 let (b, raw) = self.go_fv(*body, live_out);
-                (Term::Drop(v, ty, Vec::new(), sp, Box::new(b)), raw)
+                (Term::Drop(v, ty, skip, sp, Box::new(b)), raw)
             }
             Term::Ret(rhs, _) => match rhs {
                 Rhs::Op(op) => {
@@ -20774,7 +20773,7 @@ impl Elab<'_> {
                     }
                     self.collect_payload_aliases(&b, &mut alias);
                     if let CPat::Tuple(subs) = &pat {
-                        b = self.drop_tuple_fields_where_unmoved(b, s, subs, &key, &skip);
+                        b = self.drop_tuple_fields_where_unmoved(b, subs, &key, &skip);
                     }
                     b = self.place_deep_drop_skip(b, s, &Some(key), &alias, &skip);
                 } else if let (false, CPat::Tuple(subs), Some(key)) = (deep_safe, &pat, self.dty(s))
@@ -20799,7 +20798,7 @@ impl Elab<'_> {
                     // nested-tuple-in-tuple residual; a leak, never a double-free).
                     if self.recinfo.tuple_elem_drops(&key, subs.len()).is_some() {
                         let skip: Vec<usize> = mentioned_slots.iter().copied().collect();
-                        b = self.drop_tuple_fields_where_unmoved(b, s, subs, &key, &skip);
+                        b = self.drop_tuple_fields_where_unmoved(b, subs, &key, &skip);
                         self.tuple_skip_seeds
                             .push((key.clone(), subs.len(), skip.clone()));
                         b = Term::Drop(s.clone(), Some(key), skip, term_span(&b), Box::new(b));
@@ -21016,16 +21015,10 @@ impl Elab<'_> {
     fn drop_tuple_fields_where_unmoved(
         &self,
         b: Term,
-        s: &str,
         subs: &[CPat],
         key: &str,
         skip: &[usize],
     ) -> Term {
-        // a parameter tuple's drop is rewritten later (owned-parameter reclamation, an owning
-        // clone's frees-as-it-reads), which may free a skipped slot itself: left as before
-        if self.params.contains(s) {
-            return b;
-        }
         let Some(elems) = self.recinfo.tuple_elem_drops(key, subs.len()) else {
             return b;
         };

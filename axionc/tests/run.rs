@@ -2715,6 +2715,12 @@ fn borrowed_interiors_are_returned_as_copies() {
 }
 
 #[test]
+fn nested_tuple_fields_handed_on_one_path() {
+    // the outer tuple's drop placement kept the inner tuple's skip (it was rebuilt without it)
+    agree_across_backends("nested_tuple_handoff.axi", "100\n");
+}
+
+#[test]
 fn tuple_types_as_constructor_fields() {
     // `data Entry = Entry (String, Int) Int` (and parametric / nested tuple fields) parse in both
     // parsers, and a concrete tuple field is freed with its constructor (it had no drop slot)
