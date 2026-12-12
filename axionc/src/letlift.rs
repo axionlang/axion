@@ -17,6 +17,229 @@
 use crate::ast::{self, Body, Expr, Func, Pat, Span};
 use crate::fxhash::HashMap;
 use std::collections::BTreeSet;
+/// A local function (a `where` or `let` function) used as a value — handed to a higher-order
+/// function (`map mark ys`) or partially applied to variables or literals (`map (add 1) ys`) —
+/// becomes a lambda calling it (`map (\eta$0 -> mark eta$0) ys`). The same function in a pure
+/// language, and every use of the local is then a complete call: `let` lifting and nested-`where`
+/// lifting handle only those, and ownership treats a lambda that only reads its parameter as
+/// lending (`lambda_only_reads`), where a local passed by name made the caller own the list (a
+/// false AX0004). A name rebound around the use (a parameter, a `case` or lambda binder, a `let`
+/// value) is left alone. The lambda's nodes get spans of their own, counted down from the top of
+/// the function's span band (inference keys facts by span).
+pub fn eta_expand_local_fns(module: &mut ast::Module) {
+    type Locals = HashMap<String, usize>;
+    struct Eta {
+        base: usize,
+        ctr: usize,
+    }
+    impl Eta {
+        fn span(&mut self) -> Span {
+            self.ctr += 1;
+            let s = self.base + crate::diag::CLONE_SPAN_STRIDE - 2 * self.ctr;
+            (s, s + 1)
+        }
+        fn arity(w: &Func) -> Option<usize> {
+            let n = w.clauses.first()?.pats.len();
+            (n > 0).then_some(n)
+        }
+        fn shadow(l: &mut Locals, pats: &[Pat]) {
+            let mut vs = BTreeSet::new();
+            pats.iter().for_each(|p| ast::pat_vars(p, &mut vs));
+            for v in vs {
+                l.remove(&v);
+            }
+        }
+        fn clause(&mut self, c: &mut ast::Clause, outer: &Locals) {
+            let mut l = outer.clone();
+            Self::shadow(&mut l, &c.pats);
+            for w in &c.wher {
+                match Self::arity(w) {
+                    Some(n) => l.insert(w.name.clone(), n),
+                    None => l.remove(&w.name),
+                };
+            }
+            match &mut c.body {
+                Body::Plain(e) => self.expr(e, &l),
+                Body::Guarded(arms) => {
+                    for (g, r) in arms {
+                        self.expr(g, &l);
+                        self.expr(r, &l);
+                    }
+                }
+            }
+            for w in &mut c.wher {
+                for wc in &mut w.clauses {
+                    self.clause(wc, &l);
+                }
+            }
+        }
+        /// `head args…` with `k - args.len()` more parameters, as a lambda
+        fn wrap(&mut self, call: Expr, more: usize) -> Expr {
+            let mut names = Vec::with_capacity(more);
+            for _ in 0..more {
+                self.ctr += 1;
+                names.push(format!("eta${}", self.ctr));
+            }
+            let pats = names
+                .iter()
+                .map(|n| Pat::Var(n.clone(), self.span()))
+                .collect();
+            let mut body = call;
+            for n in &names {
+                let v = Expr::Var(n.clone(), self.span());
+                body = Expr::App(Box::new(body), Box::new(v), self.span());
+            }
+            Expr::Lam(pats, Box::new(body), self.span())
+        }
+        fn expr(&mut self, e: &mut Expr, l: &Locals) {
+            match e {
+                Expr::Var(n, _) => {
+                    if let Some(&k) = l.get(n.as_str()) {
+                        let call = e.clone();
+                        *e = self.wrap(call, k);
+                    }
+                }
+                Expr::App(..) => {
+                    // the spine's head stays a call; a local applied to fewer arguments than
+                    // it takes, all variables or literals (nothing evaluated twice), is wrapped
+                    let mut args: Vec<&mut Expr> = Vec::new();
+                    let mut cur: &mut Expr = e;
+                    let head_local;
+                    loop {
+                        match cur {
+                            Expr::App(f, a, _) => {
+                                args.push(a);
+                                cur = f;
+                            }
+                            Expr::Var(n, _) => {
+                                head_local = l.get(n.as_str()).copied();
+                                break;
+                            }
+                            other => {
+                                head_local = None;
+                                self.expr(other, l);
+                                break;
+                            }
+                        }
+                    }
+                    let n_args = args.len();
+                    let atomic = args.iter().all(|a| {
+                        matches!(
+                            a,
+                            Expr::Var(..)
+                                | Expr::Int(..)
+                                | Expr::Float(..)
+                                | Expr::Str(..)
+                                | Expr::Con(..)
+                        )
+                    });
+                    for a in args {
+                        self.expr(a, l);
+                    }
+                    if let Some(k) = head_local {
+                        if k > n_args && atomic {
+                            let call = e.clone();
+                            *e = self.wrap(call, k - n_args);
+                        }
+                    }
+                }
+                Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) => {}
+                Expr::BinOp(_, a, b, _) => {
+                    self.expr(a, l);
+                    self.expr(b, l);
+                }
+                Expr::If(c, t, f, _) => {
+                    self.expr(c, l);
+                    self.expr(t, l);
+                    self.expr(f, l);
+                }
+                Expr::Tuple(xs, _) => xs.iter_mut().for_each(|x| self.expr(x, l)),
+                Expr::RecordCon(_, fs, _) => fs.iter_mut().for_each(|(_, x)| self.expr(x, l)),
+                Expr::RecordUpd(b, fs, _) => {
+                    self.expr(b, l);
+                    fs.iter_mut().for_each(|(_, x)| self.expr(x, l));
+                }
+                Expr::Lam(ps, b, _) => {
+                    let mut l2 = l.clone();
+                    Self::shadow(&mut l2, ps);
+                    self.expr(b, &l2);
+                }
+                Expr::Case(scr, arms, _) => {
+                    self.expr(scr, l);
+                    for (p, b) in arms {
+                        let mut l2 = l.clone();
+                        Self::shadow(&mut l2, std::slice::from_ref(p));
+                        self.expr(b, &l2);
+                    }
+                }
+                Expr::Let(fs, b, _) => {
+                    let mut l2 = l.clone();
+                    for f in fs.iter() {
+                        match Self::arity(f) {
+                            Some(n) => l2.insert(f.name.clone(), n),
+                            None => l2.remove(&f.name),
+                        };
+                    }
+                    for f in fs.iter_mut() {
+                        for c in &mut f.clauses {
+                            self.clause(c, &l2);
+                        }
+                    }
+                    self.expr(b, &l2);
+                }
+            }
+        }
+    }
+    // one counter per span band, across its functions: every generated span is distinct
+    let mut ctrs: HashMap<usize, usize> = HashMap::default();
+    for f in &mut module.funcs {
+        let base = (f.span.0 / crate::diag::CLONE_SPAN_STRIDE) * crate::diag::CLONE_SPAN_STRIDE;
+        let ctr = ctrs.entry(base).or_default();
+        let mut eta = Eta { base, ctr: *ctr };
+        // a top-level function's own name is no local: an empty outer scope
+        for c in &mut f.clauses {
+            eta.clause(c, &HashMap::default());
+        }
+        *ctr = eta.ctr;
+    }
+}
+
+/// A `where` inside a local function (`g y = h y + 1 where h z = z * 10`, `g` itself a `where`
+/// function) becomes a `let` around that clause's body when it binds only functions, so
+/// [`lift_let_functions`] lifts them next to `g` with the variables they use as parameters —
+/// the lowering compiles one level of `where`. The same thing: local functions are recursive and
+/// run when called, under `where` or `let` alike. A clause with guards (the `where` covers them
+/// all) or a nested `where` that binds a value (evaluated at its first use; a `let` would
+/// evaluate it at once) is left as it was: native code refuses it (`NotNative::NestedWhere`).
+pub fn nested_wheres_to_lets(module: &mut ast::Module) {
+    fn local(f: &mut Func) {
+        for c in &mut f.clauses {
+            for w in &mut c.wher {
+                local(w);
+            }
+            let all_fns = c
+                .wher
+                .iter()
+                .all(|w| w.clauses.iter().all(|wc| !wc.pats.is_empty()));
+            if c.wher.is_empty() || !all_fns {
+                continue;
+            }
+            if let Body::Plain(e) = &mut c.body {
+                let sp = e.span();
+                let body = std::mem::replace(e, Expr::Int(0, sp));
+                *e = Expr::Let(std::mem::take(&mut c.wher), Box::new(body), sp);
+            }
+        }
+    }
+    for f in &mut module.funcs {
+        for c in &mut f.clauses {
+            for w in &mut c.wher {
+                local(w);
+            }
+        }
+    }
+}
+
 /// Lifts the `let` functions of every top-level function into its clauses' `where` lists.
 pub fn lift_let_functions(module: &mut ast::Module) {
     for f in &mut module.funcs {

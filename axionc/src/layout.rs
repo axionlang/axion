@@ -69,6 +69,13 @@ pub fn layout(tokens: &[Spanned], lines: &LineMap) -> Vec<LSpanned> {
                     // a new item (Haskell 2010's DoAndIfThenElse): `if c then do …` with its
                     // `else do …` lined up under the `if` in a `do` block
                     Some(&(m, _, _)) if col == m && matches!(t.tok, Tok::Then | Tok::Else) => break,
+                    // a `where` can begin no item (no case arm, `do` statement or binding), so at
+                    // an inner block's column it closes that block and belongs to the clause
+                    // around it (Haskell's parse-error rule): `where` lined up under `case` arms
+                    Some(&(m, _, _)) if col == m && t.tok == Tok::Where && ctx.len() > 1 => {
+                        push(&mut out, LTok::VRBrace, t);
+                        ctx.pop();
+                    }
                     Some(&(m, _, _)) if col == m => {
                         push(&mut out, LTok::VSemi, t);
                         break;

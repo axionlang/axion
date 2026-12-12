@@ -3277,6 +3277,14 @@ impl Verifier<'_> {
 /// leaf's `String`/`Integer`/…), aligned with `params` (a lifted local's leading captures have
 /// none). `None` where the type is generic, scalar or unknown.
 fn sig_param_keys(lowered: &Lowered, f: &str, n_params: usize) -> Vec<Option<String>> {
+    // a local function has no signature: its inferred parameter types stand in
+    if !lowered.param_keys.contains_key(f) && !lowered.param_leaf.contains_key(f) {
+        if let Some(ks) = lowered.local_param_keys.get(f) {
+            let mut out = ks.clone();
+            out.resize(n_params, None);
+            return out;
+        }
+    }
     let keys = lowered.param_keys.get(f);
     let leaf = lowered.param_leaf.get(f);
     let n = keys.map_or(0, Vec::len).max(leaf.map_or(0, Vec::len));
@@ -3466,6 +3474,7 @@ mod tests {
             param_keys: crate::fxhash::HashMap::default(),
             param_leaf: crate::fxhash::HashMap::default(),
             not_native: crate::fxhash::HashMap::default(),
+            local_param_keys: crate::fxhash::HashMap::default(),
         })
     }
 
@@ -3708,6 +3717,7 @@ mod tests {
                     .collect(),
                 param_leaf: crate::fxhash::HashMap::default(),
                 not_native: crate::fxhash::HashMap::default(),
+                local_param_keys: crate::fxhash::HashMap::default(),
             })
         };
         let fs = run(2);
@@ -3882,6 +3892,7 @@ mod tests {
                 param_keys,
                 param_leaf,
                 not_native: crate::fxhash::HashMap::default(),
+                local_param_keys: crate::fxhash::HashMap::default(),
             })
         };
         let bad = mk("List$List$String");
@@ -3954,6 +3965,7 @@ mod tests {
                 param_keys: crate::fxhash::HashMap::default(),
                 param_leaf: crate::fxhash::HashMap::default(),
                 not_native: crate::fxhash::HashMap::default(),
+                local_param_keys: crate::fxhash::HashMap::default(),
             })
         };
         // let t = field tag x; drop x (flat); ret t

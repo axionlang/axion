@@ -2845,6 +2845,8 @@ def gen(rng):
         return gen_capture_consume(rng) # a lambda's capture handed to a consuming parameter
     if r < 0.235:
         return gen_local_lambdas(rng)   # lambdas inside where/let local functions
+    if r < 0.24:
+        return gen_local_fns(rng)       # local functions passed by name, nested `where`s
     if r < 0.25:
         return gen_tuple_elems(rng)     # lists of tuples through hand-written functions
     r = (r - 0.25) / 0.75               # the rest keep their relative weights
@@ -3484,6 +3486,66 @@ def gen_local_lambdas(rng):
             lines.append(f"  putStrLn (show ({n} l{c}))")
         lines.append(f"  putStrLn (show (length l{c}))")
     return ("-- fuzz:loclam\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
+            + "\n".join(lines) + "\n")
+
+def gen_local_fns(rng):
+    """LOCAL functions used as values and nested: a `where`/`let` function handed by name to a
+    higher-order function (`map mark ys`, `foldl step 0 ys`, `filter keep ys`) or partially
+    applied (`map (add k) ys`) — rewritten to a lambda calling it (`letlift::eta_expand_local_fns`),
+    so the caller only lends its list — a `where` nested in a local's `where` (lifted as a `let`),
+    a `where` lined up under `case` arms, and a `let` function capturing a String it concatenates
+    (`let deco s = sep ++ s`, the generic-local `++` taking its one use type). Heap values are
+    String and `List String`, used again after every call. Safe by construction: a native refusal
+    is a gap."""
+    shapes = [
+        ("marks", "String -> List String -> List String",
+         "marks sep xs = map mark xs\n  where\n    mark s = sep ++ s ++ \"!\"", "strs"),
+        ("lets", "String -> List String -> List String",
+         "lets sep xs =\n  let deco s = sep ++ s in map deco xs", "strs"),
+        ("letc", "String -> List String -> List String",
+         "letc sep xs =\n  let deco s = sep ++ s in Cons (deco \"a\") (map (\\v -> deco v) xs)", "strs"),
+        ("sizes", "List String -> Int",
+         "sizes xs = foldl step 0 xs\n  where\n    step n s = n + strLen s", "strs0"),
+        ("keeps", "List String -> List String",
+         "keeps xs = filter keep xs\n  where\n    keep s = strLen s > 2", "strs0"),
+        ("adds", "Int -> List Int -> List Int",
+         "adds k xs = map (add k) xs\n  where\n    add a b = a + b", "ints"),
+        ("nest", "String -> List String -> List String",
+         "nest sep xs = go xs\n  where\n    go ys = map wrap ys\n      where\n"
+         "        wrap s = sep ++ s ++ tail2 s\n        tail2 s = if strLen s > 2 then \"+\" else \"\"",
+         "strs"),
+        ("nest3", "Int -> Int",
+         "nest3 x = g x\n  where\n    g y = h y + 1\n      where\n        h z = k z * 2\n"
+         "          where\n            k w = w + y", "int"),
+        ("count", "List (List String) -> Int",
+         "count xss = go xss\n  where\n    go ys = case ys of\n      Nil -> 0\n"
+         "      Cons zs rest -> sz zs + go rest\n      where\n        sz l = length l", "nested"),
+        ("lens", "List (List String) -> List Int",
+         "lens xss = map size xss\n  where\n    size l = length l", "nested"),
+    ]
+    picks = rng.sample(shapes, rng.randint(2, 4))
+    funs = [f"{n} :: {sig}\n{body}" for n, sig, body, _ in picks]
+    lines = ['  let p = "p" ++ ""']
+    for c in range(rng.randint(2, 4)):
+        n, _, _, kind = rng.choice(picks)
+        if kind in ("strs", "strs0"):
+            lines.append(f'  let l{c} = ["ab{c}" ++ "", "c", "def"]')
+            call = f"{n} p l{c}" if kind == "strs" else f"{n} l{c}"
+            res = f'strJoin "," ({call})' if n != "sizes" else f"show ({call})"
+            lines.append(f"  putStrLn ({res})")
+            lines.append(f'  putStrLn (strJoin "," l{c})')
+        elif kind == "ints":
+            lines.append(f"  let l{c} = [{c}, {c + 1}]")
+            lines.append(f"  putStrLn (show ({n} {c + 3} l{c}))")
+            lines.append(f"  putStrLn (show l{c})")
+        elif kind == "int":
+            lines.append(f"  putStrLn (show ({n} {c + 2}))")
+        else:
+            lines.append(f'  let l{c} = [["a{c}" ++ ""], [], ["b", "c"]]')
+            lines.append(f"  putStrLn (show ({n} l{c}))")
+            lines.append(f"  putStrLn (show (length l{c}))")
+    lines.append("  putStrLn p")
+    return ("-- fuzz:locfn\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
             + "\n".join(lines) + "\n")
 
 def gen_capture_consume(rng):
@@ -4314,13 +4376,14 @@ def _safe_by_construction(prog):
     a reclamation GAP (hard finding), not a sound rejection — `gen_sharing`, `gen_closure_values`,
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
     `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`,
-    `gen_field_embed`, `gen_field_consume`, `gen_wm`, `gen_capture_consume`, `gen_local_lambdas`."""
+    `gen_field_embed`, `gen_field_consume`, `gen_wm`, `gen_capture_consume`, `gen_local_lambdas`, `gen_local_fns`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
             or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
             or "fuzz:userborrow" in prog or "fuzz:embed" in prog or "fuzz:consume" in prog
-            or "fuzz:wm" in prog or "fuzz:capcons" in prog or "fuzz:loclam" in prog)
+            or "fuzz:wm" in prog or "fuzz:capcons" in prog or "fuzz:loclam" in prog
+            or "fuzz:locfn" in prog)
 
 # ─── scheduler stress: session programs with an exact expected result ─────────────────────────
 # `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than

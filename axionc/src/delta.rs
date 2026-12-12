@@ -2264,6 +2264,7 @@ mod tests {
             param_keys: l.param_keys,
             param_leaf: crate::fxhash::HashMap::default(),
             not_native: crate::fxhash::HashMap::default(),
+            local_param_keys: crate::fxhash::HashMap::default(),
         };
         crate::verify::verify(&lw)
     }

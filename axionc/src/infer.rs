@@ -5290,10 +5290,25 @@ impl<'a> Infer<'a> {
         // polymorphic `++`: a `String` operand → native `strAppend` (marker
         // `++#str`, which `core`/`interp` lower to `axion_strcat`). Other operand
         // types keep `++` (the prelude's list `append`).
+        // A generic local function used at one type (`let decorate s = sep ++ s`, lifted with
+        // `sep` as a parameter) takes that type here, as its lambdas do (`single_where_insts`):
+        // left generic, a `String` `++` in it lowered to the list `append`.
+        let one_inst = self.single_where_insts();
         let concat_uses = std::mem::take(&mut self.concat_uses);
         for (func, span, ty) in concat_uses {
-            if matches!(self.resolve(&ty), Ty::Con(n, _) if n == "String") {
-                resolutions.insert((func, span), "++#str".into());
+            let ty = rename_vars(&self.apply(&ty), &one_inst);
+            match self.resolve(&ty) {
+                Ty::Con(n, _) if n == "String" => {
+                    resolutions.insert((func, span), "++#str".into());
+                }
+                // still a type variable (`cat :: a -> a -> a; cat x y = x ++ y`, or a local used
+                // at two types): no single lowering is right — the list `append` on a `String`
+                // reads past it. Marked, so native code leaves the function out (AX0916,
+                // `core::top_candidate`); the interpreter concatenates either.
+                Ty::Var(_) => {
+                    resolutions.insert((func, span), "++#poly".into());
+                }
+                _ => {}
             }
         }
 

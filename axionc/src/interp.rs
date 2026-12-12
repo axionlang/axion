@@ -764,8 +764,9 @@ fn eval_binop_expr(prog: &Program, env: &Env, e: &Expr) -> Result<Value, RunErro
             match op.as_str() {
                 // polymorphic `++`: strings concatenate; lists (or anything
                 // else) delegate to the prelude's `append` — a single definition.
-                // `++#str` is the String use resolved by inference (native path).
-                "++" | "++#str" => match (a, b) {
+                // `++#str` is the String use resolved by inference (native path); `++#poly` one at
+                // a type variable (no native lowering).
+                "++" | "++#str" | "++#poly" => match (a, b) {
                     (Value::Str(x), Value::Str(y)) => Ok(Value::Str(x + &y)),
                     (a, b) => {
                         let f = resolve_var(prog, env, "append")?;

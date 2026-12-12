@@ -2162,6 +2162,7 @@ const TOTAL_BUILTINS: &[&str] = &[
     "pipe3",
     "parMap",
     "++#str",
+    "++#poly",
     "+#I",
     "-#I",
     "*#I",

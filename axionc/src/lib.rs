@@ -2169,7 +2169,7 @@ fn collect_expr_refs(e: &ast::Expr, out: &mut crate::fxhash::HashSet<String>) {
         BinOp(op, l, r, _) => {
             // a backtick-infix's operator is its callee; `++` lowers to `append`.
             // builtin operators (`+`, `==`, …) simply match no function name.
-            out.insert(if op == "++" {
+            out.insert(if op == "++" || op == "++#poly" {
                 "append".into()
             } else {
                 op.clone()
@@ -2300,6 +2300,11 @@ pub fn prepare_for_check_with(
     // Evaluation order (`docs/spec.md` §8, `evalorder`): a `where` value is evaluated once, at
     // its first use, and a partial application evaluates its arguments when it is made. Before
     // copyreuse, so a shared value a prelude call takes is copied like any variable used again.
+    // A local function used as a value becomes a lambda calling it, and a `where` nested in a
+    // local function's `where` that binds only functions becomes a `let` there, which `let`
+    // lifting (below) compiles natively (see `letlift`).
+    letlift::eta_expand_local_fns(&mut module);
+    letlift::nested_wheres_to_lets(&mut module);
     evalorder::rewrite(&mut module, diags);
     // A reused argument of a prelude function that takes ownership (`reverse xs`, then `xs`
     // again) is given a copy (`copyreuse`): before consume inference, so the enclosing function
@@ -5731,6 +5736,12 @@ fn native_entry_problem(
              type it has no way to free it",
             base(last),
             ffi_audit::fmt_type(t)
+        ),
+        Some(NotNative::NestedWhere) => format!(
+            "`{}` has a `where` inside a local function's `where` that binds a value (or follows \
+             guards); native code compiles one such level for values — bind it with `let` in the \
+             local's body, or move it to the outer `where`",
+            base(last)
         ),
     };
     let path_text = chain

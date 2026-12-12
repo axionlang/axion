@@ -1683,6 +1683,9 @@ pub enum NotNative {
     /// holds a lambda taking a heap value of a generic type (`\\z -> … z`, `z : List a`): a
     /// closure owns its arguments, and a generic one has no destructor to free them with
     GenericLambdaParam(Type),
+    /// a `where` inside a local function's `where` that is still there after `let` lifting (it
+    /// binds a value, or the local's clause has guards): the lowering compiles one level
+    NestedWhere,
 }
 
 /// The type of a lambda parameter in `f` that is a heap value of a generic type (`List a`,
@@ -1768,6 +1771,14 @@ fn top_candidate(
     }
     if let Some(m) = called_method(f, methods) {
         return Err(NotNative::CallsMethod(m));
+    }
+    // a `++` whose operand type inference left a type variable (`infer`'s `++#poly`)
+    let mut poly_concat = false;
+    crate::check::for_each_func_expr(f, &mut |e| {
+        poly_concat |= matches!(e, Expr::BinOp(op, ..) if op == "++#poly");
+    });
+    if poly_concat {
+        return Err(NotNative::CallsMethod("++".into()));
     }
     Ok(f.clauses.first().map(|c| c.pats.len()).unwrap_or(0))
 }
@@ -7160,6 +7171,11 @@ pub struct Lowered {
     /// Each top-level function left out of the native build, and why (`NotNative`). The native
     /// build reads it to explain a `main` that is not native (AX0916).
     pub not_native: HashMap<String, NotNative>,
+    /// Each `where`/`let` local function's parameter keys (captures first), from its inferred
+    /// types — what `param_keys`/`param_leaf` give a signed function. Read only by the verifier's
+    /// type-key check (`verify::type_mismatches`): a local has no signature, so a value of the
+    /// wrong type handed to it, or by it to a clone, went unchecked.
+    pub local_param_keys: HashMap<String, Vec<Option<String>>>,
 }
 
 /// Stream-fusion pass: rewrites producer→consumer chains on `List`
@@ -7633,6 +7649,14 @@ pub fn lower_with(
         }
         if let Some(t) = generic_heap_lambda_param(f, makecon_tys) {
             not_native.insert(f.name.clone(), NotNative::GenericLambdaParam(t));
+            continue;
+        }
+        if f.clauses.iter().any(|c| {
+            c.wher
+                .iter()
+                .any(|w| w.clauses.iter().any(|wc| !wc.wher.is_empty()))
+        }) {
+            not_native.insert(f.name.clone(), NotNative::NestedWhere);
             continue;
         }
         match top_candidate(f, &data_types, &methods) {
@@ -9381,6 +9405,7 @@ pub fn lower_with(
             param_keys: std::mem::take(&mut param_keys),
             param_leaf: std::mem::take(&mut param_leaf),
             not_native: HashMap::default(),
+            local_param_keys: HashMap::default(),
         };
         undo_refused_owning_calls(&mut lowered, owning);
 
@@ -9413,6 +9438,28 @@ pub fn lower_with(
         }
     }
     crate::phase_mark("lowering: Auto-Drop, drop passes, sessions, bce");
+    let local_param_keys: HashMap<String, Vec<Option<String>>> = result
+        .iter()
+        .filter(|f| where_names.contains(&f.name))
+        .filter_map(|f| {
+            let tys = where_local_param_types(
+                &f.name,
+                f.params.len(),
+                module,
+                &where_captures,
+                where_param_tys,
+            )?;
+            let keys = tys
+                .iter()
+                .map(|t| match t {
+                    Type::Con(h) if matches!(h.as_str(), "String" | "Integer") => Some(h.clone()),
+                    t if heap_ty(t, &data_types) && !ty_has_var(t) => mono_key(t),
+                    _ => None,
+                })
+                .collect();
+            Some((f.name.clone(), keys))
+        })
+        .collect();
     Lowered {
         fns: result,
         borrow_args,
@@ -9420,6 +9467,7 @@ pub fn lower_with(
         param_keys,
         param_leaf,
         not_native,
+        local_param_keys,
     }
 }
 

@@ -544,8 +544,6 @@
 
 
 
-
-
                                                                                                     ret ""  ; Δ{}
                                                                                                     ret "K"  ; Δ{}
                                                                                                   else
@@ -2482,7 +2480,6 @@
       let _t5 = call elemBy$String$own1 e _t4  ; Δ{_t4} · moves{_t4}
       let _t5 = call hasPrefix "!" a  ; Δ{a}
       let _t5 = call nEntries cwd hidden  ; Δ{}
-      let _t5 = call pasteConfirmed cwd marked prog rows  ; Δ{}
       let _t5 = call searchPrompt rows acc  ; Δ{} · makes String
       let _t5 = call selPathOf cwd raw sel  ; Δ{} · makes String
       let _t5 = call spGoParts cmd rep _t4  ; Δ{_t3} · makes List$String
@@ -2647,6 +2644,7 @@
       ret call <=$Int _t4 57  ; Δ{}
       ret call clGo s _t3 n  ; Δ{}
       ret call dblNl s _t7 n  ; Δ{}
+      ret call doPasteRun cwd sel marked prog hidden rows  ; Δ{}
       ret call doRunList cwd sel marked prog hidden rows cols raw key  ; Δ{}
       ret call dup nm  ; Δ{} · makes String
       ret call dup s  ; Δ{} · makes String
@@ -2673,7 +2671,6 @@
       ret call matchBefore ys q _t0 hi _t4  ; Δ{}
       ret call matchBefore$own0 ys q _t0 hi _t4  ; Δ{ys} · moves{ys}
       ret call nlScan s _t4  ; Δ{}
-      ret call pasteIfYes cwd sel marked prog hidden rows _t5  ; Δ{}
       ret call pixHeader "[image] " path mime px pw ph  ; Δ{} · makes String
       ret call pixWaitOr cwd sel marked prog hidden rows cols raw poff mime st 0  ; Δ{}
       ret call pollKey cwd sel marked prog hidden rows cols raw poff  ; Δ{}
@@ -3041,6 +3038,7 @@
     drop _t17 : String
     drop _t18 : String
     drop _t18 : String
+    drop _t19 : String
     drop _t19 : String
     drop _t2 : String
     drop _t2 : String
@@ -3410,7 +3408,7 @@
     let _d1000001 = rtcall axion_strcat "src=" _t24  ; Δ{_t24} · makes String
     let _d1000001 = rtcall axion_strcat "v=" _t43  ; Δ{_t43} · makes String
     let _d1000001 = rtcall axion_strcat _t4 _t7  ; Δ{_t4 _t7} · makes String
-    let _d1000001 = rtcall axion_system _t18  ; Δ{_t18}
+    let _d1000001 = rtcall axion_system _t19  ; Δ{_t19}
     let _d1000001 = rtcall axion_system _t4  ; Δ{_t4}
     let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -3484,43 +3482,44 @@
     let _t10 = rtcall axion_strcat "; then src=\"$th\"; " _t9  ; Δ{_t3 _t4 _t9} · makes String
     let _t10 = rtcall axion_strcat "d=" _t9  ; Δ{_t9} · makes String
     let _t10 = rtcall axion_strcat _t4 _t9  ; Δ{_t4 _t9} · makes String
-    let _t11 = call quoteLines marked  ; Δ{} · makes String
+    let _t11 = call shQuote cwd  ; Δ{} · makes String
     let _t11 = call sixelFresh  ; Δ{_t10 _t7} · makes String
     let _t11 = call tabBarNow 0  ; Δ{_t4} · makes String
     let _t11 = rtcall axion_strcat _t10 "\n"  ; Δ{_t10 _t4} · makes String
     let _t11 = rtcall axion_strcat _t4 _t10  ; Δ{_t10 _t3 _t4} · makes String
     let _t11 = showInt ph  ; Δ{_t10 _t9} · makes String
     let _t12 = call paneX cols  ; Δ{_t10 _t11 _t7}
-    let _t12 = call shQuote cwd  ; Δ{_t11} · makes String
+    let _t12 = call quoteLines marked  ; Δ{_t11} · makes String
     let _t12 = call tabBarNow 0  ; Δ{} · makes String
     let _t12 = rtcall axion_strcat " 2>/dev/null | head -n " _t11  ; Δ{_t10 _t11 _t9} · makes String
     let _t12 = rtcall axion_strcat "if " _t11  ; Δ{_t11 _t3} · makes String
-    let _t13 = call errRedir  ; Δ{_t11 _t12} · makes String
+    let _t13 = call pasteLoop prog  ; Δ{_t11 _t12} · makes String
     let _t13 = call sixelShow _t12  ; Δ{_t10 _t11 _t7} · makes String
     let _t13 = rtcall axion_strcat _t10 _t12  ; Δ{_t10 _t12 _t9} · makes String
     let _t13 = rtcall axion_strcat tpath _t12  ; Δ{_t12 _t3} · makes String
+    let _t14 = call errRedir  ; Δ{_t11 _t12 _t13} · makes String
     let _t14 = call sixelMake  ; Δ{_t10 _t11 _t13 _t7} · makes String
     let _t14 = rtcall axion_strcat " -- " _t13  ; Δ{_t13 _t9} · makes String
     let _t14 = rtcall axion_strcat "; " _t13  ; Δ{_t13 _t3} · makes String
-    let _t14 = rtcall axion_strcat _t12 _t13  ; Δ{_t11 _t12 _t13} · makes String
     let _t15 = call pending spawn _t14  ; Δ{_t10 _t11 _t13 _t14 _t7} · makes String
-    let _t15 = rtcall axion_strcat " " _t14  ; Δ{_t11 _t14} · makes String
+    let _t15 = rtcall axion_strcat _t13 _t14  ; Δ{_t11 _t12 _t13 _t14} · makes String
     let _t15 = rtcall axion_strcat _t3 _t14  ; Δ{_t14 _t3} · makes String
     let _t15 = rtcall axion_strcat _t9 _t14  ; Δ{_t14 _t9} · makes String
     let _t16 = call shQuote path  ; Δ{} · makes String
     let _t16 = rtcall axion_strcat "tail -n +" _t15  ; Δ{_t15} · makes String
-    let _t16 = rtcall axion_strcat _t11 _t15  ; Δ{_t11 _t15} · makes String
+    let _t16 = rtcall axion_strcat _t12 _t15  ; Δ{_t11 _t12 _t15} · makes String
     let _t16 = rtcall axion_strcat _t15 "; fi"  ; Δ{_t10 _t11 _t13 _t15 _t7} · makes String
     let _t17 = call thumbFresh  ; Δ{_t16} · makes String
     let _t17 = rtcall axion_run _t16  ; Δ{_t16} · makes String
-    let _t17 = rtcall axion_strcat " -- " _t16  ; Δ{_t16} · makes String
     let _t17 = rtcall axion_strcat "; else " _t16  ; Δ{_t10 _t11 _t13 _t16 _t7} · makes String
+    let _t17 = rtcall axion_strcat "; rc=0; for src in " _t16  ; Δ{_t11 _t16} · makes String
     let _t18 = call lines _t17  ; Δ{_t17} · makes List$String
     let _t18 = call paneW cols  ; Δ{_t16 _t17}
+    let _t18 = rtcall axion_strcat _t11 _t17  ; Δ{_t11 _t17} · makes String
     let _t18 = rtcall axion_strcat _t13 _t17  ; Δ{_t10 _t11 _t13 _t17 _t7} · makes String
-    let _t18 = rtcall axion_strcat prog _t17  ; Δ{_t17} · makes String
     let _t19 = call maxItems rows  ; Δ{_t16 _t17}
     let _t19 = rtcall axion_strcat "; then " _t18  ; Δ{_t10 _t11 _t18 _t7} · makes String
+    let _t19 = rtcall axion_strcat "d=" _t18  ; Δ{_t18} · makes String
     let _t2 = + 2 _t1  ; Δ{}
     let _t2 = + i 1  ; Δ{}
     let _t2 = + i 2  ; Δ{}
@@ -3896,6 +3895,7 @@
     ret ""  ; Δ{}
     ret ""  ; Δ{}
     ret ""  ; Δ{}
+    ret ""  ; Δ{}
     ret "-t"  ; Δ{}
     ret "."  ; Δ{}
     ret "."  ; Δ{}
@@ -3903,6 +3903,7 @@
     ret "1;35"  ; Δ{}
     ret "38;2;158;206;106"  ; Δ{}
     ret "7"  ; Δ{}
+    ret "[ \"$(cd -- \"${src%/*}/\" && pwd -P)\" = \"$(cd -- \"$d\" && pwd -P)\" ] && continue; "  ; Δ{}
     ret "\u{f07b}"  ; Δ{}
     ret "\u{f0c1}"  ; Δ{}
     ret "\u{f127}"  ; Δ{}
@@ -3966,7 +3967,6 @@
     ret 0  ; Δ{}
     ret 1  ; Δ{ic}
     ret 1  ; Δ{nm}
-    ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
     ret 1  ; Δ{}
@@ -4090,13 +4090,11 @@
     ret call catOrBuiltin lsc ext  ; Δ{} · makes String
     ret call catOrBuiltinIcon icfg ext  ; Δ{} · makes String
     ret call clip plain listW  ; Δ{} · makes String
-    ret call confirm "overwrite existing file(s)? [y/N] " rows  ; Δ{}
     ret call consLine s i n _t1  ; Δ{} · makes List$String
     ret call consWord s i n _t3  ; Δ{} · makes List$String
     ret call dirColor lsc  ; Δ{} · makes String
     ret call dirIcon icfg  ; Δ{} · makes String
     ret call dirPreview path px pw ph poff hidden  ; Δ{} · makes String
-    ret call doPasteRun cwd sel marked prog hidden rows  ; Δ{}
     ret call doPasteRun cwd sel marked prog hidden rows  ; Δ{}
     ret call drawLines$own0 _t18 1 px pw ph  ; Δ{_t18} · moves{_t18} · makes String
     ret call drawLines$own0 _t8 1 px pw ph  ; Δ{_t8} · moves{_t8} · makes String
@@ -4150,7 +4148,6 @@
     ret call prevOrBottom raw q from _t3  ; Δ{}
     ret call quit cwd  ; Δ{}
     ret call readIntGo s 0 0  ; Δ{} · makes Maybe$Int
-    ret call reloop cwd sel marked prog hidden rows  ; Δ{}
     ret call reloop cwd sel marked prog hidden rows  ; Δ{}
     ret call reloop cwd sel marked prog hidden rows  ; Δ{}
     ret call reloop cwd sel marked prog hidden rows  ; Δ{}
@@ -4934,12 +4931,10 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
-  ; Δ{}
   drop _t0
   drop _t0
   drop _t0
   drop _t0 : List$String
-  drop _t0 : String
   drop _t0 : String
   drop _t0 : String
   drop _t0 : String
@@ -5210,7 +5205,6 @@
   drop _t1 : String
   drop _t1 : String
   drop _t1 : String
-  drop _t1 : String
   drop _t10 : String
   drop _t10 : String
   drop _t10 : String
@@ -5290,7 +5284,6 @@
   drop _t18 : String
   drop _t18 : String
   drop _t19 : String
-  drop _t2 : String
   drop _t2 : String
   drop _t2 : String
   drop _t2 : String
@@ -5877,7 +5870,6 @@
   else
   else
   else
-  else
   let $aliascopy0 = call axion_copy_List$String x  ; Δ{} · makes List$String
   let $aliascopy0 = call axion_copy_List$String x  ; Δ{} · makes List$String
   let _d1000000 = call </> cwd _t0  ; Δ{_t0} · makes String
@@ -5936,6 +5928,7 @@
   let _d1000000 = rtcall axion_strcat "'" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "(" _t5  ; Δ{_t5} · makes String
   let _d1000000 = rtcall axion_strcat "/tmp/axfm-bulk-" _t0  ; Δ{_t0} · makes String
+  let _d1000000 = rtcall axion_strcat "; do b=${src##*/}; dest=\"$d/$b\"; if [ -e \"$dest\" ] || [ -L \"$dest\" ]; then " _t5  ; Δ{_t5} · makes String
   let _d1000000 = rtcall axion_strcat "L=" _t8  ; Δ{_t8} · makes String
   let _d1000000 = rtcall axion_strcat "P=" _t10  ; Δ{_t10} · makes String
   let _d1000000 = rtcall axion_strcat "P=" _t12  ; Δ{_t12} · makes String
@@ -6077,7 +6070,6 @@
   let _t0 = call >=$Int i n  ; Δ{}
   let _t0 = call >=$Int i n  ; Δ{}
   let _t0 = call >=$Int j n  ; Δ{}
-  let _t0 = call anyCollide cwd marked  ; Δ{}
   let _t0 = call baseName path  ; Δ{} · makes String
   let _t0 = call baseNames marked  ; Δ{} · makes String
   let _t0 = call bnGoParts xs  ; Δ{} · makes List$String
@@ -6264,7 +6256,6 @@
   let _t0 = call shQuote cwd  ; Δ{} · makes String
   let _t0 = call shQuote cwd  ; Δ{} · makes String
   let _t0 = call shQuote cwd  ; Δ{} · makes String
-  let _t0 = call shQuote cwd  ; Δ{} · makes String
   let _t0 = call shQuote d  ; Δ{} · makes String
   let _t0 = call shQuote letter  ; Δ{} · makes String
   let _t0 = call shQuote p  ; Δ{} · makes String
@@ -6347,6 +6338,7 @@
   let _t0 = rtcall axion_str_cmp key "j"  ; Δ{}
   let _t0 = rtcall axion_str_cmp nm "~"  ; Δ{}
   let _t0 = rtcall axion_str_cmp prog "cp -R"  ; Δ{}
+  let _t0 = rtcall axion_str_cmp prog "mv"  ; Δ{}
   let _t0 = rtcall axion_str_cmp prog "trash"  ; Δ{}
   let _t0 = rtcall axion_str_cmp prog "trash"  ; Δ{}
   let _t0 = rtcall axion_str_cmp s "-S"  ; Δ{}
@@ -6518,6 +6510,7 @@
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 0  ; Δ{}
+  let _t1 = == _t0 0  ; Δ{}
   let _t1 = == _t0 1  ; Δ{}
   let _t1 = > _t0 0  ; Δ{cc}
   let _t1 = > _t0 0  ; Δ{c}
@@ -6612,7 +6605,6 @@
   let _t1 = call pick$own1 5 _t0  ; Δ{_t0} · moves{_t0} · makes String
   let _t1 = call pick$own1 sel _t0  ; Δ{_t0} · moves{_t0} · makes String
   let _t1 = call posStr sel total  ; Δ{_t0} · makes String
-  let _t1 = call quoteLines marked  ; Δ{_t0} · makes String
   let _t1 = call rdtKeep$own2 hidden fq _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let _t1 = call readFileTrim _t0  ; Δ{_t0} · makes String
   let _t1 = call selPathOf cwd raw msel  ; Δ{} · makes String
@@ -6935,6 +6927,7 @@
   let _t2 = if _t1 then
   let _t2 = if _t1 then
   let _t2 = if _t1 then
+  let _t2 = if _t1 then
   let _t2 = putStr _t1  ; Δ{_t1}
   let _t2 = rtcall axion_getenv "LS_COLORS"  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_mkdir_p _t1  ; Δ{_t1}
@@ -6963,7 +6956,6 @@
   let _t2 = rtcall axion_strcat _t1 " >/dev/null 2>&1 &"  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_strcat _t1 " to: "  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_strcat _t1 "'"  ; Δ{_t1} · makes String
-  let _t2 = rtcall axion_strcat _t1 "; do [ -e \"$d/$(basename -- \"$src\")\" ] && exit 0; done; exit 1"  ; Δ{_t0 _t1} · makes String
   let _t2 = rtcall axion_strcat _t1 "; }; mv \"$th.$$.jpg\" \"$th\" 2>/dev/null; }"  ; Δ{_t0 _t1} · makes String
   let _t2 = rtcall axion_strcat _t1 ";1H"  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_strcat _t1 "\\"  ; Δ{_t0 _t1} · makes String
@@ -7060,7 +7052,6 @@
   let _t3 = rtcall axion_strcat " | head -n " _t2  ; Δ{_t1 _t2} · makes String
   let _t3 = rtcall axion_strcat ":" _t2  ; Δ{_t1 _t2} · makes String
   let _t3 = rtcall axion_strcat "; [ -s \"$th.$$.jpg\" ] || " _t2  ; Δ{_t0 _t2} · makes String
-  let _t3 = rtcall axion_strcat "; for src in " _t2  ; Δ{_t0 _t2} · makes String
   let _t3 = rtcall axion_strcat "_Ga=d,d=A" _t2  ; Δ{_t0 _t2} · makes String
   let _t3 = rtcall axion_strcat "cat \"$th\" >/dev/null 2>&1 ;; application/pdf) " _t2  ; Δ{_t0 _t2} · makes String
   let _t3 = rtcall axion_strcat "if [ \"$k\" = 1 ] && command -v kitten >/dev/null 2>&1; then r=kitten; elif command -v img2sixel >/dev/null 2>&1; then r=img2sixel; fi; " _t2  ; Δ{_t2} · makes String
@@ -7081,6 +7072,7 @@
   let _t3 = rtcall axion_strcat _t2 "; }"  ; Δ{_t0 _t1 _t2} · makes String
   let _t3 = rtcall axion_strcat _t2 "H'; cat \"$k\" 2>/dev/null; printf '\\033[?25l'"  ; Δ{_t1 _t2} · makes String
   let _t3 = rtcall axion_strcat link _t2  ; Δ{_t2} · makes String
+  let _t3 = rtcall axion_strcat prog " -- \"$src\" \"$dest\" || rc=1; done; exit $rc"  ; Δ{} · makes String
   let _t3 = rtcall axion_strcat s _t2  ; Δ{_t1 _t2} · makes String
   let _t3 = rtcall axion_substr 1 _t2 nm  ; Δ{_t0} · makes String
   let _t3 = rtcall axion_system _t2  ; Δ{_t2}
@@ -7152,9 +7144,9 @@
   let _t4 = rtcall axion_strcat "\n" _t3  ; Δ{_t3} · makes String
   let _t4 = rtcall axion_strcat "cd -- " _t3  ; Δ{_t3} · makes String
   let _t4 = rtcall axion_strcat "command -v stty >/dev/null 2>&1 || exit 0; { exec 3</dev/tty; } 2>/dev/null || exit 0; " _t3  ; Δ{_t3} · makes String
+  let _t4 = rtcall axion_strcat "stem=$b; ext=; if [ ! -d \"$src\" ]; then case $b in ?*.*) stem=${b%.*}; ext=.${b##*.};; esac; fi; n=1; while [ -e \"$d/${stem}_$n$ext\" ] || [ -L \"$d/${stem}_$n$ext\" ]; do n=$((n+1)); done; dest=\"$d/${stem}_$n$ext\"; fi; " _t3  ; Δ{_t3} · makes String
   let _t4 = rtcall axion_strcat "tmp=\"$f.$$\"; k=0; while IFS= read -r dd; do [ \"$k\" = \"$ai\" ] || printf '%s\\n' \"$dd\"; k=$((k+1)); done < \"$f\" > \"$tmp\"; mv \"$tmp\" \"$f\"; " "ni=$ai; [ \"$ni\" -ge \"$((n-1))\" ] && ni=$((n-2)); printf '%s' \"$ni\" > \"$i\"; sed -n \"$((ni+1))p\" \"$f\""  ; Δ{_t1 _t3} · makes String
   let _t4 = rtcall axion_strcat "while IFS= read -r line; do case \"$line\" in *local*=*{*}*) name=$(printf '%s\\n' \"$line\" | sed -n 's/.*local[[:space:]]\\{1,\\}\\([A-Za-z_][A-Za-z0-9_]*\\)[[:space:]]*=.*/\\1/p'); [ -n \"$name\" ] || continue; body=$(printf '%s\\n' \"$line\" | sed -n 's/.*{\\(.*\\)}.*/\\1/p'); items=$(printf '%s\\n' \"$body\" | grep -o '\"[^\"]*\"' | sed 's/^\"//; s/\"$//' | paste -sd \"$T\" -); [ -n \"$items\" ] && printf '%s\\t%s\\n' \"$name\" \"$items\" >> \"$defs\" ;; esac; done < \"$src\"; " "while IFS= read -r line; do case \"$line\" in *key*action*) k=$(printf '%s\\n' \"$line\" | sed -n 's/.*key[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$k\" ] || continue; ap=${line#*action}; case \"$ap\" in *{*) body=$(printf '%s\\n' \"$ap\" | sed -n 's/.*{\\(.*\\)}.*/\\1/p'); items=$(printf '%s\\n' \"$body\" | grep -o '\"[^\"]*\"' | sed 's/^\"//; s/\"$//' | paste -sd \"$T\" -) ;; *) x=$(printf '%s\\n' \"$ap\" | sed -n 's/[^\"]*\"\\([^\"]*\\)\".*/\\1/p'); d=$(grep \"^$x$T\" \"$defs\" 2>/dev/null | head -n1); if [ -n \"$d\" ]; then items=${d#*$T}; else items=\"$x\"; fi ;; esac; [ -n \"$items\" ] && printf '%s\\t%s\\n' \"$k\" \"$items\" >> \"$km\" ;; esac; done < \"$src\"; rm -f \"$src\" \"$defs\"; true"  ; Δ{_t1 _t3} · makes String
-  let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _t4 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
@@ -7225,7 +7217,6 @@
   let _t5 = rtcall axion_strcat "; sf=" _t4  ; Δ{_t1 _t4} · makes String
   let _t5 = rtcall axion_strcat "; { " _t4  ; Δ{_t0 _t2 _t4} · makes String
   let _t5 = rtcall axion_strcat "ai=0; [ -r \"$i\" ] && read ai < \"$i\"; [ -z \"$ai\" ] && ai=0; " _t4  ; Δ{_t1 _t3 _t4} · makes String
-  let _t5 = rtcall axion_strcat "d=" _t4  ; Δ{_t4} · makes String
   let _t5 = rtcall axion_strcat "ni=$(( (ai + " _t4  ; Δ{_t1 _t3 _t4} · makes String
   let _t5 = rtcall axion_strcat "tmp=\"$f.$$\"; n=0; while IFS= read -r d; do if [ \"$n\" = \"$ai\" ]; then printf '%s\\n' \"$P\"; else printf '%s\\n' \"$d\"; fi; n=$((n+1)); done < \"$f\" > \"$tmp\"; " "mv \"$tmp\" \"$f\"; fi"  ; Δ{_t0 _t2 _t4} · makes String
   let _t5 = rtcall axion_strcat "x" _t4  ; Δ{_t0 _t1 _t2 _t4} · makes String
@@ -7235,6 +7226,7 @@
   let _t5 = rtcall axion_strcat _t1 _t4  ; Δ{_t0 _t1 _t4} · makes String
   let _t5 = rtcall axion_strcat _t1 _t4  ; Δ{_t1 _t4} · makes String
   let _t5 = rtcall axion_strcat _t1 _t4  ; Δ{_t1 _t4} · makes String
+  let _t5 = rtcall axion_strcat _t2 _t4  ; Δ{_t4} · makes String
   let _t5 = rtcall axion_strcat _t4 " ;; esac"  ; Δ{_t0 _t1 _t2 _t3 _t4} · makes String
   let _t5 = rtcall axion_strcat _t4 ") | while IFS= read -r n; do p=\"$d/${n%/}\"; if [ -L \"$p\" ]; then { [ -e \"$p\" ] && printf 'l\\n' || printf 'b\\n'; }; elif [ -d \"$p\" ]; then printf 'd\\n'; elif [ -x \"$p\" ]; then printf 'x\\n'; else printf 'f\\n'; fi; done; } > \"$tmp\" 2>/dev/null; mv \"$tmp\" \"$t\""  ; Δ{_t0 _t2 _t3 _t4} · makes String
   let _t5 = rtcall axion_strcat _t4 ")"  ; Δ{_t1} · makes String
@@ -7293,7 +7285,6 @@
   let _t6 = rtcall axion_strcat _t5 "  —  any key"  ; Δ{_t2 _t3 _t4 _t5} · makes String
   let _t6 = rtcall axion_strcat _t5 "  —  any key"  ; Δ{_t2 _t3 _t4 _t5} · makes String
   let _t6 = rtcall axion_strcat _t5 " item(s)…"  ; Δ{_t2 _t3 _t4 _t5} · makes String
-  let _t6 = rtcall axion_system _t5  ; Δ{_t5}
   let _t6 = showInt _t5  ; Δ{rng} · makes String
   let _t7 = + poff ph  ; Δ{_t6 rng}
   let _t7 = call drawRows$own2_3 _t4 _t5 _t6 tys start sel marked prog cwd lw prev  ; Δ{_t1 _t2 _t3 _t4 _t5 _t6 tys} · moves{_t6 tys} · makes String
@@ -7497,11 +7488,11 @@
   ret == _t2 0  ; Δ{}
   ret == _t2 0  ; Δ{}
   ret == _t3 0  ; Δ{}
-  ret == _t6 0  ; Δ{}
   ret > _t0 0  ; Δ{}
   ret > _t0 4  ; Δ{}
   ret > _t1 0  ; Δ{}
   ret > _t2 0  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -7874,7 +7865,6 @@
   ret if _t0 then
   ret if _t0 then
   ret if _t0 then
-  ret if _t0 then
   ret if _t1 then
   ret if _t1 then
   ret if _t1 then
@@ -8003,7 +7993,6 @@
   ret if prev then
   ret if prev then
   ret if yes then
-  ret if yes then
   ret rtcall axion_array_free _p  ; Δ{}
   ret rtcall axion_str_join "" xs  ; Δ{} · makes String
   ret rtcall axion_strcat "{ [ \"$(stat -Lc %s -- \"$src\" 2>/dev/null || echo 0)\" -gt 1000000 ] && command -v magick >/dev/null 2>&1 && magick -define jpeg:size=$((W*2))x$((H*2)) \"$src[0]\" -auto-orient -thumbnail \"${W}x${H}\" -define png:compression-level=1 \"png:$k.$$.png\" 2>/dev/null && img2sixel -S -d none \"$k.$$.png\" >\"$k.$$.t\" 2>/dev/null && mv \"$k.$$.t\" \"$k\"; } || { " "dim=$(identify -ping -format '%wx%h' \"$src\"[0] 2>/dev/null); [ -n \"$dim\" ] || dim=$(file -bL -- \"$src\" 2>/dev/null|grep -oE '[0-9]+ ?x ?[0-9]+'|tr -d ' '|sort -t x -k1,1n|tail -1); iw=${dim%x*}; ih=${dim#*x}; if [ -n \"$dim\" ] && [ \"$((iw*H))\" -ge \"$((ih*W))\" ]; then f=\"-w $W\"; else f=\"-h $H\"; fi; [ -n \"$dim\" ] || f=\"-w $W\"; img2sixel -S -d none $f -- \"$src\" >\"$k.$$.t\" 2>/dev/null && mv \"$k.$$.t\" \"$k\"; }; rm -f \"$k.$$.png\" \"$k.$$.t\""  ; Δ{} · makes String
@@ -8025,7 +8014,6 @@ allPaths cwd hidden  =
 allPathsOf cwd raw  =
 any$$hoflamcap1 _cap0 xs  =
 any$$hoflamcap1$own1 _cap0 xs  =
-anyCollide cwd marked  =
 archiveExts  =
 archiveList path  =
 arrowKey b  =
@@ -8345,8 +8333,7 @@ paint c s  =
 paneW cols  =
 paneX cols  =
 parentDir s  =
-pasteConfirmed cwd marked prog rows  =
-pasteIfYes cwd sel marked prog hidden rows yes  =
+pasteLoop prog  =
 pathBase p  =
 pathMissing p  =
 pdfThumbMake  =

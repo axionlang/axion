@@ -1101,3 +1101,75 @@ main = do
         "{text}"
     );
 }
+
+/// Runs `axionc ARGS file` on `src`, returning (success, stdout + stderr).
+fn run_src(name: &str, args: &[&str], src: &str) -> (bool, String) {
+    let path = std::env::temp_dir().join(format!("axion_verify_{name}.axi"));
+    std::fs::write(&path, src).unwrap();
+    let out = axionc()
+        .args(args)
+        .arg(path.to_str().unwrap())
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.success(), text)
+}
+
+/// Local functions: a `where` nested in a local's `where`, a `where` lined up under `case` arms,
+/// a local passed by name to `map` (the caller only lends its list), a `let` function capturing
+/// a String it concatenates — native and equal to the interpreter; a `++` at a type variable is
+/// refused natively (it was compiled as the list `append` on a String).
+#[test]
+fn local_functions_nested_and_by_name() {
+    let src = "tag :: String -> List String -> List String
+tag pre xs = go xs
+  where
+    go ys = map mark ys
+      where
+        mark s = pre ++ \":\" ++ s
+
+count :: List (List String) -> Int
+count xss = go xss
+  where
+    go ys = case ys of
+      Nil -> 0
+      Cons zs rest -> sz zs + go rest
+      where
+        sz l = length l
+
+names :: String -> List String -> List String
+names sep xs =
+  let deco s = sep ++ s in map deco xs
+
+main :: IO ()
+main = do
+  let p = \"p\" ++ \"\"
+  let l = [\"ab\" ++ \"\", \"c\"]
+  putStrLn (strJoin \",\" (tag p l))
+  putStrLn (strJoin \",\" (names \"-\" l))
+  putStrLn (strJoin \",\" l)
+  putStrLn (show (count [l, [\"x\"]]))
+";
+    let want = "p:ab,p:c\n-ab,-c\nab,c\n3";
+    let (ok, text) = run_src("local_fns_interp", &[], src);
+    assert!(ok && text.trim() == want, "{text}");
+    let (ok, text) = run_src("local_fns_native", &["--release"], src);
+    assert!(ok && text.trim() == want, "{text}");
+    let poly = "cat :: a -> a -> a
+cat x y = x ++ y
+
+main :: IO ()
+main = putStrLn (cat \"a\" \"b\")
+";
+    let (ok, text) = run_src("poly_concat", &["--check", "--release"], poly);
+    assert!(
+        !ok && text.contains("AX0916") && text.contains("`++`"),
+        "{text}"
+    );
+    let (ok, text) = run_src("poly_concat_interp", &[], poly);
+    assert!(ok && text.trim() == "ab", "{text}");
+}

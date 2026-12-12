@@ -529,7 +529,7 @@ fn hint_unused_effect_lets_in_func(f: &Func, effects: &Effects, diags: &mut Diag
 }
 
 /// Calls `visit` on every expression of `f` (its clauses, guards and `where`s), outermost first.
-fn for_each_func_expr(f: &Func, visit: &mut dyn FnMut(&Expr)) {
+pub fn for_each_func_expr(f: &Func, visit: &mut dyn FnMut(&Expr)) {
     fn go(e: &Expr, visit: &mut dyn FnMut(&Expr)) {
         visit(e);
         match e {
@@ -3214,7 +3214,15 @@ fn resolve_clause(
     }
     for w in &clause.wher {
         for c in &w.clauses {
-            let added = scope_pats(scope, &c.pats);
+            let mut added = scope_pats(scope, &c.pats);
+            // the local's own `where` functions (a `where` nested in a `where`) are in scope in
+            // its body, as a top-level clause's are (`check_func`)
+            added.extend(
+                c.wher
+                    .iter()
+                    .map(|w| w.name.clone())
+                    .filter(|n| scope.insert(n.clone())),
+            );
             resolve_clause(c, scope, globals, diags);
             unscope(scope, added);
         }
