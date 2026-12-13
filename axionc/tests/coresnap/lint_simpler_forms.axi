@@ -67,7 +67,6 @@
       drop _t65 : P
       drop _t76
       drop _t76 : Either$String$Int
-      drop e : String
       drop p
       drop r
       drop r
@@ -102,7 +101,7 @@
       else
       else
       else
-      let $borrowcopy0 = rtcall axion_strcat e ""  ; Δ{e} · makes String
+      let $borrowcopy0 = e  ; Δ{e} · moves{e}
       let $borrowcopy0 = rtcall axion_strcat e ""  ; Δ{} · makes String
       let _d1000000 = loadraw xs+8  ; Δ{xs y}
       let _t0 = + a y  ; Δ{rest y}
@@ -177,7 +176,7 @@
       ret con Cons y _t0  ; Δ{_t0 y} · moves{_t0 y} · makes List$Int
       ret con Cons y _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
       ret con Left $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Either$String$Int
-      ret con Left $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Either$String$Int
+      ret con Left $borrowcopy0  ; Δ{} · makes Either$String$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int

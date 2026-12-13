@@ -67,9 +67,8 @@
               drop _t20 : String
               drop s : String
               drop s : String
-              drop s : String
-              let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{x} · makes String
               let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
+              let $fieldcopy0 = s  ; Δ{x}
               let _t18 = con Nil  ; Δ{} · makes List$String
               let _t19 = con Cons "beta" _t18  ; Δ{_t18} · moves{_t18} · makes List$String
               let _t20 = call label ss  ; Δ{ss} · makes String
@@ -79,8 +78,8 @@
               ret "e"  ; Δ{}
               ret "zero"  ; Δ{x}
               ret "zero"  ; Δ{}
-              ret $fieldcopy0  ; Δ{$fieldcopy0 x} · moves{$fieldcopy0}
               ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+              ret $fieldcopy0  ; Δ{x}
               ret case _t21 of
             0 ->
             0 ->

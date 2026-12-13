@@ -86,8 +86,6 @@
       drop env
       drop r
       drop r : Either$String$Value
-      drop s : String
-      drop s : String
       drop v
       drop v
       drop v
@@ -98,9 +96,9 @@
       let _t0 = rtcall axion_strcat "unbound: " k  ; Δ{} · makes String
       let _t0 = rtcall axion_strcat "unbound: " k  ; Δ{} · makes String
       let _t0 = rtcall axion_strcat "unbound: " k  ; Δ{} · makes String
-      let _t0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
-      let _t0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
       let _t0 = rtcall axion_strcat s ""  ; Δ{} · makes String
+      let _t0 = s  ; Δ{s} · moves{s}
+      let _t0 = s  ; Δ{s} · moves{s}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -119,8 +117,8 @@
       ret con Left _t0  ; Δ{_t0} · moves{_t0} · makes Either$String$Value
       ret con Left _t0  ; Δ{_t0} · moves{_t0} · makes Either$String$Value
       ret con StrV _t0  ; Δ{_t0} · moves{_t0} · makes Value
-      ret con StrV _t0  ; Δ{_t0} · moves{_t0} · makes Value
-      ret con StrV _t0  ; Δ{_t0} · moves{_t0} · makes Value
+      ret con StrV _t0  ; Δ{} · makes Value
+      ret con StrV _t0  ; Δ{} · makes Value
     Both p ->
     Both p ->
     Cons kv rest ->

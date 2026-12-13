@@ -1275,11 +1275,60 @@ fn run_fn(
         deep_freed_sharing: HashSet::default(),
         contents_freed: HashSet::default(),
         shares: HashMap::default(),
+        tuple_drop_keys: tuple_drop_keys(&f.body),
     };
     // the whole body is in function-EXIT (tail) position: a `ret` reached here is a real
     // return, so a leak check applies; a `ret` reached inside a let-bound `if`/`case` is a
     // VALUE position (bound to the let), not an exit — see `bind`/`term`.
     v.term(&f.body, &mut st, true)
+}
+
+/// The deep-drop key of each tuple literal bound once in `t` (`let t = tuple a b` … `drop t :
+/// tuple2$String$String`): the literal carries no key of its own.
+fn tuple_drop_keys(t: &Term) -> HashMap<String, String> {
+    fn walk(
+        t: &Term,
+        lets: &mut HashMap<String, (bool, usize)>,
+        drops: &mut HashMap<String, Option<String>>,
+    ) {
+        let rhs = |r: &Rhs,
+                   lets: &mut HashMap<String, (bool, usize)>,
+                   drops: &mut HashMap<String, Option<String>>| match r {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                walk(a, lets, drops);
+                walk(b, lets, drops);
+            }
+            Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| walk(a, lets, drops)),
+        };
+        match t {
+            Term::Let(x, r, _, b) => {
+                let e = lets.entry(x.clone()).or_insert((false, 0));
+                e.0 |= matches!(r, Rhs::Op(Op::MakeTuple(_)));
+                e.1 += 1;
+                rhs(r, lets, drops);
+                walk(b, lets, drops);
+            }
+            Term::Drop(v, Some(k), _, _, b) if k.starts_with("tuple") => {
+                let e = drops.entry(v.clone()).or_insert_with(|| Some(k.clone()));
+                if e.as_deref() != Some(k.as_str()) {
+                    *e = None;
+                }
+                walk(b, lets, drops);
+            }
+            Term::Drop(_, _, _, _, b) => walk(b, lets, drops),
+            Term::Ret(r, _) => rhs(r, lets, drops),
+        }
+    }
+    let (mut lets, mut drops) = (HashMap::default(), HashMap::default());
+    walk(t, &mut lets, &mut drops);
+    drops
+        .into_iter()
+        .filter_map(|(v, k)| {
+            let k = k?;
+            (lets.get(&v) == Some(&(true, 1))).then_some((v, k))
+        })
+        .collect()
 }
 
 /// Every variable named by a `Drop` node anywhere in the term.
@@ -1313,6 +1362,8 @@ fn dropped_vars(t: &Term) -> HashSet<String> {
 }
 
 struct Verifier<'a> {
+    /// `tuple_drop_keys` of the function checked
+    tuple_drop_keys: HashMap<String, String>,
     /// every function's per-parameter container key and heap-leaf type (from its signature): a
     /// parameter with one that the callee does not borrow is one it OWNS (`consume`)
     callee_keys: &'a HashMap<String, Vec<Option<String>>>,
@@ -2931,6 +2982,33 @@ impl Verifier<'_> {
             _ => None,
         };
         let ret = self.term(body, s, tail);
+        // a `case` bound in a `let` that hands back a field of its OWNED scrutinee, still live
+        // after the arm (`let a = case t of (x, _) -> x`), takes that slot out of it: freeing the
+        // scrutinee later without skipping the slot frees the field again (`fst t ++ snd t` once
+        // did: the second `case` freed `t` under the first's result)
+        // (a tuple literal's key is known only from its own drop, `tuple_drop_keys`)
+        if !tail {
+            if let Some(v) = arm_tail_var(body) {
+                if let Some((sv, i)) = self.binder_of.get(v).cloned() {
+                    let heap_field = s.get(v).is_some_and(|w| w.owned)
+                        || match pat {
+                            CPat::Tuple(subs) if s.get(v).is_none() => self
+                                .tuple_drop_keys
+                                .get(&sv)
+                                .and_then(|k| self.recinfo.split_tuple_key(k, subs.len()))
+                                .and_then(|ks| ks.get(i).cloned())
+                                .is_some_and(|el| self.recinfo.classify_tuple_elem(&el).is_some()),
+                            _ => false,
+                        };
+                    if heap_field
+                        && scrut_var == Some(sv.as_str())
+                        && s.get(&sv).is_some_and(|w| w.owned && w.dead.is_none())
+                    {
+                        self.add_slot(sv, i);
+                    }
+                }
+            }
+        }
         if let Some((v, old)) = prev {
             match old {
                 Some(c) => self.arm_con.insert(v, c),
@@ -3532,6 +3610,15 @@ impl TyCx<'_> {
     }
 }
 
+/// The variable a straight-line arm hands back (`… ret v`), if it ends in a bare variable.
+fn arm_tail_var(t: &Term) -> Option<&String> {
+    match t {
+        Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => arm_tail_var(b),
+        Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v))), _) => Some(v),
+        Term::Ret(..) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3778,6 +3865,90 @@ mod tests {
         );
         let fs = check(vec![0]);
         assert!(fs.is_empty(), "the skipping drop must be clean, got {fs:?}");
+    }
+
+    #[test]
+    fn flags_tuple_freed_after_a_let_case_handed_out_its_field() {
+        // let a = strcat "a" "b"; let b = strcat "x" "y"; let t = tuple a b
+        // let r = case t of (x, _) -> ret x      (`fst t`, the field handed out, `t` still live)
+        // drop t : tuple2$String$String{skip}; drop r : String; ret 0
+        let key = "tuple2$String$String".to_string();
+        let s = |a: &str, b: &str| {
+            Rhs::Op(Op::RtCall {
+                func: "axion_strcat".into(),
+                args: vec![Atom::Str(a.into()), Atom::Str(b.into())],
+                returns: true,
+            })
+        };
+        let body = |skip: Vec<usize>| {
+            let tail = Term::Drop(
+                "t".into(),
+                Some(key.clone()),
+                skip,
+                (0, 0),
+                Box::new(Term::Drop(
+                    "r".into(),
+                    Some("String".into()),
+                    vec![],
+                    (0, 0),
+                    Box::new(Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), (0, 0))),
+                )),
+            );
+            let r = Term::Let(
+                "r".into(),
+                Rhs::Case(
+                    Atom::Var("t".into()),
+                    vec![(
+                        CPat::Tuple(vec![CPat::Var("x".into()), CPat::Wild]),
+                        Term::Ret(Rhs::Op(Op::Atom(Atom::Var("x".into()))), (0, 0)),
+                    )],
+                ),
+                (0, 0),
+                Box::new(tail),
+            );
+            let t = Term::Let(
+                "t".into(),
+                Rhs::Op(Op::MakeTuple(vec![
+                    Atom::Var("a".into()),
+                    Atom::Var("b".into()),
+                ])),
+                (0, 0),
+                Box::new(r),
+            );
+            let b = Term::Let("b".into(), s("x", "y"), (0, 0), Box::new(t));
+            Term::Let("a".into(), s("a", "b"), (0, 0), Box::new(b))
+        };
+        let check = |skip: Vec<usize>| {
+            verify(&Lowered {
+                fns: vec![CoreFn {
+                    name: "main".into(),
+                    params: vec![],
+                    captures: vec![],
+                    is_closure: false,
+                    owned_params: vec![],
+                    owned_drop_ty: vec![],
+                    body: body(skip),
+                }],
+                borrow_args: BorrowArgs::default(),
+                recinfo: RecordInfo::default(),
+                param_keys: crate::fxhash::HashMap::default(),
+                param_leaf: crate::fxhash::HashMap::default(),
+                not_native: crate::fxhash::HashMap::default(),
+                local_param_keys: crate::fxhash::HashMap::default(),
+                param_scalar: crate::fxhash::HashMap::default(),
+                capture_keys: crate::fxhash::HashMap::default(),
+            })
+        };
+        let fs = check(vec![]);
+        assert!(
+            fs.iter().any(|f| f.cat == Cat::DoubleFree && f.var == "t"),
+            "expected a DoubleFree on `t`, got {fs:?}"
+        );
+        let fs = check(vec![0]);
+        assert!(
+            fs.is_empty(),
+            "skipping the handed-out slot must be clean, got {fs:?}"
+        );
     }
 
     /// A flat (unkeyed) free of a tuple that owns a moved-in String frees only the cell: the

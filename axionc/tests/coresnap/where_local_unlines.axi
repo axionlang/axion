@@ -26,17 +26,15 @@
           (b, r2) ->
           drop a : String
           drop a : String
-          drop a : String
-          drop a : String
           drop b : String
           drop b : String
           drop r
           drop r
           drop r
           drop r
-          let $borrowcopy0 = rtcall axion_strcat a ""  ; Δ{_t0 a} · makes String
+          let $borrowcopy0 = a  ; Δ{_t0 a} · moves{a}
           let $borrowcopy0 = rtcall axion_strcat a ""  ; Δ{_t0} · makes String
-          let $fieldcopy1000 = rtcall axion_strcat a ""  ; Δ{a} · makes String
+          let $fieldcopy1000 = a  ; Δ{a} · moves{a}
           let $fieldcopy1000 = rtcall axion_strcat a ""  ; Δ{} · makes String
           let _t0 = con Nil  ; Δ{a} · makes List$String
           let _t0 = con Nil  ; Δ{} · makes List$String
@@ -51,11 +49,11 @@
           let _t2 = con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
           let _t2 = con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
           ret $fieldcopy1000  ; Δ{$fieldcopy1000} · moves{$fieldcopy1000}
-          ret $fieldcopy1000  ; Δ{$fieldcopy1000} · moves{$fieldcopy1000}
+          ret $fieldcopy1000  ; Δ{}
           ret call ulines$ulBal$own0 _t2  ; Δ{_t2} · moves{_t2} · makes String
           ret call ulines$ulBal$own0 _t2  ; Δ{_t2} · moves{_t2} · makes String
           ret con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0} · makes List$String
-          ret con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0} · makes List$String
+          ret con Cons $borrowcopy0 _t0  ; Δ{_t0} · moves{_t0} · makes List$String
           ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$String
           ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$String
         Cons b m ->

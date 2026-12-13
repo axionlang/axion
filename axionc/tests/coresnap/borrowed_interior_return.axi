@@ -111,12 +111,10 @@
             _ ->
             drop b : String
             drop b : String
-            drop b : String
-            drop b : String
             drop rest : List$tuple2$Int$String
             drop rest : List$tuple2$String$String
-            let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{p rest} · makes String
-            let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{p rest} · makes String
+            let $borrowcopy0 = b  ; Δ{p rest}
+            let $borrowcopy0 = b  ; Δ{p rest}
             let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{} · makes String
             let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{} · makes String
             ret call lookupE k rest  ; Δ{} · makes Maybe
@@ -126,10 +124,10 @@
             ret call lookupI k rest  ; Δ{} · makes Maybe
             ret call lookupI$String k rest  ; Δ{} · makes Maybe$String
             ret call lookupI$String$own1 k rest  ; Δ{p rest} · moves{rest} · makes Maybe$String
-            ret con Just $borrowcopy0  ; Δ{$borrowcopy0 p} · moves{$borrowcopy0}
-            ret con Just $borrowcopy0  ; Δ{$borrowcopy0 p} · moves{$borrowcopy0} · makes Maybe$String
             ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
             ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
+            ret con Just $borrowcopy0  ; Δ{p}
+            ret con Just $borrowcopy0  ; Δ{p} · makes Maybe$String
             ret con Just b  ; Δ{}
             ret con Just b  ; Δ{}
             ret con Just b  ; Δ{}
@@ -143,7 +141,6 @@
           drop p : tuple2$String$String skip{0 1}
           drop r : Tree$String$String
           drop v : String
-          drop v : String
           drop v2 : String
           else
           else
@@ -152,8 +149,8 @@
           else
           else
           else
-          let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{l r v} · makes String
           let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{} · makes String
+          let $borrowcopy0 = v  ; Δ{l r v} · moves{v}
           let _t0 = == a k  ; Δ{p rest}
           let _t0 = == a k  ; Δ{}
           let _t0 = == a k  ; Δ{}
@@ -180,7 +177,7 @@
           ret call findT$String$String$own1 k r  ; Δ{r} · moves{r} · makes Maybe$String
           ret case _t20 of
           ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
-          ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
+          ret con Just $borrowcopy0  ; Δ{}
           ret con Just v  ; Δ{}
           ret con Node l k v r  ; Δ{k2 l r v2} · moves{l r}
           ret con Node l k v r  ; Δ{l r} · moves{l r}
@@ -234,7 +231,6 @@
       drop _t9 : Maybe$String
       drop m
       drop m
-      drop s : String
       drop t
       drop t
       drop t
@@ -248,17 +244,16 @@
       drop xs
       drop xs
       drop xs : List$tuple2$String$String
-      drop y : String
       drop ys : List$String
       else
       else
       else
       else
       else
-      let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{y} · makes String
       let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{} · makes String
-      let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
+      let $borrowcopy0 = y  ; Δ{y} · moves{y}
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
+      let $fieldcopy0 = s  ; Δ{s} · moves{s}
       let _t0 = < k k2  ; Δ{}
       let _t0 = con Leaf  ; Δ{t}
       let _t0 = con Leaf  ; Δ{t}
@@ -277,7 +272,7 @@
       ret "none"  ; Δ{}
       ret "none"  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+      ret $fieldcopy0  ; Δ{}
       ret case _t11 of
       ret case p of
       ret case p of
@@ -287,7 +282,7 @@
       ret case p of
       ret case p of
       ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
-      ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
+      ret con Just $borrowcopy0  ; Δ{} · makes Maybe$String
       ret con Just y  ; Δ{}
       ret con Node _t0 k v _t1  ; Δ{}
       ret con Node _t0 k v _t1  ; Δ{}

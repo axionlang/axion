@@ -233,11 +233,10 @@
         _ ->
         _ ->
         drop y : String
-        drop y : String
         let $borrowcopy0 = call axion_copy_R y  ; Δ{_t1} · makes R
-        let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{_t1 y} · makes String
         let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{_t1} · makes String
         let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{_t2} · makes String
+        let $borrowcopy0 = y  ; Δ{_t1 y} · moves{y}
         let _t1 = - n 1  ; Δ{}
         let _t1 = - n 1  ; Δ{}
         let _t1 = call keep$$longS ys  ; Δ{} · makes List$String
@@ -267,7 +266,7 @@
         ret case _t7 of
         ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$R
         ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$String
-        ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$String
+        ret con Cons $borrowcopy0 _t1  ; Δ{_t1} · moves{_t1} · makes List$String
         ret con Cons $borrowcopy0 _t2  ; Δ{$borrowcopy0 _t2} · moves{$borrowcopy0 _t2} · makes List$String
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
         ret con Nil  ; Δ{}

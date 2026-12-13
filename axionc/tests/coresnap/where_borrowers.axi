@@ -112,14 +112,13 @@
             Nothing ->
             _ ->
             drop b : String
-            drop b : String
             drop rest : List$tuple2$String$String
-            let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{p rest} · makes String
+            let $borrowcopy0 = b  ; Δ{p rest}
             let $borrowcopy0 = rtcall axion_strcat b ""  ; Δ{} · makes String
             ret call findKey$go k rest  ; Δ{} · makes Maybe$String
             ret call findKey$go$own1 k rest  ; Δ{p rest} · moves{rest} · makes Maybe$String
-            ret con Just $borrowcopy0  ; Δ{$borrowcopy0 p} · moves{$borrowcopy0} · makes Maybe$String
             ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
+            ret con Just $borrowcopy0  ; Δ{p} · makes Maybe$String
           drop _d1000000 : List$Int
           drop a : String
           drop bs

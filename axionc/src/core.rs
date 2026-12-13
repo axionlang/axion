@@ -8602,7 +8602,8 @@ pub fn lower_with(
             &mut f.body,
             Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
         );
-        f.body = normalize_mixed_cond_lets(body, &recinfo, &mut HashMap::default());
+        let mut env = tuple_let_keys(&body, makecon_tys);
+        f.body = normalize_mixed_cond_lets(body, &recinfo, &mut env);
         // the record copiers it called (`axion_copy_T` for an arm copied to a `T`) are generated
         let mut called = HashSet::default();
         copier_calls(&f.body, &mut called);
@@ -9552,6 +9553,9 @@ pub fn lower_with(
         param_leaf = lowered.param_leaf;
         lowered.recinfo
     };
+    for f in &mut result {
+        fold_copy_then_free(&mut f.body);
+    }
     if std::env::var_os("AXION_NO_BCE").is_none() {
         crate::simd::mark_range_lanes(&mut result);
         crate::refine::apply_proven(&mut result, &module.bounds_proven);
@@ -11549,6 +11553,63 @@ fn copy_returned_closure_params(out: &mut [CoreFn], fn_param_types: &HashMap<Str
 }
 
 /// How many times each variable is mentioned in a term (as an operand anywhere).
+/// `let c = <copy of x>; drop x; …` with `x` not used again is a move: `let c = x; …`. A copy
+/// made before drops were placed (`normalize_mixed_cond_lets` copies an arm's field that may
+/// still belong to its scrutinee) turns out, in the arm that frees the scrutinee and takes the
+/// field out, to copy a String or Integer the arm already owns.
+fn fold_copy_then_free(t: &mut Term) {
+    fn rhs(r: &mut Rhs) {
+        match r {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                fold_copy_then_free(a);
+                fold_copy_then_free(b);
+            }
+            Rhs::Case(_, arms) => arms.iter_mut().for_each(|(_, a)| fold_copy_then_free(a)),
+        }
+    }
+    match t {
+        Term::Let(_, r, _, body) => {
+            rhs(r);
+            fold_copy_then_free(body);
+        }
+        Term::Drop(_, _, _, _, body) => fold_copy_then_free(body),
+        Term::Ret(r, _) => rhs(r),
+    }
+    let Term::Let(_, Rhs::Op(op), _, body) = t else {
+        return;
+    };
+    let x = match op {
+        Op::RtCall {
+            func,
+            args,
+            returns: true,
+        } => match (func.as_str(), args.as_slice()) {
+            ("axion_strcat", [Atom::Var(x), Atom::Str(e)]) if e.is_empty() => (x.clone(), "String"),
+            ("axion_bignum_copy", [Atom::Var(x)]) => (x.clone(), "Integer"),
+            _ => return,
+        },
+        _ => return,
+    };
+    let Term::Drop(v, Some(k), skip, _, rest) = &mut **body else {
+        return;
+    };
+    if *v != x.0 || k != x.1 || !skip.is_empty() {
+        return;
+    }
+    let mut uses = HashMap::default();
+    count_var_uses(rest, &mut uses);
+    if uses.contains_key(&x.0) {
+        return;
+    }
+    let rest = std::mem::replace(
+        &mut **rest,
+        Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
+    );
+    *op = Op::Atom(Atom::Var(x.0));
+    **body = rest;
+}
+
 fn count_var_uses(t: &Term, out: &mut HashMap<String, usize>) {
     let mut bump = |a: &Atom| {
         if let Atom::Var(v) = a {
@@ -17152,6 +17213,48 @@ fn normalize_mixed_cond_lets(
     }
 }
 
+/// The mono key of each tuple a function builds into a `let` (`let t = (a, b)`, a
+/// `tuple2$String$String` from its inferred type at the binding's span), for
+/// `case_field_ret_key`. A name bound more than once is left out.
+fn tuple_let_keys(t: &Term, makecon_tys: &HashMap<Span, Type>) -> HashMap<String, String> {
+    fn walk(t: &Term, tys: &HashMap<Span, Type>, out: &mut HashMap<String, Option<String>>) {
+        let rhs = |r: &Rhs, out: &mut HashMap<String, Option<String>>| match r {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                walk(a, tys, out);
+                walk(b, tys, out);
+            }
+            Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| walk(a, tys, out)),
+        };
+        match t {
+            Term::Let(x, r, sp, b) => {
+                let k = match r {
+                    Rhs::Op(Op::MakeTuple(_)) => tys
+                        .get(sp)
+                        .and_then(mono_key)
+                        .filter(|k| k.starts_with("tuple")),
+                    _ => None,
+                };
+                match out.entry(x.clone()) {
+                    std::collections::hash_map::Entry::Occupied(mut e) => {
+                        e.insert(None);
+                    }
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        e.insert(k);
+                    }
+                }
+                rhs(r, out);
+                walk(b, tys, out);
+            }
+            Term::Drop(_, _, _, _, b) => walk(b, tys, out),
+            Term::Ret(r, _) => rhs(r, out),
+        }
+    }
+    let mut out = HashMap::default();
+    walk(t, makecon_tys, &mut out);
+    out.into_iter().filter_map(|(x, k)| Some((x, k?))).collect()
+}
+
 /// The type (`String`/`Integer`) of a `case` whose arm returns a field it bound
 /// (`case m of Just v -> v; Nothing -> ""`), from the scrutinee's mono key (`Maybe$String`) —
 /// the key `copy_mixed_cond_arms` needs when no arm is a recognized owned producer.
@@ -17165,6 +17268,20 @@ fn case_field_ret_key(
     };
     let sk = env.get(s)?;
     arms.iter().find_map(|(p, a)| {
+        // a tuple field (`fst t`, inlined as `case t of ($tup0, _) -> $tup0`): its element key,
+        // else the arm returns a pointer into `t`, freed with it while still read (`fst t ++ snd
+        // t`: the second `case` takes its field out and frees `t`)
+        if let CPat::Tuple(subs) = p {
+            let ret = tail_ret_var(a)?;
+            let fi = subs
+                .iter()
+                .position(|sp| matches!(sp, CPat::Var(n) if n == ret))?;
+            return recinfo
+                .split_tuple_key(sk, subs.len())?
+                .into_iter()
+                .nth(fi)
+                .filter(|k| k == "String" || k == "Integer");
+        }
         let CPat::Con(con, subs) = p else { return None };
         let ret = tail_ret_var(a)?;
         let fi = subs

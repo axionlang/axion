@@ -209,12 +209,11 @@
         drop rest : List$String
         drop s : String
         drop y : String
-        drop y : String
         drop ys : List$String
         else
         else
         else
-        let _d1000000 = rtcall axion_strcat y ""  ; Δ{y ys} · makes String
+        let _d1000000 = y  ; Δ{y ys} · moves{y}
         let _t1 = - n 1  ; Δ{ys}
         let _t1 = - n 1  ; Δ{}
         let _t20 = + i 3  ; Δ{}
@@ -239,7 +238,7 @@
         ret 0  ; Δ{}
         ret 1  ; Δ{}
         ret == c 13  ; Δ{}
-        ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+        ret _d1000000  ; Δ{}
         ret call <=$Int c 70  ; Δ{}
         ret call percentDecode t _t20 _t30  ; Δ{_t30} · moves{_t30} · makes Either$Int$String
         ret call pick _t1 ys  ; Δ{} · makes String

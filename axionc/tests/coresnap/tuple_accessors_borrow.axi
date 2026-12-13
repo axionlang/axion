@@ -116,6 +116,7 @@
       drop xs
       else
       let $borrowcopy0 = rtcall axion_strcat _t0 ""  ; Δ{_t1} · makes String
+      let _d1000000 = a  ; Δ{_t0}
       let _d1000000 = rtcall axion_strcat a _t1  ; Δ{_t1 a} · makes String
       let _d1000000 = rtcall axion_strcat a _t1  ; Δ{_t1} · makes String
       let _t0 = * a 10  ; Δ{p}
@@ -150,7 +151,7 @@
       ret 0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret a  ; Δ{_t0}
+      ret _d1000000  ; Δ{_t0}
       ret a  ; Δ{p}
       ret b  ; Δ{p}
       ret case _t8 of

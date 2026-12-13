@@ -174,20 +174,31 @@ impl Walk<'_> {
         Some(self.occs.len() - 1)
     }
 
-    /// `e` is visibly a new String: a literal, `++` with a String side, or a complete call of a
-    /// function whose signature returns `String`.
+    /// `e` is visibly a new String: a literal, `++` with a String side (`string_side`), or a
+    /// complete call of a function whose signature returns `String`.
     fn string_valued(&self, e: &Expr) -> bool {
         match e {
             Expr::Str(..) => true,
-            Expr::BinOp(op, l, r, _) => {
-                op == "++" && (self.string_valued(l) || self.string_valued(r))
-            }
+            Expr::BinOp(op, l, r, _) => op == "++" && (self.string_side(l) || self.string_side(r)),
             Expr::App(..) => {
                 let (head, args) = crate::core::spine(e);
                 matches!(head, Expr::Var(f, _)
                     if !self.is_local(f) && self.string_fns.get(f) == Some(&args.len()))
             }
             _ => false,
+        }
+    }
+
+    /// A side of `++` that shows the result is a String: `string_valued`, or a `let` already known
+    /// to hold one (`let s1 = s0 ++ s0` after `let s0 = "ab"`).
+    fn string_side(&self, e: &Expr) -> bool {
+        match e {
+            Expr::Var(n, _) => self
+                .env
+                .get(n)
+                .and_then(|st| st.last())
+                .is_some_and(|(b, _)| self.string_lets.contains(b)),
+            _ => self.string_valued(e),
         }
     }
 

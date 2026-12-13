@@ -85,9 +85,8 @@
                           ret case _t44 of
                         _ ->
                       drop _t41 : String
-                      drop nn : String
-                      let $clocopy1 = rtcall axion_strcat nn ""  ; Δ{nn} · makes String
-                      let _t37 = closure lam$6 $clocopy1 owning  ; Δ{$clocopy1} · moves{$clocopy1} · makes Closure
+                      let $clocopy1 = nn  ; Δ{nn} · moves{nn}
+                      let _t37 = closure lam$6 $clocopy1 owning  ; Δ{} · makes Closure
                       let _t38 = call press b 1  ; Δ{b}
                       let _t39 = call press b 2  ; Δ{b}
                       let _t40 = + _t38 _t39  ; Δ{b}
@@ -284,12 +283,11 @@
   drop b : Btn
   drop b : Btn skip{2}
   drop b : Btn skip{2}
-  drop tag : String
   else
   else
   else
   else
-  let $clocopy0 = rtcall axion_strcat tag ""  ; Δ{tag} · makes String
+  let $clocopy0 = tag  ; Δ{tag} · moves{tag}
   let $updfield1 = field label b  ; Δ{_t0}
   let $updfield1 = field label b  ; Δ{_t0}
   let $updfield1 = field onClick b  ; Δ{_t1}
@@ -323,7 +321,7 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = + z k  ; Δ{}
   let _t0 = call hname h  ; Δ{h}
-  let _t0 = closure lam$0 k $clocopy0 owning  ; Δ{$clocopy0} · moves{$clocopy0} · makes Closure
+  let _t0 = closure lam$0 k $clocopy0 owning  ; Δ{} · makes Closure
   let _t0 = closure lam$1 k  ; Δ{} · makes Closure
   let _t0 = closure lam$1 k  ; Δ{} · makes Closure
   let _t0 = closure lam$8 owning  ; Δ{} · makes Closure

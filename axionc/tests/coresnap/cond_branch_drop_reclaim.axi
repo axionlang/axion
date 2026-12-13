@@ -14,11 +14,10 @@
               ret _d1000000  ; Δ{}
             _ ->
             drop p : String
-            drop p : String
             let _d1000000 = rtcall axion_strcat p "index.html"  ; Δ{p} · makes String
-            let _d1000001 = rtcall axion_strcat p ""  ; Δ{p} · makes String
+            let _d1000001 = p  ; Δ{p} · moves{p}
             ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-            ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+            ret _d1000001  ; Δ{}
           drop _t2 : String
           drop _t4 : String
           drop m : String
@@ -46,10 +45,9 @@
     _ ->
     drop _t7 : String
     drop p : String
-    drop p : String
     drop raw : String
     let _d1000000 = rtcall axion_strcat p "index.html"  ; Δ{p} · makes String
-    let _d1000001 = rtcall axion_strcat p ""  ; Δ{p} · makes String
+    let _d1000001 = p  ; Δ{p} · moves{p}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -67,7 +65,7 @@
     ret 0  ; Δ{}
     ret == _t8 0  ; Δ{}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-    ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+    ret _d1000001  ; Δ{}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_Req _dd0  ; Δ{}
     ret con Left 400  ; Δ{} · makes Either$Int$Req

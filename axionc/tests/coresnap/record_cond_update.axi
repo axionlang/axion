@@ -187,8 +187,6 @@
       drop s2 : S skip{0}
       drop s2 : S skip{0}
       drop s2 : S skip{0}
-      drop t : String
-      drop t : String
       drop xs
       drop xs
       else
@@ -197,10 +195,10 @@
       let $aliascopy0 = call axion_copy_S s  ; Δ{} · makes S
       let $aliascopy0 = call axion_copy_S s  ; Δ{} · makes S
       let $aliascopy0 = call axion_copy_S s  ; Δ{} · makes S
-      let $borrowcopy0 = rtcall axion_strcat t ""  ; Δ{s2 t} · makes String
-      let $borrowcopy0 = rtcall axion_strcat t ""  ; Δ{s2 t} · makes String
       let $borrowcopy0 = rtcall axion_strcat t ""  ; Δ{s2} · makes String
       let $borrowcopy0 = rtcall axion_strcat t ""  ; Δ{s2} · makes String
+      let $borrowcopy0 = t  ; Δ{s2 t} · moves{t}
+      let $borrowcopy0 = t  ; Δ{s2 t} · moves{t}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
@@ -217,11 +215,11 @@
       let _rcl2000016 = update s2 { n = _t3}  ; Δ{s2} · makes heap
       let _rcl2000017 = update s2 { n = _t5}  ; Δ{s2} · makes heap
       let _rcl2000018 = update s2 { xs = _t7}  ; Δ{_t7 s2} · moves{_t7} · makes heap
-      let _rcl2000019 = update s2 { label = $borrowcopy0}  ; Δ{$borrowcopy0 s2} · moves{$borrowcopy0} · makes heap
+      let _rcl2000019 = update s2 { label = $borrowcopy0}  ; Δ{s2} · makes heap
       let _rcl2000020 = update s2 { n = _t3}  ; Δ{s2} · makes heap
       let _rcl2000021 = update s2 { n = _t5}  ; Δ{s2} · makes heap
       let _rcl2000022 = update s2 { xs = _t7}  ; Δ{_t7 s2} · moves{_t7} · makes heap
-      let _rcl2000023 = update s2 { label = $borrowcopy0}  ; Δ{$borrowcopy0 s2} · moves{$borrowcopy0} · makes heap
+      let _rcl2000023 = update s2 { label = $borrowcopy0}  ; Δ{s2} · makes heap
       let _t0 = call hoflamcap0 _cap0 y  ; Δ{y ys}
       let _t0 = call step s o  ; Δ{} · makes S
       let _t0 = call step$own0 s o  ; Δ{} · makes S

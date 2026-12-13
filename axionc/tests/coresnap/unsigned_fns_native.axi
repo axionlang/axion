@@ -61,13 +61,12 @@
       drop _t4 : String
       drop p
       drop s : String
-      drop w : String
       drop ws
       drop ws
       drop xs
       drop xs : List$Int
-      let $fieldcopy0 = rtcall axion_strcat w ""  ; Δ{w} · makes String
       let $fieldcopy0 = rtcall axion_strcat w ""  ; Δ{} · makes String
+      let $fieldcopy0 = w  ; Δ{w} · moves{w}
       let _d1000000 = loadraw ws+8  ; Δ{w ws}
       let _d1000000 = rtcall axion_strcat s _t1  ; Δ{_t1 s} · makes String
       let _d1000000 = rtcall axion_strcat s _t1  ; Δ{_t1} · makes String
@@ -82,7 +81,7 @@
       ret "none"  ; Δ{}
       ret "none"  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+      ret $fieldcopy0  ; Δ{}
       ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}

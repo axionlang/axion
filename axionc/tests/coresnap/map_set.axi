@@ -297,12 +297,11 @@
           drop t : tuple3$String$Int$Map$String$Int skip{0 2}
           drop v : String
           drop v : String
-          drop v : String
           drop v2 : String
           drop v2 : String
-          let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{k2 l r v} · makes String
           let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{} · makes String
           let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{} · makes String
+          let $borrowcopy0 = v  ; Δ{k2 l r v} · moves{v}
           let _t0 = call mapInsert$Int$String k v m  ; Δ{p rest} · makes Map$Int$String
           let _t0 = call mapInsert$String$String k v m  ; Δ{p rest} · makes Map$String$String
           let _t0 = tuple k v r  ; Δ{k r v} · moves{k r v} · makes heap
@@ -348,9 +347,9 @@
           ret case _t19 of
           ret case _t2 of
           ret case _t2 of
-          ret con Just $borrowcopy0  ; Δ{$borrowcopy0 k2} · moves{$borrowcopy0}
           ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
           ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
+          ret con Just $borrowcopy0  ; Δ{k2}
           ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple3$Int$String$Map$Int$String
           ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple3$String$Int$Map$String$Int
           ret con Just v  ; Δ{}
@@ -530,7 +529,6 @@
       drop s
       drop s
       drop s
-      drop s : String
       drop ws
       drop ws
       drop xs
@@ -567,8 +565,8 @@
       else
       let $borrowcopy0 = rtcall axion_strcat k ""  ; Δ{_t0} · makes String
       let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{_t0} · makes String
-      let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
+      let $fieldcopy0 = s  ; Δ{s} · moves{s}
       let _d1000000 = call mapKeys$Int m  ; Δ{m} · makes List$Int
       let _d1000000 = call mapKeys$String m  ; Δ{m} · makes List$String
       let _d1000000 = rtcall axion_strcat k _t1  ; Δ{_t1 p} · makes String
@@ -701,7 +699,7 @@
       ret "none"  ; Δ{}
       ret "none"  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+      ret $fieldcopy0  ; Δ{}
       ret + _t1 _t2  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}

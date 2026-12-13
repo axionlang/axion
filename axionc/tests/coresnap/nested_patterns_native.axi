@@ -232,9 +232,8 @@
               drop $nf3 : Shape
               drop _t25 : String
               drop l$1002 : String
-              drop l$1002 : String
               drop xs
-              let $fieldcopy0 = rtcall axion_strcat l$1002 ""  ; Δ{$nf3 l$1002} · makes String
+              let $fieldcopy0 = l$1002  ; Δ{$nf3 l$1002} · moves{l$1002}
               let $fieldcopy0 = rtcall axion_strcat l$1002 ""  ; Δ{} · makes String
               let _d1000000 = rtcall axion_strcat "circle " l$1002  ; Δ{l$1002} · makes String
               let _t22 = con Nil  ; Δ{} · makes List$Int
@@ -245,7 +244,7 @@
               ret "zero first"  ; Δ{$nf12 $nf14 $nf5 $nf6 $nf7}
               ret "zero first"  ; Δ{}
               ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-              ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+              ret $fieldcopy0  ; Δ{}
               ret 0  ; Δ{$nf12 $nf15 $nf5 $nf6 $nf7 xs}
               ret 0  ; Δ{$nf5 $nf6 xs}
               ret 0  ; Δ{}
@@ -289,12 +288,11 @@
             _ ->
             _ ->
             drop $nf4
-            drop s : String
             drop xs
-            let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{$nf2 s} · makes String
             let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
-            ret $fieldcopy0  ; Δ{$fieldcopy0 $nf2} · moves{$fieldcopy0}
+            let $fieldcopy0 = s  ; Δ{$nf2 s} · moves{s}
             ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+            ret $fieldcopy0  ; Δ{$nf2}
             ret 0  ; Δ{$nf12 $nf15 $nf16 $nf5 $nf6 $nf7 xs}
             ret 0  ; Δ{$nf12 $nf5 $nf6 $nf7 xs}
             ret 0  ; Δ{}
@@ -337,11 +335,10 @@
           drop _t2 : String
           drop _t20 : String
           drop a$1001 : String
-          drop a$1001 : String
           drop b : String
           drop xs
           drop xs : List$Int
-          let $fieldcopy0 = rtcall axion_strcat a$1001 ""  ; Δ{a$1001} · makes String
+          let $fieldcopy0 = a$1001  ; Δ{a$1001} · moves{a$1001}
           let $fieldcopy0 = rtcall axion_strcat a$1001 ""  ; Δ{} · makes String
           let _d1000000 = rtcall axion_strcat a$1001 _t0  ; Δ{_t0 a$1001} · makes String
           let _d1000000 = rtcall axion_strcat a$1001 _t0  ; Δ{_t0} · makes String
@@ -363,7 +360,7 @@
           let _t20 = call classify$own0 _t19  ; Δ{_t19} · moves{_t19} · makes String
           let _t21 = putStrLn _t20  ; Δ{_t20}
           ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-          ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+          ret $fieldcopy0  ; Δ{}
           ret * _t0 r  ; Δ{}
           ret * _t0 r  ; Δ{}
           ret * w h  ; Δ{}

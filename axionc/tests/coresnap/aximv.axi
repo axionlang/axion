@@ -344,13 +344,12 @@
           _ ->
           _ ->
           drop cact : String
-          drop cact : String
           drop db : Buffer
           drop hdr : Buffer
           drop hdr : Buffer
           else
           else
-          let _d1000001 = rtcall axion_strcat cact ""  ; Δ{cact} · makes String
+          let _d1000001 = cact  ; Δ{cact} · moves{cact}
           let _t10 = div _t9 ew  ; Δ{}
           let _t10 = ffi IMG_FreeAnimation anim [o]  ; Δ{}
           let _t10 = ffi SDL_QueryTexture tex 0 0 _t8 _t9  ; Δ{hbuf wbuf}
@@ -378,7 +377,7 @@
           let tex = ffi SDL_CreateTextureFromSurface ren surf  ; Δ{}
           let wbuf = rtcall axion_buf_new 4  ; Δ{} · makes Buffer
           ret 100  ; Δ{}
-          ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+          ret _d1000001  ; Δ{}
           ret call animPlay win ren n idx anim nf _t11 _t12 0  ; Δ{}
           ret call animReopen win ren anim n 0  ; Δ{}
           ret call imin _t10 _t12  ; Δ{}
@@ -553,7 +552,6 @@
       drop _t3 : String
       drop _t4 : String
       drop base : String
-      drop base : String
       drop fb : Buffer
       drop m
       drop m
@@ -589,7 +587,7 @@
       else
       else
       else
-      let _d1000001 = rtcall axion_strcat base ""  ; Δ{base} · makes String
+      let _d1000001 = base  ; Δ{base} · moves{base}
       let _t0 = == i 0  ; Δ{y ys}
       let _t0 = == i 0  ; Δ{}
       let _t0 = > key 32  ; Δ{}
@@ -720,7 +718,7 @@
       ret 0  ; Δ{}
       ret 1  ; Δ{}
       ret == _t6 115  ; Δ{}
-      ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+      ret _d1000001  ; Δ{}
       ret _t9  ; Δ{}
       ret c  ; Δ{}
       ret call animPlay win ren n idx anim nf fp dp fi  ; Δ{}

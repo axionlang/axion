@@ -16,21 +16,19 @@
       drop e
       drop e
       drop x : Integer
-      drop x : Integer
       drop y : Integer
-      drop y : Integer
-      let $fieldcopy0 = rtcall axion_bignum_copy x  ; Δ{x} · makes Integer
       let $fieldcopy0 = rtcall axion_bignum_copy x  ; Δ{} · makes Integer
-      let $fieldcopy0 = rtcall axion_bignum_copy y  ; Δ{y} · makes Integer
       let $fieldcopy0 = rtcall axion_bignum_copy y  ; Δ{} · makes Integer
+      let $fieldcopy0 = x  ; Δ{x} · moves{x}
+      let $fieldcopy0 = y  ; Δ{y} · moves{y}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd1 = rtcall axion_bignum_free _dd0  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
       let _dfree = rtcall axion_free _p  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+      ret $fieldcopy0  ; Δ{}
+      ret $fieldcopy0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret d  ; Δ{}

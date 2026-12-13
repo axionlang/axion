@@ -31,9 +31,8 @@
       drop _t8 : Box
       drop m
       drop m
-      drop s : String
-      let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
+      let $fieldcopy0 = s  ; Δ{s} · moves{s}
       let _t10 = 0  ; Δ{_t8 h}
       let _t11 = call boxOr _t10 h  ; Δ{_t8 h} · makes Box
       let _t12 = call unbox _t11  ; Δ{_t11 _t8 h}
@@ -45,7 +44,7 @@
       ret "none"  ; Δ{}
       ret "none"  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+      ret $fieldcopy0  ; Δ{}
       ret b  ; Δ{}
       ret case _t14 of
       ret s  ; Δ{}

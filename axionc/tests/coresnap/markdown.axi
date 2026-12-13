@@ -1196,7 +1196,6 @@
       drop m : Marker
       drop m : Marker
       drop s : String
-      drop s$1 : String
       drop t
       drop t
       drop t
@@ -1310,7 +1309,7 @@
       let _d1000000 = call escape s  ; Δ{s} · makes String
       let _d1000000 = call inlineLink refs s st i img text close  ; Δ{text} · makes List$Tok
       let _d1000001 = call refLink refs s st i img text close  ; Δ{text} · makes List$Tok
-      let _d1000001 = rtcall axion_strcat s$1 ""  ; Δ{s$1} · makes String
+      let _d1000001 = s$1  ; Δ{s$1} · moves{s$1}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd0 = loadraw _p+8  ; Δ{}
       let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
@@ -1712,7 +1711,7 @@
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
-      ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+      ret _d1000001  ; Δ{}
       ret acc  ; Δ{}
       ret acc  ; Δ{}
       ret acc  ; Δ{}

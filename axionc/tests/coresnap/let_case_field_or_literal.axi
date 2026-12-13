@@ -17,18 +17,14 @@
       drop _t2
       drop _t2
       drop _t2
-      drop v : String
-      drop v : String
-      drop v : String
-      drop v$1 : String
-      let _d1000000 = rtcall axion_strcat v ""  ; Δ{v} · makes String
-      let _d1000000 = rtcall axion_strcat v ""  ; Δ{v} · makes String
-      let _d1000000 = rtcall axion_strcat v$1 ""  ; Δ{v$1} · makes String
-      let _d1000001 = rtcall axion_strcat v ""  ; Δ{v} · makes String
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+      let _d1000000 = v  ; Δ{v} · moves{v}
+      let _d1000000 = v  ; Δ{v} · moves{v}
+      let _d1000000 = v$1  ; Δ{v$1} · moves{v$1}
+      let _d1000001 = v  ; Δ{v} · moves{v}
+      ret _d1000000  ; Δ{}
+      ret _d1000000  ; Δ{}
+      ret _d1000000  ; Δ{}
+      ret _d1000001  ; Δ{}
       ret rtcall axion_strcat "" ""  ; Δ{} · makes String
       ret rtcall axion_strcat "" ""  ; Δ{} · makes String
       ret rtcall axion_strcat "" ""  ; Δ{} · makes String

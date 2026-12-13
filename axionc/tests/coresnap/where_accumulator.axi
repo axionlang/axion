@@ -28,12 +28,11 @@
           drop _p1
           drop _t22 : List$String
           drop _t23 : String
-          drop y : String
-          let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{y ys} · makes String
           let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{} · makes String
+          let $borrowcopy0 = y  ; Δ{y ys} · moves{y}
           let _d1000000 = putStrLn _t23  ; Δ{_t23}
-          let _t1 = con Cons $borrowcopy0 _p0  ; Δ{$borrowcopy0 ys} · moves{$borrowcopy0} · makes List$String
           let _t1 = con Cons $borrowcopy0 _p0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes List$String
+          let _t1 = con Cons $borrowcopy0 _p0  ; Δ{ys} · makes List$String
           let _t1 = con Cons y acc$1  ; Δ{y ys} · moves{y} · makes List$String
           let _t16 = con Item "p" 1  ; Δ{} · makes Item
           let _t17 = showInt 7  ; Δ{_t16} · makes String

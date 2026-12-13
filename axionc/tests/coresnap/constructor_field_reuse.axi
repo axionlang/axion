@@ -26,6 +26,7 @@
             _ ->
           drop _t15 : String
           drop t : tuple2$String$Int skip{0}
+          let _d1000001 = $tup0  ; Δ{q s t}
           let _t10 = rtcall axion_chr 33  ; Δ{_t9 q s t} · makes String
           let _t11 = con Nil  ; Δ{_t10 _t9 q s t} · makes List$String
           let _t12 = con Cons s _t11  ; Δ{_t10 _t11 _t9 q s t} · moves{_t11 s} · makes List$String
@@ -34,7 +35,7 @@
           let _t15 = call strConcat$own0 _t14  ; Δ{_t14 q t} · moves{_t14} · makes String
           let _t16 = putStrLn _t15  ; Δ{_t15 q t}
           let _t9 = call copy~$String s  ; Δ{q s t} · makes String
-          ret $tup0  ; Δ{q s t}
+          ret _d1000001  ; Δ{q s t}
           ret case _t16 of
         ($tup0, _) ->
         _ ->

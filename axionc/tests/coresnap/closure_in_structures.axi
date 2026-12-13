@@ -145,9 +145,8 @@
                                       ret case _t59 of
                                     _ ->
                                   drop _t55 : String
-                                  drop s : String
-                                  let $clocopy2 = rtcall axion_strcat s ""  ; Δ{s} · makes String
-                                  let _t50 = closure lam$10 $clocopy2 owning  ; Δ{$clocopy2} · moves{$clocopy2} · makes Closure
+                                  let $clocopy2 = s  ; Δ{s} · moves{s}
+                                  let _t50 = closure lam$10 $clocopy2 owning  ; Δ{} · makes Closure
                                   let _t51 = closure lam$11 owning  ; Δ{_t50} · makes Closure
                                   let _t52 = con Nil  ; Δ{_t50 _t51} · makes List$Closure
                                   let _t53 = con Cons _t51 _t52  ; Δ{_t50 _t51 _t52} · moves{_t51 _t52} · makes List$Closure
@@ -266,11 +265,9 @@
       drop s : String
       drop ss
       drop ss
-      drop t : String
-      drop t : String
       let $aliascopy0 = call axion_copy_Maybe$Closure a  ; Δ{} · makes Maybe$Closure
-      let $clocopy1 = rtcall axion_strcat t ""  ; Δ{r t} · makes String
-      let $clocopy1 = rtcall axion_strcat t ""  ; Δ{t} · makes String
+      let $clocopy1 = t  ; Δ{r t} · moves{t}
+      let $clocopy1 = t  ; Δ{t} · moves{t}
       let $fieldcopy0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
       let _d1000000 = callclo f x  ; Δ{f}
       let _d1000001 = loadraw fs+8  ; Δ{f fs}
@@ -284,8 +281,8 @@
       let _t0 = callclo f x  ; Δ{}
       let _t0 = closure lam$2 n  ; Δ{n r} · makes Closure
       let _t0 = closure lam$2 n  ; Δ{} · makes Closure
-      let _t0 = closure lam$3 $clocopy1 owning  ; Δ{$clocopy1 r} · moves{$clocopy1} · makes Closure
-      let _t0 = closure lam$3 $clocopy1 owning  ; Δ{$clocopy1} · moves{$clocopy1} · makes Closure
+      let _t0 = closure lam$3 $clocopy1 owning  ; Δ{r} · makes Closure
+      let _t0 = closure lam$3 $clocopy1 owning  ; Δ{} · makes Closure
       let _t1 = call adders r  ; Δ{_t0} · makes List$Closure
       let _t1 = call adders$own0 r  ; Δ{_t0 n r} · moves{r} · makes List$Closure
       let _t1 = call callAll r x  ; Δ{}
@@ -456,7 +453,6 @@
   drop _t0 : String
   drop _t1 : Maybe$Closure
   drop _t3 : String
-  drop s : String
   else
   else
   else
@@ -464,7 +460,7 @@
   else
   else
   let $aliascopy2 = rtcall axion_closure_copy x  ; Δ{} · makes Closure
-  let $clocopy0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
+  let $clocopy0 = s  ; Δ{s} · moves{s}
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{_t1} · makes Closure
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
@@ -490,7 +486,7 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = call show$Int 77  ; Δ{} · makes String
-  let _t0 = closure lam$0 $clocopy0 owning  ; Δ{$clocopy0} · moves{$clocopy0} · makes Closure
+  let _t0 = closure lam$0 $clocopy0 owning  ; Δ{} · makes Closure
   let _t0 = closure lam$1 n owning  ; Δ{} · makes Closure
   let _t0 = closure lam$18 _cap0 owning  ; Δ{} · makes Closure
   let _t0 = closure lam$5 owning  ; Δ{} · makes Closure

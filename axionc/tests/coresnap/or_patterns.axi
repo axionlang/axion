@@ -104,8 +104,7 @@
               drop $nf2
               drop $nf2
               drop _t27 : String
-              drop n$1 : String
-              let $fieldcopy1 = rtcall axion_strcat n$1 ""  ; Δ{p} · makes String
+              let $fieldcopy1 = n$1  ; Δ{p}
               let $fieldcopy1 = rtcall axion_strcat n$1 ""  ; Δ{} · makes String
               let _t26 = con Just 9  ; Δ{} · makes Maybe$Int
               let _t27 = call small$own0 _t26  ; Δ{_t26} · moves{_t26} · makes String
@@ -124,8 +123,8 @@
               ret "far"  ; Δ{}
               ret "far"  ; Δ{}
               ret "far"  ; Δ{}
-              ret $fieldcopy1  ; Δ{$fieldcopy1 p} · moves{$fieldcopy1}
               ret $fieldcopy1  ; Δ{$fieldcopy1} · moves{$fieldcopy1}
+              ret $fieldcopy1  ; Δ{p}
               ret case _t28 of
             0 ->
             0 ->
@@ -148,13 +147,11 @@
           drop $nf1
           drop $nf2 : Maybe$String
           drop _t24 : String
-          drop n : String
           drop s : String
-          drop s : String
-          let $fieldcopy0 = rtcall axion_strcat n ""  ; Δ{p} · makes String
+          let $fieldcopy0 = n  ; Δ{p}
           let $fieldcopy0 = rtcall axion_strcat n ""  ; Δ{} · makes String
-          let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
           let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
+          let $fieldcopy0 = s  ; Δ{s} · moves{s}
           let _t23 = con Just 2  ; Δ{} · makes Maybe$Int
           let _t24 = call small$own0 _t23  ; Δ{_t23} · moves{_t23} · makes String
           let _t25 = putStrLn _t24  ; Δ{_t24}
@@ -170,10 +167,10 @@
           ret "small"  ; Δ{}
           ret "small"  ; Δ{}
           ret "small"  ; Δ{}
-          ret $fieldcopy0  ; Δ{$fieldcopy0 p} · moves{$fieldcopy0}
           ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
           ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-          ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+          ret $fieldcopy0  ; Δ{p}
+          ret $fieldcopy0  ; Δ{}
           ret case $nf2 of
           ret case $nf2 of
           ret case $nf2 of

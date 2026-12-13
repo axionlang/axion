@@ -2714,6 +2714,42 @@ fn borrowed_interiors_are_returned_as_copies() {
     );
 }
 
+fn assert_balanced(name: &str) {
+    let out = axionc()
+        .args(["--backend", "cranelift", &fixture(name)])
+        .env("AXION_HEAP_STATS", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let stats = String::from_utf8_lossy(&out.stderr);
+    let (a, f) = stats
+        .split_once("heap: ")
+        .and_then(|(_, r)| r.split_once(" allocs, "))
+        .map(|(a, r)| (a.to_string(), r.split(' ').next().unwrap_or("").to_string()))
+        .unwrap();
+    assert_eq!(a, f, "stats: {stats}");
+}
+
+#[test]
+fn both_fields_of_a_let_tuple_in_one_expression() {
+    // `fst t ++ snd t`: the second `case` freed `t` under the first's result (use after free)
+    agree_across_backends(
+        "tuple_accessor_pair.axi",
+        "abcdxy\nabcd1xy2\nrspq\nkl7\n9449772114007zz\nmnop\n",
+    );
+    assert_balanced("tuple_accessor_pair.axi");
+}
+
+#[test]
+fn a_string_let_built_from_string_lets_is_copied_when_used_twice() {
+    // `let s1 = s0 ++ s0` then `[s1, s1]`: refused natively (AX0910), no copy was made
+    agree_across_backends(
+        "string_let_chain_dup.axi",
+        "abab,abab\nababababab-ababababab-abababab\nabababababababababab\n",
+    );
+    assert_balanced("string_let_chain_dup.axi");
+}
+
 #[test]
 fn a_field_returned_from_an_owned_argument_is_the_callers() {
     // a clause chain that tests its (moved-in) argument, then takes a field out of it: the call's

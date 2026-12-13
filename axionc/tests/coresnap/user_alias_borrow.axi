@@ -15,29 +15,25 @@
           drop p : tuple2$String$String
           drop x : String
           drop x : String
-          drop x : String
-          drop x : String
-          drop y : String
-          drop y : String
           drop ys
           drop ys
           drop ys
           drop ys
-          let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{x y} · makes String
-          let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{x} · makes String
           let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{y} · makes String
           let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{} · makes String
-          let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0 y} · makes String
-          let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0 y} · makes String
+          let $borrowcopy0 = x  ; Δ{x y} · moves{x}
+          let $borrowcopy0 = x  ; Δ{x} · moves{x}
           let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0} · makes String
-          let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0} · makes String
+          let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{} · makes String
+          let $borrowcopy1 = y  ; Δ{$borrowcopy0 y} · moves{y}
+          let $borrowcopy1 = y  ; Δ{y} · moves{y}
           let _d1000000 = loadraw ys+8  ; Δ{x y ys}
           let _d1000000 = loadraw ys+8  ; Δ{y ys}
           let _d1000000 = putStrLn _t6  ; Δ{_t6 p}
           let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes heap
-          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes heap
-          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes heap
-          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes heap
+          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes heap
+          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy1} · moves{$borrowcopy1} · makes heap
+          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{} · makes heap
           let _t0 = tuple x y  ; Δ{} · makes heap
           let _t6 = rtcall axion_strcat x y  ; Δ{p} · makes String
           ret _d1000000  ; Δ{}
