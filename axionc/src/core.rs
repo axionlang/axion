@@ -294,6 +294,13 @@ pub fn native_ty(t: &Type, data_types: &HashSet<String>) -> bool {
             | "Handle"
             // `File`: a linear file (an fd, or -errno), closed by `fileClose` — a scalar like `Handle`.
             | "File"
+            // sockets, fds and mappings (`wire`): linear, no destructor — scalars like `File`. A
+            // session worker taking a `Sock` is still lowered by the session code generator
+            // (`native_ok` drops every worker); an ordinary function taking one runs natively.
+            | "Sock"
+            | "Listener"
+            | "Fd"
+            | "Mapping"
             // SIMD vectors (`simd.rs`): not a 64-bit slot, but the backends give them their own
             // representation; `simd::analyze` rejects a vector anywhere only a slot fits (AX0915)
             | "F64x2" | "F64x4" | "I64x2" | "I64x4",
@@ -769,6 +776,7 @@ pub fn is_string_producer(func: &str) -> bool {
             | "axion_rand_hex"
             | "axion_getargs"
             | "axion_getarg"
+            | "ax_net_recv_str"
     )
 }
 
@@ -851,6 +859,20 @@ pub fn is_scalar_reader(func: &str) -> bool {
             | "axion_file_open"
             | "axion_file_close"
             | "ax_net_send_buf"
+            | "ax_unix_listen"
+            | "ax_unix_connect"
+            | "ax_fd_num"
+            | "ax_net_take_fd"
+            | "ax_net_send_fd"
+            | "ax_fd_close"
+            | "ax_fd_from_buffer"
+            | "ax_map_fd"
+            | "ax_map_len"
+            | "ax_map_addr"
+            | "ax_map_read_u8"
+            | "ax_map_read_u32"
+            | "ax_map_resize"
+            | "ax_map_unmap"
             | "axion_fold_bytes"
             | "axion_str_cmp"
             | "axion_system"
@@ -2354,6 +2376,24 @@ fn global_names(module: &ast::Module) -> HashSet<String> {
         "fileRead",
         "fileClose",
         "bufLen",
+        "unixListen",
+        "unixConnect",
+        "sockFd",
+        "listenerFd",
+        "netPoll",
+        "netRecvBuf",
+        "netTakeFd",
+        "netSendFd",
+        "fdNum",
+        "fdClose",
+        "fdFromBuffer",
+        "fdMap",
+        "mapLen",
+        "mapAddr",
+        "mapReadU8",
+        "mapReadU32",
+        "mapResize",
+        "mapUnmap",
         "imperative",
         "newArray",
         "getArray",
@@ -3076,6 +3116,35 @@ impl Lower<'_> {
                 ("fileSize", 1) => return self.rtcall("axion_file_size", &args, true, buf),
                 ("fileRead", 2) => return self.rtcall("axion_file_read", &args, true, buf),
                 ("fileClose", 1) => return self.rtcall("axion_file_close", &args, true, buf),
+                // sockets outside a session task (a poll loop): plain, blocking runtime calls
+                ("netListen", 1) => return self.rtcall("ax_net_listen", &args, true, buf),
+                ("netConnect", 2) => return self.rtcall("ax_net_connect", &args, true, buf),
+                ("netAccept", 1) => return self.rtcall("ax_net_accept", &args, true, buf),
+                ("netRecv", 1) => return self.rtcall("ax_net_recv_str", &args, true, buf),
+                ("netSend", 2) => return self.rtcall("ax_net_send", &args, true, buf),
+                ("netSendBuf", 4) => return self.rtcall("ax_net_send_buf", &args, true, buf),
+                ("netClose" | "netCloseL", 1) => {
+                    return self.rtcall("ax_net_close", &args, true, buf)
+                }
+                // unix sockets, fds, poll, mappings (`wire`)
+                ("unixListen", 1) => return self.rtcall("ax_unix_listen", &args, true, buf),
+                ("unixConnect", 1) => return self.rtcall("ax_unix_connect", &args, true, buf),
+                ("sockFd" | "listenerFd" | "fdNum", 1) => {
+                    return self.rtcall("ax_fd_num", &args, true, buf)
+                }
+                ("netPoll", 2) => return self.rtcall("ax_net_poll", &args, true, buf),
+                ("netRecvBuf", 2) => return self.rtcall("ax_net_recv_buf", &args, true, buf),
+                ("netTakeFd", 1) => return self.rtcall("ax_net_take_fd", &args, true, buf),
+                ("netSendFd", 2) => return self.rtcall("ax_net_send_fd", &args, true, buf),
+                ("fdClose", 1) => return self.rtcall("ax_fd_close", &args, true, buf),
+                ("fdFromBuffer", 1) => return self.rtcall("ax_fd_from_buffer", &args, true, buf),
+                ("fdMap", 2) => return self.rtcall("ax_map_fd", &args, true, buf),
+                ("mapLen", 1) => return self.rtcall("ax_map_len", &args, true, buf),
+                ("mapAddr", 1) => return self.rtcall("ax_map_addr", &args, true, buf),
+                ("mapReadU8", 2) => return self.rtcall("ax_map_read_u8", &args, true, buf),
+                ("mapReadU32", 2) => return self.rtcall("ax_map_read_u32", &args, true, buf),
+                ("mapResize", 2) => return self.rtcall("ax_map_resize", &args, true, buf),
+                ("mapUnmap", 1) => return self.rtcall("ax_map_unmap", &args, true, buf),
                 ("bufLen", 1) => return self.rtcall("axion_buf_len", &args, true, buf),
                 ("free", 1) => return self.rtcall("axion_buf_free", &args, true, buf),
                 ("foldBytes", 3) => return self.rtcall("axion_fold_bytes", &args, true, buf),
@@ -12719,6 +12788,7 @@ impl Op {
             Op::RtCall { func, .. }
                 if func == "axion_buf_new"
                     || func == "axion_file_read"
+                    || func == "ax_net_recv_buf"
                     || func == "axion_buf_iota"
                     || func == "axion_buf_xor" =>
             {
@@ -12743,6 +12813,8 @@ impl Op {
             // and key `List$<elem>` so the existing `axion_drop_List$T` mono-destructor
             // deep-drops the elements. See docs/by-example.md §11b.
             Op::RtCall { func, .. } if func == "axion_par_map" => Some("List".into()),
+            // `netPoll`'s ready fds: a fresh `List Int`
+            Op::RtCall { func, .. } if func == "ax_net_poll" => Some("List".into()),
             Op::ArrayNew { elem_ty, .. } => elem_ty
                 .clone()
                 .map(|et| format!("Array${et}"))

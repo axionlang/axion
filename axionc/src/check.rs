@@ -45,6 +45,10 @@ const MUST_USE_PRIMS: &[&str] = &[
     "Listener",
     // an open (or failed-to-open) file: closed exactly once with `fileClose`
     "File",
+    // a descriptor received or made (`wire`): closed, sent or mapped exactly once
+    "Fd",
+    // shared memory mapped from an `Fd`: unmapped exactly once (`mapResize` hands it on)
+    "Mapping",
     // §18: a linear FFI resource handle (`Handle a`, e.g. an SDL Window*/Renderer*). Must-use so a
     // handle can't be dropped (leaked), double-destroyed, or used after destroy — enforced when it
     // is threaded as a `%1` parameter; consumed by an `Own`-annotated destroyer FFI.
@@ -190,6 +194,21 @@ pub fn is_effectful(name: &str) -> bool {
             | "fileSize"
             | "fileRead"
             | "fileClose"
+            // unix sockets, fds, poll, mappings: each acts on or reads the world (a mapping's
+            // bytes are written by the other process)
+            | "unixListen"
+            | "unixConnect"
+            | "netPoll"
+            | "netRecvBuf"
+            | "netTakeFd"
+            | "netSendFd"
+            | "fdClose"
+            | "fdFromBuffer"
+            | "fdMap"
+            | "mapReadU8"
+            | "mapReadU32"
+            | "mapResize"
+            | "mapUnmap"
             // raw C memory (§18): a read sees what C last wrote, a write changes what C sees next,
             // so neither may be dropped or moved across another call
             | "peekAddrU8"
@@ -1915,6 +1934,12 @@ const BUILTIN_MUST_USE_RESULTS: &[(&str, &str)] = &[
     ("netListen", "Listener"),
     ("netAccept", "Sock"),
     ("fileOpenRaw", "File"),
+    ("unixListen", "Listener"),
+    ("unixConnect", "Sock"),
+    ("netTakeFd", "Fd"),
+    ("fdFromBuffer", "Fd"),
+    ("fdMap", "Mapping"),
+    ("mapResize", "Mapping"),
 ];
 
 /// The must-use types with NO destructor (handles, sockets, endpoints…), propagated through `data`
@@ -2027,6 +2052,24 @@ pub fn builtins() -> HashSet<String> {
         "fileRead",
         "fileClose",
         "bufLen",
+        "unixListen",
+        "unixConnect",
+        "sockFd",
+        "listenerFd",
+        "netPoll",
+        "netRecvBuf",
+        "netTakeFd",
+        "netSendFd",
+        "fdNum",
+        "fdClose",
+        "fdFromBuffer",
+        "fdMap",
+        "mapLen",
+        "mapAddr",
+        "mapReadU8",
+        "mapReadU32",
+        "mapResize",
+        "mapUnmap",
         "otherwise",
         "()",
         "True",
@@ -3556,6 +3599,30 @@ fn build_ctx(module: &Module) -> Ctx {
     consumers.insert("fileRead".to_string(), vec![Mult::Many, Mult::Many]);
     consumers.insert("fileClose".to_string(), vec![Mult::One]);
     consumers.insert("bufLen".to_string(), vec![Mult::Many]);
+    // `wire`: an `Fd` is consumed by closing, sending or mapping it; a `Mapping` by resizing
+    // (which hands back the resized one) or unmapping it; every other use borrows
+    for (name, ms) in [
+        ("unixListen", vec![Mult::Many]),
+        ("unixConnect", vec![Mult::Many]),
+        ("sockFd", vec![Mult::Many]),
+        ("listenerFd", vec![Mult::Many]),
+        ("netPoll", vec![Mult::Many, Mult::Many]),
+        ("netRecvBuf", vec![Mult::Many, Mult::Many]),
+        ("netTakeFd", vec![Mult::Many]),
+        ("netSendFd", vec![Mult::Many, Mult::One]),
+        ("fdNum", vec![Mult::Many]),
+        ("fdClose", vec![Mult::One]),
+        ("fdFromBuffer", vec![Mult::Many]),
+        ("fdMap", vec![Mult::One, Mult::Many]),
+        ("mapLen", vec![Mult::Many]),
+        ("mapAddr", vec![Mult::Many]),
+        ("mapReadU8", vec![Mult::Many, Mult::Many]),
+        ("mapReadU32", vec![Mult::Many, Mult::Many]),
+        ("mapResize", vec![Mult::One, Mult::Many]),
+        ("mapUnmap", vec![Mult::One]),
+    ] {
+        consumers.insert(name.to_string(), ms);
+    }
     // Buffer U8 linear (§4/§5): as ops in-place (bufIota/xorInPlace) e o `free`
     // consume the %1 Buffer (xorInPlace returns a fresh %1 — the linear thread);
     // sumBytes/withBuffer only borrow.

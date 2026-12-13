@@ -2655,10 +2655,22 @@ pub unsafe extern "C" fn ax_net_accept(listen_fd: i64) -> i64 {
     }
 }
 
+/// A [`wire::send`] result in the net ops' convention: `-EAGAIN` is the would-block sentinel.
+fn send_result(r: i64) -> i64 {
+    if r == -i64::from(libc::EAGAIN) || r == -i64::from(libc::EWOULDBLOCK) {
+        AX_NET_WOULDBLOCK
+    } else {
+        r
+    }
+}
+
 /// `ax_net_send(fd, data)` → bytes sent (uses strlen), or −errno.
 #[no_mangle]
 pub unsafe extern "C" fn ax_net_send(fd: i64, data_ptr: i64) -> i64 {
     let bytes = str_bytes(data_ptr);
+    if wire::ANY_OUTGOING.load(AtOrd::Acquire) {
+        return send_result(wire::send(fd, bytes));
+    }
     let n = libc::send(
         fd as libc::c_int,
         data_ptr as *const libc::c_void,
@@ -2681,6 +2693,11 @@ pub unsafe extern "C" fn ax_net_send_buf(fd: i64, buf: i64, off: i64, len: i64) 
     let n = blen(buf);
     if off < 0 || len < 0 || off > n || len > n - off {
         bounds_abort("netSendBuf", off.saturating_add(len), n + 1);
+    }
+    if wire::ANY_OUTGOING.load(AtOrd::Acquire) {
+        let bytes =
+            std::slice::from_raw_parts((buf as *const u8).add(8 + off as usize), len as usize);
+        return send_result(wire::send(fd, bytes));
     }
     let r = libc::send(
         fd as libc::c_int,
@@ -2723,7 +2740,571 @@ pub unsafe extern "C" fn ax_net_recv(fd: i64) -> i64 {
 /// op as a value-returning `RtCall` uniformly (the result is discarded).
 #[no_mangle]
 pub unsafe extern "C" fn ax_net_close(fd: i64) -> i64 {
+    wire::forget(fd);
     libc::close(fd as libc::c_int);
+    0
+}
+
+// ─── unix sockets, binary messages with file descriptors, poll, memory maps ─────────────────────
+// What a Wayland server needs from the OS: a listening unix socket, `poll` over every client,
+// messages that carry fds (`SCM_RIGHTS`), memfds for the data it hands out, and shared memory
+// mapped from the fds clients send. The logic lives in `wire` (plain Rust the interpreter calls
+// too); the `ax_*` symbols are the native ABI over it. A received fd waits in its socket's queue
+// until `netTakeFd` takes it; an fd given to `netSendFd` waits until the next send carries it.
+
+pub mod wire {
+    use std::collections::{HashMap, VecDeque};
+    use std::sync::Mutex;
+
+    /// The most fds one message carries (libwayland's limit).
+    pub const MAX_FDS: usize = 28;
+
+    #[derive(Default)]
+    struct Queues {
+        /// fds received on a socket, oldest first
+        incoming: HashMap<i32, VecDeque<i32>>,
+        /// fds to go out with a socket's next send
+        outgoing: HashMap<i32, VecDeque<i32>>,
+    }
+    static QUEUES: Mutex<Option<Queues>> = Mutex::new(None);
+    /// Set once any fd is queued to be sent: until then a send needs no look at the queues (the
+    /// socket servers' hot path stays a plain `send`).
+    pub static ANY_OUTGOING: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    fn with_queues<R>(f: impl FnOnce(&mut Queues) -> R) -> R {
+        let mut g = QUEUES.lock().unwrap_or_else(|e| e.into_inner());
+        f(g.get_or_insert_with(Queues::default))
+    }
+
+    fn errno() -> i64 {
+        i64::from(std::io::Error::last_os_error().raw_os_error().unwrap_or(5))
+    }
+
+    fn sockaddr(path: &[u8]) -> Option<(libc::sockaddr_un, libc::socklen_t)> {
+        // SAFETY: a zeroed sockaddr_un is a valid value
+        let mut a: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+        if path.is_empty() || path.len() >= a.sun_path.len() || path.contains(&0) {
+            return None;
+        }
+        a.sun_family = libc::AF_UNIX as libc::sa_family_t;
+        for (d, s) in a.sun_path.iter_mut().zip(path) {
+            *d = *s as libc::c_char;
+        }
+        let len = std::mem::size_of::<libc::sa_family_t>() + path.len() + 1;
+        Some((a, len as libc::socklen_t))
+    }
+
+    /// A listening unix socket at `path` → its fd, or -errno. A socket file left by a server
+    /// that is gone is replaced; one a live server answers on is `-EADDRINUSE`.
+    pub fn unix_listen(path: &[u8]) -> i64 {
+        let Some((addr, len)) = sockaddr(path) else {
+            return -i64::from(libc::EINVAL);
+        };
+        // SAFETY: plain socket syscalls on fds this function owns
+        unsafe {
+            let probe = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+            if probe >= 0 {
+                let live = libc::connect(probe, std::ptr::addr_of!(addr).cast(), len) == 0;
+                libc::close(probe);
+                if live {
+                    return -i64::from(libc::EADDRINUSE);
+                }
+            }
+            let cpath = std::ffi::CString::new(path).unwrap_or_default();
+            libc::unlink(cpath.as_ptr());
+            let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+            if fd < 0 {
+                return -errno();
+            }
+            if libc::bind(fd, std::ptr::addr_of!(addr).cast(), len) < 0 || libc::listen(fd, 128) < 0
+            {
+                let e = errno();
+                libc::close(fd);
+                return -e;
+            }
+            i64::from(fd)
+        }
+    }
+
+    /// A connection to the unix socket at `path` → its fd, or -errno.
+    pub fn unix_connect(path: &[u8]) -> i64 {
+        let Some((addr, len)) = sockaddr(path) else {
+            return -i64::from(libc::EINVAL);
+        };
+        // SAFETY: plain socket syscalls on an fd this function owns
+        unsafe {
+            let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+            if fd < 0 {
+                return -errno();
+            }
+            if libc::connect(fd, std::ptr::addr_of!(addr).cast(), len) < 0 {
+                let e = errno();
+                libc::close(fd);
+                return -e;
+            }
+            i64::from(fd)
+        }
+    }
+
+    /// The fds of `fds` that are readable, hung up or in error after waiting at most `timeout`
+    /// ms (-1: until one is), in the order given. Negative fds are skipped; `[]` on an error.
+    pub fn poll(fds: &[i64], timeout: i64) -> Vec<i64> {
+        let mut p: Vec<libc::pollfd> = fds
+            .iter()
+            .map(|&fd| libc::pollfd {
+                fd: if fd >= 0 { fd as i32 } else { -1 },
+                events: libc::POLLIN,
+                revents: 0,
+            })
+            .collect();
+        let t = timeout.clamp(-1, i64::from(i32::MAX)) as libc::c_int;
+        let n = loop {
+            // SAFETY: `p` is a live array of `p.len()` pollfds
+            let n = unsafe { libc::poll(p.as_mut_ptr(), p.len() as libc::nfds_t, t) };
+            if n >= 0 || errno() != i64::from(libc::EINTR) {
+                break n;
+            }
+        };
+        if n <= 0 {
+            return Vec::new();
+        }
+        p.iter()
+            .filter(|q| q.fd >= 0 && q.revents != 0)
+            .map(|q| i64::from(q.fd))
+            .collect()
+    }
+
+    /// At most `n` bytes from socket `fd` (empty when the peer closed, or on an error); the fds
+    /// that came with them join the socket's queue.
+    pub fn recv(fd: i64, n: i64, out: &mut Vec<u8>) {
+        out.clear();
+        if fd < 0 || n <= 0 {
+            return;
+        }
+        out.resize(n as usize, 0);
+        let space = unsafe { libc::CMSG_SPACE((MAX_FDS * 4) as u32) } as usize;
+        let mut cbuf = vec![0u64; space.div_ceil(8)];
+        let mut iov = libc::iovec {
+            iov_base: out.as_mut_ptr().cast(),
+            iov_len: out.len(),
+        };
+        // SAFETY: a zeroed msghdr is valid; every pointer set below outlives the call
+        let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = cbuf.as_mut_ptr().cast();
+        msg.msg_controllen = space as _;
+        let got = loop {
+            // SAFETY: `msg` describes live buffers
+            let r = unsafe { libc::recvmsg(fd as i32, &mut msg, libc::MSG_CMSG_CLOEXEC) };
+            if r >= 0 || errno() != i64::from(libc::EINTR) {
+                break r;
+            }
+        };
+        out.truncate(got.max(0) as usize);
+        if got <= 0 {
+            return;
+        }
+        let mut fds = Vec::new();
+        // SAFETY: walking the control messages the kernel wrote into `cbuf`
+        unsafe {
+            let mut c = libc::CMSG_FIRSTHDR(&msg);
+            while !c.is_null() {
+                if (*c).cmsg_level == libc::SOL_SOCKET && (*c).cmsg_type == libc::SCM_RIGHTS {
+                    let data = libc::CMSG_DATA(c) as *const i32;
+                    let k = ((*c).cmsg_len as usize - libc::CMSG_LEN(0) as usize) / 4;
+                    for i in 0..k {
+                        fds.push(data.add(i).read_unaligned());
+                    }
+                }
+                c = libc::CMSG_NXTHDR(&msg, c);
+            }
+        }
+        if !fds.is_empty() {
+            with_queues(|q| q.incoming.entry(fd as i32).or_default().extend(fds));
+        }
+    }
+
+    /// The oldest fd received on socket `sock` not yet taken, or -1.
+    pub fn take_fd(sock: i64) -> i64 {
+        with_queues(|q| {
+            q.incoming
+                .get_mut(&(sock as i32))
+                .and_then(VecDeque::pop_front)
+                .map_or(-1, i64::from)
+        })
+    }
+
+    /// `fd` goes out with the next send on `sock` (and is closed here once sent). A negative `fd`
+    /// (nothing to send) is ignored.
+    pub fn queue_fd(sock: i64, fd: i64) {
+        if fd >= 0 {
+            with_queues(|q| {
+                q.outgoing
+                    .entry(sock as i32)
+                    .or_default()
+                    .push_back(fd as i32)
+            });
+            ANY_OUTGOING.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    /// `bytes` sent on `fd` with the fds queued for it (at most [`MAX_FDS`] per send; those sent
+    /// are closed) → bytes sent, or -errno (`-EAGAIN` when a non-blocking socket is full).
+    pub fn send(fd: i64, bytes: &[u8]) -> i64 {
+        let fds: Vec<i32> = with_queues(|q| {
+            q.outgoing.get_mut(&(fd as i32)).map_or_else(Vec::new, |v| {
+                let k = v.len().min(MAX_FDS);
+                v.drain(..k).collect()
+            })
+        });
+        let space = if fds.is_empty() {
+            0
+        } else {
+            unsafe { libc::CMSG_SPACE((fds.len() * 4) as u32) as usize }
+        };
+        let mut cbuf = vec![0u64; space.div_ceil(8).max(1)];
+        let mut iov = libc::iovec {
+            iov_base: bytes.as_ptr() as *mut libc::c_void,
+            iov_len: bytes.len(),
+        };
+        // SAFETY: a zeroed msghdr is valid; every pointer set below outlives the call
+        let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        if !fds.is_empty() {
+            msg.msg_control = cbuf.as_mut_ptr().cast();
+            msg.msg_controllen = space as _;
+            // SAFETY: the control buffer holds one SCM_RIGHTS message of `fds.len()` fds
+            unsafe {
+                let c = libc::CMSG_FIRSTHDR(&msg);
+                (*c).cmsg_level = libc::SOL_SOCKET;
+                (*c).cmsg_type = libc::SCM_RIGHTS;
+                (*c).cmsg_len = libc::CMSG_LEN((fds.len() * 4) as u32) as _;
+                let data = libc::CMSG_DATA(c) as *mut i32;
+                for (i, f) in fds.iter().enumerate() {
+                    data.add(i).write_unaligned(*f);
+                }
+            }
+        }
+        let r = loop {
+            // SAFETY: `msg` describes live buffers
+            let r = unsafe { libc::sendmsg(fd as i32, &msg, libc::MSG_NOSIGNAL) };
+            if r >= 0 || errno() != i64::from(libc::EINTR) {
+                break r;
+            }
+        };
+        if r >= 0 {
+            for f in fds {
+                // SAFETY: the fds were handed over to be sent; the peer has its own copies now
+                unsafe { libc::close(f) };
+            }
+            r as i64
+        } else {
+            let e = errno();
+            // not sent: they wait for the next send, first in line again
+            if !fds.is_empty() {
+                with_queues(|q| {
+                    let v = q.outgoing.entry(fd as i32).or_default();
+                    for f in fds.into_iter().rev() {
+                        v.push_front(f);
+                    }
+                });
+            }
+            -e
+        }
+    }
+
+    /// Socket `fd` is closing: the fds still waiting in its queues are closed too.
+    pub fn forget(fd: i64) {
+        let left: Vec<i32> = with_queues(|q| {
+            let mut v: Vec<i32> = q.incoming.remove(&(fd as i32)).unwrap_or_default().into();
+            v.extend(q.outgoing.remove(&(fd as i32)).unwrap_or_default());
+            v
+        });
+        for f in left {
+            // SAFETY: queued fds belong to the runtime until taken
+            unsafe { libc::close(f) };
+        }
+    }
+
+    /// A sealed memfd holding `bytes` → its fd, or -errno.
+    pub fn memfd(bytes: &[u8]) -> i64 {
+        // SAFETY: memfd syscalls on an fd this function owns
+        unsafe {
+            let fd = libc::memfd_create(
+                c"axion".as_ptr(),
+                libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+            );
+            if fd < 0 {
+                return -errno();
+            }
+            let mut off = 0usize;
+            while off < bytes.len() {
+                let r = libc::write(fd, bytes[off..].as_ptr().cast(), bytes.len() - off);
+                if r < 0 {
+                    if errno() == i64::from(libc::EINTR) {
+                        continue;
+                    }
+                    let e = errno();
+                    libc::close(fd);
+                    return -e;
+                }
+                off += r as usize;
+            }
+            libc::fcntl(
+                fd,
+                libc::F_ADD_SEALS,
+                libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE | libc::F_SEAL_SEAL,
+            );
+            i64::from(fd)
+        }
+    }
+
+    /// Closes `fd` when it is one (a missing fd, -1 or -errno, has nothing to close).
+    pub fn close(fd: i64) {
+        if fd >= 0 {
+            // SAFETY: the program's one close of an fd it owns (the checker sees to that)
+            unsafe { libc::close(fd as i32) };
+        }
+    }
+
+    /// `len` bytes of `fd` mapped shared (read-write, else read-only) → (address, len), or
+    /// (0, -errno). `fd` is closed either way (the mapping does not need it).
+    pub fn map(fd: i64, len: i64) -> (i64, i64) {
+        if fd < 0 {
+            return (
+                0,
+                if fd == -1 {
+                    -i64::from(libc::EBADF)
+                } else {
+                    fd
+                },
+            );
+        }
+        if len <= 0 {
+            close(fd);
+            return (0, -i64::from(libc::EINVAL));
+        }
+        // SAFETY: mmap of a caller-owned fd; the result is checked
+        let r = unsafe {
+            let mut a = libc::mmap(
+                std::ptr::null_mut(),
+                len as usize,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED,
+                fd as i32,
+                0,
+            );
+            if a == libc::MAP_FAILED && matches!(errno() as i32, libc::EACCES | libc::EPERM) {
+                a = libc::mmap(
+                    std::ptr::null_mut(),
+                    len as usize,
+                    libc::PROT_READ,
+                    libc::MAP_SHARED,
+                    fd as i32,
+                    0,
+                );
+            }
+            if a == libc::MAP_FAILED {
+                (0, -errno())
+            } else {
+                (a as i64, len)
+            }
+        };
+        close(fd);
+        r
+    }
+
+    /// The mapping at `addr` (`len` bytes) grown or shrunk to `new_len` (it may move) → the new
+    /// (address, len); on a failure the old mapping is unmapped and (0, -errno) is returned.
+    pub fn remap(addr: i64, len: i64, new_len: i64) -> (i64, i64) {
+        if addr == 0 || len <= 0 {
+            return (0, len.min(-i64::from(libc::EINVAL)));
+        }
+        if new_len <= 0 {
+            unmap(addr, len);
+            return (0, -i64::from(libc::EINVAL));
+        }
+        // SAFETY: remapping a mapping this runtime made
+        unsafe {
+            let a = libc::mremap(
+                addr as *mut libc::c_void,
+                len as usize,
+                new_len as usize,
+                libc::MREMAP_MAYMOVE,
+            );
+            if a == libc::MAP_FAILED {
+                let e = errno();
+                unmap(addr, len);
+                (0, -e)
+            } else {
+                (a as i64, new_len)
+            }
+        }
+    }
+
+    /// Unmaps a mapping this runtime made (nothing for a failed one).
+    pub fn unmap(addr: i64, len: i64) {
+        if addr != 0 && len > 0 {
+            // SAFETY: the program's one unmap of its mapping (the checker sees to that)
+            unsafe { libc::munmap(addr as *mut libc::c_void, len as usize) };
+        }
+    }
+}
+
+/// `unixListen path` → a listening fd, or -errno (see [`wire::unix_listen`]).
+#[no_mangle]
+pub unsafe extern "C" fn ax_unix_listen(path: i64) -> i64 {
+    wire::unix_listen(str_bytes(path))
+}
+
+/// `unixConnect path` → a connected fd, or -errno.
+#[no_mangle]
+pub unsafe extern "C" fn ax_unix_connect(path: i64) -> i64 {
+    wire::unix_connect(str_bytes(path))
+}
+
+/// `sockFd`/`listenerFd`/`fdNum`: the descriptor a resource holds (-1 none, -errno failed). The
+/// resource is an fd at runtime, so this is the identity.
+#[no_mangle]
+pub extern "C" fn ax_fd_num(fd: i64) -> i64 {
+    fd
+}
+
+/// `netPoll fds timeout` → the ready fds as a fresh `List Int` (see [`wire::poll`]).
+#[no_mangle]
+pub unsafe extern "C" fn ax_net_poll(list: i64, timeout: i64) -> i64 {
+    let mut fds = Vec::new();
+    let mut p = list;
+    while is_cons(p) {
+        fds.push(*((p + CONS_HEAD) as *const i64));
+        p = *((p + CONS_TAIL) as *const i64);
+    }
+    let ready = wire::poll(&fds, timeout);
+    let mut out = NIL;
+    for fd in ready.into_iter().rev() {
+        out = cons_cell(fd, out);
+    }
+    out
+}
+
+/// `netRecv` outside a session task: a fresh String ("" when the peer closed or on an error).
+#[no_mangle]
+pub unsafe extern "C" fn ax_net_recv_str(fd: i64) -> i64 {
+    let mut v = Vec::new();
+    wire::recv(fd, 4095, &mut v);
+    alloc_str(&v)
+}
+
+/// `netRecvBuf sock n` → a fresh Buffer of at most `n` bytes (empty when the peer closed or on an
+/// error); fds that came with them wait for `netTakeFd`.
+#[no_mangle]
+pub unsafe extern "C" fn ax_net_recv_buf(fd: i64, n: i64) -> i64 {
+    let mut v = Vec::new();
+    wire::recv(fd, n, &mut v);
+    let buf = libc::malloc(8 + v.len()) as i64;
+    if buf == 0 {
+        oom();
+    }
+    *(buf as *mut i64) = v.len() as i64;
+    std::ptr::copy_nonoverlapping(v.as_ptr(), (buf as *mut u8).add(8), v.len());
+    buf
+}
+
+/// `netTakeFd sock` → the oldest fd received on `sock` not yet taken, or -1.
+#[no_mangle]
+pub extern "C" fn ax_net_take_fd(sock: i64) -> i64 {
+    wire::take_fd(sock)
+}
+
+/// `netSendFd sock fd` → 0: `fd` goes out (and is closed) with the next send on `sock`.
+#[no_mangle]
+pub extern "C" fn ax_net_send_fd(sock: i64, fd: i64) -> i64 {
+    wire::queue_fd(sock, fd);
+    0
+}
+
+/// `fdFromBuffer buf` → a sealed memfd holding the buffer's bytes, or -errno.
+#[no_mangle]
+pub unsafe extern "C" fn ax_fd_from_buffer(buf: i64) -> i64 {
+    wire::memfd(std::slice::from_raw_parts(
+        (buf as *const u8).add(8),
+        blen(buf) as usize,
+    ))
+}
+
+/// `fdClose fd` → 0.
+#[no_mangle]
+pub extern "C" fn ax_fd_close(fd: i64) -> i64 {
+    wire::close(fd);
+    0
+}
+
+// A `Mapping` is a 16-byte block `[address, length]` (address 0 and length -errno when the map
+// failed), made by `fdMap` and freed by `mapUnmap`.
+unsafe fn mapping(addr: i64, len: i64) -> i64 {
+    let m = axion_alloc(16);
+    *(m as *mut i64) = addr;
+    *((m + 8) as *mut i64) = len;
+    m
+}
+
+/// `fdMap fd len` → a Mapping of `len` bytes of `fd` (which it closes).
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_fd(fd: i64, len: i64) -> i64 {
+    let (a, l) = wire::map(fd, len);
+    mapping(a, l)
+}
+
+/// `mapLen m` → its length, or -errno when the map failed.
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_len(m: i64) -> i64 {
+    *((m + 8) as *const i64)
+}
+
+/// `mapAddr m` → its address (for FFI), 0 when the map failed.
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_addr(m: i64) -> i64 {
+    *(m as *const i64)
+}
+
+#[inline]
+unsafe fn map_at(m: i64, off: i64, width: i64, kind: &str) -> *const u8 {
+    let len = ax_map_len(m);
+    if off < 0 || width > len || off > len - width {
+        bounds_abort(kind, off, len.max(0));
+    }
+    (ax_map_addr(m) as *const u8).add(off as usize)
+}
+
+/// `mapReadU8 m off` → the byte at `off` (bounds-checked).
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_read_u8(m: i64, off: i64) -> i64 {
+    i64::from(map_at(m, off, 1, "mapReadU8").read_volatile())
+}
+
+/// `mapReadU32 m off` → the little-endian u32 at byte `off` (bounds-checked).
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_read_u32(m: i64, off: i64) -> i64 {
+    i64::from((map_at(m, off, 4, "mapReadU32") as *const u32).read_unaligned())
+}
+
+/// `mapResize m len` → the mapping resized to `len` bytes (the same block, updated).
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_resize(m: i64, len: i64) -> i64 {
+    let (a, l) = wire::remap(ax_map_addr(m), ax_map_len(m), len);
+    *(m as *mut i64) = a;
+    *((m + 8) as *mut i64) = l;
+    m
+}
+
+/// `mapUnmap m` → 0: unmaps it and frees its block.
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_unmap(m: i64) -> i64 {
+    wire::unmap(ax_map_addr(m), ax_map_len(m));
+    axion_free(m);
     0
 }
 
@@ -4303,6 +4884,23 @@ pub fn runtime_symbols() -> Vec<(&'static str, *const u8)> {
         ("ax_net_recv", ax_net_recv as *const u8),
         ("ax_net_send", ax_net_send as *const u8),
         ("ax_net_send_buf", ax_net_send_buf as *const u8),
+        ("ax_unix_listen", ax_unix_listen as *const u8),
+        ("ax_unix_connect", ax_unix_connect as *const u8),
+        ("ax_fd_num", ax_fd_num as *const u8),
+        ("ax_net_poll", ax_net_poll as *const u8),
+        ("ax_net_recv_str", ax_net_recv_str as *const u8),
+        ("ax_net_recv_buf", ax_net_recv_buf as *const u8),
+        ("ax_net_take_fd", ax_net_take_fd as *const u8),
+        ("ax_net_send_fd", ax_net_send_fd as *const u8),
+        ("ax_fd_from_buffer", ax_fd_from_buffer as *const u8),
+        ("ax_fd_close", ax_fd_close as *const u8),
+        ("ax_map_fd", ax_map_fd as *const u8),
+        ("ax_map_len", ax_map_len as *const u8),
+        ("ax_map_addr", ax_map_addr as *const u8),
+        ("ax_map_read_u8", ax_map_read_u8 as *const u8),
+        ("ax_map_read_u32", ax_map_read_u32 as *const u8),
+        ("ax_map_resize", ax_map_resize as *const u8),
+        ("ax_map_unmap", ax_map_unmap as *const u8),
         ("axion_file_open", axion_file_open as *const u8),
         ("axion_file_errno", axion_file_errno as *const u8),
         ("axion_file_size", axion_file_size as *const u8),

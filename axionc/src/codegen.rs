@@ -278,6 +278,24 @@ impl Cg {
             ("ax_net_close", 1, true),
             ("ax_net_wouldblock", 0, true),
             ("ax_net_set_nonblocking", 1, true),
+            // unix sockets, fds, poll, mappings (`axion_rt::wire`)
+            ("ax_unix_listen", 1, true),
+            ("ax_unix_connect", 1, true),
+            ("ax_fd_num", 1, true),
+            ("ax_net_poll", 2, true),
+            ("ax_net_recv_str", 1, true),
+            ("ax_net_recv_buf", 2, true),
+            ("ax_net_take_fd", 1, true),
+            ("ax_net_send_fd", 2, true),
+            ("ax_fd_from_buffer", 1, true),
+            ("ax_fd_close", 1, true),
+            ("ax_map_fd", 2, true),
+            ("ax_map_len", 1, true),
+            ("ax_map_addr", 1, true),
+            ("ax_map_read_u8", 2, true),
+            ("ax_map_read_u32", 2, true),
+            ("ax_map_resize", 2, true),
+            ("ax_map_unmap", 1, true),
         ] {
             rt_fns.insert(name.into(), (import(&mut module, name, nparams, ret)?, ret));
         }

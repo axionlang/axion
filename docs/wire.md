@@ -1,0 +1,77 @@
+# Unix sockets, file descriptors, poll and shared memory
+
+What a Wayland server needs from the operating system, as Axión primitives: a listening unix
+socket, `poll` over the listener and every client, binary messages that carry file descriptors
+(`SCM_RIGHTS`), memfds for data it hands out (a keymap), and shared memory mapped from the fds
+clients send (`wl_shm` pools). They run in ordinary functions on every backend (the interpreter,
+`--dev`, `--release`), so a server is one poll loop that threads its state through. Inside a
+session task (`bound`/`spawn`) the socket operations stay the scheduler's suspension points
+(docs/async-sockets.md); the primitives below are for ordinary code.
+
+The runtime side is `axion_rt::wire` (the interpreter calls the same functions).
+
+## Types
+
+Two linear types join `Sock` and `Listener` (spec R3):
+
+- **`Fd`**: a file descriptor the program owns — received with a message, or made by
+  `fdFromBuffer`. `-1` when there was none to take, `-errno` when making it failed. It is consumed
+  exactly once on every path: closed (`fdClose`), sent (`netSendFd`) or mapped (`fdMap`).
+- **`Mapping`**: memory mapped from an `Fd`. Unmapped exactly once (`mapUnmap`); `mapResize`
+  consumes it and hands back the resized one.
+
+Forgetting one is AX0002, using one twice AX0001, using one after it was consumed AX0004. A
+record holding one is itself linear.
+
+## Primitives
+
+| Primitive | Type | |
+|---|---|---|
+| `unixListen` | `String -> Listener` | listen at a path; a socket file left by a dead server is replaced, a live one is `-EADDRINUSE` |
+| `unixConnect` | `String -> Sock` | connect to a path |
+| `sockFd`, `listenerFd` | `Sock -> Int`, `Listener -> Int` | the descriptor (negative: `-errno` of a failed open), for `netPoll` |
+| `netPoll` | `List Int -> Int -> List Int` | the fds that are readable, hung up or in error after at most the timeout in ms (`-1`: wait), in the order given; `[]` on a timeout |
+| `netRecvBuf` | `Sock -> Int -> Buffer U8` | at most `n` bytes; empty when the peer closed. The fds that came with them wait in the socket's queue |
+| `netTakeFd` | `Sock -> Fd` | the oldest fd received on the socket not yet taken (`fdNum` is `-1` when none) |
+| `netSendFd` | `Sock -> Fd -> Int` | the fd goes out with the next send on the socket (`netSendBuf`, `netSend`) and is closed once sent |
+| `fdNum` | `Fd -> Int` | the descriptor number |
+| `fdClose` | `Fd -> IO ()` | close it |
+| `fdFromBuffer` | `Buffer a -> Fd` | a sealed memfd holding the buffer's bytes |
+| `fdMap` | `Fd -> Int -> Mapping` | map `n` bytes shared (read-write, else read-only); the fd is closed |
+| `mapLen` | `Mapping -> Int` | its length, or `-errno` when the map failed |
+| `mapAddr` | `Mapping -> Int` | its address, for FFI (`0` when the map failed) |
+| `mapReadU8`, `mapReadU32` | `Mapping -> Int -> Int` | a byte / little-endian u32 at a byte offset; out of range stops the program |
+| `mapResize` | `Mapping -> Int -> Mapping` | grow or shrink it (it may move) |
+| `mapUnmap` | `Mapping -> IO ()` | unmap it |
+
+`netListen`, `netConnect`, `netAccept`, `netRecv`, `netSend`, `netSendBuf` and `netClose` also
+run in ordinary functions now, as blocking calls (natively they were session-only). Messages are
+binary, so they go through `Buffer`s (`pokeU32`/`peekU32`) rather than `String`s, which stop at
+the first NUL byte.
+
+## A poll loop
+
+```haskell
+serve :: Listener %1 -> Int -> IO ()
+serve l n = do
+  let ready = netPoll [listenerFd l] 1000
+  if length ready == 0 then netCloseL l
+  else do
+    let s = netAccept l
+    let msg = netRecvBuf s 4096
+    let f = netTakeFd s          -- the fd sent with the message, if any
+    let m = fdMap f 4096
+    putStrLn (showInt (bufLen msg) ++ " bytes, then " ++ showInt (mapReadU32 m 0))
+    _ <- mapUnmap m
+    _ <- netClose s
+    serve l (n + 1)
+```
+
+`axionc/tests/fixtures/wire_unix_fds.axi` runs a client and a server in one process.
+
+## Limits
+
+- One message carries at most 28 fds (libwayland's limit); more queued fds go with later sends.
+- Sends block when the peer's buffer is full (there is no output buffering yet).
+- Mappings are read-only from Axión apart from FFI through `mapAddr`.
+- Linux only (`memfd_create`, `mremap`, `MSG_CMSG_CLOEXEC`).

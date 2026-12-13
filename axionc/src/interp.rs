@@ -376,6 +376,8 @@ fn builtin_arity(name: &str) -> usize {
         | "peekAddrU16" | "peekAddrU32" | "peekAddrI32" | "peekAddrU64" => 2,
         "pokeAddrU8" | "pokeAddrU16" | "pokeAddrU32" | "pokeAddrU64" => 3,
         "netSendBuf" => 4,
+        "netPoll" | "netRecvBuf" | "netSendFd" | "fdMap" | "mapReadU8" | "mapReadU32"
+        | "mapResize" => 2,
         _ => 1,
     }
 }
@@ -1430,6 +1432,14 @@ fn resolve_var(prog: &Program, env: &Env, name: &str) -> Result<Value, RunError>
             name: "netSendBuf",
             args: Vec::new(),
         }),
+        n if WIRE_BUILTINS.contains(&n) => Ok(Value::Builtin {
+            name: WIRE_BUILTINS
+                .iter()
+                .find(|w| **w == n)
+                .copied()
+                .unwrap_or("fdNum"),
+            args: Vec::new(),
+        }),
         "fileOpenRaw" => Ok(Value::Builtin {
             name: "fileOpenRaw",
             args: Vec::new(),
@@ -1699,6 +1709,140 @@ fn file_close(f: i64) {
 #[cfg(not(unix))]
 fn file_close(_f: i64) {}
 
+/// The unix-socket, fd, poll and mapping built-ins (`axion_rt::wire`). The interpreter calls the
+/// same runtime functions the native code does: an `Fd` is the descriptor, a `Mapping` the
+/// address of its runtime block.
+const WIRE_BUILTINS: &[&str] = &[
+    "unixListen",
+    "unixConnect",
+    "sockFd",
+    "listenerFd",
+    "netPoll",
+    "netRecvBuf",
+    "netTakeFd",
+    "netSendFd",
+    "fdNum",
+    "fdClose",
+    "fdFromBuffer",
+    "fdMap",
+    "mapLen",
+    "mapAddr",
+    "mapReadU8",
+    "mapReadU32",
+    "mapResize",
+    "mapUnmap",
+];
+
+#[cfg(not(feature = "native"))]
+fn wire_builtin(name: &str, _args: &[Value]) -> Result<Value, RunError> {
+    Err(format!("{name}: sockets require the 'native' feature"))
+}
+
+/// A runtime `ax_map_*` call. Its argument is a `Mapping` value (the block `fdMap` made), used
+/// linearly as the checker requires, exactly as the native code passes it (or the `Fd` and length
+/// `fdMap` itself takes); bounds are checked by the callee or before the call.
+#[cfg(feature = "native")]
+#[allow(unsafe_code)]
+fn rt1(f: unsafe extern "C" fn(i64) -> i64, a: i64) -> i64 {
+    // SAFETY: see above — `a` is a live Mapping block
+    unsafe { f(a) }
+}
+
+#[cfg(feature = "native")]
+#[allow(unsafe_code)]
+fn rt2(f: unsafe extern "C" fn(i64, i64) -> i64, a: i64, b: i64) -> i64 {
+    // SAFETY: see `rt1` — `a` is a live Mapping block (or the `Fd` `fdMap` maps)
+    unsafe { f(a, b) }
+}
+
+#[cfg(feature = "native")]
+fn wire_builtin(name: &str, args: &[Value]) -> Result<Value, RunError> {
+    use axion_rt::wire;
+    let bytes = |a: &Rc<RefCell<Vec<Value>>>| -> Vec<u8> {
+        a.borrow()
+            .iter()
+            .map(|v| match v {
+                Value::Int(b) => (*b & 0xFF) as u8,
+                _ => 0,
+            })
+            .collect()
+    };
+    let buffer = |v: Vec<u8>| {
+        Value::Array(Rc::new(RefCell::new(
+            v.into_iter().map(|b| Value::Int(i64::from(b))).collect(),
+        )))
+    };
+    Ok(match (name, args) {
+        ("unixListen", [Value::Str(p)]) => Value::Int(wire::unix_listen(p)),
+        ("unixConnect", [Value::Str(p)]) => Value::Int(wire::unix_connect(p)),
+        ("sockFd" | "listenerFd" | "fdNum", [Value::Int(f)]) => Value::Int(*f),
+        ("netPoll", [list, Value::Int(t)]) => {
+            let fds: Vec<i64> = list_to_vec(list)?
+                .into_iter()
+                .map(|v| match v {
+                    Value::Int(f) => f,
+                    _ => -1,
+                })
+                .collect();
+            vec_to_list(wire::poll(&fds, *t).into_iter().map(Value::Int).collect())
+        }
+        ("netRecvBuf", [Value::Int(f), Value::Int(n)]) => {
+            let mut v = Vec::new();
+            wire::recv(*f, *n, &mut v);
+            buffer(v)
+        }
+        ("netSendBuf", [Value::Int(f), Value::Array(a), Value::Int(off), Value::Int(len)]) => {
+            let b = bytes(a);
+            let n = b.len() as i64;
+            if *off < 0 || *len < 0 || *off > n || *len > n - off {
+                return Err(format!(
+                    "axion: netSendBuf bounds — index {} out of range [0, {})",
+                    off.saturating_add(*len),
+                    n + 1
+                ));
+            }
+            Value::Int(wire::send(*f, &b[*off as usize..(*off + *len) as usize]))
+        }
+        ("netTakeFd", [Value::Int(s)]) => Value::Int(wire::take_fd(*s)),
+        ("netSendFd", [Value::Int(s), Value::Int(f)]) => {
+            wire::queue_fd(*s, *f);
+            Value::Int(0)
+        }
+        ("fdClose", [Value::Int(f)]) => {
+            wire::close(*f);
+            Value::Unit
+        }
+        ("fdFromBuffer", [Value::Array(a)]) => Value::Int(wire::memfd(&bytes(a))),
+        ("fdMap", [Value::Int(f), Value::Int(n)]) => Value::Int(rt2(axion_rt::ax_map_fd, *f, *n)),
+        ("mapLen", [Value::Int(m)]) => Value::Int(rt1(axion_rt::ax_map_len, *m)),
+        ("mapAddr", [Value::Int(m)]) => Value::Int(rt1(axion_rt::ax_map_addr, *m)),
+        ("mapReadU8" | "mapReadU32", [Value::Int(m), Value::Int(off)]) => {
+            let w = if name == "mapReadU8" { 1 } else { 4 };
+            let len = rt1(axion_rt::ax_map_len, *m);
+            if *off < 0 || w > len || *off > len - w {
+                return Err(format!(
+                    "axion: {name} bounds — index {off} out of range [0, {})",
+                    len.max(0)
+                ));
+            }
+            let read = if w == 1 {
+                axion_rt::ax_map_read_u8
+            } else {
+                axion_rt::ax_map_read_u32
+            };
+            Value::Int(rt2(read, *m, *off))
+        }
+        ("mapResize", [Value::Int(m), Value::Int(n)]) => {
+            Value::Int(rt2(axion_rt::ax_map_resize, *m, *n))
+        }
+        ("mapUnmap", [Value::Int(m)]) => {
+            rt1(axion_rt::ax_map_unmap, *m);
+            Value::Unit
+        }
+        _ => return Err(format!("{name}: bad arguments")),
+    })
+}
+
 /// Maps a typed async-socket builtin (docs/async-sockets.md) to the underlying libc socket op
 /// implemented in `net_call_foreign`. `Sock`/`Listener` are i64 fds, so the mapping is a rename.
 fn net_alias(name: &str) -> Option<&'static str> {
@@ -1826,26 +1970,26 @@ fn net_call_foreign(name: &str, args: &[Value]) -> Option<Value> {
             "ax_net_send" => {
                 let fd = get_int(&args[0])? as i32;
                 let data = get_str(&args[1])?;
+                if axion_rt::wire::ANY_OUTGOING.load(std::sync::atomic::Ordering::Acquire) {
+                    // fds queued by `netSendFd` go out with it
+                    return Some(Value::Int(axion_rt::wire::send(i64::from(fd), data)));
+                }
                 let n = libc::send(fd, data.as_ptr().cast(), data.len(), SEND_FLAGS);
                 Some(Value::Int(n as i64))
             }
             "ax_net_recv" => {
-                let fd = get_int(&args[0])? as i32;
-                let mut buf = [0u8; 4096];
-                let n = libc::recv(fd, buf.as_mut_ptr().cast(), buf.len() - 1, 0);
-                if n <= 0 {
-                    return Some(Value::Str(Vec::new()));
-                }
+                let fd = get_int(&args[0])?;
+                // (through `wire::recv`, so the fds that come with the bytes are kept for
+                // `netTakeFd`, as natively)
+                let mut buf = Vec::new();
+                axion_rt::wire::recv(fd, 4095, &mut buf);
                 Some(Value::Str(
-                    buf[..n as usize]
-                        .iter()
-                        .copied()
-                        .filter(|&b| b != b'\r')
-                        .collect(),
+                    buf.into_iter().filter(|&b| b != b'\r').collect(),
                 ))
             }
             "ax_net_close" => {
                 let fd = get_int(&args[0])? as i32;
+                axion_rt::wire::forget(i64::from(fd));
                 libc::close(fd);
                 Some(Value::Int(0))
             }
@@ -2237,6 +2381,9 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
     }
     // Async-socket ops (docs/async-sockets.md) delegate to the libc socket impls (`net_call_foreign`)
     // — Sock/Listener are i64 fds. `netClose`/`netCloseL` return `()` (the fd is consumed).
+    if WIRE_BUILTINS.contains(&name) || name == "netSendBuf" {
+        return wire_builtin(name, &args);
+    }
     if let Some(ax) = net_alias(name) {
         #[cfg(feature = "native")]
         {
@@ -2386,7 +2533,6 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
                 })
                 .sum(),
         )),
-        ("netSendBuf", _) => Err("netSendBuf: sockets run natively only".into()),
         ("readFile", [Value::Str(path)]) => {
             Ok(Value::Str(std::fs::read(os(path)).unwrap_or_default()))
         }

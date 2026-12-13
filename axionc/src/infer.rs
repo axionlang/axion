@@ -3577,6 +3577,47 @@ impl<'a> Infer<'a> {
                 ),
             },
         );
+        // Unix sockets, messages carrying fds, poll and shared memory (docs/wire.md): a linear
+        // `Fd` (a descriptor, -1 for none, or -errno) and a linear `Mapping` (memory mapped
+        // from one). Every op borrows the resource but `fdClose`/`netSendFd`/`fdMap` (consume the
+        // `Fd`) and `mapResize`/`mapUnmap` (consume the `Mapping`).
+        let fd = || Ty::Con("Fd".into(), vec![]);
+        let mapping = || Ty::Con("Mapping".into(), vec![]);
+        let fun = |a: Ty, b: Ty| Ty::Fun(Box::new(a), Box::new(b));
+        let list_int = || Ty::Con("List".into(), vec![int()]);
+        let any_buf = || Ty::Con("Buffer".into(), vec![Ty::Var(0)]);
+        for (name, ty) in [
+            ("unixListen", fun(string(), listener())),
+            ("unixConnect", fun(string(), sock())),
+            ("sockFd", fun(sock(), int())),
+            ("listenerFd", fun(listener(), int())),
+            ("netPoll", fun(list_int(), fun(int(), list_int()))),
+            (
+                "netRecvBuf",
+                fun(sock(), fun(int(), Ty::Con("Buffer".into(), vec![int()]))),
+            ),
+            ("netTakeFd", fun(sock(), fd())),
+            ("netSendFd", fun(sock(), fun(fd(), int()))),
+            ("fdNum", fun(fd(), int())),
+            ("fdClose", fun(fd(), io_u())),
+            ("fdMap", fun(fd(), fun(int(), mapping()))),
+            ("mapLen", fun(mapping(), int())),
+            ("mapAddr", fun(mapping(), int())),
+            ("mapReadU8", fun(mapping(), fun(int(), int()))),
+            ("mapReadU32", fun(mapping(), fun(int(), int()))),
+            ("mapResize", fun(mapping(), fun(int(), mapping()))),
+            ("mapUnmap", fun(mapping(), io_u())),
+        ] {
+            env.insert(name.into(), mono(ty));
+        }
+        // fdFromBuffer :: forall a. Buffer a -> Fd  (a sealed memfd holding the bytes)
+        env.insert(
+            "fdFromBuffer".into(),
+            Scheme {
+                vars: vec![0],
+                ty: fun(any_buf(), fd()),
+            },
+        );
         // Files: a linear `File` (an fd, or the errno of a failed open) and byte Buffers.
         //   fileOpenRaw :: String -> File        fileErrno :: File -> Int (0 = open)
         //   fileSize :: File -> Int (-EISDIR…)   fileRead :: File -> Int -> Buffer U8

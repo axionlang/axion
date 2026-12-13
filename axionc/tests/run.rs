@@ -2741,6 +2741,74 @@ fn a_string_parameter_placed_twice_in_one_value_is_copied() {
 }
 
 #[test]
+fn unix_sockets_poll_fds_and_mappings() {
+    // docs/wire.md: a message with a memfd over a unix socket, polled, the fd mapped, an fd sent
+    // back, a mapping resized; the open descriptors end where they started
+    agree_across_backends(
+        "wire_unix_fds.axi",
+        "listening: 1\nready: 1\nsent: 8\ngot: 1 2\nan fd came: 1\n\
+         mapped: 16 bytes: 7 11 13 4294967295 first byte 7\nno more fds: -1\nfailed map: -9\n\
+         server quiet: 0\nclient ready: 1 1\nclient got: keymap\nkeymap: 42 len 4\n\
+         fds back to the start: 1\ndone\n",
+    );
+    assert_balanced("wire_unix_fds.axi");
+}
+
+#[test]
+fn fds_and_mappings_are_linear() {
+    let dir = std::env::temp_dir().join(format!("axion_wire_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let fd = "  let f = fdFromBuffer (newBuffer 4)\n";
+    let cases = [
+        // an fd never closed, sent or mapped
+        (format!("main :: IO ()\nmain = do\n{fd}  putStrLn (showInt (fdNum f))\n"), "AX0002"),
+        // a mapping never unmapped
+        (
+            format!("main :: IO ()\nmain = do\n{fd}  let m = fdMap f 4\n  putStrLn (showInt (mapLen m))\n"),
+            "AX0002",
+        ),
+        // mapping consumed the fd: closing it too is a second use
+        (
+            format!("main :: IO ()\nmain = do\n{fd}  let m = fdMap f 4\n  _ <- fdClose f\n  _ <- mapUnmap m\n  putStrLn \"x\"\n"),
+            "AX0001",
+        ),
+        // a mapping read after it was unmapped
+        (
+            format!("main :: IO ()\nmain = do\n{fd}  let m = fdMap f 4\n  _ <- mapUnmap m\n  putStrLn (showInt (mapLen m))\n"),
+            "AX0004",
+        ),
+        // an fd sent and then closed
+        (
+            "main :: IO ()\nmain = do\n  let c = unixConnect \"/nonexistent\"\n  let f = fdFromBuffer (newBuffer 4)\n  _ <- netSendFd c f\n  _ <- fdClose f\n  netClose c\n".to_string(),
+            "AX0001",
+        ),
+        // a mapping resized: the old one is gone
+        (
+            format!("main :: IO ()\nmain = do\n{fd}  let m = fdMap f 4\n  let m2 = mapResize m 8\n  _ <- mapUnmap m\n  mapUnmap m2\n"),
+            "AX0001",
+        ),
+    ];
+    for (i, (src, code)) in cases.iter().enumerate() {
+        let p = dir.join(format!("bad{i}.axi"));
+        std::fs::write(&p, src).unwrap();
+        let out = axionc()
+            .args(["--check", p.to_str().unwrap()])
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            !out.status.success() && text.contains(code),
+            "case {i} should be {code}:\n{src}\n{text}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_record_updated_in_one_branch_only_is_freed_on_the_other() {
     // `if c then view (w1 { cs = … }) else w1`: the `else` path kept the update's skip and leaked
     // every field of `w1` (axrwl's `opened`)
