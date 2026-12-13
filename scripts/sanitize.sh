@@ -161,6 +161,7 @@ NATIVE=(
   axionc/tests/fixtures/string_let_chain_dup.axi
   axionc/tests/fixtures/string_param_dup.axi
   axionc/tests/fixtures/tuple_container_fields.axi
+  axionc/tests/fixtures/update_base_one_branch.axi
   axionc/tests/fixtures/user_ord.axi
   axionc/tests/fixtures/multi_var_getters.axi
   axionc/tests/fixtures/user_alias_borrow.axi

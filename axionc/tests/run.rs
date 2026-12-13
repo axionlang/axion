@@ -2741,6 +2741,17 @@ fn a_string_parameter_placed_twice_in_one_value_is_copied() {
 }
 
 #[test]
+fn a_record_updated_in_one_branch_only_is_freed_on_the_other() {
+    // `if c then view (w1 { cs = … }) else w1`: the `else` path kept the update's skip and leaked
+    // every field of `w1` (axrwl's `opened`)
+    agree_across_backends(
+        "update_base_one_branch.axi",
+        "4 a,b 5 1\n5 a,b 5 1\n4 a,b 2 0\n",
+    );
+    assert_balanced("update_base_one_branch.axi");
+}
+
+#[test]
 fn container_fields_of_a_let_tuple_in_one_expression() {
     // `fst t ++ snd t` over lists, records, `Maybe`s, nested tuples: refused natively before
     agree_across_backends(

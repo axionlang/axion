@@ -19373,6 +19373,174 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo) {
     }
 }
 
+/// The bases of by-copy record updates whose result escapes (`let r = b { f = x }` with `r` not
+/// dropped here, or a tail `ret b { f = x }`): `collect_update_skips` makes the base skip the
+/// fields it shares with the result.
+fn escaping_update_bases(t: &Term, drp: &HashSet<String>) -> HashSet<String> {
+    fn walk(t: &Term, drp: &HashSet<String>, out: &mut HashSet<String>) {
+        let rhs = |r: &Rhs, out: &mut HashSet<String>| match r {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                walk(a, drp, out);
+                walk(b, drp, out);
+            }
+            Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| walk(a, drp, out)),
+        };
+        match t {
+            Term::Let(
+                v,
+                Rhs::Op(Op::UpdateRecord {
+                    base: Atom::Var(b),
+                    inplace: false,
+                    ..
+                }),
+                _,
+                body,
+            ) => {
+                if !drp.contains(v) && drp.contains(b) {
+                    out.insert(b.clone());
+                }
+                walk(body, drp, out);
+            }
+            Term::Let(_, r, _, body) => {
+                rhs(r, out);
+                walk(body, drp, out);
+            }
+            Term::Drop(_, _, _, _, body) => walk(body, drp, out),
+            Term::Ret(
+                Rhs::Op(Op::UpdateRecord {
+                    base: Atom::Var(b),
+                    inplace: false,
+                    ..
+                }),
+                _,
+            ) if drp.contains(b) => {
+                out.insert(b.clone());
+            }
+            Term::Ret(r, _) => rhs(r, out),
+        }
+    }
+    let mut out = HashSet::default();
+    walk(t, drp, &mut out);
+    out
+}
+
+/// A base's skip-destructor (`base_skips`, from an escaping by-copy update of it) holds only
+/// where that update ran: on a path without it, nothing shares the base's fields, and skipping
+/// them leaked them (`let b2 = if c then view (b { cs = … }) else b` — the `else` arm's copy of
+/// `b` and its shell-only drop left every list of `b` unfreed: axrwl's `opened`). On a path that
+/// neither updates the base nor `case`s on it, its drop skips only the slots a projection moved
+/// out (`projection`) that this path read. `seen`: the bases updated or scrutinized on the path;
+/// `read`: the `(base, slot)` fields read on it.
+struct BaseDrops<'a> {
+    base_skips: &'a HashSet<String>,
+    projection: &'a HashMap<String, (String, Vec<usize>)>,
+    recinfo: &'a RecordInfo,
+    seeds: Vec<SkipSeed>,
+}
+
+impl BaseDrops<'_> {
+    fn note(&self, r: &Rhs, seen: &mut HashSet<String>, read: &mut HashSet<(String, usize)>) {
+        match r {
+            Rhs::Op(Op::UpdateRecord {
+                base: Atom::Var(b),
+                inplace: false,
+                ..
+            }) => {
+                seen.insert(b.clone());
+            }
+            Rhs::Op(Op::Field {
+                name,
+                rec: Atom::Var(b),
+            }) => {
+                if let Some(i) = self
+                    .recinfo
+                    .field(name)
+                    .and_then(|(_, all)| all.iter().position(|f| f == name))
+                {
+                    read.insert((b.clone(), i));
+                }
+            }
+            Rhs::Case(Atom::Var(s), _) => {
+                seen.insert(s.clone());
+            }
+            _ => {}
+        }
+    }
+
+    /// what a conditional's arms do, for the code after it (its arms may join)
+    fn note_all(&self, t: &Term, seen: &mut HashSet<String>, read: &mut HashSet<(String, usize)>) {
+        let rhs = |r: &Rhs, seen: &mut HashSet<String>, read: &mut HashSet<(String, usize)>| {
+            self.note(r, seen, read);
+            match r {
+                Rhs::Op(_) => {}
+                Rhs::If(_, a, b) => {
+                    self.note_all(a, seen, read);
+                    self.note_all(b, seen, read);
+                }
+                Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| self.note_all(a, seen, read)),
+            }
+        };
+        match t {
+            Term::Let(_, r, _, b) => {
+                rhs(r, seen, read);
+                self.note_all(b, seen, read);
+            }
+            Term::Drop(_, _, _, _, b) => self.note_all(b, seen, read),
+            Term::Ret(r, _) => rhs(r, seen, read),
+        }
+    }
+
+    fn arms(&mut self, r: &mut Rhs, seen: &HashSet<String>, read: &HashSet<(String, usize)>) {
+        match r {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                self.walk(a, &mut seen.clone(), &mut read.clone());
+                self.walk(b, &mut seen.clone(), &mut read.clone());
+            }
+            Rhs::Case(_, arms) => {
+                for (_, a) in arms {
+                    self.walk(a, &mut seen.clone(), &mut read.clone());
+                }
+            }
+        }
+    }
+
+    fn walk(
+        &mut self,
+        t: &mut Term,
+        seen: &mut HashSet<String>,
+        read: &mut HashSet<(String, usize)>,
+    ) {
+        match t {
+            Term::Let(_, r, _, body) => {
+                self.note(r, seen, read);
+                self.arms(r, seen, read);
+                if matches!(r, Rhs::If(..) | Rhs::Case(..)) {
+                    let probe = Term::Ret(r.clone(), NO_SPAN);
+                    self.note_all(&probe, seen, read);
+                }
+                self.walk(body, seen, read);
+            }
+            Term::Drop(x, Some(ty), skip, _, body) => {
+                if self.base_skips.contains(x.as_str()) && !seen.contains(x.as_str()) {
+                    let moved: &[usize] = self.projection.get(x.as_str()).map_or(&[], |(_, p)| p);
+                    skip.retain(|i| moved.contains(i) && read.contains(&(x.clone(), *i)));
+                    if !skip.is_empty() {
+                        self.seeds.push((ty.clone(), skip.clone()));
+                    }
+                }
+                self.walk(body, seen, read);
+            }
+            Term::Drop(_, _, _, _, body) => self.walk(body, seen, read),
+            Term::Ret(r, _) => {
+                self.note(r, seen, read);
+                self.arms(r, seen, read);
+            }
+        }
+    }
+}
+
 /// Inserts the `drop`s into a function (structural Drop + cross-function reclamation).
 /// `drop_ty` maps each droppable to its `data`-type name (for the deep-drop).
 /// Maps a variable to the `(type, non-updated field indices)` skip-destructor that
@@ -19775,10 +19943,17 @@ fn insert_drops(
     }
     let aliases = borrow_aliases(&f.body, borrow_ret, recinfo, &drp);
     let mut update_skip = collect_update_skips(&f.body, recinfo, &drp);
+    // the bases that skip because an update of them escapes (`let r = b { f = x }`, `r` handed
+    // on): their skip holds only on the paths through that update (`unshared_base_drops`)
+    let base_skips: HashSet<String> = escaping_update_bases(&f.body, &drp)
+        .into_iter()
+        .filter(|b| update_skip.contains_key(b))
+        .collect();
+    let projection_skips = collect_projection_skips(&f.body, recinfo, &drp, ba);
     // §move-out: fold in projected-heap-field escapes (a fresh local's field moved out
     // while the local is deep-dropped → the local's destructor skips that slot). Union
     // slots when a var already carries update skips.
-    for (src, (ty, slots)) in collect_projection_skips(&f.body, recinfo, &drp, ba) {
+    for (src, (ty, slots)) in projection_skips.clone() {
         match update_skip.get_mut(&src) {
             Some((_, existing)) => {
                 for s in slots {
@@ -19812,6 +19987,16 @@ fn insert_drops(
         Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
     );
     let mut body = e.go(body, &HashSet::default());
+    if !base_skips.is_empty() {
+        let mut bd = BaseDrops {
+            base_skips: &base_skips,
+            projection: &projection_skips,
+            recinfo,
+            seeds: Vec::new(),
+        };
+        bd.walk(&mut body, &mut HashSet::default(), &mut HashSet::default());
+        e.skip_seeds.extend(bd.seeds);
+    }
     // A NEVER-USED owned (`%1`) param is missed by the use-driven insertion above
     // (it drops at a value's last use, and an unused param has none — `consume xs =
     // 0` left `xs` un-dropped → total leak). It is in `drp` (so it does not escape)

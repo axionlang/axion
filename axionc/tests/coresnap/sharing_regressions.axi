@@ -130,7 +130,6 @@
     drop p : P
     drop p : P
     drop p0 : P skip{0}
-    drop p0 : P skip{0}
     drop v : String
     drop v : String
     let $updfield1 = field s p  ; Δ{}
@@ -158,7 +157,7 @@
     let _d1000000 = update p0 { s = "w" t = $updfield2c1 xs = $updfield1c0}  ; Δ{$updfield1c0 $updfield2c1} · moves{$updfield1c0 $updfield2c1} · makes heap
     let _d1000000 = v  ; Δ{_t0}
     let _d1000000 = v  ; Δ{_t0}
-    let _d1000001 = call axion_copy_P p0  ; Δ{} · makes P
+    let _d1000001 = p0  ; Δ{}
     let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -180,7 +179,7 @@
     ret _d1000000  ; Δ{_d1000000 p0} · moves{_d1000000}
     ret _d1000000  ; Δ{_t0}
     ret _d1000000  ; Δ{_t0}
-    ret _d1000001  ; Δ{_d1000001 p0} · moves{_d1000001}
+    ret _d1000001  ; Δ{}
     ret _rcl2000000  ; Δ{_rcl2000000} · moves{_rcl2000000}
     ret call axion_copy_P p0  ; Δ{} · makes P
     ret call axion_drop_List _dd0  ; Δ{}

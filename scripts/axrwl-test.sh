@@ -675,13 +675,13 @@ if command -v "$CLANG" >/dev/null; then
   if "$AXIONC" --emit llvm examples/axrwl/axrwl.axi > "$W/wm.ll" &&
      "$CLANG" -fsanitize=address,leak -pthread -O1 -w "$W/wm.ll" axion-rt/target/release/libaxion_rt.a \
        -L"$LIB" -l:libaxrwl_core.so -Wl,-rpath,"$LIB" -ldl -lm -o "$W/wm-asan"; then
-    : > "$W/err"
     for name in layouts tags busy mouse cols config monitors scratch overview ovkeys warp modtap rules hooks lock; do
       for c in "${cases[@]}"; do
         IFS='|' read -r cname n gb script cfg more <<< "$c"
         [ "$cname" = "$name" ] || continue
         want_var="expect_$name"
         read -r gp bw <<< "$gb"
+        : > "$W/err"   # (each case's own report: one failure no longer marks every later case)
         out=$(run_wm "$n" "$gp" "$bw" "$script" "$cfg" "$more" "$W/wm-asan")
         stop_terms
         if grep -qE "ERROR: (Address|Leak)Sanitizer" "$W/err"; then
