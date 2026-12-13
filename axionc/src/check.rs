@@ -3768,6 +3768,14 @@ fn build_ctx(module: &Module) -> Ctx {
             .collect();
         consumers.insert(fo.name.clone(), mults);
     }
+    // a function the program defines shadows the built-in of that name: its own signature is the
+    // rule (`send :: Sock -> List Int -> Int` borrows the socket; the session `send` consumes an
+    // endpoint)
+    for f in &module.funcs {
+        if let Some(sig) = &f.sig {
+            consumers.insert(f.name.clone(), sig.param_mults());
+        }
+    }
     let data_names: HashSet<String> = module.datas.iter().map(|d| d.name.clone()).collect();
     // functions whose result type is a heap value (`data`/tuple) — a `let z = f a`
     // then binds a heap value that must not be contracted.
@@ -3972,19 +3980,26 @@ fn analyze_with(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, pick: fn(Uses, Uses) -
         ),
         // an arm whose pattern binds x again (`d <- send d 1`: the step consumes the old `d` and
         // names the endpoint it returns `d`) does not mention the old one
-        Expr::Case(s, arms, _) => add(
-            analyze(s, x, Mode::Borrow, ctx),
-            alts(
-                arms.iter().map(|(p, b)| {
-                    if pat_binds(p, x) {
-                        (0, 0)
-                    } else {
-                        analyze(b, x, mode, ctx)
-                    }
-                }),
-                pick,
-            ),
-        ),
+        // an arm whose pattern names a no-destructor field of `x` (`case c of Client s … ->`, `s` a
+        // `Sock`) moves that resource out: the arm consumes `x`, whatever it does with the field
+        Expr::Case(s, arms, _) => {
+            let moves_from_x = matches!(&**s, Expr::Var(n, _) if n == x);
+            add(
+                analyze(s, x, Mode::Borrow, ctx),
+                alts(
+                    arms.iter().map(|(p, b)| {
+                        if pat_binds(p, x) {
+                            (0, 0)
+                        } else if moves_from_x && pat_moves_no_drop(p, ctx) {
+                            add((1, 0), analyze(b, x, mode, ctx))
+                        } else {
+                            analyze(b, x, mode, ctx)
+                        }
+                    }),
+                    pick,
+                ),
+            )
+        }
         Expr::Let(binds, body, _) => {
             let in_binds = binds
                 .iter()
@@ -4115,6 +4130,38 @@ fn rebinds(binds: &[Func], x: &str) -> bool {
 }
 
 /// True if the pattern binds the name `x` (a `case` arm shadowing it).
+/// A constructor pattern naming a field whose type has no destructor (a `Sock`, `Fd`, `Mapping`,
+/// handle, endpoint, or a `data` holding one): matching it moves the resource out of the value.
+fn pat_moves_no_drop(p: &Pat, ctx: &Ctx) -> bool {
+    match p {
+        Pat::Con(c, ps, _) => ctx.con_fields.get(c).is_some_and(|tys| {
+            ps.iter().zip(tys).any(|(p, t)| match p {
+                Pat::Var(..) => is_no_drop(t, &ctx.no_drop_types),
+                Pat::Con(..) => pat_moves_no_drop(p, ctx),
+                _ => false,
+            })
+        }),
+        _ => false,
+    }
+}
+
+/// The names a constructor pattern gives to no-destructor fields, with the field's type name.
+fn no_drop_binders(p: &Pat, ctx: &Ctx, out: &mut Vec<(String, String, Span)>) {
+    if let Pat::Con(c, ps, _) = p {
+        if let Some(tys) = ctx.con_fields.get(c) {
+            for (p, t) in ps.iter().zip(tys) {
+                match p {
+                    Pat::Var(x, sp) if is_no_drop(t, &ctx.no_drop_types) => {
+                        out.push((x.clone(), t.head_con().unwrap_or("?").to_string(), *sp));
+                    }
+                    Pat::Con(..) => no_drop_binders(p, ctx, out),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
 fn pat_binds(p: &Pat, x: &str) -> bool {
     binds_var(std::slice::from_ref(p), x)
 }
@@ -4548,12 +4595,21 @@ fn walk(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, mut st: MoveState) -> MoveStat
         }
         Expr::Case(s, arms, _) => {
             st = walk(s, x, Mode::Borrow, ctx, st);
+            // an arm taking a no-destructor field out of `x` moves `x` (see `pat_moves_no_drop`)
+            let from_x = match s.as_ref() {
+                Expr::Var(n, sp) if n == x => Some(*sp),
+                _ => None,
+            };
             arms.iter()
                 .map(|(p, b)| {
                     if pat_binds(p, x) {
                         st
                     } else {
-                        walk(b, x, mode, ctx, st)
+                        let mut a = st;
+                        if let Some(sp) = from_x.filter(|_| pat_moves_no_drop(p, ctx)) {
+                            a.moved = a.moved.or(Some(sp));
+                        }
+                        walk(b, x, mode, ctx, a)
                     }
                 })
                 .reduce(join)
@@ -4825,8 +4881,29 @@ fn scan_lets<'a>(
                     }
                 }
             }
-            for (_, b) in arms {
-                scan_lets(b, &cur, ctx, lets, inplace, func);
+            // `case c of Client s … ->` with `c` an owned resource: the no-destructor fields it
+            // names (`s`) are moved out, and the arm must consume them like any resource
+            let owned_scrut = matches!(s.as_ref(), Expr::Var(v, _) if lin.contains_key(v));
+            for (pat, b) in arms {
+                let mut binders = Vec::new();
+                if owned_scrut {
+                    no_drop_binders(pat, ctx, &mut binders);
+                }
+                if binders.is_empty() {
+                    scan_lets(b, &cur, ctx, lets, inplace, func);
+                } else {
+                    let mut acur = cur.clone();
+                    for (x, ty, sp) in binders {
+                        let class = Lin {
+                            must_use: true,
+                            no_drop: true,
+                            ty,
+                        };
+                        lets.push((x.clone(), class.clone(), b, sp));
+                        acur.insert(x, class);
+                    }
+                    scan_lets(b, &acur, ctx, lets, inplace, func);
+                }
             }
         }
         Expr::Tuple(es, _) => es

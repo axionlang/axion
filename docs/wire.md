@@ -68,6 +68,9 @@ serve l n = do
 ```
 
 `axionc/tests/fixtures/wire_unix_fds.axi` runs a client and a server in one process.
+`examples/axwl/` is a headless Wayland server built on them (the wire format in `Wire.axi`, the
+replies in `Proto.axi`, the poll loop in `axwl.axi`); `scripts/axwl-test.sh` serves an Axión
+client that shares a memfd pool, and the real `wayland-info`.
 
 ## Limits
 

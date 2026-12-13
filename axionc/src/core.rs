@@ -820,6 +820,10 @@ fn op_is_fresh_wrt_args(op: &Op) -> bool {
                 // `ePutStr`/`ePutStrLn`: print to stderr, like `putStr`/`putStrLn` above
                 || func == "axion_eput"
                 || func == "axion_eputs"
+                // a fresh Buffer read from a file or a socket, the ready fds of a poll
+                || func == "axion_file_read"
+                || func == "ax_net_recv_buf"
+                || func == "ax_net_poll"
         }
         // a generated deep copier (`axion_copy_T`) reads its argument and returns a fresh copy
         Op::CallDirect(g, _, _) if g.starts_with("axion_copy_") => true,

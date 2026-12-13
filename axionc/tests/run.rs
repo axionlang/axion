@@ -2809,6 +2809,91 @@ fn fds_and_mappings_are_linear() {
 }
 
 #[test]
+fn destructuring_a_record_moves_its_resources_out() {
+    // `case c of C s i -> …` with `s` a Sock: the arm consumes `c` and must consume `s` (both were
+    // refused as AX0002 on `c` before, and the wrong cases were accepted only by accident)
+    let dir = std::env::temp_dir().join(format!("axion_recmove_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let head = "data C = C { sk :: Sock, n :: Int }\n\nf :: C %1 -> Int\nf c = ";
+    let tail = "\n\nmain :: IO ()\nmain = putStrLn \"x\"\n";
+    let cases = [
+        // the Sock taken out and closed: fine
+        ("case c of\n  C s i -> do\n    _ <- netClose s\n    i", None),
+        // the Sock taken out and forgotten
+        ("case c of\n  C s i -> i", Some("AX0002")),
+        // nothing taken out: `c` itself is forgotten
+        ("case c of\n  C _ i -> i", Some("AX0002")),
+        // closed on one path only
+        (
+            "case c of\n  C s i -> if i > 0 then netSend s \"x\" else do\n    _ <- netClose s\n    0",
+            Some("AX0002"),
+        ),
+        // `c` read after its Sock was taken out
+        (
+            "case c of\n  C s i -> do\n    _ <- netClose s\n    netSend (sk c) \"x\"",
+            Some("AX0004"),
+        ),
+        // `c` handed on after its Sock was taken out
+        ("case c of\n  C s i -> do\n    _ <- netClose s\n    f c", Some("AX0001")),
+    ];
+    for (i, (body, code)) in cases.iter().enumerate() {
+        let src = format!("{head}{body}{tail}");
+        let p = dir.join(format!("c{i}.axi"));
+        std::fs::write(&p, &src).unwrap();
+        let out = axionc()
+            .args(["--check", p.to_str().unwrap()])
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        match code {
+            None => assert!(out.status.success(), "case {i} should pass:\n{src}\n{text}"),
+            Some(code) => assert!(
+                !out.status.success() && text.contains(code),
+                "case {i} should be {code}:\n{src}\n{text}"
+            ),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_function_named_like_a_builtin_keeps_its_own_ownership() {
+    // a program's own `send` (borrowing a Sock) was checked with the session `send`'s rule
+    // (consumes an endpoint): two calls were AX0001
+    let dir = std::env::temp_dir().join(format!("axion_shadow_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let p = dir.join("send.axi");
+    std::fs::write(
+        &p,
+        "send :: Sock -> Int -> Int\nsend s n = netSend s (showInt n)\n\nmain :: IO ()\nmain = do\n  let c = unixConnect \"/nonexistent\"\n  _ <- send c 1\n  _ <- send c 2\n  netClose c\n",
+    )
+    .unwrap();
+    let out = axionc()
+        .args(["--check", p.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_resource_record_read_then_destructured_in_one_branch() {
+    // a Buffer received on the record's Sock, then the record closed on one branch and taken
+    // apart on the other: was refused natively (AX0910, `c` unbalanced), the received Buffer
+    // counted as a possible alias of the record
+    agree_across_backends("record_sock_branch.axi", "got 3 bytes\nclosed\ndone\n");
+    assert_balanced("record_sock_branch.axi");
+}
+
+#[test]
 fn a_record_updated_in_one_branch_only_is_freed_on_the_other() {
     // `if c then view (w1 { cs = … }) else w1`: the `else` path kept the update's skip and leaked
     // every field of `w1` (axrwl's `opened`)
