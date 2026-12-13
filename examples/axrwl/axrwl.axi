@@ -67,6 +67,8 @@ foreign "libaxrwl_core.so" coreSetGeometry = "axrwl_set_geometry" :: Int -> Int 
 foreign "libaxrwl_core.so" coreFocus = "axrwl_focus" :: Int -> Int
 foreign "libaxrwl_core.so" coreKeyboardFocus = "axrwl_keyboard_focus" :: Int -> Int
 foreign "libaxrwl_core.so" coreTestTap = "axrwl_test_tap" :: Int -> Int
+foreign "libaxrwl_core.so" coreTestPointer = "axrwl_test_pointer" :: Int -> Int -> Int
+foreign "libaxrwl_core.so" coreTestButton = "axrwl_test_button" :: Int -> Int
 foreign "libaxrwl_core.so" coreClose = "axrwl_close" :: Int -> Int
 foreign "libaxrwl_core.so" coreSpawn = "axrwl_spawn" :: String -> Int
 foreign "libaxrwl_core.so" coreGeometry = "axrwl_geometry" :: Int -> Int -> Int
@@ -1986,7 +1988,8 @@ clientLine wm c =
 
 -- one word of AXRWL_SCRIPT: `report`; the mouse, as the core reports it: `grab=1` / `grab=3`
 -- (Mod + left / right button on the focused window, the pointer at 0,0), `drag=N` (the pointer
--- moved to N,N), `release`, `hover=ID` (the pointer entered window ID); `key=I` (the I-th key
+-- moved to N,N), `release`, `hover=ID` (the pointer entered window ID); `ptr=X*100000+Y` and
+-- `btn=1`/`btn=0` (real pointer motion and left button, a drag and drop); `key=I` (the I-th key
 -- of the table); `press=M*100000+SYM` (the key the core would take for those modifiers and keysym:
 -- per-app keys, passthrough); or an action (`view=2`,
 -- `layout=1`, `zoom`, …)
@@ -2016,6 +2019,14 @@ script wm ws = case ws of
     else if name == "events" then script (drain wm) rest
     else if name == "tap" then do
       _ <- coreTestTap arg
+      script wm rest
+    -- the pointer as a mouse moves it (`ptr=X*100000+Y`) and the left button (`btn=1` / `btn=0`),
+    -- sent to the windows as real input (a drag and drop)
+    else if name == "ptr" then do
+      _ <- coreTestPointer (arg / 100000) (mod arg 100000)
+      script wm rest
+    else if name == "btn" then do
+      _ <- coreTestButton arg
       script wm rest
     else if name == "pip" then script (act wm TogglePip) rest
     -- rwl's lock: put up, a key typed into it (a keysym), whether the session is locked

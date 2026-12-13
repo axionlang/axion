@@ -158,6 +158,8 @@ pub struct Core {
     dmabuf_state: DmabufState,
     /// the pointer's image as the window under it asked (drawn by us on a TTY)
     cursor_status: CursorImageStatus,
+    /// the image a client drags with it (drag and drop), drawn at the pointer while it drags
+    dnd_icon: Option<WlSurface>,
     /// the cursor theme's images (by cursor name: "default", "text", "pointer", …) and their
     /// hotspots, loaded when first drawn
     cursor_images: HashMap<String, Option<(MemoryRenderBuffer, Point<i32, Logical>)>>,
@@ -419,6 +421,9 @@ pub(crate) fn frame_callbacks(core: &Core, output: &Output) {
         w.send_frame(output, elapsed, Some(Duration::ZERO), |_, _| Some(output.clone()));
     });
     if let CursorImageStatus::Surface(s) = &core.cursor_status {
+        smithay::desktop::utils::send_frames_surface_tree(s, output, elapsed, None, |_, _| Some(output.clone()));
+    }
+    if let Some(s) = &core.dnd_icon {
         smithay::desktop::utils::send_frames_surface_tree(s, output, elapsed, None, |_, _| Some(output.clone()));
     }
     layer_frames(output, elapsed);
@@ -1514,8 +1519,72 @@ impl DataDeviceHandler for Core {
         &mut self.data_device_state
     }
 }
-impl smithay::input::dnd::DndGrabHandler for Core {}
-impl WaylandDndGrabHandler for Core {}
+/// Drag and drop (rwl's handlers/seat.rs): a client starting a drag gets a DnD grab, which
+/// offers the data to the surfaces the pointer crosses and drops it where it is let go. Smithay's
+/// default refused every drag (it cancels the source): files dragged from ripdrag or dragon went
+/// nowhere.
+impl WaylandDndGrabHandler for Core {
+    fn dnd_requested<S: smithay::input::dnd::Source + 'static>(
+        &mut self,
+        source: S,
+        icon: Option<WlSurface>,
+        seat: Seat<Self>,
+        serial: smithay::utils::Serial,
+        type_: smithay::input::dnd::GrabType,
+    ) {
+        use smithay::input::dnd::{DnDGrab, GrabType};
+        self.dnd_icon = icon;
+        match type_ {
+            GrabType::Pointer => {
+                let Some(pointer) = seat.get_pointer() else { return };
+                let Some(start) = pointer.grab_start_data() else { return };
+                let grab = DnDGrab::new_pointer(&self.dh, start, source, seat);
+                pointer.set_grab(self, grab, serial, smithay::input::pointer::Focus::Keep);
+            }
+            GrabType::Touch => {
+                let Some(touch) = seat.get_touch() else { return };
+                let Some(start) = touch.grab_start_data() else { return };
+                let grab = DnDGrab::new_touch(&self.dh, start, source, seat);
+                touch.set_grab(self, grab, serial);
+            }
+        }
+    }
+}
+impl smithay::input::dnd::DndGrabHandler for Core {
+    fn dropped(
+        &mut self,
+        _target: Option<smithay::input::dnd::DndTarget<'_, Self>>,
+        _validated: bool,
+        _seat: Seat<Self>,
+        _location: Point<f64, Logical>,
+    ) {
+        self.dnd_icon = None;
+    }
+    fn cancelled(&mut self, _seat: Seat<Self>, _location: Point<f64, Logical>) {
+        self.dnd_icon = None;
+    }
+}
+
+/// The drag icon's elements, at `pointer` (in the output's coordinates), while a drag is on.
+pub(crate) fn dnd_icon_elements(
+    renderer: &mut GlesRenderer,
+    icon: Option<&WlSurface>,
+    pointer: Point<f64, Logical>,
+) -> Vec<scene::ScreenElement> {
+    let Some(icon) = icon.filter(|s| s.is_alive()) else { return Vec::new() };
+    let at = pointer.to_physical(1.0).to_i32_round();
+    smithay::backend::renderer::element::surface::render_elements_from_surface_tree(
+        renderer,
+        icon,
+        at,
+        1.0,
+        1.0,
+        smithay::backend::renderer::element::Kind::Unspecified,
+    )
+    .into_iter()
+    .map(scene::ScreenElement::Surface)
+    .collect()
+}
 impl OutputHandler for Core {}
 
 impl CompositorHandler for Core {
@@ -2123,6 +2192,7 @@ fn new_core(event_loop: &mut EventLoop<'static, Core>, display: Display<Core>) -
         udev: None,
         dmabuf_state: DmabufState::new(),
         cursor_status: CursorImageStatus::default_named(),
+        dnd_icon: None,
         cursor_images: HashMap::new(),
         cursor_hidden: false,
         cursor_active: Instant::now(),
@@ -2246,16 +2316,19 @@ fn init_winit(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Opt
                 core.advance_fx();
                 let zoom = core.fx.zoom(&core.input_cfg.effects);
                 if let Ok((renderer, mut fb)) = backend.bind() {
-                    let Core { space, windows, pip, overview, overview_closing, input_cfg, wallpapers, borders: rings, fx, pending_screencopy_frames, lock, locked, lock_surfaces, .. } = &mut *core;
+                    let pointer = core.seat.get_pointer().map(|p| p.current_location()).unwrap_or_default();
+                    let Core { space, windows, pip, overview, overview_closing, input_cfg, wallpapers, borders: rings, fx, pending_screencopy_frames, lock, locked, lock_surfaces, dnd_icon, .. } = &mut *core;
                     let round = (input_cfg.corner_radius > 0)
                         .then_some(scene::Round { shaders: &rounded_state, radius: input_cfg.corner_radius });
                     let elems = if *locked {
                         lock::scene(renderer, lock.as_ref(), lock_surfaces, &output, lsize)
                     } else {
-                        let mut elems = scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref().or(overview_closing.as_ref()), input_cfg, &output, lsize, round, fx, |renderer, round| match round {
+                        // the drag icon on top (the host draws the pointer itself)
+                        let mut elems = dnd_icon_elements(renderer, dnd_icon.as_ref(), pointer);
+                        elems.extend(scene::screen_body(renderer, space, windows, pip.as_ref(), overview.as_ref().or(overview_closing.as_ref()), input_cfg, &output, lsize, round, fx, |renderer, round| match round {
                             Some(r) => border_rings(rings, windows, space, renderer, r, (0, 0).into(), fx),
                             None => borders.into_iter().map(scene::ScreenElement::Solid).collect(),
-                        });
+                        }));
                         elems.extend(
                             wallpaper::element(renderer, &input_cfg.wallpaper, wallpapers, tags, lsize)
                                 .map(scene::ScreenElement::Memory),
@@ -3376,6 +3449,32 @@ pub extern "C" fn axrwl_keyboard_focus(_: i64) -> i64 {
             .iter()
             .find(|(_, w)| surface_of(w).as_ref() == Some(&s))
             .map_or(0, |(id, _)| *id)
+    })
+}
+
+/// The test scripts' `ptr=X*100000+Y`: the pointer moved to (`x`, `y`) as a mouse moves it (a
+/// motion the window under it, or a grab — a drag and drop — gets; not a warp).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_test_pointer(x: i64, y: i64) -> i64 {
+    with(0, |_, core| {
+        let pos: Point<f64, Logical> = (x as f64, y as f64).into();
+        core.cursor_activity();
+        core.pointer_to(pos, input_time());
+        1
+    })
+}
+
+/// The test scripts' `btn=1` / `btn=0`: the left button pressed / let go where the pointer is,
+/// as a mouse sends it to the pointer's focus or grab (no binding is looked up).
+#[unsafe(no_mangle)]
+pub extern "C" fn axrwl_test_button(pressed: i64) -> i64 {
+    with(0, |_, core| {
+        let Some(pointer) = core.seat.get_pointer() else { return 0 };
+        let state = if pressed != 0 { ButtonState::Pressed } else { ButtonState::Released };
+        let serial = SERIAL_COUNTER.next_serial();
+        pointer.button(core, &ButtonEvent { button: 0x110, state, serial, time: input_time() });
+        pointer.frame(core);
+        1
     })
 }
 

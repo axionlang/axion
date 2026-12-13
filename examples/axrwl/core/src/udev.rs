@@ -594,7 +594,7 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
     let fullscreen_here = core.modes.iter().any(|(id, m)| {
         *m == 3 && core.windows.get(id).is_some_and(|w| core.space.outputs_for_element(w).contains(&output))
     });
-    let Core { udev, space, windows, pip, overview, overview_closing, input_cfg, wallpapers, borders: rings, pending_screencopy_frames: screencopy, fx, lock, locked, lock_surfaces, .. } = core;
+    let Core { udev, space, windows, pip, overview, overview_closing, input_cfg, wallpapers, borders: rings, pending_screencopy_frames: screencopy, fx, lock, locked, lock_surfaces, dnd_icon, .. } = core;
     let locked = *locked;
     let Some(gpu) = udev.as_mut().and_then(|u| u.gpus.get_mut(&id)) else { return };
     let Gpu { renderer, rounded, screens, .. } = gpu;
@@ -636,6 +636,10 @@ fn render(core: &mut Core, id: libc::dev_t, crtc: crtc::Handle) {
                 }
             }
         }
+    }
+    // a dragged file's (or text's) icon, under the pointer
+    if !locked {
+        elems.extend(crate::dnd_icon_elements(renderer, dnd_icon.as_ref(), pointer));
     }
     if locked {
         // locked: the lock alone (no window, no bar, no wallpaper)

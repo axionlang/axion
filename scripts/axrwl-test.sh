@@ -649,6 +649,27 @@ headless-2 tags 0 2 0 0" "$(msg status | grep -E ' tags ')"
 else
   echo "✗ ipc: the window manager did not build"; fail=1
 fi
+# drag and drop: a file dragged with the pointer (real motion and button, `ptr`/`btn`) from
+# ripdrag to a ripdrag drop target (`-t`, which prints what is dropped on it). The target starts
+# first, so it is window 2 (top right) and the source window 3 (the master, left); the drag moves
+# in small steps (GTK starts it a few motions late). Smithay's default refused every drag.
+if command -v ripdrag >/dev/null; then
+  echo hello > "$W/dragged.txt"; : > "$W/dropped"
+  steps="ptr=10400034 wait=10 ptr=11000040 wait=10 ptr=14000060 wait=10 ptr=20000080 wait=10"
+  steps="$steps ptr=40000120 wait=10 ptr=70000160 wait=10 ptr=90000170 wait=10 ptr=95000175 wait=10"
+  steps="$steps ptr=99000180 wait=10 ptr=99500182 wait=10 ptr=100000185 wait=20"
+  run_wm 1 0 0 "wait=150 ptr=10000030 wait=10 btn=1 wait=10 $steps btn=0 wait=60" none \
+    "AXRWL_TEST_EXTRA=ripdrag -x -t > $W/dropped & sleep 1; ripdrag -x $W/dragged.txt" \
+    "$AXIONC" --backend cranelift examples/axrwl/axrwl.axi > /dev/null
+  stop_terms
+  if [ "$(cat "$W/dropped")" = "$W/dragged.txt" ]; then
+    echo "✓ drag and drop (ripdrag to ripdrag -t)"
+  else
+    echo "✗ drag and drop: the target got '$(cat "$W/dropped")'"; fail=1
+  fi
+else
+  echo "- drag and drop: skipped (no ripdrag)"
+fi
 # memory: the busiest case (every layout and tag operation) under ASan/LSan
 if command -v "$CLANG" >/dev/null; then
   if "$AXIONC" --emit llvm examples/axrwl/axrwl.axi > "$W/wm.ll" &&
@@ -676,4 +697,4 @@ if command -v "$CLANG" >/dev/null; then
     echo "✗ ASan build failed"; fail=1
   fi
 fi
-[ $fail -eq 0 ] && echo "OK: axrwl's config, monitors, scratchpads, layouts, tags, focus, floating, fullscreen, borders, mouse, column resizing, the mod-tap, the command socket, monitor rules, the Lua hooks and the lock agree on every backend" || exit 1
+[ $fail -eq 0 ] && echo "OK: axrwl's config, monitors, scratchpads, layouts, tags, focus, floating, fullscreen, borders, mouse, column resizing, the mod-tap, the command socket, drag and drop, monitor rules, the Lua hooks and the lock agree on every backend" || exit 1
