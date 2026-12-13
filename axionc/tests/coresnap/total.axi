@@ -152,7 +152,7 @@
       drop xs
       drop xs
       drop xs
-      drop xs : List$Int
+      drop xs
       drop ys : List$Int
       else
       let _t0 = - m 1  ; Δ{}
@@ -205,11 +205,11 @@
       ret case y of
       ret con Cons _t0 _t1  ; Δ{_t1 y} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
-      ret con Just y  ; Δ{y} · moves{y}
+      ret con Just y  ; Δ{y} · moves{y} · makes Maybe$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
-      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{} · makes Maybe$Int
       ret d  ; Δ{}
       ret d  ; Δ{}
       ret if _t0 then

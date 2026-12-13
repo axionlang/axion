@@ -92,6 +92,8 @@
 
 
 
+
+
                                                       drop _t114 : String
                                                       let _d1000000 = putStrLn _t114  ; Δ{_t114}
                                                       let _t109 = call big  ; Δ{} · makes Integer
@@ -580,20 +582,20 @@
         let _t2 = call sortMergeL$Acct x xt yt  ; Δ{y yt} · moves{yt} · makes List$Acct
         let _t2 = call sortMergeL$Integer x xt yt  ; Δ{x xt} · moves{x xt} · makes List$Integer
         let _t2 = call sortMergeL$Integer x xt yt  ; Δ{y yt} · moves{yt} · makes List$Integer
-        let _t2 = con Nil  ; Δ{}
-        let _t2 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
+        let _t2 = con Nil  ; Δ{} · makes List$Acct
+        let _t2 = con Nil  ; Δ{} · makes List$Integer
+        let _t3 = con Nil  ; Δ{_t2} · makes List$Acct
+        let _t3 = con Nil  ; Δ{_t2} · makes List$Integer
         let _t3 = div n 2  ; Δ{_t2}
         let _t3 = div n 2  ; Δ{_t2}
         let _t4 = - n _t3  ; Δ{_t2}
         let _t4 = - n _t3  ; Δ{_t2}
-        let _t4 = con Nil  ; Δ{x xt}
-        let _t4 = con Nil  ; Δ{x xt}
+        let _t4 = con Nil  ; Δ{x xt} · makes List$Acct
+        let _t4 = con Nil  ; Δ{x xt} · makes List$Integer
         let _t5 = call sortTake$Acct _t4 r  ; Δ{_t2} · makes tuple2$List$Acct$List$Acct
         let _t5 = call sortTake$Integer _t4 r  ; Δ{_t2} · makes tuple2$List$Integer$List$Integer
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$Acct
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$Integer
         ret + c 1  ; Δ{}
         ret 1  ; Δ{}
         ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -614,10 +616,10 @@
         ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y}
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
       (a, r) ->
       (a, r) ->
       Cons x xt ->
@@ -914,8 +916,8 @@
     let _t1 = call sortArrSift$arr$Integer a lo i n  ; Δ{} · makes Array$Integer
     let _t1 = call sortArrSink$arr$Integer a lo k  ; Δ{} · makes Array$Integer
     let _t1 = call sortArrSwap$arr$Integer a lo j2  ; Δ{} · makes Array$Integer
-    let _t1 = con Nil  ; Δ{}
-    let _t1 = con Nil  ; Δ{}
+    let _t1 = con Nil  ; Δ{} · makes List$Acct
+    let _t1 = con Nil  ; Δ{} · makes List$Integer
     let _t1 = div n 2  ; Δ{}
     let _t1 = div n 2  ; Δ{}
     let _t1 = div n 2  ; Δ{}
@@ -1000,8 +1002,8 @@
     ret j  ; Δ{}
     ret rtcall axion_bignum_eq x y  ; Δ{}
     ret tuple _t1 j2  ; Δ{_t1} · moves{_t1} · makes heap
-    ret tuple _t1 xs  ; Δ{} · makes heap
-    ret tuple _t1 xs  ; Δ{} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
   ; Δ{_t0}
   ; Δ{_t1}
   ; Δ{_t1}
@@ -1203,16 +1205,26 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$Acct _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$Acct _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$Integer _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$Integer _dd0  ; Δ{}
   let _dd1 = loadraw _p+8  ; Δ{}
   let _dd2 = band _p 1  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
   let _dd2 = rtcall axion_bignum_free _dd1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = call axion_drop_List$Acct _dd2  ; Δ{}
+  let _dd3 = call axion_drop_List$Integer _dd2  ; Δ{}
   let _dd3 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -1301,6 +1313,8 @@
   let x = call axion_arrop_get$Integer a i  ; Δ{} · makes Integer
   let xs = con Cons _t2 _t9  ; Δ{_t2 _t9} · moves{_t2 _t9} · makes List$Integer
   let y = call axion_arrop_get$Integer a j  ; Δ{x} · makes Integer
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
@@ -1412,7 +1426,9 @@ axion_drop_List$Integer _p  =
 axion_drop_List$String _p  =
 axion_drop_Maybe$Integer _p  =
 axion_drop_tuple2$Array$Integer$Int _p  =
+axion_drop_tuple2$List$Acct$List$Acct _p  =
 axion_drop_tuple2$List$Acct$List$Acct_skip_0 _p  =
+axion_drop_tuple2$List$Integer$List$Integer _p  =
 axion_drop_tuple2$List$Integer$List$Integer_skip_0 _p  =
 big  =
 elemBy$Integer x xs  =

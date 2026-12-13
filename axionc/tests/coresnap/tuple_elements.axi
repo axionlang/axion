@@ -106,8 +106,8 @@
           ret case _t20 of
           ret case p of
           ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1}
-          ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1}
-          ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1}
+          ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$tuple2$Int$Int
+          ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$tuple2$Int$String
           ret if _t0 then
           ret rtcall axion_strcat "-" ""  ; Δ{ps} · makes String
         (k, v) ->
@@ -170,20 +170,20 @@
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
-      ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
-      ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
+      ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$tuple2$Int$Int
+      ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$tuple2$String$Int
       ret con Just p  ; Δ{}
       ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$tuple2$Int$Int
+      ret con Nil  ; Δ{} · makes List$tuple2$Int$String
       ret con Nil  ; Δ{} · makes List$tuple2$String$Int
       ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$Int$Int
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$Int
     (k, v) ->
     (k, v) ->
     (v, k) ->

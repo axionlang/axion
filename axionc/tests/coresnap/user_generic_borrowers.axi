@@ -149,12 +149,12 @@
             ret call bigOnes _p0 ys  ; Δ{} · makes List
             ret call bigOnes$Integer _p0 ys  ; Δ{} · makes List$Integer
             ret call bigOnes$String _p0 ys  ; Δ{} · makes List$String
-            ret con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0}
-            ret con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0}
+            ret con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0} · makes List$R
+            ret con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0} · makes List$String
             ret con Cons $borrowcopy0 _t2  ; Δ{$borrowcopy0 _t2} · moves{$borrowcopy0 _t2}
             ret con Cons $borrowcopy0 _t3  ; Δ{$borrowcopy0 _t3} · moves{$borrowcopy0 _t3}
             ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1}
-            ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1}
+            ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$tuple2$String$String
             ret con Cons x _t0  ; Δ{_t0} · moves{_t0}
             ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
           Cons _t2 rest ->
@@ -173,8 +173,8 @@
           else
           else
           else
-          let $borrowcopy1 = call axion_copy_R x$1  ; Δ{} · makes R
-          let $borrowcopy1 = rtcall axion_strcat x$1 ""  ; Δ{} · makes String
+          let $borrowcopy1 = call axion_copy_R x$1  ; Δ{_t5} · makes R
+          let $borrowcopy1 = rtcall axion_strcat x$1 ""  ; Δ{_t5} · makes String
           let _t1 = < _p0 y  ; Δ{}
           let _t1 = rtcall axion_bignum_lt _p0 y  ; Δ{}
           let _t1 = rtcall axion_str_cmp _p0 y  ; Δ{}
@@ -184,8 +184,8 @@
           let _t14 = putStrLn _t13  ; Δ{_t13 ws}
           let _t2 = < _t1 0  ; Δ{}
           let _t5 = con Nil  ; Δ{}
-          let _t5 = con Nil  ; Δ{}
-          let _t5 = con Nil  ; Δ{}
+          let _t5 = con Nil  ; Δ{} · makes List$R
+          let _t5 = con Nil  ; Δ{} · makes List$String
           ret 0  ; Δ{}
           ret 0  ; Δ{}
           ret 0  ; Δ{}
@@ -203,8 +203,8 @@
           ret 1  ; Δ{}
           ret 1  ; Δ{}
           ret case _t14 of
-          ret con Cons $borrowcopy1 _t5  ; Δ{$borrowcopy1} · moves{$borrowcopy1}
-          ret con Cons $borrowcopy1 _t5  ; Δ{$borrowcopy1} · moves{$borrowcopy1}
+          ret con Cons $borrowcopy1 _t5  ; Δ{$borrowcopy1 _t5} · moves{$borrowcopy1 _t5} · makes List$R
+          ret con Cons $borrowcopy1 _t5  ; Δ{$borrowcopy1 _t5} · moves{$borrowcopy1 _t5} · makes List$String
           ret con Cons x$1 _t5  ; Δ{}
           ret if _t1 then
           ret if _t1 then
@@ -268,13 +268,13 @@
         ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$R
         ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$String
         ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$String
-        ret con Cons $borrowcopy0 _t2  ; Δ{$borrowcopy0 _t2} · moves{$borrowcopy0 _t2}
+        ret con Cons $borrowcopy0 _t2  ; Δ{$borrowcopy0 _t2} · moves{$borrowcopy0 _t2} · makes List$String
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
         ret con Nil  ; Δ{}
         ret con Nil  ; Δ{}
-        ret con Nil  ; Δ{}
-        ret con Nil  ; Δ{}
-        ret con Nil  ; Δ{}
+        ret con Nil  ; Δ{} · makes List$R
+        ret con Nil  ; Δ{} · makes List$String
+        ret con Nil  ; Δ{} · makes List$String
         ret rtcall axion_contract_fail "axion: no clause of 'everyOther' matched the arguments"  ; Δ{}
         ret rtcall axion_contract_fail "axion: no clause of 'everyOther' matched the arguments"  ; Δ{}
         ret rtcall axion_contract_fail "axion: no clause of 'everyOther' matched the arguments"  ; Δ{}
@@ -503,8 +503,8 @@
     ret con Nil  ; Δ{}
     ret con Nil  ; Δ{}
     ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
+    ret con Nil  ; Δ{} · makes List$String
+    ret con Nil  ; Δ{} · makes List$tuple2$String$String
     ret if _t3 then
     ret if _t3 then
     ret if _t4 then

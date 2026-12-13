@@ -17,8 +17,8 @@
         drop ys : List$Integer
         let _t1 = - n 1  ; Δ{y ys}
         let _t2 = call take$Integer _t1 ys  ; Δ{y ys} · moves{ys} · makes List$Integer
-        ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y}
-        ret con Nil  ; Δ{}
+        ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y} · makes List$Integer
+        ret con Nil  ; Δ{} · makes List$Integer
       drop _t0 : Integer
       drop _t0 : Integer
       drop xs
@@ -26,7 +26,7 @@
       drop xs
       drop xs
       drop xs
-      drop xs : List$Integer
+      drop xs
       drop y : Integer
       else
       let _d1000000 = call addI y _t0  ; Δ{_t0 y} · makes Integer
@@ -42,7 +42,7 @@
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret con Cons _t0 _t1  ; Δ{_t0 _t1 y} · moves{_t0 _t1} · makes List$Integer
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Integer
-      ret con Nil  ; Δ{}
+      ret con Nil  ; Δ{} · makes List$Integer
       ret con Nil  ; Δ{} · makes List$Integer
       ret con Nil  ; Δ{} · makes List$Integer
       ret if _t0 then

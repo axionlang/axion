@@ -10,10 +10,10 @@
 
         let _t1 = - n 1  ; Δ{y ys}
         ret call drop$Int _t1 ys  ; Δ{y ys} · moves{ys} · makes List$Int
-        ret con Cons y ys  ; Δ{y ys} · moves{y ys}
+        ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$Int
       drop xs
       drop xs
-      drop xs : List$Int
+      drop xs
       drop xs : List$Int
       else
       let _t0 = < n 1  ; Δ{y ys}
@@ -23,7 +23,7 @@
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret con Nil  ; Δ{}
+      ret con Nil  ; Δ{} · makes List$Int
       ret if _t0 then
     Cons y ys ->
     Cons y ys ->

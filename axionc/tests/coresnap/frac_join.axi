@@ -3,8 +3,10 @@
 
 
 
-      let _t1 = callclo join a b  ; Δ{}
-      ret field level _t1  ; Δ{}
+      drop _t1 : Config
+      let _d1000000 = field level _t1  ; Δ{_t1}
+      let _t1 = callclo join a b  ; Δ{} · makes Config
+      ret _d1000000  ; Δ{}
     (a, b) ->
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}

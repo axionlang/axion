@@ -278,7 +278,7 @@
       let _t0 = == n 0  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = con Cons s xs  ; Δ{xs} · moves{xs} · makes List$String
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$String
       let _t0 = con Nil  ; Δ{} · makes List$String
       let _t1 = con Nil  ; Δ{slash} · makes List$String
       let _t1 = rtcall axion_str_cmp s ".."  ; Δ{rest s}
@@ -353,7 +353,7 @@
       ret call lastIndex c s _t5 best  ; Δ{}
       ret call percentDecode t _t6 _t8  ; Δ{_t8} · moves{_t8} · makes Either$Int$String
       ret call readIntGo s _t4 _t8  ; Δ{} · makes Maybe$Int
-      ret call reverseOnto$String ys _t0  ; Δ{ys} · moves{ys} · makes List$String
+      ret call reverseOnto$String ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$String
       ret call wordEnd s _t3 n  ; Δ{}
       ret callclo f x  ; Δ{x} · moves{x}
       ret case _t2 of
@@ -833,7 +833,7 @@
   let _t0 = call startsWithSlash t  ; Δ{} · makes Either$Int$Int
   let _t0 = call statusLine code  ; Δ{} · makes String
   let _t0 = closure lam$0  ; Δ{} · makes Closure
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = rtcall axion_getenv "AXHTTPD_MAX"  ; Δ{} · makes String
   let _t0 = rtcall axion_getenv "AXHTTPD_PORT"  ; Δ{} · makes String
   let _t0 = rtcall axion_getenv "AXHTTPD_ROOT"  ; Δ{} · makes String
@@ -958,7 +958,7 @@
   ret call header 200 _t0 size  ; Δ{_t0} · moves{_t0} · makes String
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
-  ret call reverseOnto$String xs _t0  ; Δ{} · makes List$String
+  ret call reverseOnto$String xs _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   ret call splitFrom c s 0 _t0  ; Δ{} · makes List$String
   ret call strConcat xs  ; Δ{} · makes String
   ret call strConcat$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String

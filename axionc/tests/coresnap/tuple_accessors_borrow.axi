@@ -113,7 +113,7 @@
       drop xs
       drop xs
       drop xs
-      drop xs : List$tuple2$String$Int
+      drop xs
       else
       let $borrowcopy0 = rtcall axion_strcat _t0 ""  ; Δ{_t1} · makes String
       let _d1000000 = rtcall axion_strcat a _t1  ; Δ{_t1 a} · makes String
@@ -155,9 +155,9 @@
       ret b  ; Δ{p}
       ret case _t8 of
       ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$String
-      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1}
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
-      ret con Nil  ; Δ{}
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$tuple2$String$Int

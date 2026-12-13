@@ -123,7 +123,7 @@
           drop _d1000000 : List$Int
           drop a : String
           drop bs
-          drop bs : List$Int
+          drop bs
           drop p : tuple2$String$String skip{0 1}
           else
           else
@@ -142,11 +142,11 @@
           let _t14 = putStrLn _t13  ; Δ{ns ws}
           ret case _t14 of
           ret con Just _t0  ; Δ{_t0} · moves{_t0}
-          ret con Just _t0  ; Δ{_t0} · moves{_t0}
-          ret con Just _t0  ; Δ{_t0} · moves{_t0}
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$String$Int
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$String$Int
           ret con Nothing  ; Δ{}
-          ret con Nothing  ; Δ{}
-          ret con Nothing  ; Δ{}
+          ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$Int
+          ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$Int
           ret if _t1 then
           ret if _t1 then
         (a, b) ->
@@ -172,7 +172,7 @@
       else
       let $aliascopy2000 = rtcall axion_strcat acc ""  ; Δ{} · makes String
       let _t0 = call long y  ; Δ{}
-      let _t0 = con Cons y acc  ; Δ{rest y} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{rest y} · moves{y} · makes List$String
       let _t0 = con Cons y acc  ; Δ{}
       let _t10 = putStrLn _t9  ; Δ{_t9 ns ws}
       let _t8 = call findJ$$long ws  ; Δ{ns ws} · makes Maybe$String
@@ -183,7 +183,7 @@
       ret acc  ; Δ{}
       ret call lastOr$String$go y rest  ; Δ{} · makes String
       ret call lastOr$go y rest  ; Δ{}
-      ret call rev$String$go _t0 rest  ; Δ{rest} · moves{rest} · makes List$String
+      ret call rev$String$go _t0 rest  ; Δ{_t0 rest} · moves{_t0 rest} · makes List$String
       ret call rev$go _t0 rest  ; Δ{}
       ret callclo f x  ; Δ{x} · moves{x}
       ret case _t10 of
@@ -193,11 +193,11 @@
       ret case p of
       ret case p of
       ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{} · makes Maybe$String
       ret con Nothing  ; Δ{} · makes Maybe$String
       ret con Nothing  ; Δ{} · makes Maybe$String
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$Int
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$Int
       ret d  ; Δ{}
       ret if _t0 then
     Cons a _ ->
@@ -321,7 +321,7 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = closure lam$0  ; Δ{} · makes Closure
   let _t0 = con Nil  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t1 = con Cons "def" _t0  ; Δ{_t0} · moves{_t0} · makes List$String
@@ -346,7 +346,7 @@
   ret call heads$go xs ys  ; Δ{}
   ret call lastOr$String$go d xs  ; Δ{} · makes String
   ret call lastOr$go d xs  ; Δ{}
-  ret call rev$String$go _t0 xs  ; Δ{} · makes List$String
+  ret call rev$String$go _t0 xs  ; Δ{_t0} · moves{_t0} · makes List$String
   ret call rev$go _t0 xs  ; Δ{}
   ret case _t7 of
   ret case m of

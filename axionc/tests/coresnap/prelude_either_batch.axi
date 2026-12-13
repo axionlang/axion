@@ -187,8 +187,8 @@
           let _t0 = call eq$String x y  ; Δ{}
           let _t0 = call lefts$Int es  ; Δ{} · makes List$Int
           let _t0 = call rights$Int es  ; Δ{} · makes List$Int
-          let _t0 = con Cons x ls  ; Δ{p x} · moves{x}
-          let _t1 = con Cons y rs  ; Δ{p y} · moves{y}
+          let _t0 = con Cons x ls  ; Δ{p x} · moves{x} · makes List$Int
+          let _t1 = con Cons y rs  ; Δ{p y} · moves{y} · makes List$Int
           let _t10 = showInt _t9  ; Δ{} · makes String
           let _t11 = putStrLn _t10  ; Δ{_t10}
           let _t8 = call r8  ; Δ{} · makes Either$Int$Int
@@ -200,14 +200,14 @@
           ret call lefts$Int es  ; Δ{} · makes List$Int
           ret call rights$Int es  ; Δ{} · makes List$Int
           ret case _t11 of
-          ret con Cons x _t0  ; Δ{_t0} · moves{_t0}
-          ret con Cons y _t0  ; Δ{_t0} · moves{_t0}
+          ret con Cons x _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
+          ret con Cons y _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
           ret if _t0 then
           ret if _t0 then
           ret if _t0 then
           ret if _t0 then
-          ret tuple _t0 rs  ; Δ{p} · makes heap
-          ret tuple ls _t1  ; Δ{p} · makes heap
+          ret tuple _t0 rs  ; Δ{_t0 p} · moves{_t0} · makes heap
+          ret tuple ls _t1  ; Δ{_t1 p} · moves{_t1} · makes heap
         Cons y yt ->
         Cons y yt ->
         Cons y yt ->
@@ -290,8 +290,8 @@
       let _t0 = call show$Int y  ; Δ{} · makes String
       let _t0 = call show$List$Int c0  ; Δ{} · makes String
       let _t0 = call show$List$Int$own0 c0  ; Δ{p} · makes String
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
-      let _t0 = con Nil  ; Δ{}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$String
+      let _t0 = con Nil  ; Δ{} · makes List$Int
       let _t0 = rtcall axion_strcat "Left" " "  ; Δ{a0} · makes String
       let _t0 = rtcall axion_strcat "Left" " "  ; Δ{} · makes String
       let _t1 = call show$Int c1  ; Δ{_t0} · makes String
@@ -302,7 +302,7 @@
       let _t1 = call showArg$Int a0  ; Δ{_t0} · makes String
       let _t1 = call showListItems$Int ys  ; Δ{_t0} · makes List$String
       let _t1 = call showListItems$Int$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
-      let _t1 = con Nil  ; Δ{}
+      let _t1 = con Nil  ; Δ{_t0} · makes List$Int
       let _t2 = call partitionEithers$Int$Int es  ; Δ{e es} · moves{es} · makes tuple2$List$Int$List$Int
       let _t2 = rtcall axion_strcat "Right" " "  ; Δ{a0$1} · makes String
       let _t2 = rtcall axion_strcat "Right" " "  ; Δ{} · makes String
@@ -342,7 +342,7 @@
       ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
       ret acc  ; Δ{}
       ret call consEither$Int$Int e _t2  ; Δ{_t2 e} · moves{_t2 e} · makes tuple2$List$Int$List$Int
-      ret call reverseOnto$String ys _t0  ; Δ{ys} · moves{ys} · makes List$String
+      ret call reverseOnto$String ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$String
       ret case _t7 of
       ret case e of
       ret case e of
@@ -358,8 +358,8 @@
       ret con Left _t0  ; Δ{}
       ret con Left x  ; Δ{}
       ret con Left x  ; Δ{}
-      ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
+      ret con Nil  ; Δ{} · makes List$Int
+      ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Right _t0  ; Δ{}
@@ -368,7 +368,7 @@
       ret d  ; Δ{}
       ret d  ; Δ{}
       ret d  ; Δ{}
-      ret tuple _t0 _t1  ; Δ{} · makes heap
+      ret tuple _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes heap
       ret tuple b a  ; Δ{} · makes heap
       ret x  ; Δ{}
       ret y  ; Δ{}
@@ -558,7 +558,7 @@
   let _t0 = call showListItems$Int xs  ; Δ{} · makes List$String
   let _t0 = call showListItems$Int$own0 xs  ; Δ{} · makes List$String
   let _t0 = con Left 1  ; Δ{} · makes Either$Int$Int
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = rtcall axion_str_cmp x y  ; Δ{}
   let _t1 = call fromLeft$Int 0 _t0  ; Δ{_t0}
   let _t1 = call reverse$String ys  ; Δ{_t0} · makes List$String
@@ -590,7 +590,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call isPrefixOf$String$own0_1 _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1}
-  ret call reverseOnto$String xs _t0  ; Δ{} · makes List$String
+  ret call reverseOnto$String xs _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   ret case _t3 of
   ret case e of
   ret case e of

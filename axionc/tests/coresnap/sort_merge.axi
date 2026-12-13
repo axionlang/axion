@@ -66,6 +66,7 @@
 
 
 
+
                               drop _t52 : String
                               drop _t53 : String
                               drop _t54 : String
@@ -169,12 +170,12 @@
         let _t2 = call sortMergeL$Int x xt yt  ; Δ{y yt} · moves{yt} · makes List$Int
         let _t2 = call sortMergeL$String x xt yt  ; Δ{x xt} · moves{x xt} · makes List$String
         let _t2 = call sortMergeL$String x xt yt  ; Δ{y yt} · moves{yt} · makes List$String
-        let _t2 = con Nil  ; Δ{}
-        let _t2 = con Nil  ; Δ{}
-        let _t2 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
+        let _t2 = con Nil  ; Δ{} · makes List$Int
+        let _t2 = con Nil  ; Δ{} · makes List$Item
+        let _t2 = con Nil  ; Δ{} · makes List$String
+        let _t3 = con Nil  ; Δ{_t2} · makes List$Int
+        let _t3 = con Nil  ; Δ{_t2} · makes List$Item
+        let _t3 = con Nil  ; Δ{_t2} · makes List$String
         let _t3 = div n 2  ; Δ{_t2}
         let _t3 = div n 2  ; Δ{_t2}
         let _t3 = div n 2  ; Δ{_t2}
@@ -183,16 +184,16 @@
         let _t4 = - n _t3  ; Δ{_t2}
         let _t4 = - n _t3  ; Δ{_t2}
         let _t4 = - n _t3  ; Δ{_t2}
-        let _t4 = con Nil  ; Δ{x xt}
-        let _t4 = con Nil  ; Δ{x xt}
-        let _t4 = con Nil  ; Δ{x xt}
+        let _t4 = con Nil  ; Δ{x xt} · makes List$Int
+        let _t4 = con Nil  ; Δ{x xt} · makes List$Item
+        let _t4 = con Nil  ; Δ{x xt} · makes List$String
         let _t5 = call sortByTake$$hoflam10 _t4 r  ; Δ{_t2} · makes tuple2$List$Item$List$Item
         let _t5 = call sortByTake$$hoflam12 _t4 r  ; Δ{_t2} · makes tuple2$List$Int$List$Int
         let _t5 = call sortTake$Int _t4 r  ; Δ{_t2} · makes tuple2$List$Int$List$Int
         let _t5 = call sortTake$String _t4 r  ; Δ{_t2} · makes tuple2$List$String$List$String
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$Int
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$Item
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$String
         ret case _t5 of
         ret case _t5 of
         ret case _t5 of
@@ -213,12 +214,12 @@
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2} · makes List$Int
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2} · makes List$Item
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
       (a, r) ->
       (a, r) ->
       (a, r) ->
@@ -292,7 +293,7 @@
       let _t0 = call show$Int y  ; Δ{} · makes String
       let _t0 = call sum ys  ; Δ{}
       let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$Int
       let _t1 = call labels ys  ; Δ{} · makes List$String
       let _t1 = call labels$own0 ys  ; Δ{y ys} · moves{ys} · makes List$String
       let _t1 = call showListItems$Int ys  ; Δ{_t0} · makes List$String
@@ -311,7 +312,7 @@
       ret acc  ; Δ{}
       ret c  ; Δ{}
       ret c  ; Δ{}
-      ret call reverseOnto$Int ys _t0  ; Δ{ys} · moves{ys} · makes List$Int
+      ret call reverseOnto$Int ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$Int
       ret call sortByMergeL$$hoflam10 x xt ys  ; Δ{x xt} · moves{x xt} · makes List$Item
       ret call sortByMergeL$$hoflam12 x xt ys  ; Δ{x xt} · moves{x xt} · makes List$Int
       ret call sortLength ys _t0  ; Δ{}
@@ -419,9 +420,9 @@
     let _t1 = + lo 1  ; Δ{}
     let _t1 = call <=$Int c 122  ; Δ{}
     let _t1 = call <=$Int c 90  ; Δ{}
-    let _t1 = con Nil  ; Δ{}
-    let _t1 = con Nil  ; Δ{}
-    let _t1 = con Nil  ; Δ{}
+    let _t1 = con Nil  ; Δ{} · makes List$Int
+    let _t1 = con Nil  ; Δ{} · makes List$Item
+    let _t1 = con Nil  ; Δ{} · makes List$String
     let _t1 = div n 2  ; Δ{}
     let _t1 = div n 2  ; Δ{}
     let _t1 = div n 2  ; Δ{}
@@ -481,9 +482,9 @@
     ret if _t1 then
     ret if _t1 then
     ret n  ; Δ{}
-    ret tuple _t1 xs  ; Δ{} · makes heap
-    ret tuple _t1 xs  ; Δ{} · makes heap
-    ret tuple _t1 xs  ; Δ{} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
    --> axionc/tests/fixtures/sort_merge.axi:16:13
    |
    |             ^ this is `map` with a function of the element
@@ -601,6 +602,7 @@
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
@@ -608,13 +610,17 @@
   let _dd1 = call axion_drop_List$Item _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$Item _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = call axion_drop_List$Int _dd2  ; Δ{}
   let _dd3 = call axion_drop_List$Item _dd2  ; Δ{}
+  let _dd3 = call axion_drop_List$String _dd2  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -643,7 +649,7 @@
   let _t0 = call sortLength xs 0  ; Δ{}
   let _t0 = call sortLength xs 0  ; Δ{}
   let _t0 = call sortLength xs 0  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t0 = rtcall axion_str_cmp x y  ; Δ{}
   let _t0 = rtcall axion_str_len s  ; Δ{}
@@ -675,6 +681,7 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
+  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -683,7 +690,7 @@
   ret call <=$Int b a  ; Δ{}
   ret call le$Int x y  ; Δ{}
   ret call le$Int y x  ; Δ{}
-  ret call reverseOnto$Int xs _t0  ; Δ{} · makes List$Int
+  ret call reverseOnto$Int xs _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   ret call strConcat$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String
   ret call strConcat$own0 _t1  ; Δ{_t1} · moves{_t1} · makes String
   ret case _t1 of
@@ -750,6 +757,7 @@ axion_drop_tuple2$List$Int$List$Int _p  =
 axion_drop_tuple2$List$Int$List$Int_skip_0 _p  =
 axion_drop_tuple2$List$Item$List$Item _p  =
 axion_drop_tuple2$List$Item$List$Item_skip_0 _p  =
+axion_drop_tuple2$List$String$List$String _p  =
 axion_drop_tuple2$List$String$List$String_skip_0 _p  =
 hint[AX0927]: `labels` walks its list as the prelude's `map` does
 hoflam10 a b  =

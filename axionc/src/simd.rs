@@ -672,7 +672,7 @@ pub fn op_atoms(op: &Op) -> Vec<&Atom> {
         | Op::MakeTuple(xs)
         | Op::MakeCon { args: xs, .. }
         | Op::Vec(_, _, xs) => xs.iter().collect(),
-        Op::CallClosure(c, xs) => std::iter::once(c).chain(xs).collect(),
+        Op::CallClosure(c, xs, _) => std::iter::once(c).chain(xs).collect(),
         Op::MakeClosure { captures, .. } => captures.iter().collect(),
         Op::MakeRecord { fields, .. } => fields.iter().map(|(_, a)| a).collect(),
         Op::UpdateRecord { base, fields, .. } => std::iter::once(base)

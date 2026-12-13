@@ -138,8 +138,8 @@
         let _t1 = call findIndex$$lt5$own0 ys  ; Δ{y ys} · moves{ys} · makes Maybe$Int
         let _t1 = call takeWhile$$lt5 ys  ; Δ{y ys} · moves{ys} · makes List$Int
         let _t3 = call span$$lt5 ys  ; Δ{y ys} · moves{ys} · makes tuple2$List$Int$List$Int
-        let _t3 = con Nil  ; Δ{y ys}
-        let _t4 = con Cons y ys  ; Δ{y ys} · moves{y ys}
+        let _t3 = con Nil  ; Δ{y ys} · makes List$Int
+        let _t4 = con Cons y ys  ; Δ{_t3 y ys} · moves{y ys} · makes List$Int
         let _t4 = con Nil  ; Δ{y ys} · makes List$Int
         let _t5 = - n 1  ; Δ{y ys}
         let _t5 = con Cons y ys  ; Δ{_t4 y ys} · moves{y ys} · makes List$Int
@@ -162,7 +162,7 @@
         ret con Just 0  ; Δ{y} · makes Maybe$Int
         ret con Just 0  ; Δ{} · makes Maybe$Int
         ret con Nil  ; Δ{y} · makes List$Int
-        ret tuple _t3 _t4  ; Δ{} · makes heap
+        ret tuple _t3 _t4  ; Δ{_t3 _t4} · moves{_t3 _t4} · makes heap
         ret tuple _t4 _t5  ; Δ{_t4 _t5} · moves{_t4 _t5} · makes heap
       drop _t7 : String
       drop ab : tuple2$List$Int$List$Int skip{0 1}
@@ -190,11 +190,11 @@
       drop xs
       drop xs
       drop xs
+      drop xs
       drop xs : List$Bool
       drop xs : List$Bool
       drop xs : List$Int
       drop xs : List$Int
-      drop xs : List$List$Int
       else
       else
       else
@@ -221,15 +221,15 @@
       let _t0 = call sum a  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
       let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
-      let _t0 = con Cons y a  ; Δ{ab}
-      let _t0 = con Nil  ; Δ{}
+      let _t0 = con Cons y a  ; Δ{ab} · makes List$Int
+      let _t0 = con Nil  ; Δ{} · makes List$Int
       let _t0 = con Nil  ; Δ{} · makes List$Int
       let _t1 = call map$$dup ys  ; Δ{_t0} · makes List$List$Int
       let _t1 = call map$$dup$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$List$Int
       let _t1 = call sum b  ; Δ{}
       let _t1 = call sum$own0 b  ; Δ{ab}
       let _t1 = con Nil  ; Δ{_t0} · makes List$Int
-      let _t1 = con Nil  ; Δ{}
+      let _t1 = con Nil  ; Δ{_t0} · makes List$Int
       let _t2 = < n 1  ; Δ{y ys}
       let _t2 = call lt5 y  ; Δ{y ys}
       let _t4 = call range 1 10  ; Δ{} · makes List$Int
@@ -257,10 +257,10 @@
       ret case p of
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$List$Int
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$List$Int
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
+      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z} · makes List$Int
       ret con Just _t0  ; Δ{i} · makes Maybe$Int
       ret con Just _t0  ; Δ{} · makes Maybe$Int
-      ret con Nil  ; Δ{}
+      ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$List$Int
@@ -282,8 +282,8 @@
       ret if y then
       ret if y then
       ret tuple _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes heap
-      ret tuple _t0 _t1  ; Δ{} · makes heap
-      ret tuple _t0 b  ; Δ{ab} · makes heap
+      ret tuple _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes heap
+      ret tuple _t0 b  ; Δ{_t0 ab} · moves{_t0} · makes heap
       ret ys  ; Δ{}
     (a, b) ->
     (a, b) ->

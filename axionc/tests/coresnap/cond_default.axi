@@ -153,7 +153,7 @@
       let _t0 = call length ys  ; Δ{}
       let _t0 = call sumL t  ; Δ{}
       let _t0 = call sumL$own0 t  ; Δ{h t} · moves{t}
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$Int
       let _t1 = * 10 _t0  ; Δ{h}
       let _t1 = * 10 _t0  ; Δ{}
       let _t1 = con Cons h _t0  ; Δ{_t0 h t} · moves{_t0 h} · makes List$Int
@@ -192,7 +192,7 @@
       ret call finish w  ; Δ{} · makes W
       ret call finish$own0 w  ; Δ{} · makes W
       ret call finish$own0 w  ; Δ{} · makes W
-      ret call reverseOnto$Int ys _t0  ; Δ{ys} · moves{ys} · makes List$Int
+      ret call reverseOnto$Int ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$Int
       ret case _t25 of
     Cons h t ->
     Cons h t ->
@@ -343,7 +343,7 @@
   let _t0 = call copy~$List$Int l  ; Δ{} · makes List$Int
   let _t0 = call copy~$List$Int$own0 l  ; Δ{} · makes List$Int
   let _t0 = call copy~$List$Int$own0 l  ; Δ{} · makes List$Int
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t1 = call axion_copy_List$Int $embedfield0  ; Δ{a} · makes List$Int
   let _t1 = call axion_copy_List$Int $embedfield0  ; Δ{a} · makes List$Int
@@ -407,7 +407,7 @@
   ret call axion_drop_List$Int _dd0  ; Δ{}
   ret call axion_drop_List$Int _dd1  ; Δ{}
   ret call axion_drop_List$Int _dd1  ; Δ{}
-  ret call reverseOnto$Int xs _t0  ; Δ{} · makes List$Int
+  ret call reverseOnto$Int xs _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   ret case _t12 of
   ret case l of
   ret case l of

@@ -127,9 +127,9 @@
             ret call lookupI$String k rest  ; Δ{} · makes Maybe$String
             ret call lookupI$String$own1 k rest  ; Δ{p rest} · moves{rest} · makes Maybe$String
             ret con Just $borrowcopy0  ; Δ{$borrowcopy0 p} · moves{$borrowcopy0}
-            ret con Just $borrowcopy0  ; Δ{$borrowcopy0 p} · moves{$borrowcopy0}
+            ret con Just $borrowcopy0  ; Δ{$borrowcopy0 p} · moves{$borrowcopy0} · makes Maybe$String
             ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
-            ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
+            ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
             ret con Just b  ; Δ{}
             ret con Just b  ; Δ{}
             ret con Just b  ; Δ{}
@@ -244,20 +244,21 @@
       drop tbl : List$tuple2$Int$String
       drop xs
       drop xs
-      drop xs : List$String
-      drop xs : List$String
-      drop xs : List$tuple2$Int$String
+      drop xs
+      drop xs
+      drop xs
       drop xs : List$tuple2$String$String
+      drop y : String
+      drop ys : List$String
       else
       else
       else
       else
       else
-      let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{xs y ys} · makes String
+      let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{y} · makes String
       let $borrowcopy0 = rtcall axion_strcat y ""  ; Δ{} · makes String
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{s} · makes String
       let $fieldcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
-      let _d1000000 = con Just $borrowcopy0  ; Δ{$borrowcopy0 xs y ys} · moves{$borrowcopy0}
       let _t0 = < k k2  ; Δ{}
       let _t0 = con Leaf  ; Δ{t}
       let _t0 = con Leaf  ; Δ{t}
@@ -277,7 +278,6 @@
       ret "none"  ; Δ{}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-      ret _d1000000  ; Δ{}
       ret case _t11 of
       ret case p of
       ret case p of
@@ -286,7 +286,8 @@
       ret case p of
       ret case p of
       ret case p of
-      ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
+      ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
+      ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
       ret con Just y  ; Δ{}
       ret con Node _t0 k v _t1  ; Δ{}
       ret con Node _t0 k v _t1  ; Δ{}
@@ -299,10 +300,10 @@
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{} · makes Maybe$String
+      ret con Nothing  ; Δ{} · makes Maybe$String
+      ret con Nothing  ; Δ{} · makes Maybe$String
+      ret con Nothing  ; Δ{} · makes Maybe$String
       ret if _t0 then
       ret if _t1 then
       ret if _t1 then

@@ -317,8 +317,8 @@
       let _t0 = call keyIs _cap0 y  ; Δ{}
       let _t0 = call length ys  ; Δ{}
       let _t0 = call litMatch s i "null" 0  ; Δ{}
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$Json
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$tuple2$String$Json
       let _t0 = rtcall axion_str_cmp key k  ; Δ{}
       let _t0 = rtcall axion_strcat s "\""  ; Δ{s} · makes String
       let _t0 = rtcall axion_strcat s "\""  ; Δ{} · makes String
@@ -387,8 +387,8 @@
       ret call litMatch s _t5 lit _t6  ; Δ{}
       ret call parseNum s i  ; Δ{} · makes Either$String$tuple2$Json$Int
       ret call parseStr s i  ; Δ{} · makes Either$String$tuple2$Json$Int
-      ret call reverseOnto$(String,Json) ys _t0  ; Δ{ys} · moves{ys} · makes List$tuple2$String$Json
-      ret call reverseOnto$Json ys _t0  ; Δ{ys} · moves{ys} · makes List$Json
+      ret call reverseOnto$(String,Json) ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$tuple2$String$Json
+      ret call reverseOnto$Json ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$Json
       ret call showJson$own0 v  ; Δ{v} · moves{v} · makes String
       ret call strEnd s _t4  ; Δ{}
       ret case _t8 of
@@ -752,8 +752,8 @@
   let _t0 = call showJson$own0 val  ; Δ{} · makes String
   let _t0 = call showMembers ms  ; Δ{} · makes List$String
   let _t0 = call showMembers$own0 ms  ; Δ{} · makes List$String
-  let _t0 = con Nil  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$Json
+  let _t0 = con Nil  ; Δ{} · makes List$tuple2$String$Json
   let _t0 = rtcall axion_str_at i s  ; Δ{}
   let _t0 = rtcall axion_str_at i s  ; Δ{}
   let _t0 = rtcall axion_str_at i s  ; Δ{}
@@ -810,8 +810,8 @@
   ret call le$Int y x  ; Δ{}
   ret call map$$hoflam10 xs  ; Δ{} · makes List$String
   ret call map$$hoflam10$own0 xs  ; Δ{} · makes List$String
-  ret call reverseOnto$(String,Json) xs _t0  ; Δ{} · makes List$tuple2$String$Json
-  ret call reverseOnto$Json xs _t0  ; Δ{} · makes List$Json
+  ret call reverseOnto$(String,Json) xs _t0  ; Δ{_t0} · moves{_t0} · makes List$tuple2$String$Json
+  ret call reverseOnto$Json xs _t0  ; Δ{_t0} · moves{_t0} · makes List$Json
   ret call showJson y  ; Δ{} · makes String
   ret call showJson$own0 y  ; Δ{} · makes String
   ret case _p0 of

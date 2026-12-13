@@ -1320,7 +1320,7 @@ impl Fx<'_, '_> {
                 let call = self.builder.ins().call(callee, &vals);
                 Ok(self.builder.inst_results(call)[0])
             }
-            Op::CallClosure(clos, args) => {
+            Op::CallClosure(clos, args, _) => {
                 let c = self.atom(clos)?;
                 let vals = self.atoms(args)?;
                 Ok(self.call_closure(c, &vals))

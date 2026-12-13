@@ -1231,8 +1231,8 @@
       drop xs
       drop xs
       drop xs
-      drop xs : List$List$Ref
-      drop xs : List$List$String
+      drop xs
+      drop xs
       drop y : String
       drop y : String
       else
@@ -1351,9 +1351,9 @@
       let _t0 = call reverse$Tok inner  ; Δ{} · makes List$Tok
       let _t0 = call toRef y  ; Δ{y ys} · makes Ref
       let _t0 = call toRef y  ; Δ{} · makes Ref
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$List$Block
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$String
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$Tok
       let _t0 = con Nil  ; Δ{} · makes List$String
       let _t0 = con Nil  ; Δ{} · makes List$String
       let _t0 = con Nil  ; Δ{} · makes List$String
@@ -1763,9 +1763,9 @@
       ret call rep c n  ; Δ{} · makes String
       ret call rep c n  ; Δ{} · makes String
       ret call reverse$Tok before  ; Δ{} · makes List$Tok
-      ret call reverseOnto$List$Block ys _t0  ; Δ{ys} · moves{ys} · makes List$List$Block
-      ret call reverseOnto$String ys _t0  ; Δ{ys} · moves{ys} · makes List$String
-      ret call reverseOnto$Tok ys _t0  ; Δ{ys} · moves{ys} · makes List$Tok
+      ret call reverseOnto$List$Block ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$List$Block
+      ret call reverseOnto$String ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$String
+      ret call reverseOnto$Tok ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$Tok
       ret call ruleCount s _t2 c _t3  ; Δ{}
       ret call stripGo s _t2 _t3 acc  ; Δ{} · makes List$String
       ret call textTok s st i _t0  ; Δ{_t0} · moves{_t0} · makes List$Tok
@@ -1807,11 +1807,9 @@
       ret con Cons _t6 _t13  ; Δ{_t13 _t6} · moves{_t13 _t6} · makes List$String
       ret con Cons open _t32  ; Δ{_t32} · moves{_t32} · makes List$String
       ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
+      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z} · makes List$Ref
+      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z} · makes List$String
+      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z} · makes List$Tok
       ret con Nil  ; Δ{} · makes List$Block
       ret con Nil  ; Δ{} · makes List$Block
       ret con Nil  ; Δ{} · makes List$Block
@@ -1823,6 +1821,8 @@
       ret con Nil  ; Δ{} · makes List$Ref
       ret con Nil  ; Δ{} · makes List$Ref
       ret con Nil  ; Δ{} · makes List$Ref
+      ret con Nil  ; Δ{} · makes List$Ref
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
@@ -3478,14 +3478,14 @@
   let _t0 = call words s  ; Δ{} · makes List$String
   let _t0 = callclo f x  ; Δ{}
   let _t0 = closure lam$0  ; Δ{} · makes Closure
-  let _t0 = con Nil  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$List$Block
   let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = con Nil  ; Δ{} · makes List$String
   let _t0 = con Nil  ; Δ{} · makes List$String
+  let _t0 = con Nil  ; Δ{} · makes List$String
+  let _t0 = con Nil  ; Δ{} · makes List$Tok
   let _t0 = con Nil  ; Δ{} · makes List$Tok
   let _t0 = div x 3  ; Δ{}
   let _t0 = if img then
@@ -3778,9 +3778,9 @@
   ret call map$$hoflam10$own0 ts  ; Δ{} · makes List$String
   ret call renderToks$own0 _t2  ; Δ{_t2} · moves{_t2} · makes String
   ret call rep 32 n  ; Δ{} · makes String
-  ret call reverseOnto$List$Block xs _t0  ; Δ{} · makes List$List$Block
-  ret call reverseOnto$String xs _t0  ; Δ{} · makes List$String
-  ret call reverseOnto$Tok xs _t0  ; Δ{} · makes List$Tok
+  ret call reverseOnto$List$Block xs _t0  ; Δ{_t0} · moves{_t0} · makes List$List$Block
+  ret call reverseOnto$String xs _t0  ; Δ{_t0} · moves{_t0} · makes List$String
+  ret call reverseOnto$Tok xs _t0  ; Δ{_t0} · moves{_t0} · makes List$Tok
   ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
   ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
   ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String

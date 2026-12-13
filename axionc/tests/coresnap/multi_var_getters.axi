@@ -125,7 +125,7 @@
           let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0} · makes String
           let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0} · makes String
           let _d1000004 = rtcall axion_strcat x _t12  ; Δ{_t12 names nums p} · makes String
-          let _t0 = con Both $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1}
+          let _t0 = con Both $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes Both$String$String
           let _t0 = con Both x y  ; Δ{}
           let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes heap
           let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes heap
@@ -141,16 +141,16 @@
           ret case p$1 of
           ret con Just _t0  ; Δ{_t0} · moves{_t0}
           ret con Just _t0  ; Δ{_t0} · moves{_t0}
-          ret con Just _t0  ; Δ{_t0} · moves{_t0}
-          ret con Just _t0  ; Δ{_t0} · moves{_t0}
-          ret con Just _t0  ; Δ{_t0} · moves{_t0}
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$Both$String$String
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$List$Int$String
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$String$List$Int
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$String$List$Int
           ret con Just _t0  ; Δ{}
-          ret con Just _t0  ; Δ{}
           ret con Nothing  ; Δ{}
           ret con Nothing  ; Δ{}
-          ret con Nothing  ; Δ{}
-          ret con Nothing  ; Δ{}
-          ret con Nothing  ; Δ{}
+          ret con Nothing  ; Δ{} · makes Maybe$Both$String$String
+          ret con Nothing  ; Δ{} · makes Maybe$tuple2$List$Int$String
+          ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$List$Int
           ret rtcall axion_strcat "-" ""  ; Δ{names nums} · makes String
         (k, v) ->
         (k, v) ->
@@ -198,10 +198,10 @@
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{} · makes Maybe$Both$String$String
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$List$Int$String
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$List$Int
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$List$Int
       ret rtcall axion_strcat "-" ""  ; Δ{names nums} · makes String
     Cons p _ ->
     Cons p _ ->

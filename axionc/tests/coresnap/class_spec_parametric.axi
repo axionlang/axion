@@ -134,6 +134,9 @@
 
 
 
+
+
+
                                           drop _t67 : tuple2$List$Maybe$String$List$Maybe$String
                                           drop _t68 : String
                                           drop _t69 : String
@@ -323,14 +326,14 @@
         let _t2 = call sortMergeL$Box$Int x xt yt  ; Δ{y yt} · moves{yt} · makes List$Box$Int
         let _t2 = call sortMergeL$Box$String x xt yt  ; Δ{x xt} · moves{x xt} · makes List$Box$String
         let _t2 = call sortMergeL$Box$String x xt yt  ; Δ{y yt} · moves{yt} · makes List$Box$String
-        let _t2 = con Nil  ; Δ{}
-        let _t2 = con Nil  ; Δ{}
-        let _t2 = con Nil  ; Δ{}
-        let _t2 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
+        let _t2 = con Nil  ; Δ{} · makes List$Box$Box$String
+        let _t2 = con Nil  ; Δ{} · makes List$Box$Int
+        let _t2 = con Nil  ; Δ{} · makes List$Box$String
+        let _t2 = con Nil  ; Δ{} · makes List$String
+        let _t3 = con Nil  ; Δ{_t2} · makes List$Box$Box$String
+        let _t3 = con Nil  ; Δ{_t2} · makes List$Box$Int
+        let _t3 = con Nil  ; Δ{_t2} · makes List$Box$String
+        let _t3 = con Nil  ; Δ{_t2} · makes List$String
         let _t3 = div n 2  ; Δ{_t2}
         let _t3 = div n 2  ; Δ{_t2}
         let _t3 = div n 2  ; Δ{_t2}
@@ -339,18 +342,18 @@
         let _t4 = - n _t3  ; Δ{_t2}
         let _t4 = - n _t3  ; Δ{_t2}
         let _t4 = - n _t3  ; Δ{_t2}
-        let _t4 = con Nil  ; Δ{x xt}
-        let _t4 = con Nil  ; Δ{x xt}
-        let _t4 = con Nil  ; Δ{x xt}
-        let _t4 = con Nil  ; Δ{x xt}
+        let _t4 = con Nil  ; Δ{x xt} · makes List$Box$Box$String
+        let _t4 = con Nil  ; Δ{x xt} · makes List$Box$Int
+        let _t4 = con Nil  ; Δ{x xt} · makes List$Box$String
+        let _t4 = con Nil  ; Δ{x xt} · makes List$String
         let _t5 = call sortByTake$$hoflam10 _t4 r  ; Δ{_t2} · makes tuple2$List$String$List$String
         let _t5 = call sortTake$Box$Box$String _t4 r  ; Δ{_t2} · makes tuple2$List$Box$Box$String$List$Box$Box$String
         let _t5 = call sortTake$Box$Int _t4 r  ; Δ{_t2} · makes tuple2$List$Box$Int$List$Box$Int
         let _t5 = call sortTake$Box$String _t4 r  ; Δ{_t2} · makes tuple2$List$Box$String$List$Box$String
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$Box$Box$String
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$Box$Int
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$Box$String
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$String
         ret case _t5 of
         ret case _t5 of
         ret case _t5 of
@@ -371,14 +374,14 @@
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2} · makes List$String
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
       (a, r) ->
       (a, r) ->
       (a, r) ->
@@ -820,10 +823,10 @@
     let _t1 = call replicateElemCopy$List$Maybe$List$Int x  ; Δ{} · makes List$Maybe$List$Int
     let _t1 = call replicateElemCopy$List$Maybe$List$Int x  ; Δ{} · makes List$Maybe$List$Int
     let _t1 = call replicateElemCopy$String x  ; Δ{} · makes String
-    let _t1 = con Nil  ; Δ{}
-    let _t1 = con Nil  ; Δ{}
-    let _t1 = con Nil  ; Δ{}
-    let _t1 = con Nil  ; Δ{}
+    let _t1 = con Nil  ; Δ{} · makes List$Box$Box$String
+    let _t1 = con Nil  ; Δ{} · makes List$Box$Int
+    let _t1 = con Nil  ; Δ{} · makes List$Box$String
+    let _t1 = con Nil  ; Δ{} · makes List$String
     let _t1 = div n 2  ; Δ{}
     let _t1 = div n 2  ; Δ{}
     let _t1 = div n 2  ; Δ{}
@@ -887,22 +890,22 @@
     ret case xs of
     ret case xs of
     ret case xs of
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$Box$Box$String
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$Box$Box$String
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$List$Maybe$List$Int
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$List$Maybe$List$Int
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
     ret con Cons _t1 _t3  ; Δ{_t3} · moves{_t3}
     ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret tuple _t1 xs  ; Δ{} · makes heap
-    ret tuple _t1 xs  ; Δ{} · makes heap
-    ret tuple _t1 xs  ; Δ{} · makes heap
-    ret tuple _t1 xs  ; Δ{} · makes heap
+    ret con Nil  ; Δ{} · makes List$Box$Box$String
+    ret con Nil  ; Δ{} · makes List$Box$Box$String
+    ret con Nil  ; Δ{} · makes List$List$Maybe$List$Int
+    ret con Nil  ; Δ{} · makes List$List$Maybe$List$Int
+    ret con Nil  ; Δ{} · makes List$String
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
     ret x  ; Δ{}
     ret y  ; Δ{}
   ; Δ{$nf1 x}
@@ -1149,11 +1152,17 @@
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$Box$Box$String _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$Box$Box$String _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$Box$Int _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$Box$Int _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$Box$String _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$Box$String _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$Maybe$String _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
@@ -1162,6 +1171,9 @@
   let _dd2 = band _p 1  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
   let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
@@ -1170,8 +1182,14 @@
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = call axion_drop_List$Box$Box$String _dd2  ; Δ{}
+  let _dd3 = call axion_drop_List$Box$Int _dd2  ; Δ{}
+  let _dd3 = call axion_drop_List$Box$String _dd2  ; Δ{}
   let _dd3 = call axion_drop_List$Maybe$String _dd2  ; Δ{}
   let _dd3 = call axion_drop_List$String _dd2  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -1235,8 +1253,8 @@
   let _t1 = call sortTake$Box$Int _t0 xs  ; Δ{} · makes tuple2$List$Box$Int$List$Box$Int
   let _t1 = call sortTake$Box$String _t0 xs  ; Δ{} · makes tuple2$List$Box$String$List$Box$String
   let _t1 = con Box _t0  ; Δ{_t0} · moves{_t0} · makes Box$Box$String
-  let _t1 = con Nil  ; Δ{_t0}
-  let _t1 = con Nil  ; Δ{_t0}
+  let _t1 = con Nil  ; Δ{_t0} · makes List$List$Maybe$String
+  let _t1 = con Nil  ; Δ{_t0} · makes List$Maybe$List$Int
   let _t1 = con Nil  ; Δ{}
   let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
   let _t1 = rtcall axion_str_join ", " _t0  ; Δ{_t0} · makes String
@@ -1261,8 +1279,8 @@
   let _t11 = call show$List$Box$Box$String$own0 _t10  ; Δ{_t10} · moves{_t10} · makes String
   let _t12 = putStrLn _t11  ; Δ{_t11}
   let _t2 = con Box "a"  ; Δ{_t1} · makes Box$String
-  let _t2 = con Cons x _t1  ; Δ{_t0}
-  let _t2 = con Cons x _t1  ; Δ{_t0}
+  let _t2 = con Cons x _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$List$Maybe$String
+  let _t2 = con Cons x _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Maybe$List$Int
   let _t2 = con Cons x _t1  ; Δ{}
   let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
@@ -1294,6 +1312,9 @@
   ret $aliascopy2  ; Δ{$aliascopy2} · moves{$aliascopy2}
   ret $aliascopy3  ; Δ{$aliascopy3} · moves{$aliascopy3}
   ret $aliascopy4  ; Δ{$aliascopy4} · moves{$aliascopy4}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
@@ -1385,8 +1406,8 @@
   ret case ys of
   ret case ys of
   ret case ys of
-  ret con Cons _t0 _t2  ; Δ{_t0} · moves{_t0}
-  ret con Cons _t0 _t2  ; Δ{_t0} · moves{_t0}
+  ret con Cons _t0 _t2  ; Δ{_t0 _t2} · moves{_t0 _t2} · makes List$List$Maybe$String
+  ret con Cons _t0 _t2  ; Δ{_t0 _t2} · moves{_t0 _t2} · makes List$Maybe$List$Int
   ret con Cons _t0 _t2  ; Δ{}
   ret if _dd1 then
   ret if _dd1 then
@@ -1442,8 +1463,11 @@ axion_drop_List$Maybe$String _p  =
 axion_drop_List$String _p  =
 axion_drop_Maybe$List$Int _p  =
 axion_drop_Maybe$String _p  =
+axion_drop_tuple2$List$Box$Box$String$List$Box$Box$String _p  =
 axion_drop_tuple2$List$Box$Box$String$List$Box$Box$String_skip_0 _p  =
+axion_drop_tuple2$List$Box$Int$List$Box$Int _p  =
 axion_drop_tuple2$List$Box$Int$List$Box$Int_skip_0 _p  =
+axion_drop_tuple2$List$Box$String$List$Box$String _p  =
 axion_drop_tuple2$List$Box$String$List$Box$String_skip_0 _p  =
 axion_drop_tuple2$List$Maybe$String$List$Maybe$String _p  =
 axion_drop_tuple2$List$String$List$String _p  =

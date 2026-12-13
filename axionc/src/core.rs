@@ -80,7 +80,7 @@ pub enum Op {
     /// read off the callee's signature at lowering (None when unknown/non-boxed).
     CallDirect(String, Vec<Atom>, Option<String>),
     /// indirect call through a closure (the atom is the pointer)
-    CallClosure(Atom, Vec<Atom>),
+    CallClosure(Atom, Vec<Atom>, Option<String>),
     /// build a closure: lifted function + captured values. `owns`: the captures are fresh copies
     /// the closure MOVES in and its generated destructor (`axion_drop_clo$<func>`) frees — set
     /// for a closure that escapes the scope it is made in (`own_escaping_closures`); otherwise
@@ -2821,7 +2821,7 @@ impl Lower<'_> {
             // compound head (e.g. an applied lambda) → closure
             let clos = self.atom(head, buf);
             let vals = args.iter().map(|a| self.atom(a, buf)).collect();
-            return Op::CallClosure(clos, vals);
+            return Op::CallClosure(clos, vals, None);
         };
         // A function the program defines (top-level or `where`-local) is called as itself, even
         // when a built-in has the same name: inference and the interpreter already let the
@@ -3041,7 +3041,7 @@ impl Lower<'_> {
                     e.span(),
                 ));
                 let rest: Vec<Atom> = args[1..].iter().map(|a| self.atom(a, buf)).collect();
-                return Op::CallClosure(Atom::Var(f), rest);
+                return Op::CallClosure(Atom::Var(f), rest, None);
             }
             // arena builtins (§3)
             match (name.as_str(), args.len()) {
@@ -3227,7 +3227,7 @@ impl Lower<'_> {
                         }),
                         NO_SPAN,
                     ));
-                    return Op::CallClosure(clos, vec![Atom::Var(b)]);
+                    return Op::CallClosure(clos, vec![Atom::Var(b)], None);
                 }
                 // §9 structured fork-join: `parMap worker xs` → the `axion_par_map`
                 // runtime driver. The worker's state machine (`worker$step`) and its
@@ -3375,7 +3375,7 @@ impl Lower<'_> {
                     let base = self.call_named(name, vals);
                     let t = self.fresh();
                     buf.push((t.clone(), Rhs::Op(base), NO_SPAN));
-                    return Op::CallClosure(Atom::Var(t), rest);
+                    return Op::CallClosure(Atom::Var(t), rest, None);
                 }
             }
         }
@@ -3471,7 +3471,7 @@ impl Lower<'_> {
             Op::CallDirect(target.clone(), args, self.fn_ret_ty.get(&target).cloned())
         } else {
             // local variable of function type → indirect call
-            Op::CallClosure(Atom::Var(name.to_string()), vals)
+            Op::CallClosure(Atom::Var(name.to_string()), vals, None)
         }
     }
 
@@ -4632,9 +4632,17 @@ impl Eta {
                     Expr::Var(_, _) | Expr::Con(_, _) => head.clone(),
                     _ => self.expr(head),
                 };
-                let sp = head.span();
-                let applied = targs.into_iter().fold(head_e, |acc, a| {
-                    let s2 = (sp.0, a.span().1);
+                // each application keeps its own span: a specialization clone moved the spans of
+                // the calls whose types it changes (`materialize_specs`), and the lowering keys
+                // their results by them
+                let mut spans = Vec::with_capacity(n);
+                let mut cur = e;
+                while let Expr::App(f, _, s) = cur {
+                    spans.push(*s);
+                    cur = f;
+                }
+                spans.reverse();
+                let applied = targs.into_iter().zip(spans).fold(head_e, |acc, (a, s2)| {
                     Expr::App(Box::new(acc), Box::new(a), s2)
                 });
                 match self.name_arity(head) {
@@ -7243,6 +7251,11 @@ pub struct Lowered {
     /// unboxed enum): a copied value that points into nothing. `param_keys` gives `None` for these
     /// and for an unresolved type variable alike; the model translation tells them apart with it.
     pub param_scalar: HashMap<String, Vec<bool>>,
+    /// Per closure whose captures' types are all known (from the sites that build it), each
+    /// capture's destructor key (`None`: a scalar). A closure call's result is its caller's (the
+    /// closure ABI): the verifier flags a closure returning a capture it only borrows, or a heap
+    /// piece of one, uncopied (`verify::returned_captures`).
+    pub capture_keys: HashMap<String, HashMap<String, Option<String>>>,
     /// Each `where`/`let` local function's parameter keys (captures first), from its inferred
     /// types — what `param_keys`/`param_leaf` give a signed function. Read only by the verifier's
     /// type-key check (`verify::type_mismatches`): a local has no signature, so a value of the
@@ -8059,6 +8072,7 @@ pub fn lower_with(
     }
 
     // the lifted lambdas (in the order they were numbered)
+    let mut scalar_result_lams: HashSet<String> = HashSet::default();
     for (lam, locals, owner) in lam_sites {
         let Expr::Lam(pats, body, span) = lam else {
             continue;
@@ -8127,6 +8141,22 @@ pub fn lower_with(
             local_names,
             integer_pats,
         };
+        // a lambda whose result is a scalar (its whole type recorded at its span): returning a
+        // capture it borrows hands over a copied value, nothing anyone frees
+        if let Some(t) = makecon_tys.get(span) {
+            let mut r = t;
+            for _ in 0..pats.len() {
+                if let Type::Arrow { to, .. } = r {
+                    r = to;
+                }
+            }
+            if !matches!(r, Type::Arrow { .. })
+                && !type_has_var_or_fun(r)
+                && ret_ty_key(r, &boxed).is_none()
+            {
+                scalar_result_lams.insert(name.clone());
+            }
+        }
         out.push(CoreFn {
             name,
             params,
@@ -8140,6 +8170,7 @@ pub fn lower_with(
     }
 
     crate::phase_mark("lowering: to Core");
+    key_closure_calls(&mut out, makecon_tys, &boxed);
     // Uniquify: alpha-rename shadowed local bindings so every binding in a
     // function has a distinct name. The reclamation analyses (`droppable_vars`,
     // escape, `compute_borrow_args`) are string-keyed, so a shadowed name
@@ -8189,6 +8220,7 @@ pub fn lower_with(
     // generator below emits `axion_copy_<key>` only for the types a real reused
     // container-return needs — absent one, no copier is emitted (oracle-neutral).
     let mut copy_seeds: Vec<Type> = Vec::new();
+    let mut capture_keys: HashMap<String, HashMap<String, Option<String>>>;
     if std::env::var_os("AXION_NO_ALIAS_COPY").is_none() {
         // pure-enum type names (all constructors nullary): unboxed immediates that are
         // value-copied, so a bare-returned-then-reused enum never double-frees → no copier.
@@ -8664,7 +8696,16 @@ pub fn lower_with(
                 (n > 0).then(|| (f.name.clone(), n))
             })
             .collect();
-        copy_consumed_captures(&mut out, &cx, &lifted, &mut copy_seeds, &mut mono_seeds);
+        capture_keys =
+            copy_consumed_captures(&mut out, &cx, &lifted, &mut copy_seeds, &mut mono_seeds);
+        for f in &out {
+            if scalar_result_lams.contains(&f.name) {
+                capture_keys.insert(
+                    f.name.clone(),
+                    f.captures.iter().map(|c| (c.clone(), None)).collect(),
+                );
+            }
+        }
         key_fresh_closure_calls(&mut out);
         // AXION_NO_CLOSURE_COPIES (test hook): leave out the closure copies below, to check that the
         // drop verifier refuses the double frees they prevent
@@ -9488,10 +9529,12 @@ pub fn lower_with(
             param_leaf: std::mem::take(&mut param_leaf),
             not_native: HashMap::default(),
             param_scalar: std::mem::take(&mut param_scalar),
+            capture_keys: std::mem::take(&mut capture_keys),
             local_param_keys: HashMap::default(),
         };
         undo_refused_owning_calls(&mut lowered, owning);
         param_scalar = std::mem::take(&mut lowered.param_scalar);
+        capture_keys = std::mem::take(&mut lowered.capture_keys);
 
         result = lowered.fns;
         borrow_args = lowered.borrow_args;
@@ -9561,6 +9604,7 @@ pub fn lower_with(
         param_leaf,
         not_native,
         param_scalar,
+        capture_keys,
         local_param_keys,
     }
 }
@@ -10480,7 +10524,7 @@ fn closure_escapes_by(x: &str, t: &Term, ba: &BorrowArgs, by_ret: bool, by_con: 
             Op::MakeRecord { fields, .. } if !by_con => {
                 !fields.iter().any(|(_, a)| is(a)) && op_mentions(op, x)
             }
-            Op::CallClosure(_, args) => args.iter().any(is),
+            Op::CallClosure(_, args, _) => args.iter().any(is),
             Op::CallDirect(g, args, _) => args
                 .iter()
                 .enumerate()
@@ -10804,7 +10848,7 @@ fn own_in_rhs(
 /// The variables a term passes to closure calls (`callclo f x`).
 fn callclo_arg_vars(t: &Term, out: &mut HashSet<String>) {
     let op = |o: &Op, out: &mut HashSet<String>| {
-        if let Op::CallClosure(_, args) = o {
+        if let Op::CallClosure(_, args, _) = o {
             for a in args {
                 if let Atom::Var(v) = a {
                     out.insert(v.clone());
@@ -10891,7 +10935,8 @@ fn copy_consumed_captures(
     lifted: &HashMap<String, usize>,
     copy_seeds: &mut Vec<Type>,
     mono_seeds: &mut Vec<Type>,
-) {
+) -> HashMap<String, HashMap<String, Option<String>>> {
+    let mut capture_keys: HashMap<String, HashMap<String, Option<String>>> = HashMap::default();
     // lambda → how to copy each capture (by capture name); `None` once two sites disagree
     let mut kinds: HashMap<String, Option<Vec<Option<Option<String>>>>> = HashMap::default();
     fn sites(t: &Term, out: &mut Vec<(String, Vec<Atom>)>) {
@@ -10963,6 +11008,17 @@ fn copy_consumed_captures(
                 let Some(Some(ks)) = kinds.get(&f.name) else {
                     continue;
                 };
+                // every capture's kind is known: what the verifier types its returns with
+                if ks.iter().all(Option::is_some) {
+                    capture_keys.insert(
+                        f.name.clone(),
+                        f.captures
+                            .iter()
+                            .cloned()
+                            .zip(ks.iter().flatten().cloned())
+                            .collect(),
+                    );
+                }
                 (f.captures.clone(), ks.clone())
             } else {
                 continue;
@@ -10970,20 +11026,8 @@ fn copy_consumed_captures(
         let mut copy: HashMap<String, CopyKind> = HashMap::default();
         for (c, k) in caps.iter().zip(&ks) {
             let Some(Some(k)) = k else { continue };
-            let kind = match k.as_str() {
-                "String" => CopyKind::Str,
-                "Integer" => CopyKind::Int,
-                "Closure" => CopyKind::Closure,
-                _ => match cx.type_by_key.get(k) {
-                    Some(t) => {
-                        if matches!(t, Type::Tuple(_) | Type::App(..)) {
-                            mono_seeds.push(t.clone());
-                        }
-                        copy_seeds.push(t.clone());
-                        CopyKind::Container(k.clone())
-                    }
-                    None => continue,
-                },
+            let Some(kind) = copy_kind_of_key(k, cx, copy_seeds, mono_seeds) else {
+                continue;
             };
             copy.insert(c.clone(), kind);
         }
@@ -10995,6 +11039,124 @@ fn copy_consumed_captures(
             Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
         );
         f.body = copy_consumed_args(body, &copy, cx.ba, &mut ctr);
+        // a closure call returns a value its caller owns (the closure ABI): a closure returning
+        // a capture whole, or a heap field it took out of one, returns a copy (it only borrows
+        // the capture, and may be called again)
+        if f.is_closure {
+            let mut keys: HashMap<String, String> = caps
+                .iter()
+                .zip(&ks)
+                .filter_map(|(c, k)| Some((c.clone(), k.clone()??)))
+                .collect();
+            interior_binder_keys(&f.body, cx.recinfo, &mut keys);
+            let mut ret_copy = copy.clone();
+            for (n, k) in &keys {
+                if !ret_copy.contains_key(n) {
+                    if let Some(kind) = copy_kind_of_key(k, cx, copy_seeds, mono_seeds) {
+                        ret_copy.insert(n.clone(), kind);
+                    }
+                }
+            }
+            rewrite_alias_tails(&mut f.body, &ret_copy, false, &mut ctr);
+        }
+    }
+    capture_keys
+}
+
+/// How to copy a value with destructor key `k` (seeding the copier it needs), `None` when there
+/// is no copier for it.
+fn copy_kind_of_key(
+    k: &str,
+    cx: &ClosureOwnCx,
+    copy_seeds: &mut Vec<Type>,
+    mono_seeds: &mut Vec<Type>,
+) -> Option<CopyKind> {
+    Some(match k {
+        "String" => CopyKind::Str,
+        "Integer" => CopyKind::Int,
+        "Closure" => CopyKind::Closure,
+        _ => {
+            let t = cx.type_by_key.get(k)?;
+            if matches!(t, Type::Tuple(_) | Type::App(..)) {
+                mono_seeds.push(t.clone());
+            }
+            copy_seeds.push(t.clone());
+            CopyKind::Container(k.to_string())
+        }
+    })
+}
+
+/// The destructor keys of the heap binders that `case`s bring out of the values in `keys` (a
+/// closure's captures, then those binders, at every depth): pieces of a value the closure only
+/// borrows. Constructor fields resolve through the scrutinee's key (a concrete field's own key,
+/// a polymorphic one through the instantiation), tuple elements by segmenting it.
+pub fn interior_binder_keys(t: &Term, recinfo: &RecordInfo, keys: &mut HashMap<String, String>) {
+    fn rhs(r: &Rhs, recinfo: &RecordInfo, keys: &mut HashMap<String, String>) {
+        match r {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                interior_binder_keys(a, recinfo, keys);
+                interior_binder_keys(b, recinfo, keys);
+            }
+            Rhs::Case(sc, arms) => {
+                let sk = match sc {
+                    Atom::Var(s) => keys.get(s).cloned(),
+                    _ => None,
+                };
+                for (p, b) in arms {
+                    if let Some(sk) = &sk {
+                        match p {
+                            CPat::Con(con, subs) => {
+                                for (fi, sp) in subs.iter().enumerate() {
+                                    let CPat::Var(n) = sp else { continue };
+                                    let k = match recinfo.field_drop_slot(con, fi) {
+                                        Some(k) => Some(
+                                            if sk.contains('$')
+                                                && sk.split('$').next() == Some(k.as_str())
+                                            {
+                                                sk.clone()
+                                            } else {
+                                                k
+                                            },
+                                        ),
+                                        None => recinfo.poly_field_elem_key(con, fi, sk).flatten(),
+                                    };
+                                    if let Some(k) = k {
+                                        keys.insert(n.clone(), k);
+                                    }
+                                }
+                            }
+                            CPat::Tuple(subs) => {
+                                if let Some(elems) = recinfo.split_tuple_key(sk, subs.len()) {
+                                    for (sp, el) in subs.iter().zip(elems) {
+                                        if let (CPat::Var(n), Some(Some(k))) =
+                                            (sp, recinfo.classify_tuple_elem(&el))
+                                        {
+                                            keys.insert(n.clone(), k);
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    interior_binder_keys(b, recinfo, keys);
+                }
+            }
+        }
+    }
+    match t {
+        Term::Let(x, r, _, b) => {
+            if let Rhs::Op(Op::Atom(Atom::Var(v))) = r {
+                if let Some(k) = keys.get(v).cloned() {
+                    keys.insert(x.clone(), k);
+                }
+            }
+            rhs(r, recinfo, keys);
+            interior_binder_keys(b, recinfo, keys);
+        }
+        Term::Drop(_, _, _, _, b) => interior_binder_keys(b, recinfo, keys),
+        Term::Ret(r, _) => rhs(r, recinfo, keys),
     }
 }
 
@@ -11092,7 +11254,7 @@ fn copy_consumed_args(
 fn copy_callclo_args(t: Term, kinds: &HashMap<String, CopyKind>, ctr: &mut usize) -> Term {
     let fix = |op: &mut Op, ctr: &mut usize| -> Vec<(String, Op)> {
         let mut copies = Vec::new();
-        if let Op::CallClosure(_, args) = op {
+        if let Op::CallClosure(_, args, _) = op {
             for a in args.iter_mut() {
                 if let Atom::Var(v) = a {
                     if let Some(kind) = kinds.get(v) {
@@ -11196,6 +11358,51 @@ fn fresh_closure_fns(out: &[CoreFn]) -> HashSet<String> {
         }
     }
     set
+}
+
+/// A closure call's result is its caller's (the closure ABI: a closure returning a capture it
+/// only borrows returns a copy, `copy_consumed_captures`), so a `let`-bound one of a heap type
+/// gets its drop key, from the application's inferred type (recorded at the binding's span), as
+/// a direct call's comes from the callee's signature. A scalar, generic or function result
+/// stays unkeyed: nothing to free, or no destructor to free it with.
+fn key_closure_calls(
+    out: &mut [CoreFn],
+    makecon_tys: &HashMap<Span, Type>,
+    boxed: &HashSet<String>,
+) {
+    fn walk(t: &mut Term, tys: &HashMap<Span, Type>, boxed: &HashSet<String>) {
+        match t {
+            Term::Let(_, rhs, sp, body) => {
+                match rhs {
+                    Rhs::Op(Op::CallClosure(_, _, key @ None)) => {
+                        *key = tys
+                            .get(sp)
+                            .filter(|t| !type_has_var_or_fun(t))
+                            .and_then(|t| ret_ty_key(t, boxed));
+                    }
+                    Rhs::Op(_) => {}
+                    Rhs::If(_, a, b) => {
+                        walk(a, tys, boxed);
+                        walk(b, tys, boxed);
+                    }
+                    Rhs::Case(_, arms) => arms.iter_mut().for_each(|(_, b)| walk(b, tys, boxed)),
+                }
+                walk(body, tys, boxed);
+            }
+            Term::Drop(_, _, _, _, body) => walk(body, tys, boxed),
+            Term::Ret(Rhs::If(_, a, b), _) => {
+                walk(a, tys, boxed);
+                walk(b, tys, boxed);
+            }
+            Term::Ret(Rhs::Case(_, arms), _) => {
+                arms.iter_mut().for_each(|(_, b)| walk(b, tys, boxed))
+            }
+            Term::Ret(Rhs::Op(_), _) => {}
+        }
+    }
+    for f in out.iter_mut() {
+        walk(&mut f.body, makecon_tys, boxed);
+    }
 }
 
 /// Gives a call to a function that returns a fresh closure on every path the result key
@@ -11584,7 +11791,7 @@ fn clo_moves(
                     }
                 }
             }
-            Op::CallClosure(_, args) => args.iter_mut().for_each(|a| copy(a, ctr)),
+            Op::CallClosure(_, args, _) => args.iter_mut().for_each(|a| copy(a, ctr)),
             Op::Atom(a) => copy(a, ctr),
             _ => {}
         }
@@ -12388,7 +12595,7 @@ impl Op {
     fn drop_ty(&self) -> Option<String> {
         match self {
             Op::MakeRecord { ty, .. } | Op::MakeCon { ty, .. } => ty.clone(),
-            Op::CallDirect(_, _, ty) => ty.clone(),
+            Op::CallDirect(_, _, ty) | Op::CallClosure(_, _, ty) => ty.clone(),
             // String producers → reclaimed by the tagged `axion_str_drop` (§tc):
             // frees a heap string, skips a static literal (zero size-header).
             Op::ShowInt(_) => Some("String".into()),
@@ -12698,7 +12905,7 @@ fn op_nonborrow(v: &str, op: &Op) -> bool {
         Op::StoreRaw(ptr, _, val) => atom_is(v, ptr) || atom_is(v, val),
         Op::Prim(_, a, b) | Op::PrimF(_, a, b) => atom_is(v, a) || atom_is(v, b),
         Op::Vec(_, _, xs) => xs.iter().any(|a| atom_is(v, a)),
-        Op::CallDirect(_, xs, _) | Op::CallClosure(_, xs) => xs.iter().any(|a| atom_is(v, a)),
+        Op::CallDirect(_, xs, _) | Op::CallClosure(_, xs, _) => xs.iter().any(|a| atom_is(v, a)),
         Op::MakeTuple(xs) | Op::MakeCon { args: xs, .. } => xs.iter().any(|a| atom_is(v, a)),
         Op::MakeRecord { fields, .. } => fields.iter().any(|(_, a)| atom_is(v, a)),
         Op::UpdateRecord {
@@ -13102,7 +13309,7 @@ fn uq_op(op: &mut Op, env: &HashMap<String, String>) {
         | Op::Ffi { args: xs, .. }
         | Op::Vec(_, _, xs)
         | Op::MakeClosure { captures: xs, .. } => xs.iter_mut().for_each(|a| uq_atom(a, env)),
-        Op::CallClosure(f, xs) => {
+        Op::CallClosure(f, xs, _) => {
             uq_atom(f, env);
             xs.iter_mut().for_each(|a| uq_atom(a, env));
         }
@@ -13881,7 +14088,7 @@ fn op_moves(v: &str, op: &Op, ba: &BorrowArgs) -> bool {
                 .is_none_or(|r| r.args != crate::builtins::ArgOwn::Borrow)
                 && args.iter().any(|a| atom_is(v, a))
         }
-        Op::CallClosure(_, xs)
+        Op::CallClosure(_, xs, _)
         | Op::MakeTuple(xs)
         | Op::MakeCon { args: xs, .. }
         | Op::MakeClosure { captures: xs, .. } => xs.iter().any(|a| atom_is(v, a)),
@@ -15042,7 +15249,7 @@ fn escape_call_verdict(
                     }
                 }
             }
-            Op::CallClosure(_, args)
+            Op::CallClosure(_, args, _)
                 if args.iter().any(|a| matches!(a, Atom::Var(x) if x == v)) =>
             {
                 *any = true;
@@ -19867,7 +20074,7 @@ pub fn op_mentions_any(op: &Op, set: &HashSet<String>) -> bool {
         | Op::Ffi { args: xs, .. }
         | Op::Vec(_, _, xs)
         | Op::MakeClosure { captures: xs, .. } => xs.iter().any(hit),
-        Op::CallClosure(f, xs) => hit(f) || xs.iter().any(hit),
+        Op::CallClosure(f, xs, _) => hit(f) || xs.iter().any(hit),
         Op::MakeRecord { fields, .. } => fields.iter().any(|(_, x)| hit(x)),
         Op::UpdateRecord { base, fields, .. } => hit(base) || fields.iter().any(|(_, x)| hit(x)),
         Op::WithArena { parent, clos } => parent.as_ref().is_some_and(hit) || hit(clos),
@@ -21189,7 +21396,7 @@ pub fn dump_op(op: &Op) -> String {
         Op::Prim(o, a, b) | Op::PrimF(o, a, b) => format!("{o} {} {}", atom(a), atom(b)),
         Op::Vec(o, t, xs) => format!("vec.{}.{}{}", o.name(), t.name(), args(xs)),
         Op::CallDirect(f, xs, _) => format!("call {f}{}", args(xs)),
-        Op::CallClosure(c, xs) => format!("callclo {}{}", atom(c), args(xs)),
+        Op::CallClosure(c, xs, _) => format!("callclo {}{}", atom(c), args(xs)),
         Op::MakeClosure {
             func,
             captures,

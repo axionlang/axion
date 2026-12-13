@@ -260,22 +260,22 @@
     ret call axion_drop_List$List$Int _dd1  ; Δ{}
     ret call axion_drop_List$Maybe$String _dd1  ; Δ{}
     ret call axion_drop_List$String _dd1  ; Δ{}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
-    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3}
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$Box
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$Box
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$List$Int
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$List$Int
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$Maybe$String
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$Maybe$String
+    ret con Cons _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
     ret con Cons _t1 _t3  ; Δ{_t3} · moves{_t3}
     ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
-    ret con Nil  ; Δ{}
+    ret con Nil  ; Δ{} · makes List$Box
+    ret con Nil  ; Δ{} · makes List$Box
+    ret con Nil  ; Δ{} · makes List$List$Int
+    ret con Nil  ; Δ{} · makes List$List$Int
+    ret con Nil  ; Δ{} · makes List$Maybe$String
+    ret con Nil  ; Δ{} · makes List$Maybe$String
+    ret con Nil  ; Δ{} · makes List$String
   ; Δ{}
   ; Δ{}
   ; Δ{}

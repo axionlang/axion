@@ -9,45 +9,48 @@
 
 
 
+          drop _d1000000 : List$String
+          drop _d1000000 : List$String
           drop _t6 : String
           drop p : tuple2$String$String
-          drop xs : List$String
-          drop xs : List$String
-          drop xs : List$String
-          drop xs : List$String
-          drop ys : List$String
-          drop ys : List$String
-          drop ys : List$String
-          drop ys : List$String
-          let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{x xs y ys} · makes String
-          let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{x xs} · makes String
-          let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{y ys} · makes String
+          drop x : String
+          drop x : String
+          drop x : String
+          drop x : String
+          drop y : String
+          drop y : String
+          drop ys
+          drop ys
+          drop ys
+          drop ys
+          let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{x y} · makes String
+          let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{x} · makes String
+          let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{y} · makes String
           let $borrowcopy0 = rtcall axion_strcat x ""  ; Δ{} · makes String
-          let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0 x xs y ys} · makes String
-          let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0 x xs} · makes String
-          let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0 y ys} · makes String
+          let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0 y} · makes String
+          let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0 y} · makes String
           let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0} · makes String
-          let _d1000000 = con Just _t0  ; Δ{_t0 x xs y ys} · moves{_t0}
-          let _d1000000 = con Just _t0  ; Δ{_t0 x xs} · moves{_t0}
-          let _d1000000 = con Just _t0  ; Δ{_t0 y ys} · moves{_t0}
+          let $borrowcopy1 = rtcall axion_strcat y ""  ; Δ{$borrowcopy0} · makes String
+          let _d1000000 = loadraw ys+8  ; Δ{x y ys}
+          let _d1000000 = loadraw ys+8  ; Δ{y ys}
           let _d1000000 = putStrLn _t6  ; Δ{_t6 p}
-          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1 x xs y ys} · moves{$borrowcopy0 $borrowcopy1} · makes heap
-          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1 x xs} · moves{$borrowcopy0 $borrowcopy1} · makes heap
-          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1 y ys} · moves{$borrowcopy0 $borrowcopy1} · makes heap
+          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes heap
+          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes heap
+          let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes heap
           let _t0 = tuple $borrowcopy0 $borrowcopy1  ; Δ{$borrowcopy0 $borrowcopy1} · moves{$borrowcopy0 $borrowcopy1} · makes heap
           let _t0 = tuple x y  ; Δ{} · makes heap
           let _t6 = rtcall axion_strcat x y  ; Δ{p} · makes String
           ret _d1000000  ; Δ{}
-          ret _d1000000  ; Δ{}
-          ret _d1000000  ; Δ{}
-          ret _d1000000  ; Δ{}
           ret con Just _t0  ; Δ{_t0} · moves{_t0}
-          ret con Just _t0  ; Δ{_t0} · moves{_t0}
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$String$String
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$String$String
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$String$String
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$String$String
           ret con Nothing  ; Δ{}
-          ret con Nothing  ; Δ{}
-          ret con Nothing  ; Δ{}
-          ret con Nothing  ; Δ{}
-          ret con Nothing  ; Δ{}
+          ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$String
+          ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$String
+          ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$String
+          ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$String
         (x, y) ->
         Cons y _ ->
         Cons y _ ->
@@ -59,12 +62,18 @@
         Nil ->
         Nil ->
         Nil ->
+      drop _d1000000 : List$String
+      drop _d1000001 : List$String
       drop _t5
       drop _t5 : Maybe$tuple2$String$String
-      drop xs : List$String
-      drop xs : List$String
+      drop xs
+      drop xs
+      drop xs
+      drop xs
       drop ys : List$String
       drop ys : List$String
+      let _d1000000 = loadraw xs+8  ; Δ{x xs}
+      let _d1000001 = loadraw xs+8  ; Δ{x xs}
       ret case p of
       ret case ys of
       ret case ys of
@@ -72,10 +81,10 @@
       ret case ys of
       ret case ys of
       ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$String
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$String
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$String
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$String$String
       ret putStrLn "none"  ; Δ{}
     Cons x _ ->
     Cons x _ ->
@@ -105,8 +114,8 @@
     ret call axion_drop_tuple2$String$String _dd0  ; Δ{}
   ; Δ{_t5}
   ; Δ{p}
-  ; Δ{x xs}
-  ; Δ{x xs}
+  ; Δ{x}
+  ; Δ{x}
   ; Δ{}
   ; Δ{}
   ; Δ{}

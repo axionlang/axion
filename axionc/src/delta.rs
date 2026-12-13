@@ -110,9 +110,17 @@ pub fn op_delta_effect<'a>(op: &'a Op, ba: &BorrowArgs) -> DeltaEffect<'a> {
                 slot: None,
             });
         }
-        Op::CallClosure(f, args) => {
+        Op::CallClosure(f, args, ty) => {
             e.nonstrict = Some(f);
             e.moves.extend(args.iter());
+            // the closure ABI: the result is the caller's (a closure returning a capture it
+            // borrows returns a copy, `copy_consumed_captures`); keyed when of a heap type
+            // (`key_closure_calls`)
+            e.produces = ty.clone().map(|k| Res {
+                key: Some(k),
+                parent: None,
+                slot: None,
+            });
         }
         Op::MakeClosure {
             captures,
@@ -2266,6 +2274,7 @@ mod tests {
             not_native: crate::fxhash::HashMap::default(),
             local_param_keys: crate::fxhash::HashMap::default(),
             param_scalar: crate::fxhash::HashMap::default(),
+            capture_keys: crate::fxhash::HashMap::default(),
         };
         crate::verify::verify(&lw)
     }

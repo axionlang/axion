@@ -30,8 +30,8 @@
           drop _t18 : String
           drop y : String
           drop ys
-          drop ys : List$String
-          let _t0 = con Cons z zs  ; Δ{y z zs} · moves{z zs}
+          drop ys
+          let _t0 = con Cons z zs  ; Δ{y z zs} · moves{z zs} · makes List$String
           let _t12 = con Nil  ; Δ{} · makes List$String
           let _t13 = con Cons "c" _t12  ; Δ{_t12} · moves{_t12} · makes List$String
           let _t14 = con Cons "b" _t13  ; Δ{_t13} · moves{_t13} · makes List$String
@@ -40,9 +40,9 @@
           let _t17 = call length _t16  ; Δ{_t16}
           let _t18 = showInt _t17  ; Δ{} · makes String
           let _t19 = putStrLn _t18  ; Δ{_t18}
-          ret call last$String _t0  ; Δ{} · makes Maybe$String
+          ret call last$String _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$String
           ret case _t19 of
-          ret con Just y  ; Δ{y} · moves{y}
+          ret con Just y  ; Δ{y} · moves{y} · makes Maybe$String
         Cons z zs ->
         Nil ->
         _ ->
@@ -53,9 +53,9 @@
         let _t1 = - n 1  ; Δ{y ys}
         let _t2 = call take$String _t1 ys  ; Δ{y ys} · moves{ys} · makes List$String
         ret call drop$String _t1 ys  ; Δ{ys} · moves{ys} · makes List$String
-        ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y}
-        ret con Cons y ys  ; Δ{y ys} · moves{y ys}
-        ret con Nil  ; Δ{}
+        ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y} · makes List$String
+        ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$String
+        ret con Nil  ; Δ{} · makes List$String
       drop _t1
       drop _t1
       drop _t1
@@ -69,10 +69,10 @@
       drop xs
       drop xs
       drop xs
-      drop xs : List$String
-      drop xs : List$String
-      drop xs : List$String
-      drop xs : List$String
+      drop xs
+      drop xs
+      drop xs
+      drop xs
       drop ys : List$String
       else
       else
@@ -93,11 +93,11 @@
       ret 0  ; Δ{}
       ret case _t11 of
       ret case ys of
-      ret con Just y  ; Δ{y} · moves{y}
-      ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
+      ret con Just y  ; Δ{y} · moves{y} · makes Maybe$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nil  ; Δ{} · makes List$String
+      ret con Nothing  ; Δ{} · makes Maybe$String
+      ret con Nothing  ; Δ{} · makes Maybe$String
       ret if _t0 then
       ret if _t0 then
       ret x  ; Δ{x} · moves{x}

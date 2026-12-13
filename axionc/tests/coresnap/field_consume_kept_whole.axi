@@ -91,7 +91,7 @@
       let _t0 = call length ys  ; Δ{}
       let _t0 = call total rest  ; Δ{}
       let _t0 = call total$own0 rest  ; Δ{rest w} · moves{rest}
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$C
       let _t0 = field cid c  ; Δ{c rest}
       let _t0 = field cid c  ; Δ{}
       let _t0 = field cname c  ; Δ{c rest}
@@ -126,7 +126,7 @@
       ret 0  ; Δ{}
       ret _d1000000  ; Δ{}
       ret acc  ; Δ{}
-      ret call reverseOnto$C ys _t0  ; Δ{ys} · moves{ys} · makes List$C
+      ret call reverseOnto$C ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$C
       ret case _t23 of
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
@@ -288,7 +288,7 @@
   let _t0 = call axion_copy_List$C $embedfield0  ; Δ{} · makes List$C
   let _t0 = call mk 1  ; Δ{} · makes C
   let _t0 = call nameList xs  ; Δ{} · makes List$String
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$C
   let _t0 = field inner w  ; Δ{}
   let _t0 = field n w  ; Δ{}
   let _t0 = field n w  ; Δ{}
@@ -354,7 +354,7 @@
   ret call axion_drop_List$C _dd0  ; Δ{}
   ret call bumpN$own0 _t4  ; Δ{_t4} · moves{_t4} · makes W
   ret call bumpN$own0 _t4  ; Δ{_t4} · moves{_t4} · makes W
-  ret call reverseOnto$C xs _t0  ; Δ{} · makes List$C
+  ret call reverseOnto$C xs _t0  ; Δ{_t0} · moves{_t0} · makes List$C
   ret call strConcat$own0 _t0  ; Δ{_t0} · moves{_t0} · makes String
   ret case _t4 of
   ret case kept of

@@ -178,7 +178,7 @@
         ret 1  ; Δ{}
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y}
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y}
-        ret con Cons y _t1  ; Δ{_t1} · moves{_t1}
+        ret con Cons y _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
         ret rest  ; Δ{rest y} · moves{rest}
         ret rest  ; Δ{rest y} · moves{rest}
         ret rest  ; Δ{rest} · moves{rest}
@@ -194,8 +194,8 @@
       drop ys
       drop ys
       drop ys
-      drop ys : List$Int
-      drop ys : List$Int
+      drop ys
+      drop ys
       drop ys : List$Int
       drop ys : List$P
       drop ys : List$P
@@ -254,8 +254,8 @@
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
+      ret con Nil  ; Δ{} · makes List$Int
+      ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret if _t0 then

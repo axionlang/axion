@@ -2715,6 +2715,21 @@ fn borrowed_interiors_are_returned_as_copies() {
 }
 
 #[test]
+fn closure_call_results_are_the_callers() {
+    // the closure ABI: a call's result is freed by its caller (it leaked), and a closure returning
+    // a capture or a capture's heap field returns a copy (stored in a list, it was freed twice)
+    agree_across_backends("closure_results.axi", "a!\nb!\ns7x\nc,c\nc\nd3d\n14\n5\n");
+    let out = axionc()
+        .args(["--backend", "cranelift", &fixture("closure_results.axi")])
+        .env("AXION_HEAP_STATS", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let stats = String::from_utf8_lossy(&out.stderr);
+    assert!(stats.contains("26 allocs, 26 frees"), "stats: {stats}");
+}
+
+#[test]
 fn nested_tuple_fields_handed_on_one_path() {
     // the outer tuple's drop placement kept the inner tuple's skip (it was rebuilt without it)
     agree_across_backends("nested_tuple_handoff.axi", "100\n");

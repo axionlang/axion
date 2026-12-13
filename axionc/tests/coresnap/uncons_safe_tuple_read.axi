@@ -20,7 +20,7 @@
       drop m
       drop m : Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
       drop xs
-      drop xs : List$tuple2$String$Int
+      drop xs
       let _t0 = call length ys  ; Δ{}
       let _t0 = tuple y ys  ; Δ{y ys} · moves{y ys} · makes heap
       ret + 1 _t0  ; Δ{}
@@ -29,8 +29,8 @@
       ret 0  ; Δ{}
       ret case p of
       ret case p of
-      ret con Just _t0  ; Δ{_t0} · moves{_t0}
-      ret con Nothing  ; Δ{}
+      ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$tuple2$String$Int$List$tuple2$String$Int
     Cons y ys ->
     Cons y ys ->
     Just p ->

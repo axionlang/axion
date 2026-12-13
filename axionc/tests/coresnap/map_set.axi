@@ -239,8 +239,6 @@
                   drop _t26 : String
                   drop t : tuple3$Int$String$Map$Int$String skip{1 2}
                   drop t : tuple3$String$Int$Map$String$Int skip{0 2}
-                  let _d1000000 = con Just _t5  ; Δ{_t5 t} · moves{_t5}
-                  let _d1000000 = con Just _t5  ; Δ{_t5 t} · moves{_t5}
                   let _t24 = call mapEmpty  ; Δ{} · makes Map
                   let _t25 = call mapSize t  ; Δ{t}
                   let _t26 = call show$Int _t25  ; Δ{t} · makes String
@@ -250,16 +248,16 @@
                   let _t5 = tuple mk mv _t4  ; Δ{_t4 t} · moves{_t4} · makes heap
                   let _t5 = tuple mk mv _t4  ; Δ{_t4 t} · moves{_t4} · makes heap
                   let t = call build 0 _t24  ; Δ{_t24} · moves{_t24} · makes Map$Int$String
-                  ret _d1000000  ; Δ{t}
-                  ret _d1000000  ; Δ{t}
                   ret case _t27 of
+                  ret con Just _t5  ; Δ{_t5 t} · moves{_t5} · makes Maybe$tuple3$Int$String$Map$Int$String
+                  ret con Just _t5  ; Δ{_t5 t} · moves{_t5} · makes Maybe$tuple3$String$Int$Map$String$Int
                 (mk, mv, l2) ->
                 (mk, mv, l2) ->
                 _ ->
               drop _t2
               drop _t2
-              drop _t2 : Maybe$tuple3$Int$String$Map$Int$String
-              drop _t2 : Maybe$tuple3$String$Int$Map$String$Int
+              drop _t2
+              drop _t2
               drop _t20 : List$tuple2$String$Int
               drop _t21 : List$String
               drop _t22 : String
@@ -267,13 +265,13 @@
               let _t21 = call map$$pairText _t20  ; Δ{_t20} · makes List$String
               let _t22 = rtcall axion_str_join " " _t21  ; Δ{_t21} · makes String
               let _t23 = putStrLn _t22  ; Δ{_t22}
-              let _t3 = tuple k v r  ; Δ{_t2 k r v} · moves{k r v} · makes heap
-              let _t3 = tuple k v r  ; Δ{_t2 k r v} · moves{k r v} · makes heap
+              let _t3 = tuple k v r  ; Δ{k r v} · moves{k r v} · makes heap
+              let _t3 = tuple k v r  ; Δ{k r v} · moves{k r v} · makes heap
               ret case _t23 of
               ret case t of
               ret case t of
-              ret con Just _t3  ; Δ{_t3} · moves{_t3}
-              ret con Just _t3  ; Δ{_t3} · moves{_t3}
+              ret con Just _t3  ; Δ{_t3} · moves{_t3} · makes Maybe$tuple3$Int$String$Map$Int$String
+              ret con Just _t3  ; Δ{_t3} · moves{_t3} · makes Maybe$tuple3$String$Int$Map$String$Int
             Just t ->
             Just t ->
             Nothing ->
@@ -288,10 +286,10 @@
           drop k2 : String
           drop l
           drop l
+          drop l
+          drop l
           drop l : Map$Int$String
           drop l : Map$Int$String
-          drop l : Map$Int$String
-          drop l : Map$String$Int
           drop p : tuple2$Int$String skip{1}
           drop p : tuple2$String$String skip{0 1}
           drop r : Map$Int$String
@@ -307,17 +305,17 @@
           let $borrowcopy0 = rtcall axion_strcat v ""  ; Δ{} · makes String
           let _t0 = call mapInsert$Int$String k v m  ; Δ{p rest} · makes Map$Int$String
           let _t0 = call mapInsert$String$String k v m  ; Δ{p rest} · makes Map$String$String
-          let _t0 = tuple k v r  ; Δ{k l r v} · moves{k r v} · makes heap
-          let _t0 = tuple k v r  ; Δ{k l r v} · moves{k r v} · makes heap
+          let _t0 = tuple k v r  ; Δ{k r v} · moves{k r v} · makes heap
+          let _t0 = tuple k v r  ; Δ{k r v} · moves{k r v} · makes heap
           let _t1 = call mapInsert$String$Int w 1 m  ; Δ{rest w} · moves{w} · makes Map$String$Int
-          let _t1 = con MapBin lh lk lv ll lr  ; Δ{k lk ll lr lv r v} · moves{lk ll lr lv}
-          let _t1 = con MapBin lh lk lv ll lr  ; Δ{k lk ll lr lv r v} · moves{lk ll lr lv}
+          let _t1 = con MapBin lh lk lv ll lr  ; Δ{k lk ll lr lv r v} · moves{lk ll lr lv} · makes Map$Int$String
+          let _t1 = con MapBin lh lk lv ll lr  ; Δ{k lk ll lr lv r v} · moves{lk ll lr lv} · makes Map$String$Int
           let _t17 = call mapLookup$String "is" c  ; Δ{c} · makes Maybe$Int
           let _t18 = call showMI _t17  ; Δ{_t17 c} · makes String
           let _t19 = putStrLn _t18  ; Δ{_t18 c}
           let _t2 = + n 1  ; Δ{n rest w}
-          let _t2 = call mapDeleteMin$Int$String _t1  ; Δ{k r v} · makes Maybe$tuple3$Int$String$Map$Int$String
-          let _t2 = call mapDeleteMin$String$Int _t1  ; Δ{k r v} · makes Maybe$tuple3$String$Int$Map$String$Int
+          let _t2 = call mapDeleteMin$Int$String _t1  ; Δ{_t1 k r v} · moves{_t1} · makes Maybe$tuple3$Int$String$Map$Int$String
+          let _t2 = call mapDeleteMin$String$Int _t1  ; Δ{_t1 k r v} · moves{_t1} · makes Maybe$tuple3$String$Int$Map$String$Int
           let _t3 = call mapDelete$Int$String k r  ; Δ{k2 l r v} · moves{r} · makes Map$Int$String
           let _t3 = call mapInsert$String$Int w _t2 m  ; Δ{n rest w} · moves{w} · makes Map$String$Int
           let _t5 = call mapDelete$String$Int k r  ; Δ{k2 l r v} · moves{r} · makes Map$String$Int
@@ -353,8 +351,8 @@
           ret con Just $borrowcopy0  ; Δ{$borrowcopy0 k2} · moves{$borrowcopy0}
           ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
           ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0}
-          ret con Just _t0  ; Δ{_t0} · moves{_t0}
-          ret con Just _t0  ; Δ{_t0} · moves{_t0}
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple3$Int$String$Map$Int$String
+          ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple3$String$Int$Map$String$Int
           ret con Just v  ; Δ{}
           ret con MapBin h k v l r  ; Δ{k2 l r v2} · moves{l r}
           ret con MapBin h k v l r  ; Δ{k2 l r} · moves{l r}
@@ -499,14 +497,14 @@
       drop m
       drop m
       drop m
+      drop m
+      drop m
       drop m : Map
       drop m : Map
       drop m : Map$Int$Int
       drop m : Map$Int$String
       drop m : Map$Int$String
       drop m : Map$Int$String
-      drop m : Map$Int$String
-      drop m : Map$String$Int
       drop m : Map$String$Int
       drop m : Map$String$Int
       drop m : Map$String$String
@@ -599,22 +597,22 @@
       let _t0 = con MapTip  ; Δ{m}
       let _t0 = con MapTip  ; Δ{m}
       let _t0 = con MapTip  ; Δ{m}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
+      let _t0 = con MapTip  ; Δ{} · makes Map$Int$Int
+      let _t0 = con MapTip  ; Δ{} · makes Map$Int$Int
+      let _t0 = con MapTip  ; Δ{} · makes Map$Int$Int
+      let _t0 = con MapTip  ; Δ{} · makes Map$Int$Int
+      let _t0 = con MapTip  ; Δ{} · makes Map$Int$String
+      let _t0 = con MapTip  ; Δ{} · makes Map$Int$String
+      let _t0 = con MapTip  ; Δ{} · makes Map$Int$String
+      let _t0 = con MapTip  ; Δ{} · makes Map$Int$String
+      let _t0 = con MapTip  ; Δ{} · makes Map$String$Int
+      let _t0 = con MapTip  ; Δ{} · makes Map$String$Int
+      let _t0 = con MapTip  ; Δ{} · makes Map$String$Int
+      let _t0 = con MapTip  ; Δ{} · makes Map$String$Int
+      let _t0 = con MapTip  ; Δ{} · makes Map$String$String
+      let _t0 = con MapTip  ; Δ{} · makes Map$String$String
+      let _t0 = con MapTip  ; Δ{} · makes Map$String$String
+      let _t0 = con MapTip  ; Δ{} · makes Map$String$String
       let _t0 = rtcall axion_str_cmp k k2  ; Δ{k2 l r v}
       let _t0 = rtcall axion_str_cmp k k2  ; Δ{}
       let _t0 = rtcall axion_str_cmp k k2  ; Δ{}
@@ -635,20 +633,20 @@
       let _t1 = call mapHeight rr  ; Δ{rk rl rr rv}
       let _t1 = call mapHeight rr  ; Δ{rk rl rr rv}
       let _t1 = call mapHeight rr  ; Δ{rk rl rr rv}
-      let _t1 = call mapNode$Int$Int k v _t0 r  ; Δ{} · makes Map$Int$Int
-      let _t1 = call mapNode$Int$Int k v l _t0  ; Δ{} · makes Map$Int$Int
-      let _t1 = call mapNode$Int$String k v _t0 r  ; Δ{} · makes Map$Int$String
-      let _t1 = call mapNode$Int$String k v l _t0  ; Δ{} · makes Map$Int$String
-      let _t1 = call mapNode$String$Int k v _t0 r  ; Δ{} · makes Map$String$Int
-      let _t1 = call mapNode$String$Int k v l _t0  ; Δ{} · makes Map$String$Int
-      let _t1 = call mapNode$String$String k v _t0 r  ; Δ{} · makes Map$String$String
-      let _t1 = call mapNode$String$String k v l _t0  ; Δ{} · makes Map$String$String
+      let _t1 = call mapNode$Int$Int k v _t0 r  ; Δ{_t0} · moves{_t0} · makes Map$Int$Int
+      let _t1 = call mapNode$Int$Int k v l _t0  ; Δ{_t0} · moves{_t0} · makes Map$Int$Int
+      let _t1 = call mapNode$Int$String k v _t0 r  ; Δ{_t0} · moves{_t0} · makes Map$Int$String
+      let _t1 = call mapNode$Int$String k v l _t0  ; Δ{_t0} · moves{_t0} · makes Map$Int$String
+      let _t1 = call mapNode$String$Int k v _t0 r  ; Δ{_t0} · moves{_t0} · makes Map$String$Int
+      let _t1 = call mapNode$String$Int k v l _t0  ; Δ{_t0} · moves{_t0} · makes Map$String$Int
+      let _t1 = call mapNode$String$String k v _t0 r  ; Δ{_t0} · moves{_t0} · makes Map$String$String
+      let _t1 = call mapNode$String$String k v l _t0  ; Δ{_t0} · moves{_t0} · makes Map$String$String
       let _t1 = call mapToListAcc$String$Int r acc  ; Δ{_t0 l r} · moves{r} · makes List$tuple2$String$Int
       let _t1 = call showListItems$Int ys  ; Δ{_t0} · makes List$String
       let _t1 = call showListItems$Int$own0 ys  ; Δ{_t0 ys} · moves{ys} · makes List$String
-      let _t1 = con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0}
-      let _t1 = con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0}
-      let _t1 = con Cons k _t0  ; Δ{_t0} · moves{_t0}
+      let _t1 = con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0} · makes List$String
+      let _t1 = con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0} · makes List$String
+      let _t1 = con Cons k _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
       let _t1 = con MapTip  ; Δ{m}
       let _t1 = con MapTip  ; Δ{m}
       let _t1 = con MapTip  ; Δ{m}
@@ -677,7 +675,7 @@
       let _t2 = call mapNode$String$String k v l ml  ; Δ{mk ml mr mv} · moves{ml} · makes Map$String$String
       let _t2 = call mapNode$String$String lk lv ll ml  ; Δ{mk ml mr mv} · moves{ml} · makes Map$String$String
       let _t2 = call mapSize r  ; Δ{}
-      let _t2 = con Cons _t0 _t1  ; Δ{_t0 _t1 l} · moves{_t0 _t1}
+      let _t2 = con Cons _t0 _t1  ; Δ{_t0 _t1 l} · moves{_t0 _t1} · makes List$tuple2$String$Int
       let _t2 = rtcall axion_str_cmp k k2  ; Δ{k2 l r v2}
       let _t2 = rtcall axion_str_cmp k k2  ; Δ{k2 l r v2}
       let _t3 = < _t1 _t2  ; Δ{lk ll lr lv}
@@ -717,35 +715,35 @@
       ret acc  ; Δ{}
       ret acc  ; Δ{}
       ret acc  ; Δ{}
-      ret call mapElemsAcc$String l _t1  ; Δ{} · makes List$String
+      ret call mapElemsAcc$String l _t1  ; Δ{_t1} · moves{_t1} · makes List$String
       ret call mapKeys$Int m  ; Δ{} · makes List$Int
       ret call mapKeys$String m  ; Δ{} · makes List$String
-      ret call mapKeysAcc$Int l _t1  ; Δ{} · makes List$Int
-      ret call mapKeysAcc$String l _t1  ; Δ{} · makes List$String
+      ret call mapKeysAcc$Int l _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
+      ret call mapKeysAcc$String l _t1  ; Δ{_t1} · moves{_t1} · makes List$String
       ret call mapMember$String x m  ; Δ{}
-      ret call mapNode$Int$Int k v _t0 r  ; Δ{} · makes Map$Int$Int
-      ret call mapNode$Int$Int k v l _t0  ; Δ{} · makes Map$Int$Int
+      ret call mapNode$Int$Int k v _t0 r  ; Δ{_t0} · moves{_t0} · makes Map$Int$Int
+      ret call mapNode$Int$Int k v l _t0  ; Δ{_t0} · moves{_t0} · makes Map$Int$Int
       ret call mapNode$Int$Int k v l r  ; Δ{} · makes Map$Int$Int
       ret call mapNode$Int$Int lk lv ll _t1  ; Δ{_t1} · moves{_t1} · makes Map$Int$Int
       ret call mapNode$Int$Int mk mv _t2 _t3  ; Δ{_t2 _t3 mk mv} · moves{_t2 _t3 mk mv} · makes Map$Int$Int
       ret call mapNode$Int$Int mk mv _t2 _t3  ; Δ{_t2 _t3 mk mv} · moves{_t2 _t3 mk mv} · makes Map$Int$Int
       ret call mapNode$Int$Int rk rv _t1 rr  ; Δ{_t1} · moves{_t1} · makes Map$Int$Int
-      ret call mapNode$Int$String k v _t0 r  ; Δ{} · makes Map$Int$String
-      ret call mapNode$Int$String k v l _t0  ; Δ{} · makes Map$Int$String
+      ret call mapNode$Int$String k v _t0 r  ; Δ{_t0} · moves{_t0} · makes Map$Int$String
+      ret call mapNode$Int$String k v l _t0  ; Δ{_t0} · moves{_t0} · makes Map$Int$String
       ret call mapNode$Int$String k v l r  ; Δ{} · makes Map$Int$String
       ret call mapNode$Int$String lk lv ll _t1  ; Δ{_t1} · moves{_t1} · makes Map$Int$String
       ret call mapNode$Int$String mk mv _t2 _t3  ; Δ{_t2 _t3 mk mv} · moves{_t2 _t3 mk mv} · makes Map$Int$String
       ret call mapNode$Int$String mk mv _t2 _t3  ; Δ{_t2 _t3 mk mv} · moves{_t2 _t3 mk mv} · makes Map$Int$String
       ret call mapNode$Int$String rk rv _t1 rr  ; Δ{_t1} · moves{_t1} · makes Map$Int$String
-      ret call mapNode$String$Int k v _t0 r  ; Δ{} · makes Map$String$Int
-      ret call mapNode$String$Int k v l _t0  ; Δ{} · makes Map$String$Int
+      ret call mapNode$String$Int k v _t0 r  ; Δ{_t0} · moves{_t0} · makes Map$String$Int
+      ret call mapNode$String$Int k v l _t0  ; Δ{_t0} · moves{_t0} · makes Map$String$Int
       ret call mapNode$String$Int k v l r  ; Δ{} · makes Map$String$Int
       ret call mapNode$String$Int lk lv ll _t1  ; Δ{_t1} · moves{_t1} · makes Map$String$Int
       ret call mapNode$String$Int mk mv _t2 _t3  ; Δ{_t2 _t3 mk mv} · moves{_t2 _t3 mk mv} · makes Map$String$Int
       ret call mapNode$String$Int mk mv _t2 _t3  ; Δ{_t2 _t3 mk mv} · moves{_t2 _t3 mk mv} · makes Map$String$Int
       ret call mapNode$String$Int rk rv _t1 rr  ; Δ{_t1} · moves{_t1} · makes Map$String$Int
-      ret call mapNode$String$String k v _t0 r  ; Δ{} · makes Map$String$String
-      ret call mapNode$String$String k v l _t0  ; Δ{} · makes Map$String$String
+      ret call mapNode$String$String k v _t0 r  ; Δ{_t0} · moves{_t0} · makes Map$String$String
+      ret call mapNode$String$String k v l _t0  ; Δ{_t0} · moves{_t0} · makes Map$String$String
       ret call mapNode$String$String k v l r  ; Δ{} · makes Map$String$String
       ret call mapNode$String$String lk lv ll _t1  ; Δ{_t1} · moves{_t1} · makes Map$String$String
       ret call mapNode$String$String mk mv _t2 _t3  ; Δ{_t2 _t3 mk mv} · moves{_t2 _t3 mk mv} · makes Map$String$String
@@ -756,7 +754,7 @@
       ret call mapRotL$String$Int k v l r  ; Δ{} · makes Map$String$Int
       ret call mapRotL$String$String k v l r  ; Δ{} · makes Map$String$String
       ret call mapSize m  ; Δ{}
-      ret call mapToListAcc$String$Int l _t2  ; Δ{l} · moves{l} · makes List$tuple2$String$Int
+      ret call mapToListAcc$String$Int l _t2  ; Δ{_t2 l} · moves{_t2 l} · makes List$tuple2$String$Int
       ret call setFromListAcc$Int rest _t0  ; Δ{_t0 rest} · moves{_t0 rest} · makes Set$Int
       ret call setFromListAcc$String rest _t0  ; Δ{_t0 rest} · moves{_t0 rest} · makes Set$String
       ret call show$Int n  ; Δ{n} · moves{n} · makes String
@@ -790,8 +788,8 @@
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
       ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{} · makes Maybe$tuple3$Int$String$Map$Int$String
+      ret con Nothing  ; Δ{} · makes Maybe$tuple3$String$Int$Map$String$Int
       ret h  ; Δ{}
       ret if _t0 then
       ret if _t0 then
@@ -1321,10 +1319,10 @@
   let _t0 = con MapTip  ; Δ{}
   let _t0 = con MapTip  ; Δ{}
   let _t0 = con MapTip  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$Int
+  let _t0 = con Nil  ; Δ{} · makes List$String
+  let _t0 = con Nil  ; Δ{} · makes List$String
+  let _t0 = con Nil  ; Δ{} · makes List$tuple2$String$Int
   let _t0 = rtcall axion_strcat "to" ""  ; Δ{} · makes String
   let _t1 = < _t0 hl  ; Δ{}
   let _t1 = < _t0 hl  ; Δ{}
@@ -1384,12 +1382,12 @@
   ret call axion_drop_Map _dd0  ; Δ{}
   ret call axion_drop_Map$Int$Int _dd0  ; Δ{}
   ret call axion_drop_Map$String$Int _dd0  ; Δ{}
-  ret call mapElemsAcc$String m _t0  ; Δ{} · makes List$String
+  ret call mapElemsAcc$String m _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   ret call mapFromListAcc$Int$String xs _t0  ; Δ{} · makes Map$Int$String
   ret call mapFromListAcc$String$String xs _t0  ; Δ{} · makes Map$String$String
-  ret call mapKeysAcc$Int m _t0  ; Δ{} · makes List$Int
-  ret call mapKeysAcc$String m _t0  ; Δ{} · makes List$String
-  ret call mapToListAcc$String$Int m _t0  ; Δ{} · makes List$tuple2$String$Int
+  ret call mapKeysAcc$Int m _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
+  ret call mapKeysAcc$String m _t0  ; Δ{_t0} · moves{_t0} · makes List$String
+  ret call mapToListAcc$String$Int m _t0  ; Δ{_t0} · moves{_t0} · makes List$tuple2$String$Int
   ret call setFromListAcc$Int xs _t1  ; Δ{} · makes Set$Int
   ret call setFromListAcc$String xs _t1  ; Δ{} · makes Set$String
   ret case _t0 of
@@ -1455,10 +1453,10 @@
   ret case xs of
   ret case xs of
   ret case xs of
-  ret con MapBin _t2 k v l r  ; Δ{}
-  ret con MapBin _t2 k v l r  ; Δ{}
-  ret con MapBin _t2 k v l r  ; Δ{}
-  ret con MapBin _t2 k v l r  ; Δ{}
+  ret con MapBin _t2 k v l r  ; Δ{} · makes Map$Int$Int
+  ret con MapBin _t2 k v l r  ; Δ{} · makes Map$Int$String
+  ret con MapBin _t2 k v l r  ; Δ{} · makes Map$String$Int
+  ret con MapBin _t2 k v l r  ; Δ{} · makes Map$String$String
   ret con MapTip  ; Δ{}
   ret if _dd0 then
   ret if _dd1 then

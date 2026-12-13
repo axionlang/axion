@@ -2396,6 +2396,12 @@ fn materialize_specs(
         .iter()
         .map(|f| (f.name.as_str(), f.clone()))
         .collect();
+    // every top-level function, the clones included (their calls are renamed to them)
+    let named: crate::fxhash::HashSet<&str> = by_name
+        .keys()
+        .copied()
+        .chain(specs.iter().map(|p| p.name.as_str()))
+        .collect();
     let mut new_funcs = Vec::new();
     for plan in specs {
         let Some(src) = by_name.get(plan.src.as_str()) else {
@@ -2422,9 +2428,42 @@ fn materialize_specs(
         // its lambdas take the clone's types: each parameter moves to a span of its own, which
         // holds its type here (the source's span holds the generic one), so the lifted lambda
         // owns and frees a `List String`, not a `List a` it has no destructor for
-        if !plan.lam_tys.is_empty() {
+        // …and the values it builds take the clone's types too: each constructor, tuple or
+        // record node whose type the clone changes moves to a span of its own (in the same band)
+        if !plan.lam_tys.is_empty() || !plan.con_tys.is_empty() {
             let d = lam_band * diag::CLONE_SPAN_STRIDE;
             lam_band -= 1;
+            let cons: crate::fxhash::HashMap<ast::Span, &ast::Type> =
+                plan.con_tys.iter().map(|(sp, t)| (*sp, t)).collect();
+            // (a call to a named function is keyed from its callee's signature, and the
+            // heap-alias guard reads those spans: only a constructor's or a local function's
+            // application moves)
+            fn walk_cons(
+                e: &mut ast::Expr,
+                d: usize,
+                tys: &crate::fxhash::HashMap<ast::Span, &ast::Type>,
+                named: &crate::fxhash::HashSet<&str>,
+                out: &mut crate::fxhash::HashMap<ast::Span, ast::Type>,
+            ) {
+                let named_call = matches!(e, ast::Expr::App(..))
+                    && matches!(core::spine(e).0, ast::Expr::Var(g, _) if named.contains(g.as_str()));
+                if let ast::Expr::Con(_, sp)
+                | ast::Expr::App(_, _, sp)
+                | ast::Expr::Tuple(_, sp)
+                | ast::Expr::RecordCon(_, _, sp) = e
+                {
+                    if let Some(t) = tys.get(sp).filter(|_| !named_call) {
+                        offset_span(sp, d);
+                        out.insert(*sp, (*t).clone());
+                    }
+                }
+                for_each_subexpr_mut(e, &mut |x| walk_cons(x, d, tys, named, out));
+            }
+            if !cons.is_empty() {
+                for_each_func_expr_mut(&mut clone, &mut |e| {
+                    walk_cons(e, d, &cons, &named, makecon_tys);
+                });
+            }
             let tys: crate::fxhash::HashMap<ast::Span, &ast::Type> =
                 plan.lam_tys.iter().map(|(sp, t)| (*sp, t)).collect();
             fn walk(

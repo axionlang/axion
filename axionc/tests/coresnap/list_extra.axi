@@ -71,8 +71,8 @@
       drop xs
       drop xs
       drop xs
+      drop xs
       drop xs : List$Int
-      drop xs : List$List$Int
       drop ys : List$Int
       drop ys : List$Int
       let _t0 = call append zs ys  ; Δ{z zs} · moves{zs} · makes List
@@ -99,9 +99,9 @@
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
+      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z} · makes List$Int
       ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
+      ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int

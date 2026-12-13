@@ -62,8 +62,8 @@
             _ ->
           drop _t18 : String
           drop ys
-          drop ys : List$Int
-          let _t0 = con Cons z zs  ; Δ{y z zs} · moves{z zs}
+          drop ys
+          let _t0 = con Cons z zs  ; Δ{y z zs} · moves{z zs} · makes List$Int
           let _t13 = con Nil  ; Δ{} · makes List$Int
           let _t14 = con Cons 9 _t13  ; Δ{_t13} · moves{_t13} · makes List$Int
           let _t15 = con Cons 8 _t14  ; Δ{_t14} · moves{_t14} · makes List$Int
@@ -71,15 +71,15 @@
           let _t17 = call tail$Int _t16  ; Δ{_t16} · moves{_t16} · makes Maybe$List$Int
           let _t18 = call show$Maybe$List$Int$own0 _t17  ; Δ{_t17} · moves{_t17} · makes String
           let _t19 = putStrLn _t18  ; Δ{_t18}
-          ret call last$Int _t0  ; Δ{y} · makes Maybe$Int
+          ret call last$Int _t0  ; Δ{_t0 y} · moves{_t0} · makes Maybe$Int
           ret case _t19 of
-          ret con Just y  ; Δ{y} · moves{y}
+          ret con Just y  ; Δ{y} · moves{y} · makes Maybe$Int
         Cons z zs ->
         Nil ->
         _ ->
         let _t1 = - n 1  ; Δ{y ys}
         ret call drop$Int _t1 ys  ; Δ{y ys} · moves{ys} · makes List$Int
-        ret con Cons y ys  ; Δ{y ys} · moves{y ys}
+        ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$Int
       drop _t0 : String
       drop _t0 : String
       drop _t0 : String
@@ -119,11 +119,11 @@
       drop xs
       drop xs
       drop xs
-      drop xs : List$Int
-      drop xs : List$Int
-      drop xs : List$Int
-      drop xs : List$Int
-      drop xs : List$Int
+      drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
       drop ys : List$Int
       else
       let _d1000000 = rtcall axion_strcat "(" _t4  ; Δ{_t4 p} · makes String
@@ -192,18 +192,18 @@
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t1 y} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
-      ret con Just _t0  ; Δ{_t0} · moves{_t0}
-      ret con Just y  ; Δ{y} · moves{y}
-      ret con Just ys  ; Δ{y ys} · moves{ys}
-      ret con Nil  ; Δ{}
+      ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$tuple2$Int$List$Int
+      ret con Just y  ; Δ{y} · moves{y} · makes Maybe$Int
+      ret con Just ys  ; Δ{y ys} · moves{ys} · makes Maybe$List$Int
+      ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
-      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{} · makes Maybe$Int
+      ret con Nothing  ; Δ{} · makes Maybe$Int
+      ret con Nothing  ; Δ{} · makes Maybe$List$Int
+      ret con Nothing  ; Δ{} · makes Maybe$tuple2$Int$List$Int
       ret if _t0 then
     (c0, c1) ->
     (c0, c1) ->

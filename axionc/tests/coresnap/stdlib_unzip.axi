@@ -62,14 +62,14 @@
       let _t0 = call sum a  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
       let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
-      let _t0 = con Cons a as_  ; Δ{ab}
-      let _t0 = con Nil  ; Δ{}
-      let _t0 = con Nil  ; Δ{}
+      let _t0 = con Cons a as_  ; Δ{ab} · makes List$Int
+      let _t0 = con Nil  ; Δ{} · makes List$Int
+      let _t0 = con Nil  ; Δ{} · makes List$Int
       let _t1 = call sum b  ; Δ{}
       let _t1 = call sum$own0 b  ; Δ{ab}
-      let _t1 = con Cons b bs  ; Δ{ab}
-      let _t1 = con Nil  ; Δ{}
-      let _t1 = con Nil  ; Δ{}
+      let _t1 = con Cons b bs  ; Δ{_t0 ab} · makes List$Int
+      let _t1 = con Nil  ; Δ{_t0} · makes List$Int
+      let _t1 = con Nil  ; Δ{_t0} · makes List$Int
       ret + _t0 _t1  ; Δ{ab}
       ret + _t0 _t1  ; Δ{}
       ret + y _t0  ; Δ{y}
@@ -84,9 +84,9 @@
       ret case t of
       ret case ys of
       ret con Nil  ; Δ{}
-      ret tuple _t0 _t1  ; Δ{ab} · makes heap
-      ret tuple _t0 _t1  ; Δ{} · makes heap
-      ret tuple _t0 _t1  ; Δ{} · makes heap
+      ret tuple _t0 _t1  ; Δ{_t0 _t1 ab} · moves{_t0 _t1} · makes heap
+      ret tuple _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes heap
+      ret tuple _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes heap
     (a, b) ->
     (a, b) ->
     (as_, bs) ->

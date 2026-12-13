@@ -304,7 +304,7 @@
         ret case _t2 of
         ret case _t2 of
         ret case _t2 of
-        ret con Cons y ys  ; Δ{y ys} · moves{y ys}
+        ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$String
       drop _t0 : String
       drop _t0 : String
       drop _t0 : String
@@ -364,11 +364,11 @@
       drop xs
       drop xs
       drop xs
+      drop xs
       drop xs : List$Int
       drop xs : List$List$Int
       drop xs : List$Maybe$String
       drop xs : List$Pt
-      drop xs : List$String
       drop xs : List$String
       drop y : String
       else
@@ -485,8 +485,8 @@
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
       ret con Nil  ; Δ{} · makes List$Pt
+      ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String

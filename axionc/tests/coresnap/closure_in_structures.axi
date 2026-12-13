@@ -468,10 +468,10 @@
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{_t1} · makes Closure
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
-  let $clocp0 = rtcall axion_closure_copy x  ; Δ{} · makes Closure
+  let $clocp0 = rtcall axion_closure_copy x  ; Δ{_t1} · makes Closure
   let $clocp1 = rtcall axion_closure_copy f  ; Δ{$clocp0} · makes Closure
   let $clocp1 = rtcall axion_closure_copy f  ; Δ{_t0} · makes Closure
-  let $clocp1 = rtcall axion_closure_copy x  ; Δ{} · makes Closure
+  let $clocp1 = rtcall axion_closure_copy x  ; Δ{_t0} · makes Closure
   let _c0 = loadraw _p+24  ; Δ{}
   let _c0 = loadraw _p+24  ; Δ{}
   let _c0 = loadraw _p+24  ; Δ{}
@@ -495,14 +495,14 @@
   let _t0 = closure lam$18 _cap0 owning  ; Δ{} · makes Closure
   let _t0 = closure lam$5 owning  ; Δ{} · makes Closure
   let _t0 = con Nil  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$Closure
   let _t0 = con Nil  ; Δ{} · makes List$Closure
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t0 = rtcall axion_str_len t  ; Δ{}
   let _t1 = con Cons $clocp1 _t0  ; Δ{$clocp1 _t0} · moves{$clocp1 _t0} · makes List$Closure
-  let _t1 = con Cons $clocp1 _t0  ; Δ{$clocp1} · moves{$clocp1}
+  let _t1 = con Cons $clocp1 _t0  ; Δ{$clocp1 _t0} · moves{$clocp1 _t0} · makes List$Closure
   let _t1 = con Cons x _t0  ; Δ{}
   let _t1 = con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$Closure
   let _t1 = rtcall axion_str_len _t0  ; Δ{_t0}
@@ -550,7 +550,7 @@
   ret case ss of
   ret case ss of
   ret con Cons $clocp0 _t1  ; Δ{$clocp0 _t1} · moves{$clocp0 _t1} · makes List$Closure
-  ret con Cons $clocp0 _t1  ; Δ{$clocp0} · moves{$clocp0}
+  ret con Cons $clocp0 _t1  ; Δ{$clocp0 _t1} · moves{$clocp0 _t1} · makes List$Closure
   ret con Cons x _t1  ; Δ{}
   ret con Just $clocp0  ; Δ{$clocp0} · moves{$clocp0} · makes Maybe$Closure
   ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$Closure

@@ -56,7 +56,7 @@
       drop m
       drop m
       drop m
-      drop m : Maybe$Int
+      drop m
       drop m : Maybe$Int
       drop p
       drop p : tuple2$Int$Int
@@ -75,7 +75,7 @@
       let _t0 = call hoflamc0$Int _cap0 y  ; Δ{y ys}
       let _t0 = call hoflamc0$Int _cap0 y  ; Δ{}
       let _t0 = call length ys  ; Δ{}
-      let _t0 = con Nil  ; Δ{x}
+      let _t0 = con Nil  ; Δ{x} · makes List$Int
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
@@ -87,11 +87,11 @@
       ret call minus a b  ; Δ{}
       ret case _t0 of
       ret case _t0 of
-      ret con Cons x _t0  ; Δ{x} · moves{x}
+      ret con Cons x _t0  ; Δ{_t0 x} · moves{_t0 x} · makes List$Int
       ret con Just _t0  ; Δ{i} · makes Maybe$Int
       ret con Just _t0  ; Δ{} · makes Maybe$Int
       ret con Just y  ; Δ{}
-      ret con Nil  ; Δ{}
+      ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nothing  ; Δ{}

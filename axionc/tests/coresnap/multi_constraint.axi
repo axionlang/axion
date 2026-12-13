@@ -58,6 +58,7 @@
 
 
 
+
                           drop _t35 : String
                           let _d1000000 = putStrLn _t35  ; Δ{_t35}
                           let _t35 = call pairUp$Int$String 1 "x"  ; Δ{} · makes String
@@ -175,13 +176,13 @@
         let _t1 = call sortMergeR$String y yt xt  ; Δ{y yt} · moves{y yt} · makes List$String
         let _t2 = call sortMergeL$String x xt yt  ; Δ{x xt} · moves{x xt} · makes List$String
         let _t2 = call sortMergeL$String x xt yt  ; Δ{y yt} · moves{yt} · makes List$String
-        let _t2 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
+        let _t2 = con Nil  ; Δ{} · makes List$String
+        let _t3 = con Nil  ; Δ{_t2} · makes List$String
         let _t3 = div n 2  ; Δ{_t2}
         let _t4 = - n _t3  ; Δ{_t2}
-        let _t4 = con Nil  ; Δ{x xt}
+        let _t4 = con Nil  ; Δ{x xt} · makes List$String
         let _t5 = call sortTake$String _t4 r  ; Δ{_t2} · makes tuple2$List$String$List$String
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$String
         ret call maxOr$Color d ys  ; Δ{}
         ret call maxOr$Color y ys  ; Δ{}
         ret call maxOr$Color$own1 d ys  ; Δ{y ys} · moves{ys}
@@ -199,8 +200,8 @@
         ret con Cons x _t1  ; Δ{_t1} · moves{_t1}
         ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y}
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
       (a, r) ->
       Cons x xt ->
       Nil ->
@@ -410,7 +411,7 @@
     let _t1 = call show$P x  ; Δ{} · makes String
     let _t1 = call show$P$own0 x  ; Δ{} · makes String
     let _t1 = call show$P$own0 x  ; Δ{} · makes String
-    let _t1 = con Nil  ; Δ{}
+    let _t1 = con Nil  ; Δ{} · makes List$String
     let _t1 = div n 2  ; Δ{}
     let _t2 = call show$Color x  ; Δ{} · makes String
     let _t2 = call show$Integer x  ; Δ{} · makes String
@@ -459,7 +460,7 @@
     ret call sortLeaf$String n xs  ; Δ{} · makes tuple2$List$String$List$String
     ret case _t2 of
     ret case xs of
-    ret tuple _t1 xs  ; Δ{} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
   ; Δ{_t1}
   ; Δ{_t2 _t5}
   ; Δ{_t2}
@@ -558,12 +559,17 @@
   let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0 _t2} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$String _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = call axion_drop_List$String _dd2  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = < n 1  ; Δ{}
@@ -607,6 +613,7 @@
   let _t3 = putStrLn _t2  ; Δ{_t2}
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret == _t0 0  ; Δ{}
@@ -671,6 +678,7 @@ axion_drop_List$Color _p  =
 axion_drop_List$P _p  =
 axion_drop_List$String _p  =
 axion_drop_P _p  =
+axion_drop_tuple2$List$String$List$String _p  =
 axion_drop_tuple2$List$String$List$String_skip_0 _p  =
 big  =
 copy~ x  =

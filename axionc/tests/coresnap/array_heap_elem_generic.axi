@@ -13,11 +13,11 @@
       drop xs
       drop xs
       let _t0 = call length ys  ; Δ{}
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$Int
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
       ret acc  ; Δ{}
-      ret call reverseOnto$Int ys _t0  ; Δ{ys} · moves{ys} · makes List$Int
+      ret call reverseOnto$Int ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$Int
     Cons y ys ->
     Cons y ys ->
     Nil ->
@@ -46,7 +46,7 @@
   let _i = - _n 1  ; Δ{}
   let _n = rtcall axion_array_len _p  ; Δ{}
   let _t0 = call mk 1  ; Δ{} · makes List$Int
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t1 = + n 1  ; Δ{}
   let _t1 = call axion_arrop_get$List$Int a 0  ; Δ{a} · makes List$Int
   let _t2 = call reverse$Int _t1  ; Δ{_t1 a} · moves{_t1} · makes List$Int
@@ -61,7 +61,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call axion_arrop_dropfrom$List$Int _p _i  ; Δ{}
   ret call axion_arrop_new$List$Int n x  ; Δ{} · makes Array$List$Int
-  ret call reverseOnto$Int xs _t0  ; Δ{} · makes List$Int
+  ret call reverseOnto$Int xs _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   ret case xs of
   ret case xs of
   ret con Cons n _t3  ; Δ{_t3} · moves{_t3} · makes List$Int

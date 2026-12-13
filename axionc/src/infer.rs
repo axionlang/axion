@@ -266,6 +266,10 @@ struct Infer<'a> {
     /// each function's lambda parameter spans (`lam_param_tys` keys), so a specialization clone
     /// of it can give its lambdas the clone's types (`SpecPlan::lam_tys`)
     lam_params_of: HashMap<String, Vec<Span>>,
+    /// each function's constructor/tuple/record and application spans (`con_ret_tys` and
+    /// `call_ret_tys` keys), so a specialization clone of it can give the values it builds and
+    /// the calls it makes the clone's types (`SpecPlan::con_tys`)
+    con_spans_of: HashMap<String, Vec<Span>>,
     /// the user's generic functions holding a lambda (outside local functions): their generic
     /// body is not native (the lambda may own a value of a variable's type), so each call is
     /// cloned, at a scalar type too
@@ -417,6 +421,11 @@ pub struct SpecPlan {
     /// their own and records these types there, so the lambdas the clone lifts own and free
     /// values of the clone's types (the source's spans hold its generic `List a`).
     pub lam_tys: Vec<(Span, Type)>,
+    /// the values the clone builds (constructors, tuples, records) at its concrete types: (the
+    /// node's span in the source, its type in this clone), moved and recorded like `lam_tys`, so
+    /// a `[x]` in `g$String` is a `List$String` its destructor frees, not a `List a` (no key: the
+    /// cell and its String leaked)
+    pub con_tys: Vec<(Span, Type)>,
 }
 
 /// Entry point: infers and checks the module's types. Returns the monomorphic
@@ -792,6 +801,7 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         call_ret_tys: HashMap::default(),
         lam_param_tys: HashMap::default(),
         lam_params_of: HashMap::default(),
+        con_spans_of: HashMap::default(),
         lambda_fns: HashSet::default(),
         lam_full_tys: HashMap::default(),
         var_use_tys: HashMap::default(),
@@ -1401,6 +1411,15 @@ impl Infer<'_> {
 
     /// `t` as an AST type with each inference var replaced by its entry in `m`; `None` if a var
     /// has no entry or a function type occurs.
+    /// Records a constructor/tuple/record or application span as one of the current function's
+    /// (`con_spans_of`).
+    fn note_con_span(&mut self, sp: Span) {
+        self.con_spans_of
+            .entry(self.cur_fn.clone())
+            .or_default()
+            .push(sp);
+    }
+
     fn subst_to_ast(&self, t: &Ty, m: &HashMap<u32, Type>) -> Option<Type> {
         match self.resolve(t) {
             Ty::Fun(a, b) => Some(Type::Arrow {
@@ -1921,6 +1940,16 @@ impl Infer<'_> {
         // A lambda inside a generic `where`-local used at ONE type takes that type, as the
         // local's parameters and cells do (`one_inst`): `go zs = (\\v -> …) zs` in a function
         // on `List String` owns and frees a `List String`.
+        // …and each lambda's whole type, by the lambda's own span: what it returns tells the
+        // lowering whether handing its caller a capture it borrows can matter (a scalar result
+        // is a copied value; `core::copy_consumed_captures`)
+        // (read, not taken: the lambda lift reads them afterwards)
+        for (sp, ty) in &inf.lam_full_tys {
+            let (sp, resolved) = (*sp, inf.apply(ty));
+            if let Some(ast) = ty_to_ast_sig(&resolved) {
+                mono.makecon_tys.entry(sp).or_insert(ast);
+            }
+        }
         let lam_tys = std::mem::take(&mut inf.lam_param_tys);
         for (sp, ty) in lam_tys {
             let resolved = inf.apply(&rename_vars(&inf.apply(&ty), &one_inst));
@@ -5277,6 +5306,7 @@ impl<'a> Infer<'a> {
                 subs: cvars.into_iter().zip(types).collect(),
                 rewrites,
                 lam_tys: Vec::new(),
+                con_tys: Vec::new(),
             });
         }
         // rewrites the seed call-sites whose specializations are valid.
@@ -5704,6 +5734,7 @@ impl<'a> Infer<'a> {
                         subs,
                         rewrites,
                         lam_tys: Vec::new(),
+                        con_tys: Vec::new(),
                     });
                 }
                 match site {
@@ -5849,12 +5880,33 @@ impl<'a> Infer<'a> {
                     Some((*sp, self.subst_to_ast(&t, &ids)?))
                 })
                 .collect();
+            // …and so do the values it builds (only those whose type the clone changes)
+            let con_tys = self
+                .con_spans_of
+                .get(f)
+                .into_iter()
+                .flatten()
+                .filter_map(|sp| {
+                    let t = self
+                        .con_ret_tys
+                        .get(sp)
+                        .or_else(|| self.call_ret_tys.get(sp))?;
+                    let t = self.apply(t);
+                    let mut vars = HashSet::default();
+                    free_vars(&t, &mut vars);
+                    if vars.is_empty() {
+                        return None;
+                    }
+                    Some((*sp, self.subst_to_ast(&t, &ids)?))
+                })
+                .collect();
             specs.push(SpecPlan {
                 src: f.clone(),
                 name: format!("{f}${m}"),
                 subs,
                 rewrites,
                 lam_tys,
+                con_tys,
             });
         }
         for (pi, span, f, repls) in class_seeds {
@@ -6471,6 +6523,7 @@ impl<'a> Infer<'a> {
                         ret = body.as_ref().clone();
                     }
                     self.con_ret_tys.insert(*s, ret);
+                    self.note_con_span(*s);
                     ty
                 }
                 None => self.fresh(),
@@ -6500,6 +6553,7 @@ impl<'a> Infer<'a> {
                 if let Expr::Con(n, _s) = &**f {
                     if self.cons.contains_key(n) {
                         self.con_ret_tys.insert(*span, r.clone());
+                        self.note_con_span(*span);
                     }
                 }
                 // The `Array T` of each saturated `newArray`/`getArray`/`setArray` call, by the
@@ -6530,6 +6584,11 @@ impl<'a> Infer<'a> {
                 // a call/rtcall-bound local (partial-application arrows resolve to a
                 // function type and are dropped by `ty_to_ast`/`mono_key`).
                 self.call_ret_tys.insert(*span, r.clone());
+                // (a clone moves it to give it its own type; not an array builtin's, whose span
+                // also keys its `Array T`)
+                if !self.array_ret_tys.contains_key(span) {
+                    self.note_con_span(*span);
+                }
                 r
             }
             Expr::BinOp(op, l, r, span) => {
@@ -6649,6 +6708,7 @@ impl<'a> Infer<'a> {
                 // `(Maybe a, Int)`) has no values, so it defaults like a constructor's: without
                 // a concrete key the tuple was freed as a bare shell and refused as a leak.
                 self.con_ret_tys.insert(*span, t.clone());
+                self.note_con_span(*span);
                 t
             }
             Expr::RecordCon(con, assigns, span) => {
@@ -6665,6 +6725,7 @@ impl<'a> Infer<'a> {
                 let ty = Ty::Con(tyname, vec![]);
                 // Phase 4: record record-constructor return type
                 self.con_ret_tys.insert(*span, ty.clone());
+                self.note_con_span(*span);
                 ty
             }
             Expr::RecordUpd(base, assigns, span) => {

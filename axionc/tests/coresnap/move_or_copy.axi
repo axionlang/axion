@@ -200,7 +200,7 @@
         ret call filter$$big ys  ; Δ{ys} · moves{ys} · makes List$T
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y} · makes List$String
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y} · makes List$T
-        ret con Cons y ys  ; Δ{y ys} · moves{y ys}
+        ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$Int
         ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$String
         ret con Nil  ; Δ{} · makes List$String
         ret tuple _t4 _t5  ; Δ{_t4 _t5} · moves{_t4 _t5} · makes heap
@@ -244,10 +244,10 @@
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs
       drop xs : List$Int
       drop xs : List$Int
-      drop xs : List$Int
-      drop xs : List$String
       drop xs : List$String
       drop xs : List$String
       drop ys : List$String
@@ -275,10 +275,10 @@
       let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
       let _t0 = call tsize y  ; Δ{}
       let _t0 = call tsize$own0 y  ; Δ{y ys} · moves{y}
-      let _t0 = con Cons y a  ; Δ{ab}
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y a  ; Δ{ab} · makes List$Int
       let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$String
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$String
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$T
       let _t0 = con Nil  ; Δ{} · makes List$Int
       let _t1 = call drop$Int 1 xs  ; Δ{xs y} · moves{xs} · makes List$Int
       let _t1 = call map$$hoflamcap0 _cap0 ys  ; Δ{} · makes List$Int
@@ -332,16 +332,16 @@
       ret acc  ; Δ{}
       ret call revAcc _t0 ys  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$String
       ret call reverse$String acc  ; Δ{} · makes List$String
-      ret call reverseOnto$String ys _t0  ; Δ{ys} · moves{ys} · makes List$String
-      ret call reverseOnto$T ys _t0  ; Δ{ys} · moves{ys} · makes List$T
+      ret call reverseOnto$String ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$String
+      ret call reverseOnto$T ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$T
       ret call total _t0 _t1  ; Δ{_t1 y} · moves{_t1}
       ret case _t17 of
       ret con Cons _t0 _t1  ; Δ{_t1 y} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
-      ret con Just y  ; Δ{y} · moves{y}
-      ret con Nil  ; Δ{}
+      ret con Just y  ; Δ{y} · moves{y} · makes Maybe$String
+      ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
@@ -349,7 +349,7 @@
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$T
-      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{} · makes Maybe$String
       ret if _t0 then
       ret if _t0 then
       ret if _t0 then
@@ -360,7 +360,7 @@
       ret n  ; Δ{}
       ret rtcall axion_str_len s  ; Δ{}
       ret tuple _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes heap
-      ret tuple _t0 b  ; Δ{ab} · makes heap
+      ret tuple _t0 b  ; Δ{_t0 ab} · moves{_t0} · makes heap
     (a, b) ->
     (a, b) ->
     (a, b) ->
@@ -552,9 +552,9 @@
   let _t0 = call copy~$List$T ts  ; Δ{} · makes List$T
   let _t0 = call copy~$List$T ts  ; Δ{} · makes List$T
   let _t0 = call tsize t  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
   let _t0 = con Nil  ; Δ{} · makes List$String
+  let _t0 = con Nil  ; Δ{} · makes List$String
+  let _t0 = con Nil  ; Δ{} · makes List$T
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t1 = call dropWhile$$isBlank _t0  ; Δ{_t0} · moves{_t0} · makes List$String
   let _t1 = call dropWhile$$isBlank _t0  ; Δ{_t0} · moves{_t0} · makes List$String
@@ -619,8 +619,8 @@
   ret == _t0 0  ; Δ{}
   ret > _t0 1  ; Δ{}
   ret call le$Int y x  ; Δ{}
-  ret call reverseOnto$String xs _t0  ; Δ{} · makes List$String
-  ret call reverseOnto$T xs _t0  ; Δ{} · makes List$T
+  ret call reverseOnto$String xs _t0  ; Δ{_t0} · moves{_t0} · makes List$String
+  ret call reverseOnto$T xs _t0  ; Δ{_t0} · moves{_t0} · makes List$T
   ret call sum$own0 _t1  ; Δ{_t1} · moves{_t1}
   ret call sum$own0 _t1  ; Δ{_t1} · moves{_t1}
   ret call sum$own0 _t1  ; Δ{_t1} · moves{_t1}

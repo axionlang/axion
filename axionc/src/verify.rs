@@ -501,6 +501,7 @@ pub fn verify_some(lowered: &Lowered, check: &dyn Fn(&str) -> bool) -> Vec<Findi
     let ret_alias = ret_alias_summary(&lowered.fns);
     let frees_heap = frees_heap_params(&lowered.fns);
     let mut out = type_mismatches(lowered, check);
+    out.extend(returned_captures(lowered, check));
     for f in &lowered.fns {
         if is_generated(&f.name) || !check(&f.name) {
             continue;
@@ -522,6 +523,74 @@ pub fn verify_some(lowered: &Lowered, check: &dyn Fn(&str) -> bool) -> Vec<Findi
             Some(&mut out),
             None,
         );
+    }
+    out
+}
+
+/// A closure call's result is its caller's (the closure ABI: the caller frees it), but a closure
+/// only borrows its captures (its cell holds them for the next call, or the scope that made it
+/// frees them). So a closure that returns a capture whole, or a heap field a `case` took out of
+/// one, directly or under a `let` name, hands its caller a value someone else frees too
+/// (`\_ -> s`, `\_ -> case b of Box s _ -> s`, where Auto-Drop returns a copy). The captures'
+/// keys come from the sites that build the closure (`Lowered::capture_keys`): a scalar is a
+/// copied value and fine; with no keys known, every capture returned whole is flagged.
+fn returned_captures(lowered: &Lowered, check: &dyn Fn(&str) -> bool) -> Vec<Finding> {
+    fn tails(t: &Term, names: &mut HashSet<String>, out: &mut Vec<(String, Span)>) {
+        match t {
+            Term::Let(x, rhs, _, b) => {
+                if let Rhs::Op(Op::Atom(Atom::Var(v))) = rhs {
+                    if names.contains(v) {
+                        names.insert(x.clone());
+                    }
+                }
+                tails(b, names, out);
+            }
+            Term::Drop(_, _, _, _, b) => tails(b, names, out),
+            Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v))), sp) if names.contains(v) => {
+                out.push((v.clone(), *sp));
+            }
+            Term::Ret(Rhs::Op(_), _) => {}
+            Term::Ret(Rhs::If(_, a, b), _) => {
+                tails(a, &mut names.clone(), out);
+                tails(b, &mut names.clone(), out);
+            }
+            Term::Ret(Rhs::Case(_, arms), _) => {
+                for (_, a) in arms {
+                    tails(a, &mut names.clone(), out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for f in &lowered.fns {
+        if !f.is_closure || f.captures.is_empty() || !check(&f.name) {
+            continue;
+        }
+        let keys = lowered.capture_keys.get(&f.name);
+        let mut names: HashSet<String> = f
+            .captures
+            .iter()
+            .filter(|c| !keys.is_some_and(|k| matches!(k.get(*c), Some(None))))
+            .cloned()
+            .collect();
+        if let Some(keys) = keys {
+            let mut heap: HashMap<String, String> = keys
+                .iter()
+                .filter_map(|(c, k)| Some((c.clone(), k.clone()?)))
+                .collect();
+            crate::core::interior_binder_keys(&f.body, &lowered.recinfo, &mut heap);
+            names.extend(heap.into_keys());
+        }
+        let mut found = Vec::new();
+        tails(&f.body, &mut names, &mut found);
+        for (var, span) in found {
+            out.push(Finding {
+                cat: Cat::DropOfAlias,
+                func: f.name.clone(),
+                var,
+                span,
+            });
+        }
     }
     out
 }
@@ -3478,6 +3547,7 @@ mod tests {
             not_native: crate::fxhash::HashMap::default(),
             local_param_keys: crate::fxhash::HashMap::default(),
             param_scalar: crate::fxhash::HashMap::default(),
+            capture_keys: crate::fxhash::HashMap::default(),
         })
     }
 
@@ -3572,7 +3642,11 @@ mod tests {
         let call = |x: &str, rest: Term| {
             Term::Let(
                 x.into(),
-                Rhs::Op(Op::CallClosure(Atom::Var("g".into()), vec![Atom::Int(1)])),
+                Rhs::Op(Op::CallClosure(
+                    Atom::Var("g".into()),
+                    vec![Atom::Int(1)],
+                    None,
+                )),
                 sp,
                 Box::new(rest),
             )
@@ -3694,6 +3768,7 @@ mod tests {
                 not_native: crate::fxhash::HashMap::default(),
                 local_param_keys: crate::fxhash::HashMap::default(),
                 param_scalar: crate::fxhash::HashMap::default(),
+                capture_keys: crate::fxhash::HashMap::default(),
             })
         };
         let fs = check(vec![]);
@@ -3784,6 +3859,7 @@ mod tests {
                 not_native: crate::fxhash::HashMap::default(),
                 local_param_keys: crate::fxhash::HashMap::default(),
                 param_scalar: crate::fxhash::HashMap::default(),
+                capture_keys: crate::fxhash::HashMap::default(),
             })
         };
         let fs = run(2);
@@ -3960,6 +4036,7 @@ mod tests {
                 not_native: crate::fxhash::HashMap::default(),
                 local_param_keys: crate::fxhash::HashMap::default(),
                 param_scalar: crate::fxhash::HashMap::default(),
+                capture_keys: crate::fxhash::HashMap::default(),
             })
         };
         let bad = mk("List$List$String");
@@ -4034,6 +4111,7 @@ mod tests {
                 not_native: crate::fxhash::HashMap::default(),
                 local_param_keys: crate::fxhash::HashMap::default(),
                 param_scalar: crate::fxhash::HashMap::default(),
+                capture_keys: crate::fxhash::HashMap::default(),
             })
         };
         // let t = field tag x; drop x (flat); ret t

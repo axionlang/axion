@@ -67,9 +67,9 @@
       drop xs
       drop xs
       drop xs
+      drop xs
       drop xs : List$Int
       drop xs : List$Int
-      drop xs : List$String
       drop y : String
       drop y : String
       else
@@ -112,13 +112,13 @@
       ret case _t17 of
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$String
-      ret con Just ys  ; Δ{ys} · moves{ys}
+      ret con Just ys  ; Δ{ys} · moves{ys} · makes Maybe$List$String
       ret con Nil  ; Δ{}
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
       ret con Nil  ; Δ{} · makes List$String
-      ret con Nothing  ; Δ{}
+      ret con Nothing  ; Δ{} · makes Maybe$List$String
       ret if _t0 then
       ret if _t0 then
       ret if _t1 then

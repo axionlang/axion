@@ -82,6 +82,7 @@
 
 
 
+
                                               drop _t60 : String
                                               drop _t62 : String
                                               drop _t64 : String
@@ -299,13 +300,13 @@
         let _t1 = call sortMergeR$Int y yt xt  ; Δ{y yt} · moves{y yt} · makes List$Int
         let _t2 = call sortMergeL$Int x xt yt  ; Δ{x xt} · moves{x xt} · makes List$Int
         let _t2 = call sortMergeL$Int x xt yt  ; Δ{y yt} · moves{yt} · makes List$Int
-        let _t2 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
+        let _t2 = con Nil  ; Δ{} · makes List$Int
+        let _t3 = con Nil  ; Δ{_t2} · makes List$Int
         let _t3 = div n 2  ; Δ{_t2}
         let _t4 = - n _t3  ; Δ{_t2}
-        let _t4 = con Nil  ; Δ{x xt}
+        let _t4 = con Nil  ; Δ{x xt} · makes List$Int
         let _t5 = call sortTake$Int _t4 r  ; Δ{_t2} · makes tuple2$List$Int$List$Int
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$Int
         ret + c 1  ; Δ{}
         ret + c 1  ; Δ{}
         ret + c 1  ; Δ{}
@@ -317,8 +318,8 @@
         ret con Cons x _t1  ; Δ{_t1} · moves{_t1}
         ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y}
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
       (a, r) ->
       Cons x xt ->
       Nil ->
@@ -540,7 +541,7 @@
     let _t1 = call sortArrSwap$Bool a lo j2  ; Δ{} · makes Array
     let _t1 = call sortArrSwap$Float a lo j2  ; Δ{} · makes Array
     let _t1 = call sortArrSwap$Int a lo j2  ; Δ{} · makes Array
-    let _t1 = con Nil  ; Δ{}
+    let _t1 = con Nil  ; Δ{} · makes List$Int
     let _t1 = div n 2  ; Δ{}
     let _t1 = div n 2  ; Δ{}
     let _t1 = mod s m  ; Δ{}
@@ -735,7 +736,7 @@
     ret tuple _t1 j2  ; Δ{_t1} · moves{_t1} · makes heap
     ret tuple _t1 j2  ; Δ{_t1} · moves{_t1} · makes heap
     ret tuple _t1 j2  ; Δ{_t1} · moves{_t1} · makes heap
-    ret tuple _t1 xs  ; Δ{} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
     ret y  ; Δ{}
   ; Δ{_t1}
   ; Δ{_t2 _t5}
@@ -940,10 +941,15 @@
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$Int _dd0  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = call axion_drop_List$Int _dd2  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = * 2 i  ; Δ{}
   let _t0 = * 2 i  ; Δ{}
@@ -1092,6 +1098,7 @@
   let y = rtcall axion_array_get a j  ; Δ{}
   let y = rtcall axion_array_get a j  ; Δ{}
   ret 0  ; Δ{}
+  ret 0  ; Δ{}
   ret == x y  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -1181,6 +1188,7 @@ axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 axion_drop_List$String _p  =
+axion_drop_tuple2$List$Int$List$Int _p  =
 axion_drop_tuple2$List$Int$List$Int_skip_0 _p  =
 bl a  =
 eq$Int x y  =

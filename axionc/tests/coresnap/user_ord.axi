@@ -80,6 +80,8 @@
 
 
 
+
+
                                               drop _t83 : String
                                               let _d1000000 = putStrLn _t83  ; Δ{_t83}
                                               let _t73 = con GT  ; Δ{}
@@ -348,11 +350,11 @@
         let _t2 = call sortMergeL$Name x xt yt  ; Δ{y yt} · moves{yt} · makes List$Name
         let _t2 = call sortMergeL$Ordering x xt yt  ; Δ{x xt} · moves{x xt} · makes List$Ordering
         let _t2 = call sortMergeL$Ordering x xt yt  ; Δ{y yt} · moves{yt} · makes List$Ordering
-        let _t2 = con Nil  ; Δ{}
-        let _t2 = con Nil  ; Δ{}
+        let _t2 = con Nil  ; Δ{} · makes List$Name
+        let _t2 = con Nil  ; Δ{} · makes List$Ordering
         let _t3 = call mapInsert$Name$Int k v l  ; Δ{k2 l r v2} · moves{l} · makes Map$Name$Int
-        let _t3 = con Nil  ; Δ{}
-        let _t3 = con Nil  ; Δ{}
+        let _t3 = con Nil  ; Δ{_t2} · makes List$Name
+        let _t3 = con Nil  ; Δ{_t2} · makes List$Ordering
         let _t3 = div n 2  ; Δ{_t2}
         let _t3 = div n 2  ; Δ{_t2}
         let _t4 = - n _t3  ; Δ{_t2}
@@ -360,12 +362,12 @@
         let _t4 = call lt$Name k2 k  ; Δ{k2 l r v2}
         let _t4 = call mapNode$Name$Int k v l rl  ; Δ{rk rl rr rv} · moves{rl} · makes Map$Name$Int
         let _t4 = call mapNode$Name$Int k v lr r  ; Δ{lk ll lr lv} · moves{lr} · makes Map$Name$Int
-        let _t4 = con Nil  ; Δ{x xt}
-        let _t4 = con Nil  ; Δ{x xt}
+        let _t4 = con Nil  ; Δ{x xt} · makes List$Name
+        let _t4 = con Nil  ; Δ{x xt} · makes List$Ordering
         let _t5 = call sortTake$Name _t4 r  ; Δ{_t2} · makes tuple2$List$Name$List$Name
         let _t5 = call sortTake$Ordering _t4 r  ; Δ{_t2} · makes tuple2$List$Ordering$List$Ordering
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
-        let _t5 = con Cons x _t4  ; Δ{x xt} · moves{x}
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$Name
+        let _t5 = con Cons x _t4  ; Δ{_t4 x xt} · moves{_t4 x} · makes List$Ordering
         ret call mapBalance$Name$Int k2 v2 _t3 r  ; Δ{_t3 k2 r v2} · moves{_t3 k2 r v2} · makes Map$Name$Int
         ret call mapNode$Name$Int lk lv ll _t4  ; Δ{_t4 lk ll lv} · moves{_t4 lk ll lv} · makes Map$Name$Int
         ret call mapNode$Name$Int rk rv _t4 rr  ; Δ{_t4 rk rr rv} · moves{_t4 rk rr rv} · makes Map$Name$Int
@@ -390,10 +392,10 @@
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
         ret con Cons y _t2  ; Δ{_t2} · moves{_t2}
         ret if _t4 then
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t2 _t3  ; Δ{} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
-        ret tuple _t5 xt  ; Δ{xt} · moves{xt} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
+        ret tuple _t5 xt  ; Δ{_t5 xt} · moves{_t5 xt} · makes heap
       (a, r) ->
       (a, r) ->
       Cons x xt ->
@@ -471,19 +473,19 @@
       let _t0 = call show$Ordering y  ; Δ{y ys} · makes String
       let _t0 = call show$Ordering y  ; Δ{} · makes String
       let _t0 = con MapTip  ; Δ{m}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
-      let _t0 = con MapTip  ; Δ{}
+      let _t0 = con MapTip  ; Δ{} · makes Map$Name$Int
+      let _t0 = con MapTip  ; Δ{} · makes Map$Name$Int
+      let _t0 = con MapTip  ; Δ{} · makes Map$Name$Int
+      let _t0 = con MapTip  ; Δ{} · makes Map$Name$Int
       let _t1 = call map$$nm ys  ; Δ{} · makes List$String
       let _t1 = call map$$nm$own0 ys  ; Δ{y ys} · moves{ys} · makes List$String
       let _t1 = call mapHeight ll  ; Δ{lk ll lr lv}
       let _t1 = call mapHeight rr  ; Δ{rk rl rr rv}
-      let _t1 = call mapNode$Name$Int k v _t0 r  ; Δ{} · makes Map$Name$Int
-      let _t1 = call mapNode$Name$Int k v l _t0  ; Δ{} · makes Map$Name$Int
+      let _t1 = call mapNode$Name$Int k v _t0 r  ; Δ{_t0} · moves{_t0} · makes Map$Name$Int
+      let _t1 = call mapNode$Name$Int k v l _t0  ; Δ{_t0} · moves{_t0} · makes Map$Name$Int
       let _t1 = call showListItems$Ordering ys  ; Δ{_t0} · makes List$String
       let _t1 = call showListItems$Ordering$own0 ys  ; Δ{_t0 y ys} · moves{ys} · makes List$String
-      let _t1 = con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0}
+      let _t1 = con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0} · makes List$Name
       let _t1 = con MapTip  ; Δ{m}
       let _t2 = call lt$Name k k2  ; Δ{k2 l r v2}
       let _t2 = call mapHeight lr  ; Δ{lk ll lr lv}
@@ -508,9 +510,9 @@
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
       ret 0  ; Δ{}
       ret acc  ; Δ{}
-      ret call mapKeysAcc$Name l _t1  ; Δ{} · makes List$Name
-      ret call mapNode$Name$Int k v _t0 r  ; Δ{} · makes Map$Name$Int
-      ret call mapNode$Name$Int k v l _t0  ; Δ{} · makes Map$Name$Int
+      ret call mapKeysAcc$Name l _t1  ; Δ{_t1} · moves{_t1} · makes List$Name
+      ret call mapNode$Name$Int k v _t0 r  ; Δ{_t0} · moves{_t0} · makes Map$Name$Int
+      ret call mapNode$Name$Int k v l _t0  ; Δ{_t0} · moves{_t0} · makes Map$Name$Int
       ret call mapNode$Name$Int k v l r  ; Δ{} · makes Map$Name$Int
       ret call mapNode$Name$Int lk lv ll _t1  ; Δ{_t1} · moves{_t1} · makes Map$Name$Int
       ret call mapNode$Name$Int mk mv _t2 _t3  ; Δ{_t2 _t3 mk mv} · moves{_t2 _t3 mk mv} · makes Map$Name$Int
@@ -690,8 +692,8 @@
     let _t1 = call le$Name$own0 y x  ; Δ{}
     let _t1 = call le$Name$own0_1 y x  ; Δ{}
     let _t1 = call le$Name$own1 y x  ; Δ{}
-    let _t1 = con Nil  ; Δ{}
-    let _t1 = con Nil  ; Δ{}
+    let _t1 = con Nil  ; Δ{} · makes List$Name
+    let _t1 = con Nil  ; Δ{} · makes List$Ordering
     let _t1 = div n 2  ; Δ{}
     let _t1 = div n 2  ; Δ{}
     let _t2 = + hl 1  ; Δ{}
@@ -741,8 +743,8 @@
     ret if _t1 then
     ret if _t1 then
     ret if _t3 then
-    ret tuple _t1 xs  ; Δ{} · makes heap
-    ret tuple _t1 xs  ; Δ{} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
+    ret tuple _t1 xs  ; Δ{_t1} · moves{_t1} · makes heap
     ret x  ; Δ{}
     ret x  ; Δ{}
     ret x  ; Δ{}
@@ -912,16 +914,26 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = call axion_drop_List$Name _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$Name _dd0  ; Δ{}
+  let _dd1 = call axion_drop_List$Ordering _dd0  ; Δ{}
   let _dd1 = call axion_drop_List$Ordering _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
+  let _dd2 = loadraw _p+0  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
+  let _dd3 = call axion_drop_List$Name _dd2  ; Δ{}
+  let _dd3 = call axion_drop_List$Ordering _dd2  ; Δ{}
   let _dd5 = band _p 1  ; Δ{}
   let _dd5 = band _p 1  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -951,7 +963,7 @@
   let _t0 = call sortLength xs 0  ; Δ{}
   let _t0 = call sortLength xs 0  ; Δ{}
   let _t0 = con Name "zz"  ; Δ{} · makes Name
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$Name
   let _t0 = rtcall axion_str_cmp x y  ; Δ{}
   let _t1 = < _t0 0  ; Δ{}
   let _t1 = < _t0 hl  ; Δ{}
@@ -974,6 +986,8 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
+  ret 0  ; Δ{}
+  ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call le$Name x y  ; Δ{}
@@ -981,7 +995,7 @@
   ret call le$Name$own0_1 x y  ; Δ{}
   ret call le$Name$own1 x y  ; Δ{}
   ret call le$String x y  ; Δ{}
-  ret call mapKeysAcc$Name m _t0  ; Δ{} · makes List$Name
+  ret call mapKeysAcc$Name m _t0  ; Δ{_t0} · moves{_t0} · makes List$Name
   ret call not _t0  ; Δ{}
   ret call not _t0  ; Δ{}
   ret call not _t0  ; Δ{}
@@ -1023,7 +1037,7 @@
   ret case xs of
   ret case ys of
   ret case ys of
-  ret con MapBin _t2 k v l r  ; Δ{}
+  ret con MapBin _t2 k v l r  ; Δ{} · makes Map$Name$Int
   ret con MapTip  ; Δ{}
   ret if _dd1 then
   ret if _dd1 then
@@ -1067,7 +1081,9 @@ axion_drop_Map _p  =
 axion_drop_Map$Name _p  =
 axion_drop_Map$Name$Int _p  =
 axion_drop_Name _p  =
+axion_drop_tuple2$List$Name$List$Name _p  =
 axion_drop_tuple2$List$Name$List$Name_skip_0 _p  =
+axion_drop_tuple2$List$Ordering$List$Ordering _p  =
 axion_drop_tuple2$List$Ordering$List$Ordering_skip_0 _p  =
 compare$Int x y  =
 compare$Name x y  =

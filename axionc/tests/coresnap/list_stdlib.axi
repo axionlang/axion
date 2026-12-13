@@ -35,9 +35,9 @@
         ret call elem$own1 x ys  ; Δ{y ys} · moves{ys}
         ret call filter$$evenN ys  ; Δ{y ys} · moves{ys} · makes List$Int
         ret con Cons y _t1  ; Δ{_t1 y} · moves{_t1 y} · makes List$Int
-        ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y}
-        ret con Cons y ys  ; Δ{y ys} · moves{y ys}
-        ret con Nil  ; Δ{y}
+        ret con Cons y _t2  ; Δ{_t2 y} · moves{_t2 y} · makes List$Int
+        ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$Int
+        ret con Nil  ; Δ{y} · makes List$Int
       drop xs
       drop xs
       drop xs
@@ -52,8 +52,8 @@
       drop xs
       drop xs
       drop xs
-      drop xs : List$Int
-      drop xs : List$Int
+      drop xs
+      drop xs
       drop xs : List$Int
       drop xs : List$Int
       else
@@ -74,7 +74,7 @@
       let _t0 = call length ys  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
       let _t0 = call sum$own0 ys  ; Δ{y ys} · moves{ys}
-      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y}
+      let _t0 = con Cons y acc  ; Δ{y ys} · moves{y} · makes List$Int
       ret + 1 _t0  ; Δ{}
       ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
@@ -90,10 +90,10 @@
       ret call foldl$$hoflam14$own1 _t0 ys  ; Δ{y ys} · moves{ys}
       ret call hoflam11 y _t0  ; Δ{y}
       ret call hoflam11 y _t0  ; Δ{}
-      ret call reverseOnto$Int ys _t0  ; Δ{ys} · moves{ys} · makes List$Int
-      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
-      ret con Nil  ; Δ{}
-      ret con Nil  ; Δ{}
+      ret call reverseOnto$Int ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$Int
+      ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z} · makes List$Int
+      ret con Nil  ; Δ{} · makes List$Int
+      ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret if _t0 then
       ret if _t0 then
@@ -175,7 +175,7 @@
   else
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
-  let _t0 = con Nil  ; Δ{}
+  let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t0 = mod n 2  ; Δ{}
   let _t1 = con Cons 4 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
@@ -249,7 +249,7 @@
   ret + a x  ; Δ{}
   ret + x a  ; Δ{}
   ret == _t0 0  ; Δ{}
-  ret call reverseOnto$Int xs _t0  ; Δ{} · makes List$Int
+  ret call reverseOnto$Int xs _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
   ret case xs of
   ret case xs of
   ret case xs of
