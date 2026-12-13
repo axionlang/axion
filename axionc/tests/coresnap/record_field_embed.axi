@@ -64,16 +64,14 @@
       drop _t23 : String
       drop l
       drop l : List$Int
-      drop s : S
-      drop s : S
       drop vs
       drop vs
       drop vs
       drop vs
       let $aliascopy0 = call axion_copy_S s  ; Δ{} · makes S
       let $aliascopy0 = call axion_copy_S s  ; Δ{} · makes S
-      let $aliascopy0 = call axion_copy_S s  ; Δ{} · makes S
-      let $aliascopy0 = call axion_copy_S s  ; Δ{} · makes S
+      let $aliascopy0 = s  ; Δ{}
+      let $aliascopy0 = s  ; Δ{}
       let _t0 = call push s v  ; Δ{rest v} · moves{v} · makes S
       let _t0 = call push s v  ; Δ{} · makes S
       let _t0 = call push$own0 s v  ; Δ{rest v} · moves{v} · makes S
@@ -85,8 +83,8 @@
       let _t24 = putStrLn _t23  ; Δ{_t23 b c d e p t}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+      ret $aliascopy0  ; Δ{}
+      ret $aliascopy0  ; Δ{}
       ret + h _t0  ; Δ{h}
       ret + h _t0  ; Δ{}
       ret 0  ; Δ{}

@@ -157,14 +157,12 @@
   drop _c1 : P
   drop _t3 : String
   drop f : Closure
-  drop p : P
-  drop t : tuple2$String$Int
   else
   else
   else
   let $clocopy0 = s  ; Δ{s} · moves{s}
-  let $clocopy1 = call axion_copy_P p  ; Δ{p} · makes P
-  let $clocopy2 = call axion_copy_tuple2$String$Int t  ; Δ{t} · makes tuple2$String$Int
+  let $clocopy1 = p  ; Δ{p} · moves{p}
+  let $clocopy2 = t  ; Δ{t} · moves{t}
   let _c0 = loadraw _p+24  ; Δ{}
   let _c0 = loadraw _p+24  ; Δ{}
   let _c0 = loadraw _p+24  ; Δ{}
@@ -219,8 +217,8 @@
   ret case xs of
   ret case xs of
   ret closure lam$0 $clocopy0 owning  ; Δ{} · makes Closure
-  ret closure lam$1 k $clocopy1 owning  ; Δ{$clocopy1} · moves{$clocopy1} · makes Closure
-  ret closure lam$2 $clocopy2 owning  ; Δ{$clocopy2} · moves{$clocopy2} · makes Closure
+  ret closure lam$1 k $clocopy1 owning  ; Δ{} · makes Closure
+  ret closure lam$2 $clocopy2 owning  ; Δ{} · makes Closure
   ret if _dd1 then
   ret if _dd1 then
   ret if b then

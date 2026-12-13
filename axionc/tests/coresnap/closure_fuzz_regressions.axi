@@ -189,13 +189,12 @@
   drop _t2 : Closure
   drop _t3 : Closure
   drop _t5 : String
-  drop t : tuple2$String$Int
   else
   else
   else
   else
   let $clocopy0 = s  ; Δ{s} · moves{s}
-  let $clocopy1 = call axion_copy_tuple2$String$Int t  ; Δ{t} · makes tuple2$String$Int
+  let $clocopy1 = t  ; Δ{t} · moves{t}
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{_t1} · makes Closure
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
@@ -248,7 +247,7 @@
   ret case m of
   ret case t of
   ret closure lam$0 $clocopy0 owning  ; Δ{} · makes Closure
-  ret closure lam$1 $clocopy1 owning  ; Δ{$clocopy1} · moves{$clocopy1} · makes Closure
+  ret closure lam$1 $clocopy1 owning  ; Δ{} · makes Closure
   ret con Cons $clocp0 _t1  ; Δ{$clocp0 _t1} · moves{$clocp0 _t1} · makes List$Closure
   ret con Just $clocp0  ; Δ{$clocp0} · moves{$clocp0} · makes Maybe$Closure
   ret con Just _t0  ; Δ{_t0} · moves{_t0} · makes Maybe$Closure

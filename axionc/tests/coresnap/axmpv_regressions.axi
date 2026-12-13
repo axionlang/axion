@@ -96,15 +96,14 @@
             drop f : Closure
             drop f : Closure
             drop p : P
-            drop p : P
             drop rest : List$Act
             let $clargcopy0 = call axion_copy_P p  ; Δ{f rest} · makes P
-            let $clargcopy0 = call axion_copy_P p  ; Δ{} · makes P
+            let $clargcopy0 = p  ; Δ{}
             let _d1000000 = callclo f $clargcopy0  ; Δ{$clargcopy0 f rest} · moves{$clargcopy0}
             ret _d1000000  ; Δ{}
             ret call go rest name p  ; Δ{} · makes P
             ret call go$own0 rest name p  ; Δ{rest} · moves{rest} · makes P
-            ret callclo f $clargcopy0  ; Δ{$clargcopy0} · moves{$clargcopy0}
+            ret callclo f $clargcopy0  ; Δ{}
           drop _t25 : String
           drop _t26 : String
           drop _t27 : String
@@ -282,7 +281,6 @@
   drop _t9 : String
   drop p : P
   drop p : P
-  drop p : P
   drop p : P skip{0}
   drop p : P skip{2}
   drop p : P skip{2}
@@ -300,7 +298,7 @@
   else
   else
   let $aliascopy0 = call axion_copy_P p  ; Δ{_t0} · makes P
-  let $aliascopy0 = call axion_copy_P p  ; Δ{_t0} · makes P
+  let $aliascopy0 = p  ; Δ{_t0}
   let $updfield1 = field s p  ; Δ{}
   let $updfield1 = field s p  ; Δ{}
   let $updfield1c0 = rtcall axion_strcat $updfield1 ""  ; Δ{} · makes String
@@ -428,7 +426,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call go$own0 _t0 name $aliascopy0  ; Δ{$aliascopy0 _t0} · moves{$aliascopy0 _t0} · makes P
-  ret call go$own0 _t0 name $aliascopy0  ; Δ{$aliascopy0 _t0} · moves{$aliascopy0 _t0} · makes P
+  ret call go$own0 _t0 name $aliascopy0  ; Δ{_t0} · moves{_t0} · makes P
   ret call tag$own0 _t0  ; Δ{_t0 p} · moves{_t0} · makes P
   ret case _t14 of
   ret case xs of

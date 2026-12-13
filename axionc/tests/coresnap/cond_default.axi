@@ -294,7 +294,6 @@
   drop _t9 : String
   drop w : W skip{2}
   drop w : W skip{2}
-  drop x : List$Int
   else
   else
   else
@@ -308,7 +307,7 @@
   else
   else
   let $aliascopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
-  let $aliascopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
+  let $aliascopy0 = x  ; Δ{}
   let $embedfield0 = field xs w  ; Δ{}
   let $embedfield0 = field xs w  ; Δ{}
   let $embedfield0 = field ys w  ; Δ{a}
@@ -400,7 +399,7 @@
   let y = if _t2 then
   let y = if _t2 then
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000 w} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000 w} · moves{_d1000000}
   ret call axion_drop_List$Int _dd0  ; Δ{}

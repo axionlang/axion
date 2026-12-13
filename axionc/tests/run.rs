@@ -2731,6 +2731,26 @@ fn assert_balanced(name: &str) {
 }
 
 #[test]
+fn a_string_parameter_placed_twice_in_one_value_is_copied() {
+    // `twice s = strConcat [s, "-", s]`: AX0001 with a signature, refused natively without one
+    agree_across_backends(
+        "string_param_dup.axi",
+        "abcd-abcd\nxy,xy,xy\npqpq\n18899544228014\nhi!hi\nuv,uv\n",
+    );
+    assert_balanced("string_param_dup.axi");
+}
+
+#[test]
+fn container_fields_of_a_let_tuple_in_one_expression() {
+    // `fst t ++ snd t` over lists, records, `Maybe`s, nested tuples: refused natively before
+    agree_across_backends(
+        "tuple_container_fields.axi",
+        "3\nabcd\nxy\nef\nghij\nklmn\nopqr\n",
+    );
+    assert_balanced("tuple_container_fields.axi");
+}
+
+#[test]
 fn both_fields_of_a_let_tuple_in_one_expression() {
     // `fst t ++ snd t`: the second `case` freed `t` under the first's result (use after free)
     agree_across_backends(

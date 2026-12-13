@@ -8602,12 +8602,16 @@ pub fn lower_with(
             &mut f.body,
             Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
         );
-        let mut env = tuple_let_keys(&body, makecon_tys);
-        f.body = normalize_mixed_cond_lets(body, &recinfo, &mut env);
+        let (mut env, elem_tys) = tuple_let_keys(&body, makecon_tys, &recinfo);
+        let copyable: HashSet<String> = elem_tys.keys().cloned().collect();
+        f.body = normalize_mixed_cond_lets(body, &recinfo, &mut env, &copyable);
         // the record copiers it called (`axion_copy_T` for an arm copied to a `T`) are generated
         let mut called = HashSet::default();
         copier_calls(&f.body, &mut called);
-        copy_seeds.extend(called.into_iter().map(Type::Con));
+        copy_seeds.extend(called.into_iter().filter_map(|k| match elem_tys.get(&k) {
+            Some(t) => Some(t.clone()),
+            None => (!k.contains('$')).then_some(Type::Con(k)),
+        }));
         // Clause-form functions bind patterns as `let buf = _p1`. Removing that alias BEFORE borrow
         // analysis lets every pass see the parameter itself: otherwise it read as a move, so the
         // caller gave up ownership while the callee never freed (a leak), and a later use by the
@@ -11585,16 +11589,27 @@ fn fold_copy_then_free(t: &mut Term) {
             args,
             returns: true,
         } => match (func.as_str(), args.as_slice()) {
-            ("axion_strcat", [Atom::Var(x), Atom::Str(e)]) if e.is_empty() => (x.clone(), "String"),
-            ("axion_bignum_copy", [Atom::Var(x)]) => (x.clone(), "Integer"),
+            ("axion_strcat", [Atom::Var(x), Atom::Str(e)]) if e.is_empty() => {
+                (x.clone(), "String".to_string())
+            }
+            ("axion_bignum_copy", [Atom::Var(x)]) => (x.clone(), "Integer".to_string()),
             _ => return,
         },
+        // a generated deep copy (`axion_copy_List$Int x`) followed by the deep drop of `x`
+        Op::CallDirect(g, args, Some(k)) => {
+            match (g.strip_prefix("axion_copy_"), args.as_slice()) {
+                (Some(gk), [Atom::Var(x)]) if gk == k && !gk.starts_with("clo") => {
+                    (x.clone(), k.clone())
+                }
+                _ => return,
+            }
+        }
         _ => return,
     };
     let Term::Drop(v, Some(k), skip, _, rest) = &mut **body else {
         return;
     };
-    if *v != x.0 || k != x.1 || !skip.is_empty() {
+    if *v != x.0 || *k != x.1 || !skip.is_empty() {
         return;
     }
     let mut uses = HashMap::default();
@@ -17088,6 +17103,7 @@ fn copy_mixed_cond_arms(
     br: &HashMap<String, HashSet<usize>>,
     recinfo: &RecordInfo,
     hint: Option<String>,
+    copyable: &HashSet<String>,
 ) -> Option<(Rhs, String)> {
     let arms: Vec<&Term> = match rhs {
         Rhs::If(_, th, el) => vec![th, el],
@@ -17121,7 +17137,8 @@ fn copy_mixed_cond_arms(
         && recinfo.type_cons(&key).is_some()
         && !recinfo.is_enum_type(&key)
         && !recinfo.is_mixed_type(&key);
-    if key != "String" && key != "Integer" && !plain_data {
+    // (…or a tuple element's type, `copyable`, whose copier is seeded from its full type)
+    if key != "String" && key != "Integer" && !plain_data && !copyable.contains(&key) {
         return None;
     }
     let rewrite = |a: Term, br: &HashMap<String, HashSet<usize>>| -> Option<Term> {
@@ -17156,19 +17173,25 @@ fn normalize_mixed_cond_lets(
     t: Term,
     recinfo: &RecordInfo,
     env: &mut HashMap<String, String>,
+    copyable: &HashSet<String>,
 ) -> Term {
     let empty: HashMap<String, HashSet<usize>> = HashMap::default();
-    fn norm_rhs(rhs: Rhs, recinfo: &RecordInfo, env: &mut HashMap<String, String>) -> Rhs {
+    fn norm_rhs(
+        rhs: Rhs,
+        recinfo: &RecordInfo,
+        env: &mut HashMap<String, String>,
+        copyable: &HashSet<String>,
+    ) -> Rhs {
         match rhs {
             Rhs::If(c, th, el) => Rhs::If(
                 c,
-                Box::new(normalize_mixed_cond_lets(*th, recinfo, env)),
-                Box::new(normalize_mixed_cond_lets(*el, recinfo, env)),
+                Box::new(normalize_mixed_cond_lets(*th, recinfo, env, copyable)),
+                Box::new(normalize_mixed_cond_lets(*el, recinfo, env, copyable)),
             ),
             Rhs::Case(s, arms) => Rhs::Case(
                 s,
                 arms.into_iter()
-                    .map(|(p, a)| (p, normalize_mixed_cond_lets(a, recinfo, env)))
+                    .map(|(p, a)| (p, normalize_mixed_cond_lets(a, recinfo, env, copyable)))
                     .collect(),
             ),
             other => other,
@@ -17180,7 +17203,7 @@ fn normalize_mixed_cond_lets(
                 && cond_temp_key(&rhs, &empty, recinfo).is_none()
             {
                 let hint = case_field_ret_key(&rhs, recinfo, env);
-                copy_mixed_cond_arms(&rhs, &empty, recinfo, hint)
+                copy_mixed_cond_arms(&rhs, &empty, recinfo, hint, copyable)
                     .map(|(r, _)| r)
                     .unwrap_or(rhs)
             } else {
@@ -17197,9 +17220,9 @@ fn normalize_mixed_cond_lets(
             }
             Term::Let(
                 x,
-                norm_rhs(rhs, recinfo, env),
+                norm_rhs(rhs, recinfo, env, copyable),
                 sp,
-                Box::new(normalize_mixed_cond_lets(*b, recinfo, env)),
+                Box::new(normalize_mixed_cond_lets(*b, recinfo, env, copyable)),
             )
         }
         Term::Drop(v, k, sk, sp, b) => Term::Drop(
@@ -17207,18 +17230,24 @@ fn normalize_mixed_cond_lets(
             k,
             sk,
             sp,
-            Box::new(normalize_mixed_cond_lets(*b, recinfo, env)),
+            Box::new(normalize_mixed_cond_lets(*b, recinfo, env, copyable)),
         ),
-        Term::Ret(rhs, sp) => Term::Ret(norm_rhs(rhs, recinfo, env), sp),
+        Term::Ret(rhs, sp) => Term::Ret(norm_rhs(rhs, recinfo, env, copyable), sp),
     }
 }
 
 /// The mono key of each tuple a function builds into a `let` (`let t = (a, b)`, a
 /// `tuple2$String$String` from its inferred type at the binding's span), for
-/// `case_field_ret_key`. A name bound more than once is left out.
-fn tuple_let_keys(t: &Term, makecon_tys: &HashMap<Span, Type>) -> HashMap<String, String> {
-    fn walk(t: &Term, tys: &HashMap<Span, Type>, out: &mut HashMap<String, Option<String>>) {
-        let rhs = |r: &Rhs, out: &mut HashMap<String, Option<String>>| match r {
+/// `case_field_ret_key`; a name bound more than once is left out. Also each heap element's key →
+/// its full type (`List$Int` → `List Int`), so an element copied out (`axion_copy_List$Int`) has
+/// its copier generated.
+fn tuple_let_keys(
+    t: &Term,
+    makecon_tys: &HashMap<Span, Type>,
+    recinfo: &RecordInfo,
+) -> (HashMap<String, String>, HashMap<String, Type>) {
+    fn walk(t: &Term, tys: &HashMap<Span, Type>, out: &mut HashMap<String, Option<Type>>) {
+        let rhs = |r: &Rhs, out: &mut HashMap<String, Option<Type>>| match r {
             Rhs::Op(_) => {}
             Rhs::If(_, a, b) => {
                 walk(a, tys, out);
@@ -17228,11 +17257,12 @@ fn tuple_let_keys(t: &Term, makecon_tys: &HashMap<Span, Type>) -> HashMap<String
         };
         match t {
             Term::Let(x, r, sp, b) => {
-                let k = match r {
+                let ty = match r {
                     Rhs::Op(Op::MakeTuple(_)) => tys
                         .get(sp)
-                        .and_then(mono_key)
-                        .filter(|k| k.starts_with("tuple")),
+                        .filter(|t| matches!(t, Type::Tuple(_)))
+                        .filter(|t| mono_key(t).is_some())
+                        .cloned(),
                     _ => None,
                 };
                 match out.entry(x.clone()) {
@@ -17240,7 +17270,7 @@ fn tuple_let_keys(t: &Term, makecon_tys: &HashMap<Span, Type>) -> HashMap<String
                         e.insert(None);
                     }
                     std::collections::hash_map::Entry::Vacant(e) => {
-                        e.insert(k);
+                        e.insert(ty);
                     }
                 }
                 rhs(r, out);
@@ -17252,7 +17282,24 @@ fn tuple_let_keys(t: &Term, makecon_tys: &HashMap<Span, Type>) -> HashMap<String
     }
     let mut out = HashMap::default();
     walk(t, makecon_tys, &mut out);
-    out.into_iter().filter_map(|(x, k)| Some((x, k?))).collect()
+    let (mut keys, mut elems) = (HashMap::default(), HashMap::default());
+    for (x, ty) in out {
+        let Some(ty) = ty else { continue };
+        let Some(k) = mono_key(&ty) else { continue };
+        if let Type::Tuple(parts) = &ty {
+            for p in parts {
+                if let Some(pk) = mono_key(p) {
+                    let heap = recinfo.classify_tuple_elem(&pk).is_some();
+                    if heap && pk != "String" && pk != "Integer" && !matches!(p, Type::Arrow { .. })
+                    {
+                        elems.insert(pk, p.clone());
+                    }
+                }
+            }
+        }
+        keys.insert(x, k);
+    }
+    (keys, elems)
 }
 
 /// The type (`String`/`Integer`) of a `case` whose arm returns a field it bound
@@ -17280,7 +17327,7 @@ fn case_field_ret_key(
                 .split_tuple_key(sk, subs.len())?
                 .into_iter()
                 .nth(fi)
-                .filter(|k| k == "String" || k == "Integer");
+                .filter(|k| recinfo.classify_tuple_elem(k).is_some());
         }
         let CPat::Con(con, subs) = p else { return None };
         let ret = tail_ret_var(a)?;
@@ -17313,7 +17360,7 @@ fn copier_calls(t: &Term, out: &mut HashSet<String>) {
     let op = |op: &Op, out: &mut HashSet<String>| {
         if let Op::CallDirect(g, _, _) = op {
             if let Some(k) = g.strip_prefix("axion_copy_") {
-                if !k.contains('$') && !k.starts_with("clo") {
+                if !k.starts_with("clo") {
                     out.insert(k.to_string());
                 }
             }

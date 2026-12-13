@@ -134,6 +134,14 @@ struct Walk<'a> {
     string_lets: HashSet<usize>,
     /// the functions (top-level and built-in) returning a `String`, with their arity
     string_fns: &'a HashMap<String, usize>,
+    /// binders a list literal shows to be Strings: an element of a list that also holds a
+    /// visible String (`[s, "-", s]`), for a function without a signature
+    list_strings: HashSet<usize>,
+    /// the parameters (by index) of a `List String` type, per function (signature or built-in):
+    /// a list literal given there holds Strings
+    string_list_params: &'a HashMap<String, Vec<usize>>,
+    /// the list literals scanned for that (their `Cons` nodes share the literal's span)
+    lists_seen: HashSet<Span>,
 }
 
 impl Walk<'_> {
@@ -202,6 +210,39 @@ impl Walk<'_> {
         }
     }
 
+    /// `e` a list literal's `Cons` chain: when one element is visibly a String, each variable
+    /// element is one too (`list_strings`).
+    fn note_list_strings(&mut self, e: &Expr, known: bool) {
+        if !matches!(spine(e).0, Expr::Con(c, _) if c == "Cons") {
+            return;
+        }
+        if !self.lists_seen.insert(e.span()) && !known {
+            return;
+        }
+        let mut elems = Vec::new();
+        let mut cur = e;
+        loop {
+            let (head, args) = spine(cur);
+            match (head, args.as_slice()) {
+                (Expr::Con(c, _), [x, rest]) if c == "Cons" => {
+                    elems.push(*x);
+                    cur = rest;
+                }
+                _ => break,
+            }
+        }
+        if !known && !elems.iter().any(|x| self.string_side(x)) {
+            return;
+        }
+        for x in elems {
+            if let Expr::Var(n, _) = x {
+                if let Some(&(b, _)) = self.env.get(n).and_then(|st| st.last()) {
+                    self.list_strings.insert(b);
+                }
+            }
+        }
+    }
+
     fn is_local(&self, name: &str) -> bool {
         self.env.get(name).is_some_and(|s| !s.is_empty())
     }
@@ -238,6 +279,20 @@ impl Walk<'_> {
                     _ => &[],
                 };
                 let is_con = matches!(head, Expr::Con(..));
+                if matches!(head, Expr::Con(c, _) if c == "Cons") {
+                    self.note_list_strings(e, false);
+                }
+                if let Expr::Var(g, _) = head {
+                    if !self.is_local(g) {
+                        if let Some(is) = self.string_list_params.get(g) {
+                            for &i in is {
+                                if let Some(a) = args.get(i) {
+                                    self.note_list_strings(a, true);
+                                }
+                            }
+                        }
+                    }
+                }
                 let consumed: Vec<usize> = if is_con {
                     (0..args.len()).collect()
                 } else {
@@ -479,6 +534,7 @@ fn to_copy(
     f: &Func,
     consumers: &HashMap<String, Vec<usize>>,
     string_fns: &HashMap<String, usize>,
+    string_list_params: &HashMap<String, Vec<usize>>,
     params: &mut Vec<ParamCopy>,
 ) -> HashSet<Span> {
     let mut w = Walk {
@@ -496,11 +552,27 @@ fn to_copy(
         local_params: HashSet::default(),
         string_lets: HashSet::default(),
         string_fns,
+        list_strings: HashSet::default(),
+        lists_seen: HashSet::default(),
+        string_list_params,
     };
     let written_one: Vec<bool> = f.sig.as_ref().map_or_else(Vec::new, |t| {
         t.param_mults()
             .iter()
             .map(|m| *m == ast::Mult::One)
+            .collect()
+    });
+    // parameters the signature gives a String or Integer: placed twice in one value
+    // (`strConcat [s, "-", s]`) they are copied for each field but the last, as a String `let`
+    // is; `%1` ones stay the program's to give away once
+    let copied_scalar_heap: Vec<bool> = f.sig.as_ref().map_or_else(Vec::new, |t| {
+        t.param_types()
+            .iter()
+            .zip(t.param_mults())
+            .map(|(ty, m)| {
+                m != ast::Mult::One
+                    && matches!(ty, ast::Type::Con(n) if n == "String" || n == "Integer")
+            })
             .collect()
     });
     for c in &f.clauses {
@@ -523,7 +595,11 @@ fn to_copy(
                 .get(&me.binder)
                 .is_some_and(|&i| written_one.get(i).copied().unwrap_or(false));
             let dup = given.get(&me.binder).copied().unwrap_or(0) > 1;
-            if linear || (dup && !w.string_lets.contains(&me.binder)) {
+            let string_param = w.params.get(&me.binder).is_some_and(|&i| {
+                copied_scalar_heap.get(i).copied().unwrap_or(false)
+                    || (f.sig.is_none() && w.list_strings.contains(&me.binder))
+            });
+            if linear || (dup && !w.string_lets.contains(&me.binder) && !string_param) {
                 continue;
             }
         }
@@ -673,9 +749,35 @@ pub fn copy_reused_prelude_args(
             string_fns.insert(f.name.clone(), t.param_types().len());
         }
     }
+    let string_lists = |t: &ast::Type| -> Vec<usize> {
+        t.param_types()
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| match p {
+                ast::Type::App(h, args) => {
+                    matches!(&**h, ast::Type::Con(l) if l == "List")
+                        && matches!(&**args, ast::Type::Con(s) if s == "String")
+                }
+                _ => false,
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
+    let mut string_list_params: HashMap<String, Vec<usize>> = HashMap::default();
+    for (n, t) in crate::infer::builtin_sigs() {
+        let is = string_lists(&t);
+        if !is.is_empty() {
+            string_list_params.insert(n, is);
+        }
+    }
+    for f in &module.funcs {
+        if let Some(is) = f.sig.as_ref().map(string_lists).filter(|is| !is.is_empty()) {
+            string_list_params.insert(f.name.clone(), is);
+        }
+    }
     let mut ctr = 0usize;
     for f in module.funcs.iter_mut().filter(|f| !in_prelude(f)) {
-        let spans = to_copy(f, &live, &string_fns, &mut params);
+        let spans = to_copy(f, &live, &string_fns, &string_list_params, &mut params);
         if !spans.is_empty() {
             rewrite_func(f, &spans, &mut ctr);
         }
@@ -683,7 +785,7 @@ pub fn copy_reused_prelude_args(
     for i in &mut module.instances {
         for f in &mut i.methods {
             // (a method's parameter copies are not tracked: its signature is the class's)
-            let spans = to_copy(f, &live, &string_fns, &mut Vec::new());
+            let spans = to_copy(f, &live, &string_fns, &string_list_params, &mut Vec::new());
             if !spans.is_empty() {
                 rewrite_func(f, &spans, &mut ctr);
             }

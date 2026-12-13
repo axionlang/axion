@@ -529,8 +529,6 @@
         drop _t2 : tuple2$List$tuple2$Int$String$List$tuple2$Int$String skip{0 1}
         drop d : tuple2$Int$String
         drop d : tuple2$Int$String
-        drop d : tuple2$Int$String
-        drop d : tuple2$Int$String
         drop x : tuple2$Int$String
         drop x : tuple2$Int$String
         drop xs
@@ -541,9 +539,9 @@
         drop ys : List$tuple2$Int$String
         drop z : tuple2$Int$String
         let $aliascopy1 = call axion_copy_tuple2$Int$String d  ; Δ{y ys} · makes tuple2$Int$String
-        let $aliascopy1 = call axion_copy_tuple2$Int$String d  ; Δ{y ys} · makes tuple2$Int$String
         let $aliascopy1 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
-        let $aliascopy1 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
+        let $aliascopy1 = d  ; Δ{y ys}
+        let $aliascopy1 = d  ; Δ{}
         let _t1 = call sortMergeR$(Int,String) y yt xt  ; Δ{x xt} · moves{xt} · makes List$tuple2$Int$String
         let _t1 = call sortMergeR$(Int,String) y yt xt  ; Δ{y yt} · moves{y yt} · makes List$tuple2$Int$String
         let _t2 = call nubDrop$(Int,String) y zs  ; Δ{z zs} · moves{zs} · makes tuple2$tuple2$Int$String$List$tuple2$Int$String
@@ -567,9 +565,9 @@
         ret call maxOr$(Int,String) y ys  ; Δ{} · makes tuple2$Int$String
         ret call maxOr$(Int,String) y ys  ; Δ{} · makes tuple2$Int$String
         ret call maxOr$(Int,String)$own0 $aliascopy1 ys  ; Δ{$aliascopy1} · moves{$aliascopy1} · makes tuple2$Int$String
-        ret call maxOr$(Int,String)$own0 $aliascopy1 ys  ; Δ{$aliascopy1} · moves{$aliascopy1} · makes tuple2$Int$String
+        ret call maxOr$(Int,String)$own0 $aliascopy1 ys  ; Δ{} · makes tuple2$Int$String
         ret call maxOr$(Int,String)$own0_1 $aliascopy1 ys  ; Δ{$aliascopy1 ys} · moves{$aliascopy1 ys} · makes tuple2$Int$String
-        ret call maxOr$(Int,String)$own0_1 $aliascopy1 ys  ; Δ{$aliascopy1 ys} · moves{$aliascopy1 ys} · makes tuple2$Int$String
+        ret call maxOr$(Int,String)$own0_1 $aliascopy1 ys  ; Δ{ys} · moves{ys} · makes tuple2$Int$String
         ret call maxOr$(Int,String)$own0_1 y ys  ; Δ{y ys} · moves{y ys} · makes tuple2$Int$String
         ret call maxOr$(Int,String)$own0_1 y ys  ; Δ{y ys} · moves{y ys} · makes tuple2$Int$String
         ret call nubDrop$(Int,String) y zs  ; Δ{zs} · moves{zs} · makes tuple2$tuple2$Int$String$List$tuple2$Int$String
@@ -597,8 +595,6 @@
       drop _t4 : String
       drop _t8 : String
       drop c1 : String
-      drop d : tuple2$Int$String
-      drop d : tuple2$Int$String
       drop p : tuple2$Int$String skip{1}
       drop x
       drop x
@@ -637,8 +633,8 @@
       else
       let $aliascopy0 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
       let $aliascopy0 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
-      let $aliascopy0 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
-      let $aliascopy0 = call axion_copy_tuple2$Int$String d  ; Δ{} · makes tuple2$Int$String
+      let $aliascopy0 = d  ; Δ{}
+      let $aliascopy0 = d  ; Δ{}
       let _d1000000 = rtcall axion_strcat "(" _t4  ; Δ{_t4 p} · makes String
       let _d1000000 = rtcall axion_strcat "(" _t4  ; Δ{_t4} · makes String
       let _t0 = + n 1  ; Δ{}
@@ -676,8 +672,8 @@
       let _t9 = putStrLn _t8  ; Δ{_t8}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+      ret $aliascopy0  ; Δ{}
+      ret $aliascopy0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}

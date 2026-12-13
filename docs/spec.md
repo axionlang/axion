@@ -135,10 +135,15 @@ are not rewritten (R5, R6 apply).
 The same holds for a variable placed in a constructor, tuple or record field (`Box a`, `Cons a
 xs`, `[a, b]`, `(a, n)`, `R { f = a }`) and used again after it: the field gets a copy and the
 variable stays usable; its last use moves it, and a `%1` parameter is never copied. A variable
-given to two fields of the same value is a duplication (R5, AX0001), except a `String` bound by a
-`let`, which is copied for each field but the last (`strConcat [s, "-", s]`).
+given to two fields of the same value is a duplication (R5, AX0001), except a `String`, which is
+copied for each field but the last (`strConcat [s, "-", s]`). That `String` is a `let` value (one
+whose value is visibly a String: a literal, `++`, a call returning `String`, or another such
+`let`), or a parameter the signature types `String` or `Integer` and does not write `%1`, or, in a
+function without a signature, a parameter placed in a list literal that also holds a visible String
+or is passed where a `List String` is expected. A `data` value, a tuple and a `%1` parameter are
+never copied this way.
 
-Pinned by: `move_or_copy.axi`, `constructor_field_reuse.axi`
+Pinned by: `move_or_copy.axi`, `constructor_field_reuse.axi`, `string_param_dup.axi`
 
 ## 4. Patterns
 

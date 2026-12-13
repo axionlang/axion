@@ -662,8 +662,6 @@
         drop _t2 : tuple2$List$Maybe$String$List$Maybe$String skip{0 1}
         drop d : List$Int
         drop d : List$Int
-        drop d : List$Int
-        drop d : List$Int
         drop xs
         drop xs
         drop xs
@@ -675,9 +673,9 @@
         drop y : List$Int
         drop y : List$Int
         let $aliascopy1 = call axion_copy_List$Int d  ; Δ{y ys} · makes List$Int
-        let $aliascopy1 = call axion_copy_List$Int d  ; Δ{y ys} · makes List$Int
         let $aliascopy1 = call axion_copy_List$Int d  ; Δ{} · makes List$Int
-        let $aliascopy1 = call axion_copy_List$Int d  ; Δ{} · makes List$Int
+        let $aliascopy1 = d  ; Δ{y ys}
+        let $aliascopy1 = d  ; Δ{}
         let _t1 = call sortMergeR$List$Int y yt xt  ; Δ{x xt} · moves{xt} · makes List$List$Int
         let _t1 = call sortMergeR$List$Int y yt xt  ; Δ{y yt} · moves{y yt} · makes List$List$Int
         let _t1 = call sortMergeR$List$String y yt xt  ; Δ{x xt} · moves{xt} · makes List$List$String
@@ -725,9 +723,9 @@
         ret call maxOr$List$Int y ys  ; Δ{} · makes List$Int
         ret call maxOr$List$Int y ys  ; Δ{} · makes List$Int
         ret call maxOr$List$Int$own0 $aliascopy1 ys  ; Δ{$aliascopy1} · moves{$aliascopy1} · makes List$Int
-        ret call maxOr$List$Int$own0 $aliascopy1 ys  ; Δ{$aliascopy1} · moves{$aliascopy1} · makes List$Int
+        ret call maxOr$List$Int$own0 $aliascopy1 ys  ; Δ{} · makes List$Int
         ret call maxOr$List$Int$own0_1 $aliascopy1 ys  ; Δ{$aliascopy1 ys} · moves{$aliascopy1 ys} · makes List$Int
-        ret call maxOr$List$Int$own0_1 $aliascopy1 ys  ; Δ{$aliascopy1 ys} · moves{$aliascopy1 ys} · makes List$Int
+        ret call maxOr$List$Int$own0_1 $aliascopy1 ys  ; Δ{ys} · moves{ys} · makes List$Int
         ret call maxOr$List$Int$own0_1 y ys  ; Δ{y ys} · moves{y ys} · makes List$Int
         ret call maxOr$List$Int$own0_1 y ys  ; Δ{y ys} · moves{y ys} · makes List$Int
         ret case _t5 of
@@ -784,8 +782,6 @@
       drop _t1 : tuple2$List$Maybe$String$List$Maybe$String skip{0}
       drop _t28 : String
       drop a0 : String
-      drop d : List$Int
-      drop d : List$Int
       drop x
       drop x
       drop x
@@ -855,8 +851,8 @@
       else
       let $aliascopy0 = call axion_copy_List$Int d  ; Δ{} · makes List$Int
       let $aliascopy0 = call axion_copy_List$Int d  ; Δ{} · makes List$Int
-      let $aliascopy0 = call axion_copy_List$Int d  ; Δ{} · makes List$Int
-      let $aliascopy0 = call axion_copy_List$Int d  ; Δ{} · makes List$Int
+      let $aliascopy0 = d  ; Δ{}
+      let $aliascopy0 = d  ; Δ{}
       let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
       let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
       let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
@@ -922,8 +918,8 @@
       ret "Nothing"  ; Δ{}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+      ret $aliascopy0  ; Δ{}
+      ret $aliascopy0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}

@@ -63,10 +63,9 @@
           drop $nf1
           drop $nf1 : List$String
           drop _d1000000 : String
-          drop rest : List$String
-          let $borrowcopy0 = call axion_copy_List$String rest  ; Δ{rest} · makes List$String
           let $borrowcopy0 = call axion_copy_List$String rest  ; Δ{} · makes List$String
           let $borrowcopy0 = call axion_copy_Sh inner  ; Δ{} · makes Sh
+          let $borrowcopy0 = rest  ; Δ{rest} · moves{rest}
           let $borrowcopy0 = rtcall axion_strcat s ""  ; Δ{_t0} · makes String
           let _d1000000 = loadraw $nf1+0  ; Δ{$nf1 rest}
           let _t0 = con Nil  ; Δ{} · makes List$String
@@ -81,7 +80,7 @@
           let m = con Just _t17  ; Δ{_t17} · moves{_t17} · makes Maybe$Sh
           ret case _t20 of
           ret con Cons "k" $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes List$String
-          ret con Cons "k" $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes List$String
+          ret con Cons "k" $borrowcopy0  ; Δ{} · makes List$String
           ret con Cons $borrowcopy0 _t0  ; Δ{$borrowcopy0 _t0} · moves{$borrowcopy0 _t0} · makes List$String
           ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$Sh
           ret con Nil  ; Δ{} · makes List$String

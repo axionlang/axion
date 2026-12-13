@@ -162,16 +162,14 @@
         drop _t2 : tuple2$List$String$List$String skip{0 1}
         drop d : P
         drop d : P
-        drop d : P
-        drop d : P
         drop xs
         drop xs
         drop y : P
         drop y : P
         let $aliascopy1 = call axion_copy_P d  ; Δ{y ys} · makes P
-        let $aliascopy1 = call axion_copy_P d  ; Δ{y ys} · makes P
         let $aliascopy1 = call axion_copy_P d  ; Δ{} · makes P
-        let $aliascopy1 = call axion_copy_P d  ; Δ{} · makes P
+        let $aliascopy1 = d  ; Δ{y ys}
+        let $aliascopy1 = d  ; Δ{}
         let _t1 = call sortMergeR$String y yt xt  ; Δ{x xt} · moves{xt} · makes List$String
         let _t1 = call sortMergeR$String y yt xt  ; Δ{y yt} · moves{y yt} · makes List$String
         let _t2 = call sortMergeL$String x xt yt  ; Δ{x xt} · moves{x xt} · makes List$String
@@ -190,9 +188,9 @@
         ret call maxOr$P y ys  ; Δ{} · makes P
         ret call maxOr$P y ys  ; Δ{} · makes P
         ret call maxOr$P$own0 $aliascopy1 ys  ; Δ{$aliascopy1} · moves{$aliascopy1} · makes P
-        ret call maxOr$P$own0 $aliascopy1 ys  ; Δ{$aliascopy1} · moves{$aliascopy1} · makes P
+        ret call maxOr$P$own0 $aliascopy1 ys  ; Δ{} · makes P
         ret call maxOr$P$own0_1 $aliascopy1 ys  ; Δ{$aliascopy1 ys} · moves{$aliascopy1 ys} · makes P
-        ret call maxOr$P$own0_1 $aliascopy1 ys  ; Δ{$aliascopy1 ys} · moves{$aliascopy1 ys} · makes P
+        ret call maxOr$P$own0_1 $aliascopy1 ys  ; Δ{ys} · moves{ys} · makes P
         ret call maxOr$P$own0_1 y ys  ; Δ{y ys} · moves{y ys} · makes P
         ret call maxOr$P$own0_1 y ys  ; Δ{y ys} · moves{y ys} · makes P
         ret case _t5 of
@@ -218,8 +216,6 @@
       drop _t4 : String
       drop _t6 : String
       drop a0 : String
-      drop d : P
-      drop d : P
       drop x
       drop xs
       drop xs
@@ -246,8 +242,8 @@
       else
       let $aliascopy0 = call axion_copy_P d  ; Δ{} · makes P
       let $aliascopy0 = call axion_copy_P d  ; Δ{} · makes P
-      let $aliascopy0 = call axion_copy_P d  ; Δ{} · makes P
-      let $aliascopy0 = call axion_copy_P d  ; Δ{} · makes P
+      let $aliascopy0 = d  ; Δ{}
+      let $aliascopy0 = d  ; Δ{}
       let _d1000000 = rtcall axion_strcat _t3 _t4  ; Δ{_t3 _t4} · makes String
       let _d1000000 = rtcall axion_strcat _t3 _t4  ; Δ{_t3 _t4} · makes String
       let _t0 = + n 1  ; Δ{}
@@ -282,8 +278,8 @@
       ret "Red"  ; Δ{}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+      ret $aliascopy0  ; Δ{}
+      ret $aliascopy0  ; Δ{}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret call sortLength ys _t0  ; Δ{}
@@ -535,7 +531,6 @@
   drop _t2 : String
   drop _t2 : String
   drop _t2 : String
-  drop x : List$String
   else
   else
   else
@@ -551,7 +546,7 @@
   else
   else
   let $aliascopy0 = call axion_copy_List$String x  ; Δ{} · makes List$String
-  let $aliascopy0 = call axion_copy_List$String x  ; Δ{} · makes List$String
+  let $aliascopy0 = x  ; Δ{}
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "[" _t2  ; Δ{_t2} · makes String
   let _d1000000 = rtcall axion_strcat "\"" _t0  ; Δ{_t0} · makes String
@@ -612,7 +607,7 @@
   let _t2 = rtcall axion_strcat _t1 "]"  ; Δ{_t1} · makes String
   let _t3 = putStrLn _t2  ; Δ{_t2}
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}

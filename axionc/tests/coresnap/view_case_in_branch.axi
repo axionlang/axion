@@ -11,17 +11,16 @@
 
         drop _p1
         drop a : String
-        drop b : List$String
         drop xs
         drop xs
         drop xs
         drop xs
-        let $fieldcopy0 = call axion_copy_List$String b  ; Δ{a b} · makes List$String
+        let $fieldcopy0 = b  ; Δ{a b} · moves{b}
         let $fieldcopy0 = call axion_copy_List$String b  ; Δ{} · makes List$String
         let _t0 = + y 1  ; Δ{}
         let _t1 = + y 1  ; Δ{y ys}
         ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-        ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+        ret $fieldcopy0  ; Δ{}
         ret con Cons _t0 ys  ; Δ{} · makes List$Int
         ret con Cons _t1 ys  ; Δ{y ys} · moves{ys} · makes List$Int
         ret con Nil  ; Δ{} · makes List$Int

@@ -113,8 +113,6 @@
     _ ->
     _ ->
     _ ->
-    drop _p0 : List$String
-    drop _p0 : List$String
     drop _p1 : List$Item
     drop _p1 : List$String
     drop _p1 : List$String
@@ -122,8 +120,8 @@
     else
     else
     else
-    let $fieldcopy0 = call axion_copy_List$String _p0  ; Δ{} · makes List$String
-    let $fieldcopy0 = call axion_copy_List$String _p0  ; Δ{} · makes List$String
+    let $fieldcopy0 = _p0  ; Δ{}
+    let $fieldcopy0 = _p0  ; Δ{}
     let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+0  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -140,8 +138,8 @@
     let _t7 = case _p1 of
     let acc = _p0  ; Δ{}
     let acc = _p0  ; Δ{}
-    ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-    ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+    ret $fieldcopy0  ; Δ{}
+    ret $fieldcopy0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}

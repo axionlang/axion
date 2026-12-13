@@ -329,8 +329,6 @@
         drop _t2 : tuple2$List$Ordering$List$Ordering skip{0 1}
         drop d : Name
         drop d : Name
-        drop d : Name
-        drop d : Name
         drop xs
         drop xs
         drop xs
@@ -339,9 +337,9 @@
         drop y : Name
         else
         let $aliascopy1 = call axion_copy_Name d  ; Δ{y ys} · makes Name
-        let $aliascopy1 = call axion_copy_Name d  ; Δ{y ys} · makes Name
         let $aliascopy1 = call axion_copy_Name d  ; Δ{} · makes Name
-        let $aliascopy1 = call axion_copy_Name d  ; Δ{} · makes Name
+        let $aliascopy1 = d  ; Δ{y ys}
+        let $aliascopy1 = d  ; Δ{}
         let _t1 = call sortMergeR$Name y yt xt  ; Δ{x xt} · moves{xt} · makes List$Name
         let _t1 = call sortMergeR$Name y yt xt  ; Δ{y yt} · moves{y yt} · makes List$Name
         let _t1 = call sortMergeR$Ordering y yt xt  ; Δ{x xt} · moves{xt} · makes List$Ordering
@@ -376,9 +374,9 @@
         ret call maxOr$Name y ys  ; Δ{} · makes Name
         ret call maxOr$Name y ys  ; Δ{} · makes Name
         ret call maxOr$Name$own0 $aliascopy1 ys  ; Δ{$aliascopy1} · moves{$aliascopy1} · makes Name
-        ret call maxOr$Name$own0 $aliascopy1 ys  ; Δ{$aliascopy1} · moves{$aliascopy1} · makes Name
+        ret call maxOr$Name$own0 $aliascopy1 ys  ; Δ{} · makes Name
         ret call maxOr$Name$own0_1 $aliascopy1 ys  ; Δ{$aliascopy1 ys} · moves{$aliascopy1 ys} · makes Name
-        ret call maxOr$Name$own0_1 $aliascopy1 ys  ; Δ{$aliascopy1 ys} · moves{$aliascopy1 ys} · makes Name
+        ret call maxOr$Name$own0_1 $aliascopy1 ys  ; Δ{ys} · moves{ys} · makes Name
         ret call maxOr$Name$own0_1 y ys  ; Δ{y ys} · moves{y ys} · makes Name
         ret call maxOr$Name$own0_1 y ys  ; Δ{y ys} · moves{y ys} · makes Name
         ret case _t5 of
@@ -407,8 +405,6 @@
       drop _t8 : String
       drop a
       drop a
-      drop d : Name
-      drop d : Name
       drop l
       drop l
       drop lr
@@ -453,8 +449,8 @@
       else
       let $aliascopy0 = call axion_copy_Name d  ; Δ{} · makes Name
       let $aliascopy0 = call axion_copy_Name d  ; Δ{} · makes Name
-      let $aliascopy0 = call axion_copy_Name d  ; Δ{} · makes Name
-      let $aliascopy0 = call axion_copy_Name d  ; Δ{} · makes Name
+      let $aliascopy0 = d  ; Δ{}
+      let $aliascopy0 = d  ; Δ{}
       let $borrowcopy0 = call axion_copy_Name k  ; Δ{_t0} · makes Name
       let $borrowcopy0 = rtcall axion_strcat _t0 ""  ; Δ{_t1 y} · makes String
       let $borrowcopy0 = rtcall axion_strcat _t0 ""  ; Δ{_t1} · makes String
@@ -506,8 +502,8 @@
       ret "LT"  ; Δ{}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+      ret $aliascopy0  ; Δ{}
+      ret $aliascopy0  ; Δ{}
       ret 0  ; Δ{}
       ret acc  ; Δ{}
       ret call mapKeysAcc$Name l _t1  ; Δ{_t1} · moves{_t1} · makes List$Name

@@ -158,5 +158,5 @@ fn a_nested_tuple_clone_skips_the_slot_it_hands_on() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("173 allocs, 173 frees"), "{err}");
+    assert!(err.contains("167 allocs, 167 frees"), "{err}");
 }

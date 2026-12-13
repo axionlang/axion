@@ -135,7 +135,9 @@ fn a_callee_returning_into_a_lent_argument_is_not_trusted() {
              via :: List (a, b) -> Maybe (a, b)\nvia xs = grab xs\n\
              main :: IO ()\nmain = case via (Cons (\"a\", \"b\") Nil) of\n  \
              Nothing -> putStrLn \"none\"\n  Just p -> case p of\n    (x, _) -> putStrLn x\n",
-            false,
+            // `main` calls the owning clones, which own the list and move the tuple out (their
+            // copy of it, freed at once, became a move), so its result is its own and trusted
+            true,
         ),
         (
             "one_branch",
@@ -143,7 +145,9 @@ fn a_callee_returning_into_a_lent_argument_is_not_trusted() {
              Nil -> Nothing\n  Cons y _ -> Just y\n\
              main :: IO ()\nmain = case pick False (Cons (\"a\", \"b\") Nil) of\n  \
              Nothing -> putStrLn \"none\"\n  Just p -> case p of\n    (x, _) -> putStrLn x\n",
-            false,
+            // the owning clone `pick$…$own1` moves the tuple out of the list it owns (its copy of
+            // it, freed at once, became a move): `main`'s result is its own
+            true,
         ),
         (
             "copied",

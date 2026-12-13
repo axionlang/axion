@@ -390,8 +390,6 @@
   drop _t12 : String
   drop _t2 : List$String
   drop _t2 : List$String
-  drop x : List$Integer
-  drop x : List$String
   else
   else
   else
@@ -401,9 +399,9 @@
   else
   else
   let $aliascopy0 = call axion_copy_List$Integer x  ; Δ{} · makes List$Integer
-  let $aliascopy0 = call axion_copy_List$Integer x  ; Δ{} · makes List$Integer
+  let $aliascopy0 = x  ; Δ{}
   let $aliascopy1 = call axion_copy_List$String x  ; Δ{} · makes List$String
-  let $aliascopy1 = call axion_copy_List$String x  ; Δ{} · makes List$String
+  let $aliascopy1 = x  ; Δ{}
   let _d1000000 = call length _t1  ; Δ{_t1}
   let _d1000000 = call length _t1  ; Δ{_t1}
   let _d1000000 = call length _t1  ; Δ{_t1}
@@ -466,9 +464,9 @@
   let k = 2  ; Δ{ws}
   let ws = con Cons "a" _t3  ; Δ{_t3} · moves{_t3} · makes List$String
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
-  ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
+  ret $aliascopy1  ; Δ{}
   ret + a b  ; Δ{}
   ret + r 1  ; Δ{}
   ret 0  ; Δ{}

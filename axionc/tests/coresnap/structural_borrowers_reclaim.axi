@@ -157,12 +157,11 @@
   ; Δ{}
   ; Δ{}
   drop _t4 : String
-  drop x : List$String
   else
   else
   else
   let $aliascopy0 = call axion_copy_List$String x  ; Δ{} · makes List$String
-  let $aliascopy0 = call axion_copy_List$String x  ; Δ{} · makes List$String
+  let $aliascopy0 = x  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd2 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
@@ -181,7 +180,7 @@
   let _t4 = call firstOf$own0 _t3  ; Δ{_t3} · moves{_t3} · makes String
   let _t5 = putStrLn _t4  ; Δ{_t4}
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret case _t1 of
   ret case _t1 of
   ret case _t1 of

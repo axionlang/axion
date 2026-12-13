@@ -255,13 +255,12 @@
   drop _t4 : String
   drop _t5 : String
   drop s : String
-  drop x : List$tuple2$String$Int
   else
   else
   else
   else
   let $aliascopy0 = call axion_copy_List$tuple2$String$Int x  ; Δ{} · makes List$tuple2$String$Int
-  let $aliascopy0 = call axion_copy_List$tuple2$String$Int x  ; Δ{} · makes List$tuple2$String$Int
+  let $aliascopy0 = x  ; Δ{}
   let _d1000000 = rtcall axion_strcat _t0 _t5  ; Δ{_t5} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -312,7 +311,7 @@
   let _t9 = con Nil  ; Δ{_t2 _t5 _t8} · makes List$tuple2$String$Int
   let s = case _t0 of
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}

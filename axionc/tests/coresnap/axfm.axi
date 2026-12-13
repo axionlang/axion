@@ -5653,7 +5653,6 @@
   drop q : String
   drop rng : String
   drop sed : String
-  drop x : List$String
   drop xs : List$String
   else
   else
@@ -5871,7 +5870,7 @@
   else
   else
   let $aliascopy0 = call axion_copy_List$String x  ; Δ{} · makes List$String
-  let $aliascopy0 = call axion_copy_List$String x  ; Δ{} · makes List$String
+  let $aliascopy0 = x  ; Δ{}
   let _d1000000 = call </> cwd _t0  ; Δ{_t0} · makes String
   let _d1000000 = call </> cwd _t1  ; Δ{_t1} · makes String
   let _d1000000 = call absPath _t0  ; Δ{_t0} · makes String
@@ -7475,7 +7474,7 @@
   ret "{ [ -f \"$th\" ] && [ \"$th\" -nt \"$src\" ]; }"  ; Δ{}
   ret "{ pdftoppm -png -f 1 -l 1 -r 96 -singlefile \"$src\" \"${th%.png}.$$\" 2>/dev/null; mv \"${th%.png}.$$.png\" \"$th\" 2>/dev/null; }"  ; Δ{}
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret + _t0 2  ; Δ{}
   ret + _t1 1  ; Δ{}
   ret + poff _t0  ; Δ{}

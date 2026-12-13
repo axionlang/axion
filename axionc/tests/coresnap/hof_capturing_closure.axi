@@ -44,11 +44,10 @@
   drop _t0 : Integer
   drop _t1 : List$Integer
   drop _t1 : List$Integer
-  drop x : List$Integer
   else
   else
   let $aliascopy0 = call axion_copy_List$Integer x  ; Δ{} · makes List$Integer
-  let $aliascopy0 = call axion_copy_List$Integer x  ; Δ{} · makes List$Integer
+  let $aliascopy0 = x  ; Δ{}
   let _d1000000 = call keepAbove$own1 _t0 _t7  ; Δ{_t0 _t7} · moves{_t7}
   let _d1000000 = call length _t1  ; Δ{_t1}
   let _d1000000 = call length _t1  ; Δ{_t1}
@@ -67,7 +66,7 @@
   let _t6 = con Cons _t2 _t5  ; Δ{_t0 _t1 _t2 _t5} · moves{_t2 _t5} · makes List$Integer
   let _t7 = con Cons _t1 _t6  ; Δ{_t0 _t1 _t6} · moves{_t1 _t6} · makes List$Integer
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}

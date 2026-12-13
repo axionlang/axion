@@ -370,7 +370,6 @@
   ; Δ{}
   drop _t10 : String
   drop _t3 : Lst
-  drop x : List$Int
   else
   else
   else
@@ -392,7 +391,7 @@
   else
   else
   let $aliascopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
-  let $aliascopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
+  let $aliascopy0 = x  ; Δ{}
   let _dd0 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
@@ -437,7 +436,7 @@
   let _t8 = call countUp 0 3  ; Δ{}
   let _t9 = + _t7 _t8  ; Δ{}
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret * x 2  ; Δ{}
   ret + acc x  ; Δ{}
   ret == x y  ; Δ{}

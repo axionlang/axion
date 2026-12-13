@@ -64,7 +64,6 @@
     drop p : P skip{1}
     drop p : P skip{1}
     drop p0 : P
-    drop p0 : P
     let $aliascopy0 = call axion_copy_P p  ; Δ{} · makes P
     let $updfield1 = field s p  ; Δ{}
     let $updfield1 = field s p0  ; Δ{}
@@ -78,7 +77,7 @@
     let $updfield2c0 = rtcall axion_strcat $updfield2 ""  ; Δ{} · makes String
     let _d1000000 = rtcall axion_strcat "n=" _t1  ; Δ{_t1} · makes String
     let _d1000000 = update p0 { v = k s = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
-    let _d1000001 = call axion_copy_P p0  ; Δ{} · makes P
+    let _d1000001 = p0  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _rcl2000002 = rtcall axion_str_len _t4  ; Δ{}
@@ -93,7 +92,7 @@
     ret 0  ; Δ{}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
     ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-    ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
+    ret _d1000001  ; Δ{}
     ret _rcl2000002  ; Δ{}
     ret _rcl2000003  ; Δ{}
     ret call axion_copy_P p0  ; Δ{} · makes P

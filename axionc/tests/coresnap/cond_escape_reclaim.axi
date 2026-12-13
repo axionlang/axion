@@ -22,11 +22,10 @@
       drop xs
       drop xs
       drop y : Box
-      drop y : Box
       drop ys : V
       drop ys : V
-      let $fieldcopy0 = call axion_copy_Box y  ; Δ{y} · makes Box
       let $fieldcopy0 = call axion_copy_Box y  ; Δ{} · makes Box
+      let $fieldcopy0 = y  ; Δ{y} · moves{y}
       let _d1000000 = putStrLn _t17  ; Δ{_t17}
       let _t10 = con Box 7  ; Δ{} · makes Box
       let _t11 = con Box 8  ; Δ{_t10} · makes Box
@@ -37,7 +36,7 @@
       let _t16 = call val$own0 _t15  ; Δ{_t15} · moves{_t15}
       let _t17 = call show$Int _t16  ; Δ{} · makes String
       ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
-      ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+      ret $fieldcopy0  ; Δ{}
       ret _d1000000  ; Δ{}
       ret a  ; Δ{}
       ret a  ; Δ{}

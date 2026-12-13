@@ -812,8 +812,6 @@
         drop l : String
         drop l : String
         drop m : Marker
-        drop rest : List$String
-        drop rest : List$String
         drop t : String
         drop t : String
         drop t : String
@@ -854,10 +852,10 @@
         else
         else
         else
-        let $borrowcopy0 = call axion_copy_List$String rest  ; Δ{_t10 rest} · makes List$String
         let $borrowcopy0 = call axion_copy_List$String rest  ; Δ{_t10} · makes List$String
-        let $borrowcopy1 = call axion_copy_List$String rest  ; Δ{l rest} · makes List$String
+        let $borrowcopy0 = rest  ; Δ{_t10 rest} · moves{rest}
         let $borrowcopy1 = call axion_copy_List$String rest  ; Δ{} · makes List$String
+        let $borrowcopy1 = rest  ; Δ{l rest} · moves{rest}
         let _dd10 = == _tag 2  ; Δ{}
         let _dd11 = loadraw _p+16  ; Δ{}
         let _dd12 = rtcall axion_str_drop _dd11  ; Δ{}
@@ -872,8 +870,8 @@
         let _t10 = call parseBlocks rest  ; Δ{_t9 l rest} · moves{rest} · makes List$Block
         let _t10 = con Nil  ; Δ{rest} · makes List$String
         let _t10 = con Nil  ; Δ{} · makes List$String
-        let _t11 = call fenceBody$own3 c n ind $borrowcopy1  ; Δ{$borrowcopy1 l} · moves{$borrowcopy1} · makes Split
         let _t11 = call fenceBody$own3 c n ind $borrowcopy1  ; Δ{$borrowcopy1} · moves{$borrowcopy1} · makes Split
+        let _t11 = call fenceBody$own3 c n ind $borrowcopy1  ; Δ{l} · makes Split
         let _t11 = call indentOf l  ; Δ{l rest}
         let _t11 = call interrupts l  ; Δ{l rest}
         let _t11 = div c 16  ; Δ{_t10}
@@ -1095,7 +1093,7 @@
         ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$String
         ret con Marker kind num w _t6  ; Δ{} · makes Marker
         ret con Split _t10 $borrowcopy0  ; Δ{$borrowcopy0 _t10} · moves{$borrowcopy0 _t10} · makes Split
-        ret con Split _t10 $borrowcopy0  ; Δ{$borrowcopy0 _t10} · moves{$borrowcopy0 _t10} · makes Split
+        ret con Split _t10 $borrowcopy0  ; Δ{_t10} · moves{_t10} · makes Split
         ret con Split _t5 _t6  ; Δ{_t5 _t6} · moves{_t5 _t6} · makes Split
         ret con Split _t8 _t9  ; Δ{_t8 _t9} · moves{_t8 _t9} · makes Split
         ret e  ; Δ{}
@@ -3201,8 +3199,6 @@
   drop refs : List$Ref
   drop src : String
   drop t : String
-  drop x : List$List$Block
-  drop x : List$String
   drop xs : List$String
   drop xs : List$String
   else
@@ -3344,9 +3340,9 @@
   else
   else
   let $aliascopy1 = call axion_copy_List$List$Block x  ; Δ{} · makes List$List$Block
-  let $aliascopy1 = call axion_copy_List$List$Block x  ; Δ{} · makes List$List$Block
+  let $aliascopy1 = x  ; Δ{}
   let $aliascopy2 = call axion_copy_List$String x  ; Δ{} · makes List$String
-  let $aliascopy2 = call axion_copy_List$String x  ; Δ{} · makes List$String
+  let $aliascopy2 = x  ; Δ{}
   let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call rtrim _t1  ; Δ{_t1} · makes String
   let _d1000000 = call strConcat _t2  ; Δ{_t2} · makes String
@@ -3741,9 +3737,9 @@
   let title = if _t7 then
   let u = if _t1 then
   ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
-  ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
+  ret $aliascopy1  ; Δ{}
   ret $aliascopy2  ; Δ{$aliascopy2} · moves{$aliascopy2}
-  ret $aliascopy2  ; Δ{$aliascopy2} · moves{$aliascopy2}
+  ret $aliascopy2  ; Δ{}
   ret - x _t1  ; Δ{}
   ret 0  ; Δ{}
   ret < _t1 _t2  ; Δ{}

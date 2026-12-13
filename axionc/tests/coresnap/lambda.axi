@@ -1392,7 +1392,6 @@
   drop _t0 : String
   drop _t0 : String
   drop s : String
-  drop x : List$Tok
   else
   else
   else
@@ -1436,7 +1435,7 @@
   else
   else
   let $aliascopy0 = call axion_copy_List$Tok x  ; Δ{} · makes List$Tok
-  let $aliascopy0 = call axion_copy_List$Tok x  ; Δ{} · makes List$Tok
+  let $aliascopy0 = x  ; Δ{}
   let _d1000000 = call dispatch _t0  ; Δ{_t0}
   let _d1000000 = call foldl$Tok _t0 acc _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Tok
   let _d1000000 = call foldl$Tok _t0 acc _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Tok
@@ -1572,7 +1571,7 @@
   let s = call wordAt toks p  ; Δ{} · makes String
   let s = call wordAt toks p  ; Δ{} · makes String
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}

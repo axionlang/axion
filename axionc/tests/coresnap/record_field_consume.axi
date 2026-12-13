@@ -122,12 +122,11 @@
           let z = call zoom _t25  ; Δ{_t1 _t14 _t25 _t6} · moves{_t25} · makes W
           ret case _t33 of
         _ ->
-        drop $fieldget0 : Act
         drop c
         drop k : Key
         drop k : Key skip{1}
         drop rest : List$Key
-        let $fieldcopy0 = call axion_copy_Act $fieldget0  ; Δ{k rest} · makes Act
+        let $fieldcopy0 = $fieldget0  ; Δ{k rest}
         let $fieldcopy0 = call axion_copy_Act $fieldget0  ; Δ{} · makes Act
         let $fieldget0 = field kact k  ; Δ{k rest}
         let $fieldget0 = field kact k  ; Δ{}
@@ -138,8 +137,8 @@
         let _t3 = + _t2 9  ; Δ{c rest}
         let _t4 = update c { ct = _t3}  ; Δ{c rest} · makes heap
         let _t5 = call change w rest  ; Δ{c rest} · moves{rest} · makes List$C
-        ret $fieldcopy0  ; Δ{$fieldcopy0 k} · moves{$fieldcopy0}
         ret $fieldcopy0  ; Δ{$fieldcopy0} · moves{$fieldcopy0}
+        ret $fieldcopy0  ; Δ{k}
         ret call keyAct _t1 rest  ; Δ{} · makes Act
         ret call keyAct$own1 _t1 rest  ; Δ{rest} · moves{rest} · makes Act
         ret con Cons _t4 rest  ; Δ{_t4 rest} · moves{_t4 rest} · makes List$C

@@ -168,8 +168,6 @@
       drop ops
       drop ops
       drop ops
-      drop s : S
-      drop s : S
       drop s2 : S skip{0 1}
       drop s2 : S skip{0 1}
       drop s2 : S skip{0 1}
@@ -193,8 +191,8 @@
       else
       let $aliascopy0 = call axion_copy_S s  ; Δ{} · makes S
       let $aliascopy0 = call axion_copy_S s  ; Δ{} · makes S
-      let $aliascopy0 = call axion_copy_S s  ; Δ{} · makes S
-      let $aliascopy0 = call axion_copy_S s  ; Δ{} · makes S
+      let $aliascopy0 = s  ; Δ{}
+      let $aliascopy0 = s  ; Δ{}
       let $borrowcopy0 = rtcall axion_strcat t ""  ; Δ{s2} · makes String
       let $borrowcopy0 = rtcall axion_strcat t ""  ; Δ{s2} · makes String
       let $borrowcopy0 = t  ; Δ{s2 t} · moves{t}
@@ -272,8 +270,8 @@
       let _t7 = con Cons v _t6  ; Δ{s2} · makes List$Int
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
       ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-      ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+      ret $aliascopy0  ; Δ{}
+      ret $aliascopy0  ; Δ{}
       ret + h _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}

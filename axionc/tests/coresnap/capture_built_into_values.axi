@@ -239,8 +239,6 @@
   drop _t2 : String
   drop s : List$Int
   drop s : List$Int
-  drop x : List$Int
-  drop ys : List$String
   else
   else
   else
@@ -249,12 +247,12 @@
   else
   else
   let $aliascopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
-  let $aliascopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
+  let $aliascopy0 = x  ; Δ{}
   let $aliascopy1 = rtcall axion_strcat x ""  ; Δ{} · makes String
   let $capcopy0 = rtcall axion_strcat s ""  ; Δ{} · makes String
   let $capcopy1 = rtcall axion_strcat s ""  ; Δ{} · makes String
   let $capcopy2 = call axion_copy_List$String ys  ; Δ{} · makes List$String
-  let $capcopy2 = call axion_copy_List$String ys  ; Δ{} · makes List$String
+  let $capcopy2 = ys  ; Δ{}
   let $capcopy3 = rtcall axion_strcat s ""  ; Δ{} · makes String
   let $capcopy4 = rtcall axion_strcat s ""  ; Δ{} · makes String
   let $capcopy5 = rtcall axion_strcat s ""  ; Δ{} · makes String
@@ -325,7 +323,7 @@
   let _t6 = con Cons ys _t5  ; Δ{_t4 _t5} · moves{_t5} · makes List$List$String
   let s = rtcall axion_strcat "x" "y"  ; Δ{} · makes String
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
@@ -357,7 +355,7 @@
   ret con Box $capcopy0  ; Δ{$capcopy0} · moves{$capcopy0} · makes Box
   ret con Cons _t0 acc  ; Δ{_t0} · moves{_t0} · makes List$Box
   ret con Cons x $capcopy2  ; Δ{$capcopy2} · moves{$capcopy2} · makes List$String
-  ret con Cons x $capcopy2  ; Δ{$capcopy2} · moves{$capcopy2} · makes List$String
+  ret con Cons x $capcopy2  ; Δ{} · makes List$String
   ret field nm eta$1  ; Δ{}
   ret if _dd1 then
   ret if _dd1 then

@@ -307,8 +307,6 @@
   drop s : String
   drop s : String
   drop s : String
-  drop x : List$Int
-  drop x : List$String
   else
   else
   else
@@ -319,9 +317,9 @@
   else
   else
   let $aliascopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
-  let $aliascopy0 = call axion_copy_List$Int x  ; Δ{} · makes List$Int
+  let $aliascopy0 = x  ; Δ{}
   let $aliascopy1 = call axion_copy_List$String x  ; Δ{} · makes List$String
-  let $aliascopy1 = call axion_copy_List$String x  ; Δ{} · makes List$String
+  let $aliascopy1 = x  ; Δ{}
   let _d1000000 = call map$Int _t0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Int
   let _d1000000 = call map$Int _t0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Int
   let _d1000000 = call map$Int _t0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Int
@@ -411,9 +409,9 @@
   let _t6 = showInt _t5  ; Δ{} · makes String
   let _t7 = putStrLn _t6  ; Δ{_t6}
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
-  ret $aliascopy1  ; Δ{$aliascopy1} · moves{$aliascopy1}
+  ret $aliascopy1  ; Δ{}
   ret * y x  ; Δ{}
   ret + _t0 _t1  ; Δ{}
   ret + _t0 _t1  ; Δ{}

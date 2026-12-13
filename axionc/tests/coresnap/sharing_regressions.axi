@@ -42,15 +42,14 @@
             drop f : Closure
             drop f : Closure
             drop p : P
-            drop p : P
             drop rest : List$Act
             let $clargcopy0 = call axion_copy_P p  ; Δ{f rest} · makes P
-            let $clargcopy0 = call axion_copy_P p  ; Δ{} · makes P
+            let $clargcopy0 = p  ; Δ{}
             let _d1000000 = callclo f $clargcopy0  ; Δ{$clargcopy0 f rest} · moves{$clargcopy0}
             ret _d1000000  ; Δ{}
             ret call goRun rest name p  ; Δ{} · makes P
             ret call goRun$own0 rest name p  ; Δ{rest} · moves{rest} · makes P
-            ret callclo f $clargcopy0  ; Δ{$clargcopy0} · moves{$clargcopy0}
+            ret callclo f $clargcopy0  ; Δ{}
           drop _t32 : String
           drop _t35 : String
           drop _t37 : String

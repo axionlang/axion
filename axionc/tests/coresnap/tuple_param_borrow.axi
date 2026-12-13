@@ -284,14 +284,13 @@
   drop _t4 : List$tuple2$String$Int
   drop _t41 : tuple2$String$Int
   drop _t8 : List$tuple2$String$Int
-  drop x : List$tuple2$String$Int
   else
   else
   else
   else
   else
   let $aliascopy0 = call axion_copy_List$tuple2$String$Int x  ; Δ{} · makes List$tuple2$String$Int
-  let $aliascopy0 = call axion_copy_List$tuple2$String$Int x  ; Δ{} · makes List$tuple2$String$Int
+  let $aliascopy0 = x  ; Δ{}
   let _d1000000 = call length _t1  ; Δ{_t1}
   let _d1000000 = call length _t1  ; Δ{_t1}
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -394,7 +393,7 @@
   let _t9 = con Cons _t7 _t8  ; Δ{_t1 _t4 _t7 _t8} · moves{_t7 _t8} · makes List$tuple2$String$Int
   let _tag = loadraw _p+0  ; Δ{}
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
-  ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
+  ret $aliascopy0  ; Δ{}
   ret + _t50 _t63  ; Δ{}
   ret + acc _t0  ; Δ{}
   ret 0  ; Δ{}
