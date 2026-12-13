@@ -8843,6 +8843,16 @@ pub fn lower_with(
     // the drops. Idempotent + a no-op for programs with no borrow-returning function.
     let borrow_ret = crate::verify::cached_summaries(&mut alias_sums, &out, &borrow_args, &recinfo)
         .borrow_return_summary();
+    // …a piece of a parameter the callee BORROWS, that is: one its callers move in is the
+    // callee's, so a piece it returns was moved out of a value it owns (and frees the rest of),
+    // and the result is the caller's (`f (C v1 A) _ = v1; f _ v3 = v3` — the clause chain tests
+    // the argument before it destructures it — had its result left unfreed)
+    let mut borrow_ret = borrow_ret;
+    borrow_ret.retain(|g, params| {
+        let lent = borrow_args.get(g);
+        params.retain(|i| lent.is_some_and(|b| b.contains(i)));
+        !params.is_empty()
+    });
     // `out` changes from here on: the kept summaries are not used again
     drop(alias_sums);
     let mut borrow_kinds: HashMap<String, CopyKind> = HashMap::default();

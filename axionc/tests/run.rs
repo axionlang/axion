@@ -2715,6 +2715,30 @@ fn borrowed_interiors_are_returned_as_copies() {
 }
 
 #[test]
+fn a_field_returned_from_an_owned_argument_is_the_callers() {
+    // a clause chain that tests its (moved-in) argument, then takes a field out of it: the call's
+    // result was read as a borrow of the caller's argument and never freed
+    agree_across_backends("clause_field_result.axi", "3\n4\n5\n5\n");
+    let out = axionc()
+        .args([
+            "--backend",
+            "cranelift",
+            &fixture("clause_field_result.axi"),
+        ])
+        .env("AXION_HEAP_STATS", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let stats = String::from_utf8_lossy(&out.stderr);
+    let (a, f) = stats
+        .split_once("heap: ")
+        .and_then(|(_, r)| r.split_once(" allocs, "))
+        .map(|(a, r)| (a.to_string(), r.split(' ').next().unwrap_or("").to_string()))
+        .unwrap();
+    assert_eq!(a, f, "stats: {stats}");
+}
+
+#[test]
 fn closure_call_results_are_the_callers() {
     // the closure ABI: a call's result is freed by its caller (it leaked), and a closure returning
     // a capture or a capture's heap field returns a copy (stored in a list, it was freed twice)

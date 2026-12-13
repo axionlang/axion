@@ -962,6 +962,18 @@ impl Tr<'_> {
                                                     }
                                                 }
                                             }
+                                        } else if field_heap
+                                            && self.result.is_some()
+                                            && !dropped_within(v, body)
+                                            && !matches!(scrut, Atom::Var(sv) if dropped_within(sv, body))
+                                        {
+                                            // a TEST `case` bound in a `let` (a clause chain's
+                                            // match test: `let t = case p of C _ x -> case x of
+                                            // …`) reads its owned scrutinee, which stays live for
+                                            // the destructuring `case` after it: nothing is taken
+                                            // out, so a binder the arm neither frees nor moves is
+                                            // a view (the verifier lets it lapse at the join)
+                                            self.new_b(v, Some(sid));
                                         } else if field_heap || dropped_within(v, body) {
                                             // Owned child transferred out of the scrutinee: heap by
                                             // static type, OR a polymorphic field the SPECIALIZED arm
