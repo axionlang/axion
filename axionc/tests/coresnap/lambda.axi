@@ -516,6 +516,7 @@
       drop x$9 : String
       drop xs
       drop xs
+      drop z : List$Tok
       else
       else
       else
@@ -527,6 +528,7 @@
       else
       else
       else
+      let $clargcopy0 = call axion_copy_List$Tok z  ; Δ{y ys} · makes List$Tok
       let _d1000000 = call eval _t4 body  ; Δ{_t4} · makes Either$String$Value
       let _d1000000 = rtcall axion_strcat "eval error: " msg  ; Δ{msg} · makes String
       let _d1000000 = rtcall axion_strcat "parse error: " msg  ; Δ{msg} · makes String
@@ -562,7 +564,7 @@
       let _t0 = call eval env a  ; Δ{body cenv p} · makes Either$String$Value
       let _t0 = call numAt toks p  ; Δ{}
       let _t0 = call wordAt toks p  ; Δ{} · makes String
-      let _t0 = callclo f z y  ; Δ{y ys} · moves{y}
+      let _t0 = callclo f $clargcopy0 y  ; Δ{$clargcopy0 y ys} · moves{$clargcopy0 y} · makes List$Tok
       let _t0 = con IntV n  ; Δ{} · makes Value
       let _t0 = rtcall axion_strcat "unbound variable: " k  ; Δ{} · makes String
       let _t0 = rtcall axion_strcat "unbound variable: " k  ; Δ{} · makes String
@@ -719,7 +721,7 @@
       ret call evalArith env a$7 b$8 4  ; Δ{} · makes Either$String$Value
       ret call evalIf env c t el  ; Δ{} · makes Either$String$Value
       ret call evalLet env x$10 rhs body$11  ; Δ{} · makes Either$String$Value
-      ret call foldl$Tok f _t0 ys  ; Δ{ys} · moves{ys}
+      ret call foldl$Tok$List$Tok f _t0 ys  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$Tok
       ret call isAlnumCh c  ; Δ{}
       ret call isDigitCh c  ; Δ{}
       ret call not _t1  ; Δ{}
@@ -1437,9 +1439,9 @@
   let $aliascopy0 = call axion_copy_List$Tok x  ; Δ{} · makes List$Tok
   let $aliascopy0 = x  ; Δ{}
   let _d1000000 = call dispatch _t0  ; Δ{_t0}
-  let _d1000000 = call foldl$Tok _t0 acc _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Tok
-  let _d1000000 = call foldl$Tok _t0 acc _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Tok
-  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
+  let _d1000000 = call foldl$Tok$List$Tok _t0 acc _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Tok
+  let _d1000000 = call foldl$Tok$List$Tok _t0 acc _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Tok
+  let _d1000000 = call maybe$Int$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call runToks _t0  ; Δ{_t0} · makes String
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -1723,7 +1725,7 @@ evalArith env a b op  =
 evalIf env c t el  =
 evalLet env x rhs body  =
 expectWord toks want e p  =
-foldl$Tok f z xs  =
+foldl$Tok$List$Tok f z xs  =
 fromMaybe$Int d m  =
 hoflam11 a t  =
 isAlnumCh c  =
@@ -1738,7 +1740,7 @@ lam$0 [env ]eta$1 eta$2  =
 lam$1 [env ]x  =
 le$Int x y  =
 main  =
-maybe$Int d f m  =
+maybe$Int$Int d f m  =
 mkBin op l r  =
 not b  =
 numAt toks i  =

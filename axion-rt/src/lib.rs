@@ -3062,6 +3062,41 @@ pub mod wire {
         }
     }
 
+    /// A memfd of `len` zero bytes, not sealed: memory to write into and share → the fd, or -errno.
+    pub fn memfd_rw(len: i64) -> i64 {
+        if len < 0 {
+            return -i64::from(libc::EINVAL);
+        }
+        // SAFETY: memfd syscalls on an fd this function owns
+        unsafe {
+            let fd = libc::memfd_create(c"axion".as_ptr(), libc::MFD_CLOEXEC);
+            if fd < 0 {
+                return -errno();
+            }
+            if libc::ftruncate(fd, len) < 0 {
+                let e = errno();
+                libc::close(fd);
+                return -e;
+            }
+            i64::from(fd)
+        }
+    }
+
+    /// A second descriptor for what `fd` refers to → it, or `fd` itself when that is no fd (-1 or
+    /// -errno), or -errno.
+    pub fn dup(fd: i64) -> i64 {
+        if fd < 0 {
+            return fd;
+        }
+        // SAFETY: duplicating a caller-owned fd; the result is checked
+        let r = unsafe { libc::fcntl(fd as i32, libc::F_DUPFD_CLOEXEC, 0) };
+        if r < 0 {
+            -errno()
+        } else {
+            i64::from(r)
+        }
+    }
+
     /// Closes `fd` when it is one (a missing fd, -1 or -errno, has nothing to close).
     pub fn close(fd: i64) {
         if fd >= 0 {
@@ -3070,9 +3105,9 @@ pub mod wire {
         }
     }
 
-    /// `len` bytes of `fd` mapped shared (read-write, else read-only) → (address, len), or
-    /// (0, -errno). `fd` is closed either way (the mapping does not need it).
-    pub fn map(fd: i64, len: i64) -> (i64, i64) {
+    /// `len` bytes of `fd` mapped shared (read-write, else read-only) → (address, len, writable),
+    /// or (0, -errno, false). `fd` is closed either way (the mapping does not need it).
+    pub fn map(fd: i64, len: i64) -> (i64, i64, bool) {
         if fd < 0 {
             return (
                 0,
@@ -3081,11 +3116,12 @@ pub mod wire {
                 } else {
                     fd
                 },
+                false,
             );
         }
         if len <= 0 {
             close(fd);
-            return (0, -i64::from(libc::EINVAL));
+            return (0, -i64::from(libc::EINVAL), false);
         }
         // SAFETY: mmap of a caller-owned fd; the result is checked
         let r = unsafe {
@@ -3097,7 +3133,9 @@ pub mod wire {
                 fd as i32,
                 0,
             );
+            let mut writable = true;
             if a == libc::MAP_FAILED && matches!(errno() as i32, libc::EACCES | libc::EPERM) {
+                writable = false;
                 a = libc::mmap(
                     std::ptr::null_mut(),
                     len as usize,
@@ -3108,9 +3146,9 @@ pub mod wire {
                 );
             }
             if a == libc::MAP_FAILED {
-                (0, -errno())
+                (0, -errno(), false)
             } else {
-                (a as i64, len)
+                (a as i64, len, writable)
             }
         };
         close(fd);
@@ -3242,20 +3280,34 @@ pub extern "C" fn ax_fd_close(fd: i64) -> i64 {
     0
 }
 
-// A `Mapping` is a 16-byte block `[address, length]` (address 0 and length -errno when the map
-// failed), made by `fdMap` and freed by `mapUnmap`.
-unsafe fn mapping(addr: i64, len: i64) -> i64 {
-    let m = axion_alloc(16);
+/// `fdMemfd len` → a memfd of `len` zero bytes, not sealed (to map read-write and share), or
+/// -errno.
+#[no_mangle]
+pub extern "C" fn ax_fd_memfd(len: i64) -> i64 {
+    wire::memfd_rw(len)
+}
+
+/// `fdDup fd` → a second descriptor for the same file (or what `fd` holds when it is none).
+#[no_mangle]
+pub extern "C" fn ax_fd_dup(fd: i64) -> i64 {
+    wire::dup(fd)
+}
+
+// A `Mapping` is a 24-byte block `[address, length, writable]` (address 0 and length -errno when
+// the map failed), made by `fdMap` and freed by `mapUnmap`.
+unsafe fn mapping(addr: i64, len: i64, writable: bool) -> i64 {
+    let m = axion_alloc(24);
     *(m as *mut i64) = addr;
     *((m + 8) as *mut i64) = len;
+    *((m + 16) as *mut i64) = i64::from(writable);
     m
 }
 
 /// `fdMap fd len` → a Mapping of `len` bytes of `fd` (which it closes).
 #[no_mangle]
 pub unsafe extern "C" fn ax_map_fd(fd: i64, len: i64) -> i64 {
-    let (a, l) = wire::map(fd, len);
-    mapping(a, l)
+    let (a, l, w) = wire::map(fd, len);
+    mapping(a, l, w)
 }
 
 /// `mapLen m` → its length, or -errno when the map failed.
@@ -3289,6 +3341,56 @@ pub unsafe extern "C" fn ax_map_read_u8(m: i64, off: i64) -> i64 {
 #[no_mangle]
 pub unsafe extern "C" fn ax_map_read_u32(m: i64, off: i64) -> i64 {
     i64::from((map_at(m, off, 4, "mapReadU32") as *const u32).read_unaligned())
+}
+
+/// `1` when mapping `m` is writable (its fd was mapped read-write), else `0`.
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_writable(m: i64) -> i64 {
+    *((m + 16) as *const i64)
+}
+
+/// The writable bytes `[off, off + width)` of mapping `m`; out of range, or a read-only mapping,
+/// stops the program.
+#[inline]
+unsafe fn map_at_mut(m: i64, off: i64, width: i64, kind: &str) -> *mut u8 {
+    if ax_map_writable(m) == 0 && ax_map_len(m) > 0 {
+        eprintln!("axion: {kind}: the mapping is read-only");
+        std::process::exit(1);
+    }
+    map_at(m, off, width, kind).cast_mut()
+}
+
+/// `mapWriteU32 m off v` → 0: the little-endian u32 `v` written at byte `off` (bounds-checked).
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_write_u32(m: i64, off: i64, v: i64) -> i64 {
+    (map_at_mut(m, off, 4, "mapWriteU32") as *mut u32).write_unaligned(v as u32);
+    0
+}
+
+/// `mapFill32 m off count v` → 0: `count` u32 words `v` written from byte `off`.
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_fill32(m: i64, off: i64, count: i64, v: i64) -> i64 {
+    if count <= 0 {
+        return 0;
+    }
+    let p = map_at_mut(m, off, count.saturating_mul(4), "mapFill32");
+    for i in 0..count as usize {
+        (p.add(4 * i) as *mut u32).write_unaligned(v as u32);
+    }
+    0
+}
+
+/// `mapCopy dst doff src soff n` → 0: `n` bytes of `src` from `soff` copied into `dst` at `doff`
+/// (both bounds-checked; the two may be the same mapping, the ranges may overlap).
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_copy(dst: i64, doff: i64, src: i64, soff: i64, n: i64) -> i64 {
+    if n <= 0 {
+        return 0;
+    }
+    let from = map_at(src, soff, n, "mapCopy");
+    let to = map_at_mut(dst, doff, n, "mapCopy");
+    std::ptr::copy(from, to, n as usize);
+    0
 }
 
 /// `mapResize m len` → the mapping resized to `len` bytes (the same block, updated).
@@ -4899,6 +5001,11 @@ pub fn runtime_symbols() -> Vec<(&'static str, *const u8)> {
         ("ax_map_addr", ax_map_addr as *const u8),
         ("ax_map_read_u8", ax_map_read_u8 as *const u8),
         ("ax_map_read_u32", ax_map_read_u32 as *const u8),
+        ("ax_map_write_u32", ax_map_write_u32 as *const u8),
+        ("ax_map_fill32", ax_map_fill32 as *const u8),
+        ("ax_map_copy", ax_map_copy as *const u8),
+        ("ax_fd_memfd", ax_fd_memfd as *const u8),
+        ("ax_fd_dup", ax_fd_dup as *const u8),
         ("ax_map_resize", ax_map_resize as *const u8),
         ("ax_map_unmap", ax_map_unmap as *const u8),
         ("axion_file_open", axion_file_open as *const u8),

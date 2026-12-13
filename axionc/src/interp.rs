@@ -378,6 +378,9 @@ fn builtin_arity(name: &str) -> usize {
         "netSendBuf" => 4,
         "netPoll" | "netRecvBuf" | "netSendFd" | "fdMap" | "mapReadU8" | "mapReadU32"
         | "mapResize" => 2,
+        "mapWriteU32" => 3,
+        "mapFill32" => 4,
+        "mapCopy" => 5,
         _ => 1,
     }
 }
@@ -1731,7 +1734,29 @@ const WIRE_BUILTINS: &[&str] = &[
     "mapReadU32",
     "mapResize",
     "mapUnmap",
+    "fdMemfd",
+    "fdDup",
+    "mapWriteU32",
+    "mapFill32",
+    "mapCopy",
 ];
+
+/// Bytes `[off, off + w)` of mapping `m` are in range (and writable, when `write`): else the
+/// error the native code stops with.
+#[cfg(feature = "native")]
+fn map_range(name: &str, m: i64, off: i64, w: i64, write: bool) -> Result<(), RunError> {
+    let len = rt1(axion_rt::ax_map_len, m);
+    if off < 0 || w > len || off > len - w {
+        return Err(format!(
+            "axion: {name} bounds — index {off} out of range [0, {})",
+            len.max(0)
+        ));
+    }
+    if write && rt1(axion_rt::ax_map_writable, m) == 0 {
+        return Err(format!("axion: {name}: the mapping is read-only"));
+    }
+    Ok(())
+}
 
 #[cfg(not(feature = "native"))]
 fn wire_builtin(name: &str, _args: &[Value]) -> Result<Value, RunError> {
@@ -1753,6 +1778,27 @@ fn rt1(f: unsafe extern "C" fn(i64) -> i64, a: i64) -> i64 {
 fn rt2(f: unsafe extern "C" fn(i64, i64) -> i64, a: i64, b: i64) -> i64 {
     // SAFETY: see `rt1` — `a` is a live Mapping block (or the `Fd` `fdMap` maps)
     unsafe { f(a, b) }
+}
+
+#[cfg(feature = "native")]
+#[allow(unsafe_code)]
+fn rt3(f: unsafe extern "C" fn(i64, i64, i64) -> i64, a: i64, b: i64, c: i64) -> i64 {
+    // SAFETY: see `rt1` — `a` is a live Mapping block and the range was checked (`map_range`)
+    unsafe { f(a, b, c) }
+}
+
+#[cfg(feature = "native")]
+#[allow(unsafe_code)]
+fn rt4(f: unsafe extern "C" fn(i64, i64, i64, i64) -> i64, a: i64, b: i64, c: i64, d: i64) -> i64 {
+    // SAFETY: as `rt3`
+    unsafe { f(a, b, c, d) }
+}
+
+#[cfg(feature = "native")]
+#[allow(unsafe_code)]
+fn rt5(f: unsafe extern "C" fn(i64, i64, i64, i64, i64) -> i64, a: [i64; 5]) -> i64 {
+    // SAFETY: as `rt3` — both Mapping blocks are live and both ranges were checked
+    unsafe { f(a[0], a[1], a[2], a[3], a[4]) }
 }
 
 #[cfg(feature = "native")]
@@ -1838,6 +1884,28 @@ fn wire_builtin(name: &str, args: &[Value]) -> Result<Value, RunError> {
         ("mapUnmap", [Value::Int(m)]) => {
             rt1(axion_rt::ax_map_unmap, *m);
             Value::Unit
+        }
+        ("fdMemfd", [Value::Int(n)]) => Value::Int(wire::memfd_rw(*n)),
+        ("fdDup", [Value::Int(f)]) => Value::Int(wire::dup(*f)),
+        ("mapWriteU32", [Value::Int(m), Value::Int(off), Value::Int(v)]) => {
+            map_range(name, *m, *off, 4, true)?;
+            Value::Int(rt3(axion_rt::ax_map_write_u32, *m, *off, *v))
+        }
+        ("mapFill32", [Value::Int(m), Value::Int(off), Value::Int(k), Value::Int(v)]) => {
+            if *k > 0 {
+                map_range(name, *m, *off, k.saturating_mul(4), true)?;
+            }
+            Value::Int(rt4(axion_rt::ax_map_fill32, *m, *off, *k, *v))
+        }
+        (
+            "mapCopy",
+            [Value::Int(d), Value::Int(doff), Value::Int(src), Value::Int(soff), Value::Int(n)],
+        ) => {
+            if *n > 0 {
+                map_range(name, *src, *soff, *n, false)?;
+                map_range(name, *d, *doff, *n, true)?;
+            }
+            Value::Int(rt5(axion_rt::ax_map_copy, [*d, *doff, *src, *soff, *n]))
         }
         _ => return Err(format!("{name}: bad arguments")),
     })

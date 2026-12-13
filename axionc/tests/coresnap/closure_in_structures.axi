@@ -68,6 +68,7 @@
 
 
 
+
                                                               drop _t85 : Closure
                                                               drop _t88 : Closure
                                                               drop _t91 : String
@@ -116,8 +117,9 @@
                                                       ret case _t77 of
                                                     (g, k$1) ->
                                                     _ ->
+                                                  drop _t68
                                                   let _t68 = closure lam$13  ; Δ{} · makes Closure
-                                                  let _t69 = call pairWith _t68 9  ; Δ{_t68} · moves{_t68} · makes tuple2$Closure$Int
+                                                  let _t69 = call pairWith$Closure$Int _t68 9  ; Δ{_t68} · makes tuple2$Closure$Int
                                                   let _t72 = case _t69 of
                                                   ret case _t72 of
                                                 _ ->
@@ -465,6 +467,7 @@
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
   let $clocp0 = rtcall axion_closure_copy f  ; Δ{} · makes Closure
   let $clocp0 = rtcall axion_closure_copy x  ; Δ{_t1} · makes Closure
+  let $clocp0 = rtcall axion_closure_copy x  ; Δ{} · makes Closure
   let $clocp1 = rtcall axion_closure_copy f  ; Δ{$clocp0} · makes Closure
   let $clocp1 = rtcall axion_closure_copy f  ; Δ{_t0} · makes Closure
   let $clocp1 = rtcall axion_closure_copy x  ; Δ{_t0} · makes Closure
@@ -572,6 +575,7 @@
   ret rtcall axion_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
   ret tuple $clocp0 $clocp1  ; Δ{$clocp0 $clocp1} · moves{$clocp0 $clocp1} · makes heap
+  ret tuple $clocp0 y  ; Δ{$clocp0} · moves{$clocp0} · makes heap
   ret tuple _t0 n  ; Δ{_t0} · moves{_t0} · makes heap
   ret tuple x y  ; Δ{} · makes heap
   ret x  ; Δ{}
@@ -647,6 +651,7 @@ main  =
 mkJ n  =
 pairUp n  =
 pairWith x y  =
+pairWith$Closure$Int x y  =
 pick b f g  =
 show$Int x  =
 store f  =

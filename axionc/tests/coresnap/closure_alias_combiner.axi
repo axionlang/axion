@@ -16,12 +16,12 @@
       drop xs
       drop xs
       drop xs
-      let _t0 = call foldr$Integer f z ys  ; Δ{y ys} · moves{ys}
+      let _t0 = call foldr$Integer$Integer f z ys  ; Δ{y ys} · moves{ys} · makes Integer
       let _t0 = call fromInt$fn y  ; Δ{y ys} · makes Integer
       let _t0 = call fromInt$fn y  ; Δ{} · makes Integer
       let _t1 = call map$$fromInt$fn ys  ; Δ{_t0} · makes List$Integer
       let _t1 = call map$$fromInt$fn$own0 ys  ; Δ{_t0 y ys} · moves{ys} · makes List$Integer
-      ret callclo f y _t0  ; Δ{y} · moves{y}
+      ret callclo f y _t0  ; Δ{_t0 y} · moves{_t0 y}
       ret con Cons _t0 _t1  ; Δ{_t0 _t1 y} · moves{_t0 _t1} · makes List$Integer
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Integer
       ret con Nil  ; Δ{} · makes List$Integer
@@ -95,7 +95,7 @@
   let _t1 = rtcall axion_bignum_from_i64 0  ; Δ{_t0} · makes Integer
   let _t2 = call range 1 5  ; Δ{_t0 _t1} · makes List$Int
   let _t3 = call map$$fromInt$fn$own0 _t2  ; Δ{_t0 _t1 _t2} · moves{_t2} · makes List$Integer
-  let _t4 = call foldr$Integer _t0 _t1 _t3  ; Δ{_t0 _t1 _t3} · moves{_t1 _t3} · makes Integer
+  let _t4 = call foldr$Integer$Integer _t0 _t1 _t3  ; Δ{_t0 _t1 _t3} · moves{_t1 _t3} · makes Integer
   let _t5 = rtcall axion_bignum_to_string _t4  ; Δ{_t4} · makes String
   ret _d1000000  ; Δ{}
   ret call maxI eta$1 eta$2  ; Δ{} · makes Integer
@@ -115,7 +115,7 @@ axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 axion_drop_List$Integer _p  =
-foldr$Integer f z xs  =
+foldr$Integer$Integer f z xs  =
 fromInt$fn x0  =
 lam$0 [env ]eta$1 eta$2  =
 main  =

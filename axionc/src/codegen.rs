@@ -296,6 +296,11 @@ impl Cg {
             ("ax_map_read_u32", 2, true),
             ("ax_map_resize", 2, true),
             ("ax_map_unmap", 1, true),
+            ("ax_fd_memfd", 1, true),
+            ("ax_fd_dup", 1, true),
+            ("ax_map_write_u32", 3, true),
+            ("ax_map_fill32", 4, true),
+            ("ax_map_copy", 5, true),
         ] {
             rt_fns.insert(name.into(), (import(&mut module, name, nparams, ret)?, ret));
         }

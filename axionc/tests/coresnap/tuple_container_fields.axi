@@ -131,6 +131,7 @@
       drop _t15 : R skip{0}
       drop _t17 : R skip{0}
       drop _t19 : String
+      drop d : String
       drop m
       drop m
       drop p : tuple2$String$Int skip{0}
@@ -232,7 +233,7 @@
   else
   else
   else
-  let _d1000000 = call maybe$String d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$String$String d _t0 m  ; Δ{_t0} · makes String
   let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -321,7 +322,7 @@
   ret 0  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret case _t10 of
   ret case m of
   ret case p of
@@ -361,6 +362,6 @@ fst$String$Int p  =
 lam$0 [env ]x  =
 length xs  =
 main  =
-maybe$String d f m  =
+maybe$String$String d f m  =
 strConcat xs  =
 strConcat$own0 xs  =

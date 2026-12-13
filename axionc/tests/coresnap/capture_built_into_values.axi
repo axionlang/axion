@@ -105,7 +105,7 @@
       let $borrowcopy0 = rtcall axion_strcat _t0 ""  ; Δ{_t1} · makes String
       let $borrowcopy0 = rtcall axion_strcat _t0 ""  ; Δ{_t1} · makes String
       let _t0 = call append zs ys  ; Δ{z zs} · moves{zs} · makes List
-      let _t0 = call foldr$Int f z ys  ; Δ{y ys} · moves{ys}
+      let _t0 = call foldr$Int$List$Box f z ys  ; Δ{y ys} · moves{ys} · makes List$Box
       let _t0 = call hoflam10 y  ; Δ{y ys}
       let _t0 = call hoflam10 y  ; Δ{}
       let _t0 = call length ys  ; Δ{}
@@ -125,7 +125,7 @@
       let _t7 = putStrLn _t6  ; Δ{_t6 s}
       ret + 1 _t0  ; Δ{}
       ret 0  ; Δ{}
-      ret callclo f y _t0  ; Δ{y} · moves{y}
+      ret callclo f y _t0  ; Δ{_t0 y} · moves{_t0 y}
       ret case _t7 of
       ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$String
       ret con Cons $borrowcopy0 _t1  ; Δ{$borrowcopy0 _t1} · moves{$borrowcopy0 _t1} · makes List$String
@@ -259,7 +259,7 @@
   let $capcopy6 = call axion_copy_List$String ys  ; Δ{} · makes List$String
   let $capcopy7 = rtcall axion_strcat s ""  ; Δ{} · makes String
   let $capcopy8 = call axion_copy_List$Int s  ; Δ{} · makes List$Int
-  let _d1000000 = call foldr$Int _t0 _t1 _t4  ; Δ{_t0 _t1 _t4} · moves{_t1 _t4} · makes List$Box
+  let _d1000000 = call foldr$Int$List$Box _t0 _t1 _t4  ; Δ{_t0 _t1 _t4} · moves{_t1 _t4} · makes List$Box
   let _d1000000 = call hoflamcap0 $capcopy4 eta$1  ; Δ{$capcopy4} · makes Box
   let _d1000000 = call hoflamcap1 $capcopy5 eta$3 eta$4  ; Δ{$capcopy5} · makes List$Box
   let _d1000000 = call hoflamcap3 $capcopy7 eta$8  ; Δ{$capcopy7} · makes P
@@ -386,7 +386,7 @@ copy~$List$Int x  =
 copy~$List$Int$own0 x  =
 copy~$String x  =
 folded s  =
-foldr$Int f z xs  =
+foldr$Int$List$Box f z xs  =
 hoflam10 eta$1  =
 hoflamcap0 s _p1  =
 hoflamcap1 s n acc  =

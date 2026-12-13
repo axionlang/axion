@@ -1320,7 +1320,7 @@
   let _d1000000 = call isAnimLc _t0  ; Δ{_t0}
   let _d1000000 = call length _t0  ; Δ{_t0}
   let _d1000000 = call lines _t1  ; Δ{_t1} · makes List$String
-  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call runNamed win ren n idx tex tw th z px py rot curPct _t0  ; Δ{_t0}
   let _d1000000 = call seqStarts _t0 acc  ; Δ{_t0}
   let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
@@ -1754,7 +1754,7 @@ linesFrom s i n  =
 lookupAction km k  =
 lowerChar c  =
 main  =
-maybe$Int d f m  =
+maybe$Int$Int d f m  =
 mk__SDL_Rect x y w h  =
 nthLine xs i  =
 nthLine$own0 xs i  =

@@ -209,6 +209,11 @@ pub fn is_effectful(name: &str) -> bool {
             | "mapReadU32"
             | "mapResize"
             | "mapUnmap"
+            | "fdMemfd"
+            | "fdDup"
+            | "mapWriteU32"
+            | "mapFill32"
+            | "mapCopy"
             // raw C memory (§18): a read sees what C last wrote, a write changes what C sees next,
             // so neither may be dropped or moved across another call
             | "peekAddrU8"
@@ -1938,6 +1943,8 @@ const BUILTIN_MUST_USE_RESULTS: &[(&str, &str)] = &[
     ("unixConnect", "Sock"),
     ("netTakeFd", "Fd"),
     ("fdFromBuffer", "Fd"),
+    ("fdMemfd", "Fd"),
+    ("fdDup", "Fd"),
     ("fdMap", "Mapping"),
     ("mapResize", "Mapping"),
 ];
@@ -2070,6 +2077,11 @@ pub fn builtins() -> HashSet<String> {
         "mapReadU32",
         "mapResize",
         "mapUnmap",
+        "fdMemfd",
+        "fdDup",
+        "mapWriteU32",
+        "mapFill32",
+        "mapCopy",
         "otherwise",
         "()",
         "True",
@@ -3460,6 +3472,8 @@ struct Ctx {
     consumers: HashMap<String, Vec<Mult>>,
     /// field name → declared multiplicity (for records)
     field_mults: HashMap<String, Mult>,
+    /// each named record field's declared type (an in-place update needs scalar fields)
+    field_tys: HashMap<String, Type>,
     /// must-use `data` types (because they recursively contain a field without `Drop`)
     must_use_types: HashSet<String>,
     /// user `data` type names — a heap allocation that is deep-dropped (so it may
@@ -3552,6 +3566,7 @@ pub fn builtin_consumes(name: &str, j: usize) -> bool {
 fn build_ctx(module: &Module) -> Ctx {
     let mut consumers = HashMap::default();
     let mut field_mults = HashMap::default();
+    let mut field_tys = HashMap::default();
     for f in &module.funcs {
         if let Some(sig) = &f.sig {
             consumers.insert(f.name.clone(), sig.param_mults());
@@ -3571,6 +3586,7 @@ fn build_ctx(module: &Module) -> Ctx {
                 if !f.name.is_empty() {
                     consumers.insert(f.name.clone(), vec![Mult::Many]); // selector: borrows
                     field_mults.insert(f.name.clone(), f.mult);
+                    field_tys.insert(f.name.clone(), f.ty.clone());
                 }
             }
         }
@@ -3620,6 +3636,11 @@ fn build_ctx(module: &Module) -> Ctx {
         ("mapReadU32", vec![Mult::Many, Mult::Many]),
         ("mapResize", vec![Mult::One, Mult::Many]),
         ("mapUnmap", vec![Mult::One]),
+        ("fdMemfd", vec![Mult::Many]),
+        ("fdDup", vec![Mult::Many]),
+        ("mapWriteU32", vec![Mult::Many; 3]),
+        ("mapFill32", vec![Mult::Many; 4]),
+        ("mapCopy", vec![Mult::Many; 5]),
     ] {
         consumers.insert(name.to_string(), ms);
     }
@@ -3834,6 +3855,7 @@ fn build_ctx(module: &Module) -> Ctx {
     Ctx {
         consumers,
         field_mults,
+        field_tys,
         must_use_types,
         data_names,
         con_fields,
@@ -4639,9 +4661,11 @@ fn walk(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, mut st: MoveState) -> MoveStat
             st
         }
         Expr::RecordCon(_, assigns, _) => walk_assigns(assigns, x, ctx, st),
+        // the new fields are computed from the old record (`s { n = n s + 1 }`): they are read
+        // before the update takes the base
         Expr::RecordUpd(base, assigns, _) => {
-            st = walk(base, x, Mode::Consume, ctx, st);
-            walk_assigns(assigns, x, ctx, st)
+            st = walk_assigns(assigns, x, ctx, st);
+            walk(base, x, Mode::Consume, ctx, st)
         }
         Expr::Lam(pats, body, _) => {
             if binds_var(pats, x) {
@@ -4831,8 +4855,17 @@ fn scan_lets<'a>(
             scan_lets(body, &cur, ctx, lets, inplace, func);
         }
         Expr::RecordUpd(base, assigns, span) => {
+            // in place only when every field it replaces is a scalar: the block is reused, and
+            // nothing frees a heap value it overwrites (`s { xs = Nil }` leaked the old list);
+            // the by-copy update frees the old record, minus the fields moved out of it
+            let scalar_fields = assigns.iter().all(|(f, _)| {
+                ctx.field_tys
+                    .get(f)
+                    .and_then(|t| t.head_con())
+                    .is_some_and(|h| matches!(h, "Int" | "Float" | "Bool" | "Char"))
+            });
             if let Expr::Var(name, _) = base.as_ref() {
-                if lin.contains_key(name) {
+                if lin.contains_key(name) && scalar_fields {
                     inplace.push(InPlace {
                         func: func.to_string(),
                         var: name.clone(),

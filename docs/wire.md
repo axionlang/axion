@@ -15,7 +15,7 @@ The runtime side is `axion_rt::wire` (the interpreter calls the same functions).
 Two linear types join `Sock` and `Listener` (spec R3):
 
 - **`Fd`**: a file descriptor the program owns — received with a message, or made by
-  `fdFromBuffer`. `-1` when there was none to take, `-errno` when making it failed. It is consumed
+  `fdFromBuffer`, `fdMemfd` or `fdDup`. `-1` when there was none to take, `-errno` when making it failed. It is consumed
   exactly once on every path: closed (`fdClose`), sent (`netSendFd`) or mapped (`fdMap`).
 - **`Mapping`**: memory mapped from an `Fd`. Unmapped exactly once (`mapUnmap`); `mapResize`
   consumes it and hands back the resized one.
@@ -36,11 +36,16 @@ record holding one is itself linear.
 | `netSendFd` | `Sock -> Fd -> Int` | the fd goes out with the next send on the socket (`netSendBuf`, `netSend`) and is closed once sent |
 | `fdNum` | `Fd -> Int` | the descriptor number |
 | `fdClose` | `Fd -> IO ()` | close it |
-| `fdFromBuffer` | `Buffer a -> Fd` | a sealed memfd holding the buffer's bytes |
+| `fdFromBuffer` | `Buffer a -> Fd` | a sealed memfd holding the buffer's bytes (it maps read-only) |
+| `fdMemfd` | `Int -> Fd` | a memfd of `n` zero bytes, not sealed: memory to write into and share |
+| `fdDup` | `Fd -> Fd` | a second descriptor for the same file (to map one and send the other) |
 | `fdMap` | `Fd -> Int -> Mapping` | map `n` bytes shared (read-write, else read-only); the fd is closed |
 | `mapLen` | `Mapping -> Int` | its length, or `-errno` when the map failed |
 | `mapAddr` | `Mapping -> Int` | its address, for FFI (`0` when the map failed) |
 | `mapReadU8`, `mapReadU32` | `Mapping -> Int -> Int` | a byte / little-endian u32 at a byte offset; out of range stops the program |
+| `mapWriteU32` | `Mapping -> Int -> Int -> Int` | write a little-endian u32 at a byte offset; out of range, or a read-only mapping, stops the program |
+| `mapFill32` | `Mapping -> Int -> Int -> Int -> Int` | `mapFill32 m off count v`: `count` words `v` from `off` (checked the same way) |
+| `mapCopy` | `Mapping -> Int -> Mapping -> Int -> Int -> Int` | `mapCopy dst doff src soff n`: `n` bytes copied (both ranges checked; they may overlap) |
 | `mapResize` | `Mapping -> Int -> Mapping` | grow or shrink it (it may move) |
 | `mapUnmap` | `Mapping -> IO ()` | unmap it |
 
@@ -68,9 +73,26 @@ serve l n = do
 ```
 
 `axionc/tests/fixtures/wire_unix_fds.axi` runs a client and a server in one process.
-`examples/axwl/` is a headless Wayland server built on them (the wire format in `Wire.axi`, the
-replies in `Proto.axi`, the poll loop in `axwl.axi`); `scripts/axwl-test.sh` serves an Axión
-client that shares a memfd pool, and the real `wayland-info`.
+`examples/axwl/` is a Wayland server built on them: the wire format in `Wire.axi`, the replies in
+`Proto.axi`, input in `Input.axi`, the nested host window in `Host.axi`, the poll loop in
+`axwl.axi`. It serves the real `foot` terminal: surfaces, subsurfaces, shm buffers read from the
+client's pool, xdg toplevels and their configure, server-side decorations, frame callbacks, one
+output, a seat with a keyboard (an xkb keymap sent as a memfd: `AXWL_KEYMAP`, else the system's
+US layout; keys, modifiers, repeat info) and a pointer (enter, motion, buttons, scroll). The
+keyboard focus goes to a toplevel with its first buffer.
+
+- Headless (the default): `AXWL_INPUT` plays an input script (`type TEXT`, `key NAME`, `move X Y`,
+  `click`, `wait N`, one a line) to the focused window, and `AXWL_SHOT=FILE` writes each
+  window-sized frame as an image.
+- Nested: `AXWL_HOST=wayland-1` (or a socket path) opens a window on that display; the focused
+  client's frames are copied into it (`mapCopy`) and given the window's size, maximized, and the
+  host's keyboard (its keymap included) and pointer become that client's input. Try it inside
+  your session with `AXWL_HOST=$WAYLAND_DISPLAY axionc --release examples/axwl/axwl.axi -- /tmp/axwl.sock`,
+  then `WAYLAND_DISPLAY=/tmp/axwl.sock foot`.
+
+`scripts/axwl-test.sh` serves an Axión client that shares a memfd pool, `wayland-info` and `foot`
+(its window, typing into its shell, a click it reports), and runs every build nested in a headless
+one.
 
 ## Limits
 

@@ -869,6 +869,38 @@ pub fn rename_global_shadows(module: &mut ast::Module) {
     }
 }
 
+/// Renames the free references to the top-level names `map` gives in `funcs` (a reference a local
+/// binder shadows stays): an imported module's own calls follow its definitions when the import
+/// renames them (a qualified import's prefix, or a name the importing file defines too).
+pub fn rename_globals(funcs: &mut [ast::Func], map: &HashMap<String, String>) {
+    if map.is_empty() {
+        return;
+    }
+    let captured = BTreeSet::new();
+    let mut ctr = 0usize;
+    let mut cx = Shadow {
+        captured: &captured,
+        ctr: &mut ctr,
+    };
+    for f in funcs {
+        for clause in &mut f.clauses {
+            // a `where` function of the same name is the clause's own
+            let mut top = map.clone();
+            for w in &clause.wher {
+                top.remove(w.name.as_str());
+            }
+            let r = cx.bind_pats(&mut clause.pats, &top);
+            rename_body(&mut clause.body, &r, &mut cx);
+            for w in &mut clause.wher {
+                for c in &mut w.clauses {
+                    let inner = cx.bind_pats(&mut c.pats, &r);
+                    rename_body(&mut c.body, &inner, &mut cx);
+                }
+            }
+        }
+    }
+}
+
 struct Shadow<'a> {
     captured: &'a BTreeSet<String>,
     ctr: &'a mut usize,

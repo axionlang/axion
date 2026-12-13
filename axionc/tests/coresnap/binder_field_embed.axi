@@ -65,6 +65,7 @@
       drop c : C skip{2}
       drop cs
       drop cs
+      drop d : String
       drop l
       drop l
       drop l : List$C
@@ -258,7 +259,7 @@
   else
   else
   else
-  let _d1000000 = call maybe$String d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$String$String d _t0 m  ; Δ{_t0} · makes String
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
@@ -294,7 +295,7 @@
   let _t8 = putStrLn _t7  ; Δ{_t7}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
-  ret _d1000000  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call axion_drop_List$Int _dd1  ; Δ{}
   ret case _t0 of
   ret case _t8 of
@@ -339,7 +340,7 @@ lam$0 [env ]x  =
 lens l  =
 lens$own0 l  =
 main  =
-maybe$String d f m  =
+maybe$String$String d f m  =
 mk i s  =
 names cs  =
 pick w cs  =

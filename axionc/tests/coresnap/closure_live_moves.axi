@@ -10,11 +10,12 @@
 
 
 
+
               drop _t17 : String
               drop cl
               drop cs
               drop f0
-              let $clomv1 = rtcall axion_closure_copy cs  ; Δ{cl cs} · makes Closure
+              let $clomv0 = rtcall axion_closure_copy cs  ; Δ{cl cs} · makes Closure
               let _d1000000 = putStrLn _t17  ; Δ{_t17}
               let _t12 = callclo f0 30  ; Δ{cl cs}
               let _t13 = callclo cs 0  ; Δ{cl cs}
@@ -22,7 +23,7 @@
               let _t15 = callclo cl 0  ; Δ{cl}
               let _t16 = + _t14 _t15  ; Δ{}
               let _t17 = showInt _t16  ; Δ{} · makes String
-              let f0 = $clomv1  ; Δ{$clomv1 cl cs} · moves{$clomv1}
+              let f0 = $clomv0  ; Δ{$clomv0 cl cs} · moves{$clomv0}
               ret _d1000000  ; Δ{}
             _ ->
           drop _t10 : String
@@ -65,13 +66,13 @@
   else
   else
   let $aliascopy2 = rtcall axion_closure_copy x  ; Δ{} · makes Closure
-  let $clomv0 = rtcall axion_closure_copy cs  ; Δ{cl cs} · makes Closure
+  let $clocp0 = rtcall axion_closure_copy x  ; Δ{} · makes Closure
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = rtcall axion_closure_drop _dd0  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
-  let _t0 = call pairWith f k  ; Δ{} · makes tuple2$Closure$Int
-  let _t0 = call usePair $clomv0 1  ; Δ{$clomv0 cl cs} · moves{$clomv0}
+  let _t0 = call pairWith$Closure$Int f k  ; Δ{} · makes tuple2$Closure$Int
+  let _t0 = call usePair cs 1  ; Δ{cl cs}
   let _t0 = rtcall axion_str_len s  ; Δ{}
   let _t1 = showInt _t0  ; Δ{cl cs} · makes String
   let _t2 = putStrLn _t1  ; Δ{_t1 cl cs}
@@ -87,6 +88,7 @@
   ret if _dd1 then
   ret if b then
   ret rtcall axion_array_free _p  ; Δ{}
+  ret tuple $clocp0 y  ; Δ{$clocp0} · moves{$clocp0} · makes heap
   ret tuple x y  ; Δ{} · makes heap
   ret x  ; Δ{}
 axion_drop_Array _p  =
@@ -99,5 +101,6 @@ lam$1 [env ]eta$3  =
 main  =
 mkS s z  =
 pairWith x y  =
+pairWith$Closure$Int x y  =
 pick b f g  =
 usePair f k  =

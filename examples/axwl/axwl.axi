@@ -8,12 +8,24 @@
 --   AXWL_DEBUG=1         log every request on stderr
 --   AXWL_ONCE=1          stop when the first clients have all gone
 --   AXWL_IDLE=N          stop after N seconds without a client (default: never)
+--   AXWL_SHOT=FILE       write each window-sized frame shown to FILE (a text PPM image)
+--   AXWL_KEYMAP=FILE     the xkb keymap sent to keyboards (default: the system's US layout)
+--   AXWL_INPUT=SCRIPT    input to play to the focused window (see Input.axi), a step each time
+--                        the clients have gone quiet
+--   AXWL_HOST=DISPLAY    nested: open a window on that Wayland display (a socket path, or a name
+--                        in $XDG_RUNTIME_DIR like wayland-1) and show the focused client in it,
+--                        with the host's keyboard and pointer as its input (Host.axi)
+--
+-- Keyboard focus: a toplevel takes it with its first buffer, and the client that had it is sent
+-- leave. Keys, modifiers and the pointer go to the focused surface.
 import Wire
 import Proto
+import Input
+import Host
 
 data Pool = Pool { poolId :: Int, mem :: Mapping }
 
-data Client = Client { sock :: Sock, cid :: Int, objs :: List (Int, Int), pending :: List Int,
+data Client = Client { sock :: Sock, cid :: Int, cst :: St, pending :: List Int,
                        pools :: List Pool }
 
 -- ─── buffers ─────────────────────────────────────────────────────────────────────────────────────
@@ -84,6 +96,80 @@ poolInfo o ps = case ps of
         ++ showInt (if mapLen (mem p) >= 4 then mapReadU32 (mem p) 0 else 0)
     else poolInfo o rest
 
+-- the u32 at byte `off` of pool `o` (-1 when there is no such pool or it is too short)
+pixelAt :: Int -> Int -> List Pool -> Int
+pixelAt o off ps = case ps of
+  Nil -> -1
+  Cons p rest ->
+    if poolId p == o then (if off >= 0 && off + 4 <= mapLen (mem p) then mapReadU32 (mem p) off else -1)
+    else pixelAt o off rest
+
+hex :: Int -> String
+hex n = if n < 0 then "-" else strConcat (hexDigits n Nil)
+
+-- the hex digits of `n` in front of `acc`
+hexDigits :: Int -> List String -> List String
+hexDigits n acc =
+  let d = Cons (substr (mod n 16) 1 "0123456789abcdef") acc in
+  if n < 16 then d else hexDigits (n / 16) d
+
+-- "frame 700x500: top left ff242424, centre ff242424" for buffer `b` just shown
+frameInfo :: St -> List Pool -> Int -> String
+frameInfo t ps b = case bufOf b (bufs t) of
+  Nothing -> "frame: buffer " ++ showInt b ++ " unknown"
+  Just f ->
+    let centre = boff f + (bh f / 2) * bstride f + (bw f / 2) * 4 in
+    "frame " ++ showInt (bw f) ++ "x" ++ showInt (bh f) ++ ": top left " ++ hex (pixelAt (bpool f) (boff f) ps)
+      ++ ", centre " ++ hex (pixelAt (bpool f) centre ps)
+
+-- a frame as a text PPM (P3): the pixels of buffer `f` (xrgb / argb8888, little-endian words)
+ppm :: Buf -> List Pool -> String
+ppm f ps =
+  strJoin "\n" (Cons ("P3\n" ++ showInt (bw f) ++ " " ++ showInt (bh f) ++ "\n255")
+                      (map (\y -> ppmRow f ps y) (range 0 (bh f - 1))))
+    ++ "\n"
+
+ppmRow :: Buf -> List Pool -> Int -> String
+ppmRow f ps y =
+  strJoin " " (map (\x -> rgb (pixelAt (bpool f) (boff f + y * bstride f + x * 4) ps))
+                   (range 0 (bw f - 1)))
+
+rgb :: Int -> String
+rgb p = showInt (shiftR p 16 .&. 255) ++ " " ++ showInt (shiftR p 8 .&. 255) ++ " " ++ showInt (p .&. 255)
+
+-- write buffer `b` to $AXWL_SHOT when it is window-sized (at least 200x100)
+shot :: St -> List Pool -> Int -> Int
+shot t ps b = case bufOf b (bufs t) of
+  Nothing -> 0
+  Just f ->
+    if getEnv "AXWL_SHOT" == "" || bw f < 200 || bh f < 100 then 0
+    else writeFile (getEnv "AXWL_SHOT") (ppm f ps)
+
+-- ─── the keymap ──────────────────────────────────────────────────────────────────────────────────
+-- the system's US layout, which each client compiles from its xkeyboard-config
+defaultKeymap :: String
+defaultKeymap =
+  "xkb_keymap {\n  xkb_keycodes { include \"evdev+aliases(qwerty)\" };\n"
+    ++ "  xkb_types { include \"complete\" };\n  xkb_compat { include \"complete\" };\n"
+    ++ "  xkb_symbols { include \"pc+us+inet(evdev)\" };\n};\n"
+
+pokeText :: Buffer U8 -> String -> Int -> Int
+pokeText b t i =
+  if i >= strLen t then 0
+  else do
+    _ <- pokeU8 b i (charAt i t)
+    pokeText b t (i + 1)
+
+-- the keymap text as a sealed memfd, NUL-terminated as clients read it; its size
+keymapFd :: String -> (Fd, Int)
+keymapFd t = do
+  let b = newBuffer (strLen t + 1)
+  _ <- pokeText b t 0
+  _ <- pokeU8 b (strLen t) 0
+  let f = fdFromBuffer b
+  _ <- free b
+  (f, strLen t + 1)
+
 -- ─── clients ─────────────────────────────────────────────────────────────────────────────────────
 debug :: Int -> Bool
 debug u = getEnv "AXWL_DEBUG" /= ""
@@ -102,26 +188,81 @@ closeClient c = case c of
     _ <- netClose s
     0
 
--- answer the messages in order
-serveMsgs :: List Msg -> Client %1 -> Client
-serveMsgs ms c = case ms of
+-- ─── the host window (nested) ────────────────────────────────────────────────────────────────────
+background :: Int
+background = 4280295456
+
+-- rows `y` … `rows - 1` of client buffer `f` (in pool mapping `src`) copied into the window's
+-- buffer `dst`, `cols` pixels each
+copyRows :: Mapping -> HostSt -> Buf -> Mapping -> Int -> Int -> Int -> Int
+copyRows dst hs f src y rows cols =
+  if y >= rows then 0
+  else do
+    _ <- mapCopy dst (y * hw hs * 4) src (boff f + y * bstride f) (cols * 4)
+    copyRows dst hs f src (y + 1) rows cols
+
+-- client buffer `f` (in pool mapping `src`) drawn at the window's top left, the rest of the
+-- window cleared; nothing when the buffer does not fit in its pool
+copyFrame :: Mapping -> HostSt -> Buf -> Mapping -> Int
+copyFrame dst hs f src = do
+  let rows = min (bh f) (hh hs)
+  let cols = min (bw f) (hw hs)
+  let fits = rows > 0 && cols > 0 && boff f >= 0 && bstride f >= cols * 4
+             && boff f + (rows - 1) * bstride f + cols * 4 <= mapLen src
+  if not fits then 0
+  else do
+    _ <- if cols < hw hs || rows < hh hs then mapFill32 dst 0 (hw hs * hh hs) background else 0
+    copyRows dst hs f src 0 rows cols
+
+copyFrom :: Mapping -> HostSt -> Buf -> List Pool -> Int
+copyFrom dst hs f ps = case ps of
+  Nil -> 0
+  Cons p rest -> if poolId p == bpool f then copyFrame dst hs f (mem p) else copyFrom dst hs f rest
+
+-- buffer `b`, just shown by a client in state `t`, drawn in the host window when it is the
+-- client's focused surface
+present :: Sock -> Mapping -> HostSt -> St -> List Pool -> Int -> Int
+present host hmem hs t ps b =
+  if hbuf hs == 0 || focus t == 0 || surfShowing b t /= focus t then 0
+  else case bufOf b (bufs t) of
+    Nothing -> 0
+    Just f -> do
+      _ <- copyFrom hmem hs f ps
+      sendWords host (presentReqs (hbuf hs) (hw hs) (hh hs))
+
+presentAll :: Sock -> Mapping -> HostSt -> St -> List Pool -> List Int -> Int
+presentAll host hmem hs t ps bs = case bs of
+  Nil -> 0
+  Cons b rest -> do
+    _ <- present host hmem hs t ps b
+    presentAll host hmem hs t ps rest
+
+-- answer the messages in order; `km` is the keymap memfd (a copy goes with each wl_keyboard);
+-- `host`, `hmem`, `hs`: the host window, when nested
+serveMsgs :: Fd -> Sock -> Mapping -> HostSt -> List Msg -> Client %1 -> Client
+serveMsgs km host hmem hs ms c = case ms of
   Nil -> c
   Cons m rest -> case c of
     Client s i t p ps -> do
       _ <- if debug 0 then ePutStrLn ("client " ++ showInt i ++ ": " ++ describe t m) else putStr ""
-      let iface = ifaceOf (obj m) t
+      let iface = ifaceOf (obj m) (objs t)
+      _ <- if iface == ifSeat && op m == 1 then netSendFd s (fdDup km) else 0
       let ps2 = poolsAfter s iface m ps
       _ <- if debug 0 && iface == ifShm && op m == 0 then ePutStrLn (poolInfo (argAt 0 (args m)) ps2)
            else if debug 0 && iface == ifPool && op m == 2 then ePutStrLn (poolInfo (obj m) ps2)
            else putStr ""
-      case handle t m of
-        (t2, out) -> do
-          _ <- sendWords s out
-          serveMsgs rest (Client s i t2 p ps2)
+      let r = handle t m
+      _ <- sendWords s (events r)
+      _ <- mapM_ (\b -> ePutStrLn ("client " ++ showInt i ++ " " ++ frameInfo (st r) ps2 b)) (shown r)
+      _ <- mapM_ (\b -> do
+                   _ <- shot (st r) ps2 b
+                   putStr "") (shown r)
+      _ <- presentAll host hmem hs (st r) ps2 (shown r)
+      serveMsgs km host hmem hs rest (Client s i (st r) p ps2)
 
 -- read what a readable client sent and answer it; Nil when it has gone
-serveClient :: Client %1 -> List Client
-serveClient c = do
+serveClient :: Fd -> Sock -> Mapping -> HostSt -> Client %1 -> List Client
+serveClient km host hmem hs c = do
   let b = netRecvBuf (sock c) 4096
   let n = bufLen b
   if n == 0 then do
@@ -129,34 +270,176 @@ serveClient c = do
     Nil
   else case c of
     Client s i t p ps -> case parse (p ++ words32 b 0 n) of
-      (ms, left) -> [serveMsgs ms (Client s i t left ps)]
+      (ms, left) -> [serveMsgs km host hmem hs ms (Client s i t left ps)]
 
 -- serve the clients whose fd is ready
-serveReady :: List Int -> List Client %1 -> List Client
-serveReady ready cs = case cs of
+serveReady :: Fd -> Sock -> Mapping -> HostSt -> List Int -> List Client %1 -> List Client
+serveReady km host hmem hs ready cs = case cs of
   Nil -> Nil
   Cons c rest ->
-    if elem (clientFd c) ready then serveClient c ++ serveReady ready rest
-    else Cons c (serveReady ready rest)
+    if elem (clientFd c) ready then
+      serveClient km host hmem hs c ++ serveReady km host hmem hs ready rest
+    else Cons c (serveReady km host hmem hs ready rest)
+
+closeAll :: List Client %1 -> Int
+closeAll cs = case cs of
+  Nil -> 0
+  Cons c rest -> do
+    _ <- closeClient c
+    closeAll rest
+
+-- ─── focus and input ─────────────────────────────────────────────────────────────────────────────
+-- client `c` after `f` of its state: the events sent, the state kept
+apply :: (St -> Out) -> Client %1 -> Client
+apply f c = case c of
+  Client s i t p ps -> do
+    let r = f t
+    _ <- sendWords s (events r)
+    Client s i (st r) p ps
+
+-- the client a toplevel has just given the focus to (one other than `active` with a focused
+-- surface), else `active`
+newActive :: Int -> List Client -> Int
+newActive active cs = case filter (\c -> cid c /= active && focus (cst c) /= 0) cs of
+  Nil -> active
+  Cons c _ -> cid c
+
+-- every client but `active` loses the keyboard focus (is sent leave if it had it)
+unfocusOthers :: Int -> List Client %1 -> List Client
+unfocusOthers active cs = case cs of
+  Nil -> Nil
+  Cons c rest ->
+    if cid c /= active && focus (cst c) /= 0 then
+      Cons (apply (\t -> focusSurface t 0) c) (unfocusOthers active rest)
+    else Cons c (unfocusOthers active rest)
+
+-- input step `xs` played to client `active`
+play :: Int -> List Act -> List Client %1 -> List Client
+play active xs cs = case cs of
+  Nil -> Nil
+  Cons c rest ->
+    if cid c == active then Cons (apply (\t -> acts t xs) c) rest
+    else Cons c (play active xs rest)
+
+-- ─── what the host asks ──────────────────────────────────────────────────────────────────────────
+-- what the host's events change: the keymap memfd and its size, the window's buffer, its state,
+-- the clients, and why to stop ("": go on)
+data World = World { wkm :: Fd, wkms :: Int, wmem :: Mapping, whs :: HostSt,
+                     wcs :: List Client, wstop :: String }
+
+-- keymap memfd `km` (`n` bytes) sent to each of a client's keyboards `ks`
+sendKeymaps :: Sock -> Fd -> Int -> List Int -> Int
+sendKeymaps s km n ks = case ks of
+  Nil -> 0
+  Cons k rest -> do
+    _ <- netSendFd s (fdDup km)
+    _ <- sendWords s (msg k 0 [1, n])
+    sendKeymaps s km n rest
+
+rekey :: Fd -> Int -> List Client %1 -> List Client
+rekey km n cs = case cs of
+  Nil -> Nil
+  Cons c rest -> case c of
+    Client s i t p ps -> do
+      _ <- sendKeymaps s km n (keyboards t)
+      Cons (Client s i (t { kmSize = n }) p ps) (rekey km n rest)
+
+resizeAll :: Int -> Int -> List Client %1 -> List Client
+resizeAll w h cs = case cs of
+  Nil -> Nil
+  Cons c rest -> Cons (apply (\t -> reconfigure t w h) c) (resizeAll w h rest)
+
+-- the host's actions done in order: a new window buffer (a memfd sent to the host, mapped here,
+-- the clients told the new size), the host's keymap (copied into a memfd of ours, sent to every
+-- keyboard), input for the client with the focus, a stop
+hostActs :: Sock -> Int -> List HAct -> World %1 -> World
+hostActs host active xs wd = case xs of
+  Nil -> wd
+  Cons x rest -> case wd of
+    World km kms hmem hs cs stop -> case x of
+      HBuffer w h -> do
+        _ <- mapUnmap hmem
+        let f = fdMemfd (w * h * 4)
+        let m = fdMap (fdDup f) (w * h * 4)
+        _ <- if mapLen m > 0 then mapFill32 m 0 (w * h) background else 0
+        _ <- netSendFd host f
+        _ <- sendWords host (bufferReqs hs w h)
+        hostActs host active rest (World km kms m (withBuffer hs w h) (resizeAll w h cs) stop)
+      HKeymap n -> do
+        let hm = fdMap (netTakeFd host) n
+        let f = fdMemfd n
+        let m = fdMap (fdDup f) n
+        _ <- if mapLen hm >= n && mapLen m >= n then mapCopy m 0 hm 0 n else 0
+        _ <- mapUnmap m
+        _ <- mapUnmap hm
+        _ <- fdClose km
+        let cs2 = rekey f n cs
+        hostActs host active rest (World f n hmem hs cs2 stop)
+      HInput a -> hostActs host active rest (World km kms hmem hs (play active [a] cs) stop)
+      HClose -> hostActs host active rest (World km kms hmem hs cs "the host closed the window")
+      HFail e -> hostActs host active rest (World km kms hmem hs cs e)
 
 -- ─── the loop ────────────────────────────────────────────────────────────────────────────────────
--- `next`: the next client number; `idle`: seconds without a client
-loop :: Listener %1 -> List Client %1 -> Int -> Int -> IO ()
-loop l cs next idle = do
-  let ready = netPoll (Cons (listenerFd l) (clientFds cs)) 1000
+-- what the host sent, when its socket is ready (else nothing)
+hostRecv :: Sock -> Bool -> Buffer U8
+hostRecv host ready = if ready then netRecvBuf host 65536 else newBuffer 0
+
+-- `km`/`kmSize`: the keymap memfd and its size; `next`: the next client number; `idle`: seconds
+-- without a client; `active`: the client with the keyboard focus (0: none); `steps`: the input
+-- script still to play; `host`, `hmem`, `hs`, `hp`: the host connection (a failed one when not
+-- nested), the window's pixels, its state and the words of a host message not complete yet
+loop :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> List (List Act)
+     -> Sock %1 -> Mapping %1 -> HostSt -> List Int -> IO ()
+loop l km kms cs next idle active steps host hmem hs hp = do
+  let playing = length steps > 0 && active /= 0
+  let hfd = sockFd host
+  let fds = Cons (listenerFd l) (clientFds cs) ++ (if hfd >= 0 then [hfd] else Nil)
+  let ready = netPoll fds (if playing then 100 else 1000)
   let cs2 = if elem (listenerFd l) ready then do
               _ <- if debug 0 then ePutStrLn ("client " ++ showInt next ++ " connected") else putStr ""
-              cs ++ [Client (netAccept l) next [(1, ifDisplay)] Nil Nil]
+              cs ++ [Client (netAccept l) next (fresh { kmSize = kms, cfgW = hw hs, cfgH = hh hs })
+                            Nil Nil]
             else cs
   let next2 = next + (if elem (listenerFd l) ready then 1 else 0)
-  let cs3 = serveReady ready cs2
-  let idle2 = if length cs3 == 0 && length ready == 0 then idle + 1 else 0
-  let once = getEnv "AXWL_ONCE" /= "" && next2 > 1 && length cs3 == 0
+  let cs2b = serveReady km host hmem hs ready cs2
+  let hready = hfd >= 0 && elem hfd ready
+  let hb = hostRecv host hready
+  let hn = bufLen hb
+  let parsed = parse (hp ++ words32 hb 0 hn)
+  let ho = hostEvents hs (fst parsed)
+  _ <- sendWords host (reqs ho)
+  let gone = if hready && hn == 0 then "the host went away" else ""
+  let wd = hostActs host active (hacts ho) (World km kms hmem (hst ho) cs2b gone)
+  afterHost l wd next2 idle active steps host (snd parsed) ready
+
+-- the rest of a turn of the loop: focus, input, whether to stop
+afterHost :: Listener %1 -> World %1 -> Int -> Int -> Int -> List (List Act) -> Sock %1 -> List Int
+     -> List Int -> IO ()
+afterHost l wd next2 idle active steps host hp ready = case wd of
+  World km kms hmem hs cs3 stop -> turn l km kms cs3 next2 idle active steps host hmem hs hp ready stop
+
+turn :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> List (List Act)
+     -> Sock %1 -> Mapping %1 -> HostSt -> List Int -> List Int -> String -> IO ()
+turn l km kms cs3 next2 idle active steps host hmem hs hp ready stop = do
+  let playing = length steps > 0 && active /= 0
+  let active2 = newActive active cs3
+  let cs4 = unfocusOthers active2 cs3
+  let active3 = if elem active2 (map cid cs4) then active2 else 0
+  let quietNow = length ready == 0
+  let cs5 = if playing && quietNow then play active3 (fromMaybe Nil (head steps)) cs4 else cs4
+  let steps2 = if playing && quietNow then drop 1 steps else steps
+  let idle2 = if length cs5 == 0 && quietNow then idle + 1 else 0
+  let once = getEnv "AXWL_ONCE" /= "" && next2 > 1 && length cs5 == 0
   let limit = fromMaybe 0 (readInt (getEnv "AXWL_IDLE"))
-  if once || (limit > 0 && idle2 >= limit) then do
+  if once || (limit > 0 && idle2 >= limit) || stop /= "" then do
+    _ <- if stop /= "" then ePutStrLn ("axwl: " ++ stop) else putStr ""
+    _ <- closeAll cs5
     _ <- netCloseL l
+    _ <- fdClose km
+    _ <- netClose host
+    _ <- mapUnmap hmem
     putStrLn ("axwl: served " ++ showInt (next2 - 1) ++ " clients")
-  else loop l cs3 next2 idle2
+  else loop l km kms cs5 next2 idle2 active3 steps2 host hmem hs hp
 
 main :: IO ()
 main = do
@@ -168,5 +451,20 @@ main = do
     _ <- netCloseL l
     die ("axwl: cannot listen on " ++ path ++ " (" ++ showInt err ++ ")")
   else do
-    ePutStrLn ("axwl: listening on " ++ path)
-    loop l Nil 1 0
+    let hostName = getEnv "AXWL_HOST"
+    let hostPath = if hostName == "" then ""
+                   else if hasPrefix "/" hostName then hostName
+                   else getEnv "XDG_RUNTIME_DIR" ++ "/" ++ hostName
+    let host = unixConnect hostPath
+    if hostName /= "" && sockFd host < 0 then do
+      _ <- netClose host
+      _ <- netCloseL l
+      die ("axwl: cannot reach the host display " ++ hostPath)
+    else do
+      ePutStrLn ("axwl: listening on " ++ path
+                 ++ (if hostName /= "" then ", a window on " ++ hostPath else ""))
+      _ <- if sockFd host >= 0 then sendWords host hostHello else 0
+      let kmFile = getEnv "AXWL_KEYMAP"
+      case keymapFd (if kmFile == "" then defaultKeymap else readFile kmFile) of
+        (km, kms) -> loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) host
+                          (fdMap (fdMemfd 0) 0) hostFresh Nil

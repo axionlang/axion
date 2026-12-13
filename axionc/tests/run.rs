@@ -203,6 +203,17 @@ fn multi_file_imports_resolve_and_handle_cycles() {
         "CycB.axi",
         "import CycA\nfb :: Int\nfb = 2\nmain :: Int\nmain = fa + fb\n",
     );
+    // a name both files define: each keeps calling its own (the module's `helper` went to the
+    // importing file's, silently)
+    write(
+        "Helpers.axi",
+        "helper :: Int -> Int\nhelper x = x * 10\nuseHelper :: Int -> Int\nuseHelper x = helper x + 1\n",
+    );
+    write(
+        "Clash.axi",
+        "import Helpers\nhelper :: Int -> Int\nhelper x = x + 1000\n\
+         main :: IO ()\nmain = putStrLn (showInt (useHelper 2) ++ \" \" ++ showInt (helper 2))\n",
+    );
 
     let run = |file: &str, backend: &str| {
         axionc()
@@ -238,6 +249,13 @@ fn multi_file_imports_resolve_and_handle_cycles() {
             String::from_utf8_lossy(&cyc.stdout).trim(),
             "3",
             "{backend}: cyclic import resolves"
+        );
+        let clash = run("Clash.axi", backend);
+        assert_eq!(
+            String::from_utf8_lossy(&clash.stdout).trim(),
+            "21 1002",
+            "{backend}: {}",
+            String::from_utf8_lossy(&clash.stderr)
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -436,8 +454,10 @@ fn ownership_report_shows_the_final_decisions() {
     let text = String::from_utf8_lossy(&out.stdout);
     for line in [
         "23:7    `cs` — new Closure, owned here",
-        "25:22   a copy of `cs` — made by the compiler: given away here but used again later",
-        "25:22   a copy of `cs` — moved into `usePair` (it frees it now)",
+        // `pairWith` is cloned over both its variables, and its clone copies the closure it puts
+        // in the pair: `usePair` only borrows `cs`
+        "25:22   `cs` — lent to `usePair` (still owned here)",
+        "28:12   a copy of `cs` — made by the compiler: given away here but used again later",
         "26:28   `cs` — lent to `pick` (still owned here)",
         "27:23   `cs` — lent to `idG` (still owned here)",
         "28:12   a copy of `cs` — now called `f0`",
@@ -2891,6 +2911,62 @@ fn a_resource_record_read_then_destructured_in_one_branch() {
     // counted as a possible alias of the record
     agree_across_backends("record_sock_branch.axi", "got 3 bytes\nclosed\ndone\n");
     assert_balanced("record_sock_branch.axi");
+}
+
+#[test]
+fn generic_functions_of_two_variables_free_both() {
+    // `fromMaybe d (Just x)` leaked a list or record `d` natively (the clone substituted only
+    // the `Maybe`'s variable) and was refused for a String (AX0910)
+    agree_across_backends(
+        "maybe_heap_default.axi",
+        "value\ndefault\n1\n2\n3\n7\n6\nfirst 4\n1\nsecond\n",
+    );
+    assert_balanced("maybe_heap_default.axi");
+}
+
+#[test]
+fn record_updates_in_place_branches_and_reads() {
+    // in place only over scalar fields (`s { surfs = Nil }` leaked the old list), the new fields
+    // read the old record (was AX0004), and an update against a branch keeping the record whole
+    // compiles natively (was AX0910 Unbalanced)
+    agree_across_backends(
+        "record_update_shapes.axi",
+        " objs 1 serial 0\n1:0 2:0 objs 1 serial 2\n1:0 2:5 objs 1 serial 0\n\
+         1:0 2:0 objs 1 serial 0\n1:6 2:0 objs 2 serial 0\n1:0 2:0 objs 1 serial 0\n\
+         1:0 2:7 objs 2 serial 0\n1:0 2:0 objs 1 serial 0\n",
+    );
+    assert_balanced("record_update_shapes.axi");
+}
+
+#[test]
+fn owned_values_through_conditionals_and_field_reads() {
+    // `if k > 0 then drop 1 xs else xs` (was AX0910), a record every branch hands on (was
+    // AX0911), fresh Buffers and polls from either branch (AX0911), and an update of a field read
+    // twice out of a record (the record was freed while the update shared its fields: a use after
+    // free under Cranelift that the verifier let through)
+    agree_across_backends(
+        "cond_owned_shapes.axi",
+        "2\n3 1 2 9\n5 3\n1 2\nk0 100 2 1\n",
+    );
+    assert_balanced("cond_owned_shapes.axi");
+}
+
+#[test]
+fn shared_memory_is_written_copied_and_guarded() {
+    // fdMemfd / fdDup / mapWriteU32 / mapFill32 / mapCopy: what one mapping writes the other reads
+    agree_across_backends("wire_map_write.axi", "7 305419896 305419896 7\n99 8\n");
+    assert_balanced("wire_map_write.axi");
+    // a sealed memfd maps read-only: writing into it stops the program on every backend
+    let fx = fixture("wire_map_readonly.axi");
+    for args in [vec![], vec!["--backend", "cranelift"], vec!["--release"]] {
+        let out = axionc().args(&args).arg(&fx).output().unwrap();
+        assert!(!out.status.success(), "{args:?}: must stop, got {out:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("mapWriteU32: the mapping is read-only"),
+            "{args:?}: {err}"
+        );
+    }
 }
 
 #[test]

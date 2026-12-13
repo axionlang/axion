@@ -9169,6 +9169,29 @@ fn resolve_imports_rec(
         } else {
             None
         };
+        // The functions the merge renames — every one under a qualified import's prefix, and
+        // under a plain import each the importing file defines too (`Lib_helper`: the file keeps
+        // its own `helper`) — and the module's own references to them, so it still calls its
+        // own definitions (they went to the importing file's `helper`, or to no function at all
+        // under a qualified import).
+        let renames: crate::fxhash::HashMap<String, String> = imported
+            .funcs
+            .iter()
+            .filter_map(|f| {
+                let to = match &prefix {
+                    Some(p) => p.clone() + &f.name,
+                    None if has_func.contains(&f.name) => {
+                        format!("{}_{}", import.module.join("_"), f.name)
+                    }
+                    None => return None,
+                };
+                Some((f.name.clone(), to))
+            })
+            .collect();
+        letlift::rename_globals(&mut imported.funcs, &renames);
+        for i in &mut imported.instances {
+            letlift::rename_globals(&mut i.methods, &renames);
+        }
         for d in imported.datas.into_iter().rev() {
             let name = if let Some(ref p) = prefix {
                 p.clone() + &d.name
@@ -9182,27 +9205,18 @@ fn resolve_imports_rec(
             }
         }
         for mut f in imported.funcs.into_iter().rev() {
-            let name = if let Some(ref p) = prefix {
-                p.clone() + &f.name
-            } else {
-                f.name.clone()
-            };
+            let name = renames
+                .get(&f.name)
+                .cloned()
+                .unwrap_or_else(|| f.name.clone());
             if !has_func.contains(&name) {
                 f.name = name;
-                // rename self-references in where-bindings too
-                for w in &mut f.clauses {
-                    for wf in &mut w.wher {
-                        if let Some(ref p) = prefix {
-                            wf.name = p.clone() + &wf.name;
-                        }
-                    }
-                }
                 module.funcs.insert(0, f);
             }
         }
         for mut r in imported.refinements {
-            if let Some(ref p) = prefix {
-                r.func = p.clone() + &r.func;
+            if let Some(to) = renames.get(&r.func) {
+                r.func = to.clone();
             }
             if !has_func.contains(&r.func) {
                 module.refinements.push(r);

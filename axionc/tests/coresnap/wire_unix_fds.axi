@@ -428,7 +428,7 @@
   else
   else
   let _d1000000 = call length _t1  ; Δ{_t1}
-  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = rtcall axion_str_join " " _t1  ; Δ{_t1} · makes String
   let _d1000000 = rtcall axion_str_join " " _t1  ; Δ{_t1} · makes String
   let _dd0 = band _p 1  ; Δ{}
@@ -515,7 +515,7 @@ linesFrom s i n  =
 main  =
 map$$showInt$fn xs  =
 map$$showInt$fn$own0 xs  =
-maybe$Int d f m  =
+maybe$Int$Int d f m  =
 openFds d  =
 packed xs  =
 packed$own0 xs  =

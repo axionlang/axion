@@ -221,6 +221,16 @@
     drop ks : List$Int
     drop ks : List$Int
     drop ks : List$Int
+    let _d1000000 = b  ; Δ{b} · moves{b}
+    let _d1000000 = ks  ; Δ{ks} · moves{ks}
+    let _d1000000 = ks  ; Δ{ks} · moves{ks}
+    let _d1000000 = ks  ; Δ{ks} · moves{ks}
+    let _d1000000 = ks  ; Δ{ks} · moves{ks}
+    let _d1000000 = ks  ; Δ{ks} · moves{ks}
+    let _d1000001 = a  ; Δ{a b} · moves{a}
+    let _d1000001 = b  ; Δ{b} · moves{b}
+    let _d1000001 = ks  ; Δ{ks} · moves{ks}
+    let _d1000002 = a  ; Δ{a b} · moves{a}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dd0 = loadraw _p+8  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
@@ -243,10 +253,16 @@
     let _t9 = field n w  ; Δ{}
     ret 0  ; Δ{}
     ret 0  ; Δ{}
-    ret a  ; Δ{a b} · moves{a}
-    ret a  ; Δ{a b} · moves{a}
-    ret b  ; Δ{b} · moves{b}
-    ret b  ; Δ{b} · moves{b}
+    ret _d1000000  ; Δ{}
+    ret _d1000000  ; Δ{}
+    ret _d1000000  ; Δ{}
+    ret _d1000000  ; Δ{}
+    ret _d1000000  ; Δ{}
+    ret _d1000000  ; Δ{}
+    ret _d1000001  ; Δ{b}
+    ret _d1000001  ; Δ{}
+    ret _d1000001  ; Δ{}
+    ret _d1000002  ; Δ{b}
     ret call axion_drop_List _dd0  ; Δ{}
     ret call axion_drop_List$Int _dd0  ; Δ{}
     ret con Cons 9 _t3  ; Δ{_t3} · moves{_t3} · makes List$Int
@@ -259,12 +275,6 @@
     ret con Cons _t10 _t11  ; Δ{_t11} · moves{_t11} · makes List$Int
     ret con Cons _t4 _t5  ; Δ{_t5 b} · moves{_t5} · makes List$Int
     ret con Cons _t4 _t5  ; Δ{_t5 b} · moves{_t5} · makes List$Int
-    ret ks  ; Δ{ks} · moves{ks}
-    ret ks  ; Δ{ks} · moves{ks}
-    ret ks  ; Δ{ks} · moves{ks}
-    ret ks  ; Δ{ks} · moves{ks}
-    ret ks  ; Δ{ks} · moves{ks}
-    ret ks  ; Δ{ks} · moves{ks}
   ; Δ{a b}
   ; Δ{a b}
   ; Δ{b}

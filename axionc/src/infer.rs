@@ -1072,13 +1072,41 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         }
         // the spec substitutes ONE type variable (`SpecPlan.subs` comes from the first entry):
         // add the bare params only when every owned param uses that same single variable
-        let mut names: Vec<&String> = owned
+        let mut names: Vec<String> = owned
             .iter()
             .chain(bare.iter())
-            .flat_map(|(_, vs)| vs.iter().map(|(v, _)| v))
+            .flat_map(|(_, vs)| vs.iter().map(|(v, _)| v.clone()))
             .collect();
         names.sort();
         names.dedup();
+        // several variables among the owned and bare params (`maybe :: b -> (a -> b) -> Maybe a
+        // -> b` owns its `Maybe a` and its `b`, which it drops when `Just`): one clone substitutes
+        // them all (`maybe$Surf$Surf`). With one variable substituted the other kept its generic
+        // type, which has no destructor: the unused `b` leaked, unseen by the verifier. The
+        // obligation's param is the TUPLE of those params, as for borrowed ones below (but owned:
+        // not an `interior_params` entry).
+        if names.len() > 1 {
+            let mut params: Vec<(usize, VarPaths)> =
+                owned.iter().chain(bare.iter()).cloned().collect();
+            params.sort_by_key(|(i, _)| *i);
+            let mut vars: VarPaths = Vec::new();
+            for v in &names {
+                let hit = params.iter().enumerate().find_map(|(k, (_, vs))| {
+                    vs.iter().find(|(x, _)| x == v).map(|(_, path)| {
+                        let mut p = vec![k];
+                        p.extend(path.iter().copied());
+                        p
+                    })
+                });
+                if let Some(p) = hit {
+                    vars.push((v.clone(), p));
+                }
+            }
+            inf.interior_multi
+                .insert(f.name.clone(), params.iter().map(|(i, _)| *i).collect());
+            owned = vec![(MULTI_INTERIOR, vars)];
+            bare.clear();
+        }
         // a body holding a lambda is cloned too: the lambdas are lifted per function, and the
         // clone's lambda parameters get spans and types of their own (`SpecPlan::lam_tys`), a
         // lambda inside a local function too (the local borrows a parameter it hands a lambda:
@@ -3607,6 +3635,20 @@ impl<'a> Infer<'a> {
             ("mapReadU32", fun(mapping(), fun(int(), int()))),
             ("mapResize", fun(mapping(), fun(int(), mapping()))),
             ("mapUnmap", fun(mapping(), io_u())),
+            ("fdMemfd", fun(int(), fd())),
+            ("fdDup", fun(fd(), fd())),
+            ("mapWriteU32", fun(mapping(), fun(int(), fun(int(), int())))),
+            (
+                "mapFill32",
+                fun(mapping(), fun(int(), fun(int(), fun(int(), int())))),
+            ),
+            (
+                "mapCopy",
+                fun(
+                    mapping(),
+                    fun(int(), fun(mapping(), fun(int(), fun(int(), int())))),
+                ),
+            ),
         ] {
             env.insert(name.into(), mono(ty));
         }

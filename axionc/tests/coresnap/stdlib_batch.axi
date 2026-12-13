@@ -30,7 +30,6 @@
 
 
 
-
           drop _t0
           drop _t0
           drop _t0
@@ -58,7 +57,6 @@
       drop m
       drop m
       drop m : Maybe$Int
-      drop p
       drop p : tuple2$Int$Int
       drop p : tuple2$Int$Int
       drop p : tuple2$Int$Int
@@ -81,7 +79,6 @@
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret a  ; Δ{}
-      ret a  ; Δ{}
       ret b  ; Δ{}
       ret call minus a b  ; Δ{}
       ret call minus a b  ; Δ{}
@@ -103,7 +100,6 @@
       ret i  ; Δ{}
       ret if _t0 then
       ret if _t0 then
-    (a, b) ->
     (a, b) ->
     (a, b) ->
     (a, b) ->
@@ -144,7 +140,6 @@
   ; Δ{_t0 y ys}
   ; Δ{_t0}
   ; Δ{y ys}
-  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -206,7 +201,7 @@
   let _t31 = call idxOr$own0 _t30  ; Δ{_t30} · moves{_t30}
   let _t32 = + _t26 _t31  ; Δ{}
   let _t33 = 1  ; Δ{}
-  let _t34 = call const 6 _t33  ; Δ{}
+  let _t34 = call const$Int$Bool 6 _t33  ; Δ{}
   let _t35 = + _t32 _t34  ; Δ{}
   let _t36 = call id 1  ; Δ{}
   let _t37 = + _t35 _t36  ; Δ{}
@@ -214,7 +209,7 @@
   let _t4 = + _t1 _t3  ; Δ{}
   let _t5 = call flip$$minus 3 20  ; Δ{}
   let _t6 = + _t4 _t5  ; Δ{}
-  let _t7 = call curry$$fst 4 100  ; Δ{}
+  let _t7 = call curry$$fst$Int$Int 4 100  ; Δ{}
   let _t8 = + _t6 _t7  ; Δ{}
   let _t9 = tuple 30 1  ; Δ{} · makes heap
   ret - x y  ; Δ{}
@@ -224,14 +219,13 @@
   ret call eq$Int x y  ; Δ{}
   ret call findIndex$$hoflamc0$Int x xs  ; Δ{} · makes Maybe$Int
   ret call findIndex$$hoflamc0$Int$own1 x xs  ; Δ{} · makes Maybe$Int
-  ret call fst _t0  ; Δ{_t0} · moves{_t0}
+  ret call fst$Int$Int _t0  ; Δ{_t0} · moves{_t0}
   ret call minus y x  ; Δ{}
   ret case m of
   ret case m of
   ret case m of
   ret case m of
   ret case m of
-  ret case p of
   ret case p of
   ret case p of
   ret case p of
@@ -255,15 +249,14 @@ axion_drop_List _p  =
 axion_drop_List$Int _p  =
 axion_drop_Maybe$Int _p  =
 axion_drop_tuple2$Int$Int _p  =
-const x y  =
-curry$$fst x y  =
+const$Int$Bool x y  =
+curry$$fst$Int$Int x y  =
 elemIndex$Int x xs  =
 elemIndex$Int$own1 x xs  =
 eq$Int x y  =
 findIndex$$hoflamc0$Int _cap0 xs  =
 findIndex$$hoflamc0$Int$own1 _cap0 xs  =
 flip$$minus x y  =
-fst p  =
 fst$Int$Int p  =
 half n  =
 hoflamc0$Int x y  =

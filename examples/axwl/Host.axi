@@ -1,0 +1,155 @@
+-- axwl Host — axwl as a client of another Wayland compositor (nested), pure. axwl opens one window
+-- there and draws the focused client's frames in it; the host's keyboard and pointer become input
+-- for that client. `hostEvent` answers each event the host sends: the requests to send back, and
+-- what the server must do (map a new buffer, take the keymap fd, play input, stop).
+--
+-- The objects axwl makes on the host have fixed ids: the registry 2, the first sync 3, then
+-- wl_compositor 4, wl_shm 5, xdg_wm_base 6, wl_seat 7, the surface 8, its xdg_surface 9 and
+-- xdg_toplevel 10, the keyboard 11, the pointer 12; each buffer the window gets takes two more
+-- (its pool and the wl_buffer).
+{-# PURE module #-}
+
+import Wire
+import Input
+
+-- a global the host announced
+data Glob = Glob { gname :: Int, giface :: String, gver :: Int }
+
+-- the window: its globals, whether it was set up (after the first sync), its size (0 until the
+-- host configures it; `pw`/`ph` what the last configure asked), its pool and buffer (0: none
+-- yet), the next free id, and whether the keyboard and pointer were asked for
+data HostSt = HostSt { globs :: List Glob, started :: Bool, hw :: Int, hh :: Int, pw :: Int,
+                       ph :: Int, hpool :: Int, hbuf :: Int, nextId :: Int, kbd :: Bool, ptr :: Bool }
+
+-- what the server must do for an event
+data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
+
+data HOut = HOut { hst :: HostSt, reqs :: List Int, hacts :: List HAct }
+
+hostFresh :: HostSt
+hostFresh = HostSt Nil False 0 0 0 0 0 0 13 False False
+
+-- the first requests: wl_display.get_registry(2) and sync(3)
+hostHello :: List Int
+hostHello = msg 1 1 [2] ++ msg 1 0 [3]
+
+-- the window's size when the host leaves it to the client
+defaultW :: Int
+defaultW = 800
+defaultH :: Int
+defaultH = 600
+
+hquiet :: HostSt -> HOut
+hquiet h = HOut h Nil Nil
+
+globOf :: String -> List Glob -> Maybe Glob
+globOf i gs = find (\g -> giface g == i) gs
+
+-- wl_registry.bind(name, interface, version, id) at the lower of the host's version and `v`
+bindReq :: Glob -> Int -> Int -> List Int
+bindReq g v id = msg 2 0 (Cons (gname g) (strWords (giface g) ++ [min v (gver g), id]))
+
+-- after the first sync: bind what is needed and make the window (title "axwl"), committed with
+-- no buffer so the host configures it
+setUp :: HostSt -> HOut
+setUp h =
+  let gs = globs h in
+  case (globOf "wl_compositor" gs, globOf "wl_shm" gs, globOf "xdg_wm_base" gs) of
+    (Just c, Just s, Just w) ->
+      let seat = maybe Nil (\g -> bindReq g 5 7) (globOf "wl_seat" gs) in
+      HOut (h { started = True })
+           (bindReq c 4 4 ++ bindReq s 1 5 ++ bindReq w 1 6 ++ seat
+              ++ msg 4 0 [8] ++ msg 6 2 [9, 8] ++ msg 9 1 [10] ++ msg 10 2 (strWords "axwl")
+              ++ msg 10 3 (strWords "axwl") ++ msg 8 6 Nil)
+           Nil
+    _ -> HOut h Nil [HFail "the host has no wl_compositor, wl_shm or xdg_wm_base"]
+
+-- the requests that make the next buffer (`w`x`h` xrgb8888 in a pool of the memfd the server
+-- sends with them), show it and drop the old one
+bufferReqs :: HostSt -> Int -> Int -> List Int
+bufferReqs h w ht =
+  let pool = nextId h in
+  let buf = nextId h + 1 in
+  let old = if hbuf h /= 0 then msg (hbuf h) 0 Nil ++ msg (hpool h) 1 Nil else Nil in
+  msg 5 0 [pool, w * ht * 4] ++ msg pool 0 [buf, 0, w, ht, w * 4, 1] ++ old
+    ++ presentReqs buf w ht
+
+-- the window's buffer shown again (its pixels changed)
+presentReqs :: Int -> Int -> Int -> List Int
+presentReqs buf w ht = msg 8 1 [buf, 0, 0] ++ msg 8 9 [0, 0, w, ht] ++ msg 8 6 Nil
+
+-- the state once that buffer is the window's
+withBuffer :: HostSt -> Int -> Int -> HostSt
+withBuffer h w ht = h { hw = w, hh = ht, hpool = nextId h, hbuf = nextId h + 1, nextId = nextId h + 2 }
+
+-- a 24.8 fixed-point coordinate as whole pixels
+pixels :: Int -> Int
+pixels f = signed f / 256
+
+-- ─── events ──────────────────────────────────────────────────────────────────────────────────────
+hostEvent :: HostSt -> Msg -> HOut
+hostEvent h m =
+  let o = obj m in
+  let e = op m in
+  let a = args m in
+  let a0 = argAt 0 a in
+  if o == 1 then
+    -- error(object, code, message), delete_id
+    if e == 0 then
+      HOut h Nil [HFail ("host error " ++ showInt (argAt 1 a) ++ " on object " ++ showInt a0 ++ ": "
+                         ++ argString (drop 2 a))]
+    else hquiet h
+  else if o == 2 then
+    -- global(name, interface, version)
+    if e == 0 then
+      let rest = drop 1 a in
+      hquiet (h { globs = Cons (Glob a0 (argString rest) (argAt 0 (afterString rest))) (globs h) })
+    else hquiet h
+  else if o == 3 then (if started h then hquiet h else setUp h)
+  else if o == 6 then
+    -- ping(serial) → pong
+    HOut h (msg 6 3 [a0]) Nil
+  else if o == 10 then
+    -- configure(width, height, states): applied at the xdg_surface.configure after it; close
+    if e == 0 then hquiet (h { pw = signed a0, ph = signed (argAt 1 a) })
+    else if e == 1 then HOut h Nil [HClose]
+    else hquiet h
+  else if o == 9 then
+    -- configure(serial): ack it; a new buffer when the size changed (or there is none yet)
+    let w = if pw h > 0 then pw h else if hw h > 0 then hw h else defaultW in
+    let ht = if ph h > 0 then ph h else if hh h > 0 then hh h else defaultH in
+    if w /= hw h || ht /= hh h then HOut h (msg 9 4 [a0]) [HBuffer w ht]
+    else HOut h (msg 9 4 [a0]) Nil
+  else if o == 7 then
+    -- capabilities(pointer 1 | keyboard 2): ask for them once
+    if e == 0 then
+      let wantP = a0 .&. 1 /= 0 && not (ptr h) in
+      let wantK = a0 .&. 2 /= 0 && not (kbd h) in
+      HOut (h { ptr = ptr h || wantP, kbd = kbd h || wantK })
+           ((if wantP then msg 7 0 [12] else Nil) ++ (if wantK then msg 7 1 [11] else Nil)) Nil
+    else hquiet h
+  else if o == 11 then
+    -- keymap(format, size; the fd beside), key(serial, time, key, state), modifiers(serial,
+    -- depressed, latched, locked, group)
+    if e == 0 then HOut h Nil [HKeymap (argAt 1 a)]
+    else if e == 3 then HOut h Nil [HInput (Key (argAt 2 a) (argAt 3 a))]
+    else if e == 4 then HOut h Nil [HInput (Mods (argAt 1 a) (argAt 2 a) (argAt 3 a) (argAt 4 a))]
+    else hquiet h
+  else if o == 12 then
+    -- enter(serial, surface, x, y), leave, motion(time, x, y), button(serial, time, button,
+    -- state), axis(time, axis, value)
+    if e == 0 then HOut h Nil [HInput (Move (pixels (argAt 2 a)) (pixels (argAt 3 a)))]
+    else if e == 1 then HOut h Nil [HInput Leave]
+    else if e == 2 then HOut h Nil [HInput (Move (pixels (argAt 1 a)) (pixels (argAt 2 a)))]
+    else if e == 3 then HOut h Nil [HInput (Button (argAt 2 a) (argAt 3 a))]
+    else if e == 4 then HOut h Nil [HInput (Axis (argAt 1 a) (argAt 2 a))]
+    else hquiet h
+  else hquiet h
+
+-- the events in order
+hostEvents :: HostSt -> List Msg -> HOut
+hostEvents h ms = case ms of
+  Nil -> hquiet h
+  Cons m rest -> case hostEvent h m of
+    HOut h2 r xs -> case hostEvents h2 rest of
+      HOut h3 r2 xs2 -> HOut h3 (r ++ r2) (xs ++ xs2)

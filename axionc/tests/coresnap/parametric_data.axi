@@ -24,7 +24,7 @@
   drop _t0
   else
   else
-  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int$Int d _t0 m  ; Δ{_t0}
   let _dd0 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _t0 = closure lam$0  ; Δ{} · makes Closure
@@ -45,4 +45,4 @@ axion_drop_Maybe$Int _p  =
 fromMaybe$Int d m  =
 lam$0 [env ]x  =
 main  =
-maybe$Int d f m  =
+maybe$Int$Int d f m  =

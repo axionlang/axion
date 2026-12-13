@@ -1254,6 +1254,7 @@ fn run_fn(
         // a runtime call the built-in table says borrows — as moves; it now agrees with Auto-Drop.)
         leak_exempt: HashSet::default(),
         projections: HashMap::default(),
+        proj_seq: HashMap::default(),
         moved_slots: HashSet::default(),
         heap_inside: HashMap::default(),
         arm_con: HashMap::default(),
@@ -1408,6 +1409,9 @@ struct Verifier<'a> {
     /// the source's shell free, rather than dangling it. Populated by `bind_op`, consumed by
     /// `do_drop`'s skip handling.
     projections: HashMap<String, (String, usize)>,
+    /// the order the projections were made in (several may read the same slot: the latest
+    /// inherits it on a skip-drop, see `do_drop`)
+    proj_seq: HashMap<String, usize>,
     /// The (record, slot) pairs a projection of which was MOVED into a value or a call: that
     /// projection took the field, so a skip-drop of the record hands the slot to no other
     /// projection of it (an earlier read that only borrowed it stays a borrow).
@@ -2067,6 +2071,8 @@ impl Verifier<'_> {
                 if self.recinfo.named_field_is_heap(name) {
                     if let Some((_, slot)) = self.recinfo.named_field_slot(name) {
                         self.projections.insert(x.to_string(), (src.clone(), slot));
+                        let n = self.proj_seq.len();
+                        self.proj_seq.insert(x.to_string(), n);
                     }
                 }
             }
@@ -2717,11 +2723,38 @@ impl Verifier<'_> {
                         })
                         .map(|(pv, _)| pv.clone())
                         .collect();
+                    // one owner per slot: the latest projection of it (the drop pass reads the field
+                    // again right before the skip-drop, the read that is freed later); an earlier
+                    // read of the same slot becomes a borrow of that owner. Promoting every one
+                    // made an early, dead read look owned and alive on this path only (a false
+                    // `Unbalanced` against a branch that keeps the record whole).
+                    let mut owner: HashMap<usize, (usize, String)> = HashMap::default();
+                    for pv in &promote {
+                        let live = st.get(pv).is_some_and(|v| v.dead.is_none());
+                        let (Some((_, slot)), true) = (self.projections.get(pv), live) else {
+                            continue;
+                        };
+                        let seq = self.proj_seq.get(pv).copied().unwrap_or(0);
+                        let e = owner.entry(*slot).or_insert((seq, pv.clone()));
+                        if seq > e.0 {
+                            *e = (seq, pv.clone());
+                        }
+                    }
                     for pv in promote {
+                        let Some(&(_, slot)) = self.projections.get(&pv) else {
+                            continue;
+                        };
+                        let Some((_, heir)) = owner.get(&slot).cloned() else {
+                            continue;
+                        };
                         if let Some(mut pval) = st.get_mut(&pv) {
                             if pval.dead.is_none() {
-                                pval.owned = true;
                                 pval.borrows.remove(x);
+                                if pv == heir {
+                                    pval.owned = true;
+                                } else {
+                                    pval.borrows.insert(heir.clone());
+                                }
                             }
                         }
                     }

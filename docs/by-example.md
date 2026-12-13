@@ -249,8 +249,10 @@ With `AXION_HEAP_STATS=1 $AX --backend cranelift …` you see `allocs == frees`.
 
 ### 8. In-place update — Linear Elision (Listing 2.1)
 
-When the base of a record update is linear and dies there, the compiler
-**mutates the block** instead of allocating+copying:
+When the base of a record update is linear and dies there, and every field the update replaces
+is a scalar (`Int`, `Float`, `Bool`, `Char`), the compiler **mutates the block** instead of
+allocating+copying. An update replacing a heap field (a String, a list, a record) builds a new
+record and frees the old one with the field it replaced:
 
 ```sh
 $AX --check examples/04_process_inplace.axi     # typecheck

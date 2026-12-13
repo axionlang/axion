@@ -29,7 +29,8 @@
     `AX0002` (must-use) — not just parameters.
   - **In-place mutation (Linear Elision)**: a record update whose base is a linear
     resource (its last live mention) is marked as in-place; `axionc --emit inplace`
-    shows them (e.g. `04` → `p { status = … }`).
+    shows them (e.g. `04` → `p { ticks = … }`). Only updates replacing scalar fields are
+    done in place: a replaced heap field must be freed, which the by-copy update does.
   - **To grow:** provenance through arbitrary function returns (only the direct move
     is followed); `where`-value binds; elision actually applied in the backend (for
     now it is analysis + report, not codegen).

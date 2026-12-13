@@ -777,7 +777,7 @@
   else
   else
   else
-  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call toLower _t1  ; Δ{_t1} · makes String
   let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t2  ; Δ{_t0} · makes String
@@ -1078,7 +1078,7 @@ lowerChar c  =
 main  =
 maxConns d  =
 maxHead d  =
-maybe$Int d f m  =
+maybe$Int$Int d f m  =
 mimeType path  =
 okHeader path size  =
 parseReq raw  =

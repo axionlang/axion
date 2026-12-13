@@ -429,7 +429,8 @@ fn ownership_copies_and_hover_story() {
     assert!(story.starts_with("**`cs`** in `main`"), "{story}");
     for part in [
         "23:7 `cs` — new Closure, owned here",
-        "25:22 a copy of `cs` — made by the compiler: given away here but used again later",
+        "25:22 `cs` — lent to `usePair` (still owned here)",
+        "28:12 a copy of `cs` — made by the compiler: given away here but used again later",
         "26:28 `cs` — lent to `pick` (still owned here)",
         "29:30 `cs` — freed",
     ] {

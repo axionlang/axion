@@ -281,6 +281,7 @@
                   else
                   else
                   let _d1000000 = call from off t  ; Δ{after body l t} · makes String
+                  let _rcl2000009 = after  ; Δ{after blocks l} · moves{after}
                   let _t20 = con Cons l rest  ; Δ{l rest} · moves{l rest} · makes List$String
                   let _t21 = call listMarker t  ; Δ{l rest t} · makes Marker
                   let _t22 = call isMarker$own0 _t21  ; Δ{_t21 l rest} · moves{_t21}
@@ -289,7 +290,7 @@
                   ret 1  ; Δ{after blocks l}
                   ret 1  ; Δ{}
                   ret _d1000000  ; Δ{_d1000000 after body l} · moves{_d1000000}
-                  ret after  ; Δ{after blocks l} · moves{after}
+                  ret _rcl2000009  ; Δ{blocks l}
                   ret call dropWhile$$isBlank after  ; Δ{after blocks l} · moves{after} · makes List$String
                   ret call not loose  ; Δ{blocks l}
                   ret call quote _t20  ; Δ{_t20} · moves{_t20} · makes List$Block
@@ -860,6 +861,8 @@
         let _dd11 = loadraw _p+16  ; Δ{}
         let _dd12 = rtcall axion_str_drop _dd11  ; Δ{}
         let _dfree = rtcall axion_free _p  ; Δ{}
+        let _rcl2000011 = rest  ; Δ{outer wrapped}
+        let _rcl2000012 = mid  ; Δ{mid outer} · moves{mid}
         let _t1 = call indentOf l  ; Δ{}
         let _t1 = call indentOf m  ; Δ{}
         let _t1 = con BBlank  ; Δ{l rest} · makes Block
@@ -1039,6 +1042,8 @@
         ret == _t7 39  ; Δ{}
         ret == c 13  ; Δ{}
         ret > _t4 0  ; Δ{l rest t}
+        ret _rcl2000011  ; Δ{outer wrapped}
+        ret _rcl2000012  ; Δ{outer}
         ret b  ; Δ{}
         ret call <=$Int c 122  ; Δ{}
         ret call <=$Int c 96  ; Δ{}
@@ -1126,8 +1131,6 @@
         ret if _t9 then
         ret if inTag then
         ret inTag  ; Δ{}
-        ret mid  ; Δ{mid outer} · moves{mid}
-        ret rest  ; Δ{outer wrapped}
         ret rtcall axion_strcat "<ul>\n" ""  ; Δ{} · makes String
       drop _cap0 : List$Ref
       drop _t0
@@ -2227,7 +2230,7 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _dfree = rtcall axion_free _p  ; Δ{}
-    let _rcl2000006 = rtcall axion_substr 1 _t11 s  ; Δ{s} · makes String
+    let _rcl2000010 = rtcall axion_substr 1 _t11 s  ; Δ{s} · makes String
     let _t1 = + 48 d  ; Δ{}
     let _t1 = + i 1  ; Δ{}
     let _t1 = + i 1  ; Δ{}
@@ -2558,7 +2561,7 @@
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000001  ; Δ{_d1000001} · moves{_d1000001}
     ret _d1000002  ; Δ{_d1000002} · moves{_d1000002}
-    ret _rcl2000006  ; Δ{_rcl2000006} · moves{_rcl2000006}
+    ret _rcl2000010  ; Δ{_rcl2000010} · moves{_rcl2000010}
     ret a  ; Δ{}
     ret acc  ; Δ{}
     ret acc  ; Δ{}
@@ -3343,7 +3346,7 @@
   let $aliascopy1 = x  ; Δ{}
   let $aliascopy2 = call axion_copy_List$String x  ; Δ{} · makes List$String
   let $aliascopy2 = x  ; Δ{}
-  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call rtrim _t1  ; Δ{_t1} · makes String
   let _d1000000 = call strConcat _t2  ; Δ{_t2} · makes String
   let _d1000000 = call strip _t2  ; Δ{_t2} · makes String
@@ -4111,7 +4114,7 @@ markerAt s kind num w  =
 markerKind m  =
 markerKind$own0 m  =
 matchAt m cn cOpen cClose corig rest  =
-maybe$Int d f m  =
+maybe$Int$Int d f m  =
 min a b  =
 mod3 x  =
 nlToSpace s i acc  =

@@ -442,7 +442,7 @@
   else
   else
   else
-  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int$Int d _t0 m  ; Δ{_t0}
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
@@ -549,7 +549,7 @@ lt5 n  =
 main  =
 map$$dup xs  =
 map$$dup$own0 xs  =
-maybe$Int d f m  =
+maybe$Int$Int d f m  =
 or xs  =
 or$own0 xs  =
 product xs  =

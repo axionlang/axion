@@ -106,7 +106,7 @@
   else
   else
   else
-  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int$Int d _t0 m  ; Δ{_t0}
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
@@ -173,5 +173,5 @@ fromMaybe$Int d m  =
 lam$0 [env ]x  =
 lookup$String k xs  =
 main  =
-maybe$Int d f m  =
+maybe$Int$Int d f m  =
 tbl  =

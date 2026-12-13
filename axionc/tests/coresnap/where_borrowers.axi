@@ -162,6 +162,7 @@
         ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$String
       drop _t9 : String
       drop bs : List$Int
+      drop d : String
       drop m
       drop m
       drop xs
@@ -302,7 +303,7 @@
   else
   else
   else
-  let _d1000000 = call maybe$String d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$String$String d _t0 m  ; Δ{_t0} · makes String
   let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
@@ -336,7 +337,7 @@
   ret 0  ; Δ{}
   ret > _t0 1  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret _d1000000  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call findJ$$long$go xs  ; Δ{} · makes Maybe$String
   ret call findKey$go k env  ; Δ{} · makes Maybe$String
   ret call findKey$go$own1 k env  ; Δ{} · makes Maybe$String
@@ -403,7 +404,7 @@ lastOr$String$go acc ys  =
 lastOr$go acc ys  =
 long s  =
 main  =
-maybe$String d f m  =
+maybe$String$String d f m  =
 rev xs  =
 rev$String xs  =
 rev$String$go acc ys  =

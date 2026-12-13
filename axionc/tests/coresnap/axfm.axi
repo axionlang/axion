@@ -2193,6 +2193,7 @@
       drop y : String
       drop y : String
       drop y : String
+      drop z : List$String
       else
       else
       else
@@ -2258,6 +2259,7 @@
       else
       else
       else
+      let $clargcopy0 = call axion_copy_List$String z  ; Δ{y ys} · makes List$String
       let _d1000000 = call arrowKey b2  ; Δ{b2 k} · makes String
       let _d1000000 = call cmdKey prompt rows cwd acc _t10  ; Δ{_t10} · makes String
       let _d1000000 = call confirm _t5 rows  ; Δ{_t5}
@@ -2309,7 +2311,7 @@
       let _t0 = call stripSlash y  ; Δ{y ys} · makes String
       let _t0 = call stripSlash y  ; Δ{} · makes String
       let _t0 = call stripSlash y  ; Δ{} · makes String
-      let _t0 = callclo f z y  ; Δ{y ys} · moves{y}
+      let _t0 = callclo f $clargcopy0 y  ; Δ{$clargcopy0 y ys} · moves{$clargcopy0 y} · makes List$String
       let _t0 = callclo p y  ; Δ{}
       let _t0 = con Nil  ; Δ{} · makes List$String
       let _t0 = rtcall axion_str_len y  ; Δ{y ys}
@@ -2652,7 +2654,7 @@
       ret call escFinal s _t3 n  ; Δ{}
       ret call escFinal s _t5 n  ; Δ{}
       ret call findChar c s _t3 n  ; Δ{}
-      ret call foldl$String f _t0 ys  ; Δ{ys} · moves{ys}
+      ret call foldl$String$List$String f _t0 ys  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$String
       ret call infixGo q s _t5 lim  ; Δ{}
       ret call lastIndex c s _t4 i  ; Δ{}
       ret call lastIndex c s _t5 best  ; Δ{}
@@ -5881,8 +5883,8 @@
   let _d1000000 = call csi _t2  ; Δ{_t2} · makes String
   let _d1000000 = call dirPrevGo$own2 _t0 _t1 _t3 1 px pw poff ph  ; Δ{_t0 _t1 _t3} · moves{_t3} · makes String
   let _d1000000 = call enterOrYes _t0  ; Δ{_t0}
-  let _d1000000 = call foldl$String _t0 acc _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$String
-  let _d1000000 = call foldl$String _t0 acc _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$String
+  let _d1000000 = call foldl$String$List$String _t0 acc _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$String
+  let _d1000000 = call foldl$String$List$String _t0 acc _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$String
   let _d1000000 = call gotoDir cwd _t0 sel marked prog hidden rows  ; Δ{_t0}
   let _d1000000 = call gotoTo cwd sel marked prog hidden rows _t2  ; Δ{_t2}
   let _d1000000 = call gotoTo cwd sel marked prog hidden rows _t3  ; Δ{_t3}
@@ -5893,7 +5895,7 @@
   let _d1000000 = call lscScan lsc pat 0 _t0 _t1  ; Δ{pat} · makes String
   let _d1000000 = call lscVal _t1 k  ; Δ{_t1} · makes String
   let _d1000000 = call lscVal lsc _t1  ; Δ{_t1} · makes String
-  let _d1000000 = call maybe$Int d _t0 m  ; Δ{_t0}
+  let _d1000000 = call maybe$Int$Int d _t0 m  ; Δ{_t0}
   let _d1000000 = call paint _t0 _t1  ; Δ{_t0 _t1} · makes String
   let _d1000000 = call paint _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _d1000000 = call paint col _t3  ; Δ{_t3} · makes String
@@ -8190,7 +8192,7 @@ firstWord s  =
 fit s w  =
 flashFail msg rows  =
 flashInfo msg rows  =
-foldl$String f z xs  =
+foldl$String$List$String f z xs  =
 forceWrite d s  =
 frameInfo cwd sel  =
 frameInfoAt ls b tabs  =
@@ -8304,7 +8306,7 @@ matchFrom$own0 xs q i lo  =
 matchIndex xs q i dflt  =
 matchIndex$own0 xs q i dflt  =
 maxItems rows  =
-maybe$Int d f m  =
+maybe$Int$Int d f m  =
 metaFile d  =
 metaShow info  =
 metaStampOk cwd start  =

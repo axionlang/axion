@@ -270,6 +270,11 @@ pub const RT_TABLE: &[RtEntry] = &[
     e("ax_map_read_u32", B, Scalar),
     e("ax_map_resize", B, Scalar),
     e("ax_map_unmap", B, Scalar),
+    e("ax_fd_memfd", B, Scalar),
+    e("ax_fd_dup", B, Scalar),
+    e("ax_map_write_u32", B, Scalar),
+    e("ax_map_fill32", B, Scalar),
+    e("ax_map_copy", B, Scalar),
     ea(
         "ax_net_recv",
         B,
@@ -519,6 +524,11 @@ pub const SURFACE: &[(&str, &str)] = &[
     ("mapReadU32", "ax_map_read_u32"),
     ("mapResize", "ax_map_resize"),
     ("mapUnmap", "ax_map_unmap"),
+    ("fdMemfd", "ax_fd_memfd"),
+    ("fdDup", "ax_fd_dup"),
+    ("mapWriteU32", "ax_map_write_u32"),
+    ("mapFill32", "ax_map_fill32"),
+    ("mapCopy", "ax_map_copy"),
 ];
 
 /// Built-ins the interpreter does not implement on purpose (native-only surfaces: arenas, the

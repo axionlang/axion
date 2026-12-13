@@ -28,12 +28,16 @@ axionc run Main.axi           # resolves `import Lib` → ./Lib.axi
   **diamond** (two modules importing a third) merges the shared module once, and an import
   **cycle** (`A` imports `B` imports `A`) terminates cleanly instead of looping.
 - A definition the importing file already provides is **not** overwritten by an import (local
-  definitions win), the same rule the built-in prelude follows.
+  definitions win), the same rule the built-in prelude follows. The imported module keeps its own:
+  its definition is merged under a module-prefixed name (`Lib_helper`) and the module's own calls
+  go to it, so `import Lib` plus a local `helper` changes nothing inside `Lib`.
 
 ## Qualified imports
 
-`import qualified Foo as F` prefixes the imported names with `F_` (e.g. `F_double`). A plain
-`import Foo` merges names unprefixed.
+`import qualified Foo as F` prefixes the imported names with `F_` (e.g. `F_double`), and the
+module's calls to its own functions follow. A plain `import Foo` merges names unprefixed. (A
+prefixed name starting with an uppercase letter reads as a constructor, and `F.double` as
+composition, so qualified names cannot be called yet: see the limitations below.)
 
 ## Status / limitations
 

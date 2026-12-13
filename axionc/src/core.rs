@@ -790,8 +790,17 @@ fn fresh_let_producer_key(op: &Op) -> Option<String> {
         Op::ShowInt(_) => Some("String".into()),
         Op::RtCall { func, .. } if is_string_producer(func) => Some("String".into()),
         Op::RtCall { func, .. } if is_bignum_producer(func) => Some("Integer".into()),
-        // a fresh `newBuffer` (freed by `axion_buf_free` under the `Buffer` key)
-        Op::RtCall { func, .. } if func == "axion_buf_new" => Some("Buffer".into()),
+        // a fresh `newBuffer` (freed by `axion_buf_free` under the `Buffer` key), and the fresh
+        // Buffers read from a file or a socket
+        Op::RtCall { func, .. }
+            if func == "axion_buf_new"
+                || func == "axion_file_read"
+                || func == "ax_net_recv_buf" =>
+        {
+            Some("Buffer".into())
+        }
+        // the ready fds of a poll, a fresh `List Int`
+        Op::RtCall { func, .. } if func == "ax_net_poll" => Some("List$Int".into()),
         _ => None,
     }
 }
@@ -877,6 +886,11 @@ pub fn is_scalar_reader(func: &str) -> bool {
             | "ax_map_read_u32"
             | "ax_map_resize"
             | "ax_map_unmap"
+            | "ax_fd_memfd"
+            | "ax_fd_dup"
+            | "ax_map_write_u32"
+            | "ax_map_fill32"
+            | "ax_map_copy"
             | "axion_fold_bytes"
             | "axion_str_cmp"
             | "axion_system"
@@ -2398,6 +2412,11 @@ fn global_names(module: &ast::Module) -> HashSet<String> {
         "mapReadU32",
         "mapResize",
         "mapUnmap",
+        "fdMemfd",
+        "fdDup",
+        "mapWriteU32",
+        "mapFill32",
+        "mapCopy",
         "imperative",
         "newArray",
         "getArray",
@@ -3149,6 +3168,11 @@ impl Lower<'_> {
                 ("mapReadU32", 2) => return self.rtcall("ax_map_read_u32", &args, true, buf),
                 ("mapResize", 2) => return self.rtcall("ax_map_resize", &args, true, buf),
                 ("mapUnmap", 1) => return self.rtcall("ax_map_unmap", &args, true, buf),
+                ("fdMemfd", 1) => return self.rtcall("ax_fd_memfd", &args, true, buf),
+                ("fdDup", 1) => return self.rtcall("ax_fd_dup", &args, true, buf),
+                ("mapWriteU32", 3) => return self.rtcall("ax_map_write_u32", &args, true, buf),
+                ("mapFill32", 4) => return self.rtcall("ax_map_fill32", &args, true, buf),
+                ("mapCopy", 5) => return self.rtcall("ax_map_copy", &args, true, buf),
                 ("bufLen", 1) => return self.rtcall("axion_buf_len", &args, true, buf),
                 ("free", 1) => return self.rtcall("axion_buf_free", &args, true, buf),
                 ("foldBytes", 3) => return self.rtcall("axion_fold_bytes", &args, true, buf),
@@ -8384,6 +8408,10 @@ pub fn lower_with(
             // would share fields `p` also frees — give the update its own copies instead
             let mut conds = HashSet::default();
             cond_bound_names(&f.body, &mut conds);
+            // …and a base bound to a FIELD READ (`let p = field st c`): it points into `c`, which
+            // frees those fields with itself — at its last use, before the update's result is done
+            // with them (`(st c) { n = 1 }` read freed memory once `c` was used twice)
+            field_bound_names(&f.body, &mut conds);
             lets.retain(|n| !conds.contains(n));
             let owned: HashSet<String> = f.owned_params.iter().cloned().collect();
             let mut ctr = 0usize;
@@ -8670,20 +8698,55 @@ pub fn lower_with(
     // borrow and every downstream pass (borrow-args, call annotations, drops) stays consistent.
     // Closes the mixed conditional-owned-temp leak (the #1 flagship gotcha); the all-heap case was
     // already handled by `reclaim_cond_escape`'s seeding.
+    // The parametric heap types the module names (a parameter, a result, a constructor, an
+    // array), by key: an arm copied to one of them (`if c then drop 1 xs else xs`, a `List$Int`)
+    // has its copier generated from the full type.
+    let param_heap_tys: HashMap<String, Type> = {
+        let mut by_key: HashMap<String, Type> = HashMap::default();
+        let results: Vec<Type> = module
+            .funcs
+            .iter()
+            .filter_map(|f| Some(result_type(f.sig.as_ref()?).clone()))
+            .collect();
+        for t in fn_param_types
+            .values()
+            .flatten()
+            .chain(results.iter())
+            .chain(makecon_tys.values())
+            .chain(array_tys.values())
+        {
+            register_type_keys(t, &mut by_key);
+        }
+        by_key
+            .into_iter()
+            .filter(|(k, t)| {
+                k.contains('$')
+                    && matches!(t, Type::App(..))
+                    && !type_has_arrow(t)
+                    && recinfo.classify_tuple_elem(k).is_some()
+            })
+            .collect()
+    };
     for f in &mut out {
         let body = std::mem::replace(
             &mut f.body,
             Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
         );
         let (mut env, elem_tys) = tuple_let_keys(&body, makecon_tys, &recinfo);
-        let copyable: HashSet<String> = elem_tys.keys().cloned().collect();
+        let copyable: HashSet<String> = elem_tys
+            .keys()
+            .chain(param_heap_tys.keys())
+            .cloned()
+            .collect();
         f.body = normalize_mixed_cond_lets(body, &recinfo, &mut env, &copyable);
         // the record copiers it called (`axion_copy_T` for an arm copied to a `T`) are generated
         let mut called = HashSet::default();
         copier_calls(&f.body, &mut called);
-        copy_seeds.extend(called.into_iter().filter_map(|k| match elem_tys.get(&k) {
-            Some(t) => Some(t.clone()),
-            None => (!k.contains('$')).then_some(Type::Con(k)),
+        copy_seeds.extend(called.into_iter().filter_map(|k| {
+            match elem_tys.get(&k).or_else(|| param_heap_tys.get(&k)) {
+                Some(t) => Some(t.clone()),
+                None => (!k.contains('$')).then_some(Type::Con(k)),
+            }
         }));
         // Clause-form functions bind patterns as `let buf = _p1`. Removing that alias BEFORE borrow
         // analysis lets every pass see the parameter itself: otherwise it read as a move, so the
@@ -10466,6 +10529,16 @@ fn gen_mono_destructors(
         });
     }
     out
+}
+
+/// Does `t` hold a function type anywhere (a closure: no generated deep copier)?
+fn type_has_arrow(t: &Type) -> bool {
+    match t {
+        Type::Arrow { .. } => true,
+        Type::App(f, a) => type_has_arrow(f) || type_has_arrow(a),
+        Type::Tuple(ts) => ts.iter().any(type_has_arrow),
+        _ => false,
+    }
 }
 
 /// Every mono key a type (and each of its sub-terms) is known by → the type, so a copy at a
@@ -15844,6 +15917,29 @@ fn cond_bound_names(t: &Term, out: &mut HashSet<String>) {
     }
 }
 
+/// The names `let`-bound to a field read (`let p = field f r`), in every branch.
+fn field_bound_names(t: &Term, out: &mut HashSet<String>) {
+    let sub = |r: &Rhs, out: &mut HashSet<String>| match r {
+        Rhs::If(_, a, c) => {
+            field_bound_names(a, out);
+            field_bound_names(c, out);
+        }
+        Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| field_bound_names(a, out)),
+        Rhs::Op(_) => {}
+    };
+    match t {
+        Term::Let(x, rhs, _, b) => {
+            if matches!(rhs, Rhs::Op(Op::Field { .. })) {
+                out.insert(x.clone());
+            }
+            sub(rhs, out);
+            field_bound_names(b, out);
+        }
+        Term::Drop(_, _, _, _, b) => field_bound_names(b, out),
+        Term::Ret(r, _) => sub(r, out),
+    }
+}
+
 fn let_bound_names(t: &Term, out: &mut HashSet<String>) {
     match t {
         Term::Let(x, rhs, _, b) => {
@@ -17797,6 +17893,57 @@ fn after_read<'a>(t: &'a Term, src: &str, y: &str) -> Option<&'a Term> {
     }
 }
 
+/// The variable every arm of conditional `rhs` ends by handing on whole — `ret v`, or an in-place
+/// update of it (`ret update! v { … }`) — when each arm reads it before only for scalar fields
+/// and neither frees nor moves it elsewhere: the conditional's value IS that variable.
+fn cond_same_var(rhs: &Rhs, recinfo: &RecordInfo) -> Option<String> {
+    fn tail_var(t: &Term, recinfo: &RecordInfo) -> Option<String> {
+        match t {
+            Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v))), _) => Some(v.clone()),
+            Term::Ret(
+                Rhs::Op(Op::UpdateRecord {
+                    base: Atom::Var(v),
+                    inplace: true,
+                    fields,
+                    ..
+                }),
+                _,
+            ) if !fields
+                .iter()
+                .any(|(_, a)| matches!(a, Atom::Var(w) if w == v)) =>
+            {
+                Some(v.clone())
+            }
+            Term::Ret(rhs @ (Rhs::If(..) | Rhs::Case(..)), _) => cond_same_var(rhs, recinfo),
+            Term::Let(_, r, _, b) => {
+                let v = tail_var(b, recinfo)?;
+                let only = HashSet::from_iter([v.clone()]);
+                let ok = match r {
+                    Rhs::Op(Op::Field {
+                        rec: Atom::Var(w),
+                        name,
+                    }) if *w == v => recinfo.named_field_is_scalar(name),
+                    Rhs::Op(op) => !op_mentions_any(op, &only),
+                    _ => false,
+                };
+                ok.then_some(v)
+            }
+            // another value freed on the way
+            Term::Drop(w, _, _, _, b) => tail_var(b, recinfo).filter(|v| v != w),
+            Term::Ret(..) => None,
+        }
+    }
+    let arms: Vec<&Term> = match rhs {
+        Rhs::If(_, a, b) => vec![a, b],
+        Rhs::Case(_, arms) => arms.iter().map(|(_, a)| a).collect(),
+        Rhs::Op(_) => return None,
+    };
+    let first = tail_var(arms.first()?, recinfo)?;
+    arms.iter()
+        .all(|a| tail_var(a, recinfo).as_deref() == Some(first.as_str()))
+        .then_some(first)
+}
+
 fn reclaim_cond_escape(
     body: Term,
     owned: Vec<(String, Option<String>)>,
@@ -17853,8 +18000,15 @@ fn reclaim_cond_escape(
                 }
                 other => other,
             };
-            // pure alias `let x = ownedParam`, source unused afterwards → transfer to `x`.
-            let alias_key = if let Rhs::Op(Op::Atom(Atom::Var(src))) = &rhs {
+            // pure alias `let x = ownedParam`, source unused afterwards → transfer to `x`. So too a
+            // conditional each of whose arms hands on that same owned value (itself, or an in-place
+            // update of it: `let s2 = if c then s { v = 1 } else s`): `x` is it on every path.
+            let alias_src = match &rhs {
+                Rhs::Op(Op::Atom(Atom::Var(src))) => Some(src.clone()),
+                Rhs::If(..) | Rhs::Case(..) => cond_same_var(&rhs, recinfo),
+                Rhs::Op(_) => None,
+            };
+            let alias_key = if let Some(src) = &alias_src {
                 (x != *src && !term_mentions_any(&b, &HashSet::from_iter([src.clone()])))
                     .then(|| owned.iter().find(|(v, _)| v == src).map(|(_, k)| k.clone()))
                     .flatten()

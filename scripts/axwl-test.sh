@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
-# Behavioral test for axwl, the headless Wayland server in Axión (examples/axwl/). On every backend
-# (the interpreter, --dev, --release, and a --release build under ASan + LSan):
-#   1. WireTest (the pure wire format and replies) prints the same lines, with allocs = frees;
+# Behavioral test for axwl, the Wayland server in Axión (examples/axwl/). On every backend (the
+# interpreter, --dev, --release, and a --release build under ASan + LSan):
+#   1. WireTest (the pure wire format, replies, input and the nested host) prints the same lines,
+#      with allocs = frees;
 #   2. the server answers ShmClient, an Axión client that lists the globals, binds wl_shm and shares
 #      a memfd pool (the server maps it and logs its first word), resizes and destroys it;
-#   3. the real wayland-info (wayland-utils; skipped when it is not installed) lists the globals.
+#   3. the real wayland-info (wayland-utils; skipped when it is not installed) lists the globals;
+#   4. the real foot terminal (skipped when it is not installed) opens a window: the server shows
+#      its 700x495 frame, whose centre is the background foot was given, and text drawn on it
+#      (counted in the frame the --release server writes out, AXWL_SHOT);
+#   5. input: the server types into foot's shell (AXWL_INPUT: the keymap goes as a memfd, then
+#      keys with shift for symbols), which writes the line to a file; the shell turns on xterm
+#      mouse reports and the server moves the pointer and clicks: foot reports a left press;
+#   6. nested: the server opens its window on another axwl (the --release build, headless) and
+#      shows foot in it; the outer server's keys reach foot's shell through it.
 # The server runs on a socket in a fresh temporary directory and stops when its client leaves.
 #
 #   ./scripts/axwl-test.sh
@@ -24,6 +33,7 @@ fail=0
 bad() { echo "FAIL: $*"; fail=1; }
 
 WI=$(command -v wayland-info || true)
+FOOT=$(command -v foot || true)
 
 # ─── 1. the pure layer ──────────────────────────────────────────────────────────────────────────
 want_wire='7 1935633527 28008
@@ -32,10 +42,22 @@ xdg_wm_base 1
 1 786433 2
 1.1[2] 1.0[3]
 left: 2 1835008 2
-objects: 2, 31 words of globals
+objects: 2, 72 words of globals
 wl_registry@2.0
 wl_shm is object 5: wl_shm; events: 5 786432 0 5 786432 1
-sync: 6 786432 0 1 786433 6; objects 3
+sync: 6 786432 1 1 786433 6; objects 3
+first commit: 9 1310720 0 0 0 8 786432 1; shown 0
+second commit: 10 524288 12 786432 2 1 786433 12; shown 10
+callback gone: unknown
+keyboard: 13 1048576 1 100 13 1048581 25 600 13 1310721 4 7 0 13 1835012 4 0 0 0 0; focus 7
+typed A: 13 1572867 5 50 42 1 13 1835012 6 1 0 0 0 13 1572867 7 70 30 1 13 1572867 8 80 30 0 13 1572867 9 90 42 0 13 1835012 10 0 0 0 0
+pointer: 14 1572864 11 7 768 1024 14 524293 14 1310722 120 1280 1024 14 524293 14 1572867 12 120 272 1 14 524293
+decoration: 24 786432 2
+script steps: 6, 6 events
+host set up: 49 words, started yes
+host configure: 9 786436 77 6 786435 5; buffer 640x480
+host input: 9 786436 78; key 30 1 move 10 5 close
+no wm_base: fail: the host has no wl_compositor, wl_shm or xdg_wm_base
 -1 5'
 for b in "" "--backend cranelift" "--release"; do
   # shellcheck disable=SC2086
@@ -58,7 +80,11 @@ fi
 want_client='global 1 wl_compositor v4
 global 2 wl_shm v1
 global 3 xdg_wm_base v1
-global 4 wl_seat v1
+global 4 wl_seat v5
+global 5 wl_subcompositor v1
+global 6 wl_data_device_manager v3
+global 7 wl_output v3
+global 8 zxdg_decoration_manager_v1 v1
 wl_shm format 0
 wl_shm format 1
 delete_id 5
@@ -71,9 +97,22 @@ interface: 'wl_shm',                                     version:  1, name:  2
 	         1 = 'XR24'
 	         0 = 'AR24'
 interface: 'xdg_wm_base',                                version:  1, name:  3
-interface: 'wl_seat',                                    version:  1, name:  4
-	name: (null)
-	capabilities:"
+interface: 'wl_seat',                                    version:  5, name:  4
+	name: seat0
+	capabilities: pointer keyboard
+	keyboard repeat rate: 25
+	keyboard repeat delay: 600
+interface: 'wl_subcompositor',                           version:  1, name:  5
+interface: 'wl_data_device_manager',                     version:  3, name:  6
+interface: 'wl_output',                                  version:  3, name:  7
+	x: 0, y: 0, scale: 1,
+	physical_width: 520 mm, physical_height: 290 mm,
+	make: 'axwl', model: 'headless',
+	subpixel_orientation: unknown, output_transform: normal,
+	mode:
+		width: 1920 px, height: 1080 px, refresh: 60.000 Hz,
+		flags: current preferred
+interface: 'zxdg_decoration_manager_v1',                 version:  1, name:  8"
 
 # serve one client ($1: what runs it) with the server started by the rest of the arguments
 serve() {
@@ -86,6 +125,10 @@ serve() {
   case "$client" in
     shm) timeout 15 "$W/client" "$W/sock" >"$W/cli.out" 2>&1 ;;
     wi) WAYLAND_DISPLAY="$W/sock" timeout 15 "$WI" >"$W/cli.out" 2>&1 ;;
+    foot) WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout -s KILL 60 "$FOOT" -c /dev/null \
+            -o colors-dark.background=123456 sh -c 'echo hello from axwl; sleep 2' >"$W/cli.out" 2>&1 ;;
+    input) WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout -s KILL 60 "$FOOT" -c /dev/null \
+             sh >"$W/cli.out" 2>&1 ;;
   esac
   local cst=$?
   wait "$pid"
@@ -100,12 +143,75 @@ serve() {
       [ "$(grep '^pool ' "$W/srv.err")" = "$want_pool" ] || { grep '^pool' "$W/srv.err"; bad "$name: pool mapping"; } ;;
     wi)
       [ "$(cat "$W/cli.out")" = "$want_wi" ] || { cat "$W/cli.out"; bad "$name: wayland-info output"; } ;;
+    foot)
+      grep -q "frame 700x495: .*centre ff123456" "$W/srv.err" \
+        || { grep -E "frame|err" "$W/srv.err" "$W/cli.out" | head; bad "$name: foot's window"; }
+      if [ -f "$W/shot.ppm" ]; then
+        # pixels other than the background (18 52 86) in the first text rows
+        n=$(sed -n '4,30p' "$W/shot.ppm" | tr ' ' '\n' | paste - - - | grep -vc '^18	52	86$')
+        [ "${n:-0}" -gt 50 ] || bad "$name: no text in foot's frame ($n pixels)"
+        rm -f "$W/shot.ppm"
+      fi ;;
+    input)
+      [ "$(cat "$W/typed" 2>/dev/null)" = "Hello, World! ~|{}" ] \
+        || bad "$name: the typed line ($(cat "$W/typed" 2>&1))"
+      # ESC [ M, then 32: the left button pressed
+      [ "$(awk '{print $1, $2, $3, $4}' "$W/mouse" 2>/dev/null)" = "27 91 77 32" ] \
+        || bad "$name: the mouse report ($(cat "$W/mouse" 2>&1))"
+      rm -f "$W/typed" "$W/mouse" ;;
   esac
 }
 
+# what the server types into foot's shell, one step a line: a line to a file, then xterm mouse
+# reports on, one report read, a click
+mouse_cmd="printf '\\033[?1000h'; stty raw -echo; dd bs=6 count=1 2>/dev/null | od -An -tu1 > $W/mouse; stty sane; exit"
+input_script="type echo 'Hello, World! ~|{}' > $W/typed
+key enter
+type $mouse_cmd
+key enter
+wait 10
+move 100 50
+click"
+
+# nested: the server under test ($@) as a client of the --release build, headless, which types
+nested() {
+  local name=$1; shift
+  rm -f "$W/outer" "$W/sock" "$W/outer.err" "$W/srv.err" "$W/typed"
+  AXWL_ONCE=1 AXWL_IDLE=20 AXWL_DEBUG=1 AXWL_INPUT="wait 40
+type echo nested ok > $W/typed
+key enter
+wait 5
+type exit
+key enter" timeout 90 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
+  local opid=$! i=0
+  while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=20 ASAN_OPTIONS=detect_leaks=1 timeout 80 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout -s KILL 60 "$FOOT" -c /dev/null \
+    -o colors-dark.background=123456 sh >"$W/cli.out" 2>&1
+  local cst=$?
+  wait "$pid"
+  local sst=$?
+  wait "$opid"
+  [ $cst -eq 0 ] || bad "$name: foot exit $cst"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "served 1 clients" "$W/srv.out" || bad "$name: the nested server did not serve foot"
+  grep -q "served 1 clients" "$W/outer.out" || bad "$name: the outer server did not serve it"
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  grep -q "frame 800x600: .*centre ff123456" "$W/outer.err" \
+    || { grep -E "frame" "$W/outer.err" | head -3; bad "$name: foot not shown in the window"; }
+  [ "$(cat "$W/typed" 2>/dev/null)" = "nested ok" ] || bad "$name: the line typed through it"
+}
+
 servers=("interp" "cranelift" "release")
-[ $asan -eq 1 ] && servers+=("asan") || echo "(no clang: ASan run skipped)"
-[ -n "$WI" ] || echo "(no wayland-info: the real-client check is skipped)"
+if [ $asan -eq 1 ]; then servers+=("asan")
+elif command -v clang >/dev/null 2>&1; then bad "the ASan build of axwl failed (axion-rt/target/release/libaxion_rt.a stale?)"
+else echo "(no clang: ASan run skipped)"; fi
+[ -n "$WI" ] || echo "(no wayland-info: that check is skipped)"
+[ -n "$FOOT" ] || echo "(no foot: that check is skipped)"
 for s in "${servers[@]}"; do
   case $s in
     interp) run=("$AXIONC" "$D/axwl.axi" -- "$W/sock") ;;
@@ -115,10 +221,16 @@ for s in "${servers[@]}"; do
   esac
   serve shm "$s ShmClient" "${run[@]}"
   [ -n "$WI" ] && serve wi "$s wayland-info" "${run[@]}"
+  if [ -n "$FOOT" ]; then
+    if [ "$s" = release ]; then AXWL_SHOT="$W/shot.ppm" serve foot "$s foot" "${run[@]}"
+    else serve foot "$s foot" "${run[@]}"; fi
+    AXWL_INPUT="$input_script" serve input "$s input" "${run[@]}"
+    nested "$s nested" "${run[@]}"
+  fi
 done
 
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, shm pools and the registry on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, shm pools, the registry, foot's window, its input and the nested window on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

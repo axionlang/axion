@@ -1,9 +1,23 @@
--- axwl WireTest — the pure layer on every backend: encoding, decoding, a registry conversation.
+-- axwl WireTest — the pure layer on every backend: encoding, decoding, a registry conversation,
+-- a window with a keyboard and a pointer, input scripts, the nested host window.
 import Wire
 import Proto
+import Input
+import Host
 
 showWords :: List Int -> String
 showWords ws = unwords (map showInt ws)
+
+showAct :: HAct -> String
+showAct a = case a of
+  HBuffer w h -> "buffer " ++ showInt w ++ "x" ++ showInt h
+  HKeymap n -> "keymap " ++ showInt n
+  HInput x -> case x of
+    Key k v -> "key " ++ showInt k ++ " " ++ showInt v
+    Move x0 y0 -> "move " ++ showInt x0 ++ " " ++ showInt y0
+    _ -> "input"
+  HClose -> "close"
+  HFail e -> "fail: " ++ e
 
 showMsgs :: List Msg -> String
 showMsgs ms = unwords (map (\m -> showInt (obj m) ++ "." ++ showInt (op m) ++ "[" ++ showWords (args m) ++ "]") ms)
@@ -22,14 +36,55 @@ main = do
     (ms, left) -> do
       putStrLn (showMsgs ms)
       putStrLn ("left: " ++ showWords left)
-      case handle [(1, ifDisplay)] (Msg 1 1 [2]) of
-        (t, out) -> do
-          putStrLn ("objects: " ++ showInt (length t) ++ ", " ++ showInt (length out) ++ " words of globals")
-          let bind = Msg 2 0 (Cons 2 (strWords "wl_shm" ++ [1, 5]))
-          putStrLn (describe t bind)
-          case handle t bind of
-            (t2, out2) -> do
-              putStrLn ("wl_shm is object 5: " ++ ifaceName (ifaceOf 5 t2) ++ "; events: " ++ showWords out2)
-              case handle t2 (Msg 1 0 [6]) of
-                (t3, out3) -> putStrLn ("sync: " ++ showWords out3 ++ "; objects " ++ showInt (length t3))
+      let r = handle fresh (Msg 1 1 [2])
+      putStrLn ("objects: " ++ showInt (length (objs (st r))) ++ ", " ++ showInt (length (events r)) ++ " words of globals")
+      let bind = Msg 2 0 (Cons 2 (strWords "wl_shm" ++ [1, 5]))
+      putStrLn (describe (st r) bind)
+      let r2 = handle (st r) bind
+      putStrLn ("wl_shm is object 5: " ++ ifaceName (ifaceOf 5 (objs (st r2))) ++ "; events: " ++ showWords (events r2))
+      let r3 = handle (st r2) (Msg 1 0 [6])
+      putStrLn ("sync: " ++ showWords (events r3) ++ "; objects " ++ showInt (length (objs (st r3))))
+      -- wl_compositor bound as 20, xdg_wm_base as 21; a toplevel: surface 7, xdg_surface 8,
+      -- toplevel 9. Its first commit is configured; the next, with buffer 10 (4x2, from pool 11)
+      -- attached, shows it, releases it and fires frame callback 12
+      let r4 = foldl (\s m -> st (handle s m)) (st r3)
+                 [Msg 2 0 (Cons 1 (strWords "wl_compositor" ++ [4, 20])),
+                  Msg 2 0 (Cons 3 (strWords "xdg_wm_base" ++ [1, 21])),
+                  Msg 20 0 [7], Msg 21 2 [8, 7], Msg 8 1 [9], Msg 5 0 [11, 4096],
+                  Msg 11 0 [10, 0, 4, 2, 16, 0]]
+      let c1 = handle r4 (Msg 7 6 [])
+      putStrLn ("first commit: " ++ showWords (events c1) ++ "; shown " ++ showInt (length (shown c1)))
+      let c2 = foldl (\s m -> st (handle s m)) (st c1) [Msg 8 4 [2], Msg 7 1 [10, 0, 0], Msg 7 3 [12]]
+      let c3 = handle c2 (Msg 7 6 [])
+      putStrLn ("second commit: " ++ showWords (events c3) ++ "; shown " ++ showWords (shown c3))
+      putStrLn ("callback gone: " ++ ifaceName (ifaceOf 12 (objs (st c3))))
+      -- the seat bound as 22 (version 5), the keymap 100 bytes: keyboard 13 gets the keymap, the
+      -- repeat rate and, as surface 7 has the focus since its first buffer, enter and modifiers
+      let k1 = st (handle ((st c3) { kmSize = 100 }) (Msg 2 0 (Cons 4 (strWords "wl_seat" ++ [5, 22]))))
+      let k2 = handle k1 (Msg 22 1 [13])
+      putStrLn ("keyboard: " ++ showWords (events k2) ++ "; focus " ++ showInt (focus (st k2)))
+      -- pointer 14; "A" is shift, a, a released, shift released
+      let k3 = handle (st k2) (Msg 22 0 [14])
+      let t = acts (st k3) (typeText "A")
+      putStrLn ("typed A: " ++ showWords (events t))
+      let p = acts (st t) [Move 3 4, Move 5 4, Button 272 1]
+      putStrLn ("pointer: " ++ showWords (events p))
+      -- server-side decorations: the manager bound as 23, toplevel 9's decoration 24
+      let d1 = st (handle (st p) (Msg 2 0 (Cons 8 (strWords "zxdg_decoration_manager_v1" ++ [1, 23]))))
+      putStrLn ("decoration: " ++ showWords (events (handle d1 (Msg 23 1 [24, 9]))))
+      putStrLn ("script steps: " ++ showInt (length (script "wait 3\ntype a;b\n\nkey enter\nclick right"))
+                ++ ", " ++ showInt (length (concat (script "type a;b"))) ++ " events")
+      -- nested: the host's globals and its first sync, then a configure (640x480) and a ping
+      let h1 = hostEvents hostFresh
+                 [Msg 2 0 (Cons 1 (strWords "wl_compositor" ++ [6])),
+                  Msg 2 0 (Cons 2 (strWords "wl_shm" ++ [1])),
+                  Msg 2 0 (Cons 3 (strWords "xdg_wm_base" ++ [5])), Msg 3 0 [9]]
+      putStrLn ("host set up: " ++ showInt (length (reqs h1)) ++ " words, started "
+                ++ (if started (hst h1) then "yes" else "no"))
+      let h2 = hostEvents (hst h1) [Msg 10 0 [640, 480, 0], Msg 9 0 [77], Msg 6 0 [5]]
+      putStrLn ("host configure: " ++ showWords (reqs h2) ++ "; " ++ unwords (map showAct (hacts h2)))
+      let h3 = hostEvents (withBuffer (hst h2) 640 480)
+                 [Msg 9 0 [78], Msg 11 3 [1, 2, 30, 1], Msg 12 2 [9, 2560, 1280], Msg 10 1 []]
+      putStrLn ("host input: " ++ showWords (reqs h3) ++ "; " ++ unwords (map showAct (hacts h3)))
+      putStrLn ("no wm_base: " ++ unwords (map showAct (hacts (hostEvents hostFresh [Msg 3 0 [1]]))))
   putStrLn (showInt (signed 4294967295) ++ " " ++ showInt (signed 5))
