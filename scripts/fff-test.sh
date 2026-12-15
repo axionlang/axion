@@ -77,9 +77,25 @@ for be in "${backends[@]}"; do
   seed "$S"; run "$be" "$S" 'fnewfile\nq'
   ok "$be" "$([ -f "$S/newfile" ] && echo Y)" "Y" "mkfile (f)"
 
-  # r: rename the selection (sel 0 = sub/) → renamed
-  seed "$S"; run "$be" "$S" 'rrenamed\nq'
+  # r: rename the entry under the cursor (sel 0 = sub/): Ctrl-U clears the current name → renamed
+  seed "$S"; run "$be" "$S" 'r\x15renamed\nq'
   ok "$be" "$([ -e "$S/renamed" ] && [ ! -e "$S/sub" ] && echo Y)" "Y" "rename (r)"
+  # the line starts with the current name: typing appends to it
+  seed "$S"; run "$be" "$S" 'r_old\nq'
+  ok "$be" "$([ -d "$S/sub_old" ] && [ ! -e "$S/sub" ] && echo Y)" "Y" "rename starts from the current name"
+  # cursor keys: ← ×4 on a.txt puts the cursor after the a (aZ.txt); Home (ESC [ H) then a prefix;
+  # Ctrl-W deletes the word before the cursor; Delete (ESC [ 3 ~) the character under it
+  seed "$S"; run "$be" "$S" 'jr\e[D\e[D\e[D\e[DZ\nq'
+  ok "$be" "$([ -e "$S/aZ.txt" ] && echo Y)" "Y" "rename: left arrow moves the cursor"
+  seed "$S"; run "$be" "$S" 'jr\e[Hnew_\nq'
+  ok "$be" "$([ -e "$S/new_a.txt" ] && echo Y)" "Y" "rename: Home"
+  seed "$S"; run "$be" "$S" 'jr\x17c.md\nq'
+  ok "$be" "$([ -e "$S/c.md" ] && [ ! -e "$S/a.txt" ] && echo Y)" "Y" "rename: Ctrl-W"
+  seed "$S"; run "$be" "$S" 'jr\x01\e[3~z\nq'
+  ok "$be" "$([ -e "$S/z.txt" ] && echo Y)" "Y" "rename: Ctrl-A and Delete"
+  # Esc cancels: nothing renamed
+  seed "$S"; run "$be" "$S" 'jrxyz\eq'
+  ok "$be" "$([ -e "$S/a.txt" ] && [ ! -e "$S/a.txtxyz" ] && echo Y)" "Y" "rename: Esc cancels"
 
   # REGRESSION (sort/open consistency): a FILE opens the entry shown UNDER the cursor, and the list
   # is sorted case-insensitively (like yazi). Uses mixed-case names where a raw-byte sort (old display:
@@ -163,6 +179,33 @@ for be in "${backends[@]}"; do
   BADED="$WORK/bad-ed.sh"; printf '#!/bin/sh\nsed -i "s#^#no_such_dir/#" "$1"\n' > "$BADED"; chmod +x "$BADED"
   seed "$S"; bout="$(printf 'YRdq' | HOME="$S" VISUAL= EDITOR="$BADED" fff_run "$be" "$S" 2>/dev/null)"
   ok "$be" "$(printf '%s' "$bout" | grep -qaF 'bulk-rename: some renames failed' && [ -e "$S/a.txt" ] && echo Y)" "Y" "bulk-rename failure flashes (files intact)"
+
+  # r with entries selected (space): they open in $EDITOR, and its changes rename them
+  seed "$S"; printf 'j  rq' | HOME="$S" VISUAL= EDITOR="$ED" fff_run "$be" "$S" >/dev/null 2>&1
+  ok "$be" "$([ -e "$S/r_a.txt" ] && [ -e "$S/r_b.txt" ] && [ -d "$S/sub" ] && echo Y)" "Y" "r on a selection renames in \$EDITOR"
+  # swapping two names keeps both files (a two-step rename, nothing overwritten)
+  SWAP="$WORK/swap-ed.sh"; printf '#!/bin/sh\nprintf "b.txt\\na.txt\\n" > "$1"\n' > "$SWAP"; chmod +x "$SWAP"
+  seed "$S"; echo A > "$S/a.txt"; echo B > "$S/b.txt"
+  printf 'j  rq' | HOME="$S" VISUAL= EDITOR="$SWAP" fff_run "$be" "$S" >/dev/null 2>&1
+  ok "$be" "$(cat "$S/a.txt" "$S/b.txt" | tr -d '\n'; ls -A "$S" | grep -c axfm-rename)" "BA0" "bulk-rename swaps two names"
+  # a deleted line, an emptied line, a name already taken outside the selection: nothing renamed,
+  # a message says why, and the selection stays for another try (a second r with the good editor)
+  DEL1="$WORK/del-ed.sh"; printf '#!/bin/sh\nsed -i 1d "$1"\n' > "$DEL1"; chmod +x "$DEL1"
+  seed "$S"; dout="$(printf 'j  rdq' | HOME="$S" VISUAL= EDITOR="$DEL1" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$(printf '%s' "$dout" | grep -qaF '1 names for 2 files, nothing renamed' && [ -e "$S/a.txt" ] && [ -e "$S/b.txt" ] && echo Y)" "Y" "bulk-rename: a deleted line renames nothing"
+  EMP="$WORK/emp-ed.sh"; printf '#!/bin/sh\nsed -i "1s/.*//" "$1"\n' > "$EMP"; chmod +x "$EMP"
+  seed "$S"; eout="$(printf 'j  rdq' | HOME="$S" VISUAL= EDITOR="$EMP" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$(printf '%s' "$eout" | grep -qaF 'an empty name, nothing renamed' && [ -e "$S/b.txt" ] && echo Y)" "Y" "bulk-rename: an empty line renames nothing"
+  TAKEN="$WORK/taken-ed.sh"; printf '#!/bin/sh\nsed -i "1s/.*/sub/" "$1"\n' > "$TAKEN"; chmod +x "$TAKEN"
+  seed "$S"; tout="$(printf 'j  rdq' | HOME="$S" VISUAL= EDITOR="$TAKEN" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$(printf '%s' "$tout" | grep -qaF 'sub already exists, nothing renamed' && [ -e "$S/a.txt" ] && [ -d "$S/sub" ] && echo Y)" "Y" "bulk-rename: a taken name renames nothing"
+  # the selection is kept after a refusal: an editor that deletes a line the first time and adds
+  # r_ the second; d dismisses the message, r opens the same two files again
+  TWICE="$WORK/twice-ed.sh"
+  printf '#!/bin/sh\nif [ -e "%s/twice.done" ]; then sed -i "s/^/r_/" "$1"; else sed -i 1d "$1"; touch "%s/twice.done"; fi\n' "$WORK" "$WORK" > "$TWICE"; chmod +x "$TWICE"
+  rm -f "$WORK/twice.done"; seed "$S"
+  printf 'j  rdrq' | HOME="$S" VISUAL= EDITOR="$TWICE" fff_run "$be" "$S" >/dev/null 2>&1
+  ok "$be" "$([ -e "$S/r_a.txt" ] && [ -e "$S/r_b.txt" ] && echo Y)" "Y" "bulk-rename: the selection stays after a refusal"
 
   # F: filter to a substring — the filtered frame lists only matches. The cumulative capture also
   # holds the initial (unfiltered) frame, so assert by OCCURRENCE COUNT: a.txt appears once (initial
@@ -285,7 +328,7 @@ print("Y" if len(t) > 2 and t[1][:1] == "\ue0b6" and t[1][-1:] == "\ue0b4" and l
   ok "$be" "$([ "$(cat "$WORK/clip.out" 2>/dev/null)" = "$S/sub" ] && echo Y)" "Y" "copy path (P)"
 
   # rename overwrite confirm: a.txt -> b.txt, decline (n) keeps BOTH; no silent clobber.
-  seed "$S"; run "$be" "$S" 'jrb.txt\nnq'
+  seed "$S"; run "$be" "$S" 'jr\x15b.txt\nnq'
   ok "$be" "$([ -e "$S/a.txt" ] && [ -e "$S/b.txt" ] && echo Y)" "Y" "rename overwrite declined (both kept)"
 
   # per-entry type coloring: a good symlink (ln) and a broken symlink (or) get their LS_COLORS codes.

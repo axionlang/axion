@@ -9,13 +9,16 @@
 --   / search (incremental — jumps as you type; Enter confirm, Esc cancel) · ; / , next / prev match
 --   o cycle sort (name/size/mtime) · F filter
 --   J/K scroll the preview (text/dir/archive)
---   ! shell · n mkdir · f mkfile · r rename · x attributes(stat) · X chmod±x
+--   ! shell · n mkdir · f mkfile · r rename (edits the current name; with a selection: its names
+--   in $EDITOR) · x attributes(stat) · X chmod±x
+--   prompts: ←/→ Home/End Backspace/Delete, Ctrl-A/E/B/F, Ctrl-U/K (delete before/after the
+--   cursor), Ctrl-W (the word before it), Tab completes, Esc cancels
 --   space select (and move down) · y/m/s mark (cp/mv/ln; with a selection: for the selection)
 --   a marked entry shows a coloured bar (cyan selected · green copy · orange move · purple link;
 --   red on the entries a trash prompt is about)
 --   Y/M/S mark all · c clear marks · p paste · d send to trash (the selection, else the entry under
 --   the cursor) · D send all to trash (both ask Y/n: Enter trashes)
---   u undo-trash (restore last trashed) · R bulk-rename · P copy path to clipboard · ? help · q quit
+--   u undo-trash (restore last trashed) · R bulk-rename (the marked entries in $EDITOR) · P copy path to clipboard · ? help · q quit
 --
 -- Live preview: a split pane (right half) previews the SELECTED entry as the cursor moves —
 --   directories as an `ls`, text as `head`, binaries as a `file` description. IMAGES render as real
@@ -1272,23 +1275,94 @@ firstPrefix xs q = case xs of
   Nil -> ""
   Cons y ys -> if hasPrefix q (stripSlash y) then stripSlash y else firstPrefix ys q
 
--- Read a command-line entry: draw "prompt<acc>" at the bottom row, read keys until Enter (→acc),
--- Esc (→""), handling Backspace and Tab (prefix-complete against cwd). Returns the typed String.
+-- Read a command-line entry: draw "prompt<acc>" at the bottom row, read keys until Enter (→acc) or
+-- Esc (→""). `cur` is the cursor's byte offset in `acc`; it moves over whole UTF-8 characters.
+-- Keys: ←/→ (Ctrl-B/F), Home/End (Ctrl-A/E), Backspace and Delete, Ctrl-U (delete to the start),
+-- Ctrl-K (to the end), Ctrl-W (the word before the cursor), Tab (complete against cwd). Typed text
+-- goes in at the cursor. Returns the line.
 cmdLine :: String -> Int -> String -> String
-cmdLine prompt rows cwd = cmdGo prompt rows cwd ""
-cmdGo :: String -> Int -> String -> String -> String
-cmdGo prompt rows cwd acc = do
+cmdLine prompt rows cwd = cmdGo prompt rows cwd "" 0
+-- The same, starting from `init` with the cursor at its end (rename starts from the current name).
+cmdLineInit :: String -> Int -> String -> String -> String
+cmdLineInit prompt rows cwd init = cmdGo prompt rows cwd (dup init) (strLen init)
+cmdGo :: String -> Int -> String -> String -> Int -> String
+cmdGo prompt rows cwd acc cur = do
   putStr (strAppend (csi (strAppend (showInt rows) ";1H"))
-            (strAppend (csi "?25h") (strAppend (csi "K") (strAppend prompt acc))))
-  cmdKey prompt rows cwd acc (readKey 0)
-cmdKey :: String -> Int -> String -> String -> String -> String
-cmdKey prompt rows cwd acc k =
+            (strAppend (csi "?25h") (strAppend (csi "K") (strAppend prompt
+              (strAppend acc (cursorBack (charsFrom acc cur (strLen acc))))))))
+  cmdKey prompt rows cwd acc cur (readKey 0)
+cmdKey :: String -> Int -> String -> String -> Int -> String -> String
+cmdKey prompt rows cwd acc cur k =
   if k == "" then acc
   else if (charAt 0 k == '\r') || (charAt 0 k == '\n') then acc
-  else if charAt 0 k == '\e' then ""
-  else if (charAt 0 k == '\x7f') || (charAt 0 k == '\x08') then cmdGo prompt rows cwd (dropLast acc)  -- DEL / BS
-  else if charAt 0 k == '\t' then cmdGo prompt rows cwd (dupOrAcc (firstPrefix (entriesRaw cwd 1) acc) acc)
-  else cmdGo prompt rows cwd (strAppend acc k)
+  else if charAt 0 k == '\e' then cmdEsc prompt rows cwd acc cur (readKeyTimeout 25)
+  else if (charAt 0 k == '\x7f') || (charAt 0 k == '\x08') then             -- Backspace
+    cmdGo prompt rows cwd (cutRange acc (prevChar acc cur) cur) (prevChar acc cur)
+  else if charAt 0 k == '\x01' then cmdGo prompt rows cwd (dup acc) 0                   -- Ctrl-A
+  else if charAt 0 k == '\x05' then cmdGo prompt rows cwd (dup acc) (strLen acc)       -- Ctrl-E
+  else if charAt 0 k == '\x02' then cmdGo prompt rows cwd (dup acc) (prevChar acc cur) -- Ctrl-B
+  else if charAt 0 k == '\x06' then cmdGo prompt rows cwd (dup acc) (nextChar acc cur) -- Ctrl-F
+  else if charAt 0 k == '\x15' then cmdGo prompt rows cwd (cutRange acc 0 cur) 0       -- Ctrl-U
+  else if charAt 0 k == '\x0b' then cmdGo prompt rows cwd (substr 0 cur acc) cur       -- Ctrl-K
+  else if charAt 0 k == '\x17' then                                                    -- Ctrl-W
+    cmdGo prompt rows cwd (cutRange acc (wordStart acc cur) cur) (wordStart acc cur)
+  else if charAt 0 k == '\t' then cmdTab prompt rows cwd (dupOrAcc (firstPrefix (entriesRaw cwd 1) acc) acc)
+  else if charAt 0 k < 32 then cmdGo prompt rows cwd (dup acc) cur                      -- other controls
+  else cmdGo prompt rows cwd (strAppend (substr 0 cur acc) (strAppend k (substr cur (strLen acc - cur) acc)))
+             (cur + strLen k)
+cmdTab :: String -> Int -> String -> String -> String
+cmdTab prompt rows cwd acc = cmdGo prompt rows cwd (dup acc) (strLen acc)
+-- After ESC: `[`/`O` starts a cursor-key sequence; anything else (nothing within 25 ms, or a key
+-- typed right after Esc) cancels.
+cmdEsc :: String -> Int -> String -> String -> Int -> String -> String
+cmdEsc prompt rows cwd acc cur b1 =
+  if b1 == "[" || b1 == "O" then cmdCsi prompt rows cwd acc cur (readKeyTimeout 25)
+  else ""
+cmdCsi :: String -> Int -> String -> String -> Int -> String -> String
+cmdCsi prompt rows cwd acc cur b2 =
+  if b2 == "D" then cmdGo prompt rows cwd (dup acc) (prevChar acc cur)
+  else if b2 == "C" then cmdGo prompt rows cwd (dup acc) (nextChar acc cur)
+  else if b2 == "H" then cmdGo prompt rows cwd (dup acc) 0
+  else if b2 == "F" then cmdGo prompt rows cwd (dup acc) (strLen acc)
+  else if strLen b2 == 1 && charAt 0 b2 >= '0' && charAt 0 b2 <= '9' then
+    cmdTilde prompt rows cwd acc cur b2 (readKeyTimeout 25)
+  else cmdGo prompt rows cwd (dup acc) cur
+-- ESC [ n ~ : 1/7 Home, 4/8 End, 3 Delete; others ignored.
+cmdTilde :: String -> Int -> String -> String -> Int -> String -> String -> String
+cmdTilde prompt rows cwd acc cur n t =
+  if t /= "~" then cmdGo prompt rows cwd (dup acc) cur
+  else if n == "1" || n == "7" then cmdGo prompt rows cwd (dup acc) 0
+  else if n == "4" || n == "8" then cmdGo prompt rows cwd (dup acc) (strLen acc)
+  else if n == "3" then cmdGo prompt rows cwd (cutRange acc cur (nextChar acc cur)) cur
+  else cmdGo prompt rows cwd (dup acc) cur
+
+-- `s` without the bytes [a, b).
+cutRange :: String -> Int -> Int -> String
+cutRange s a b = strAppend (substr 0 a s) (substr b (strLen s - b) s)
+-- A UTF-8 continuation byte (10xxxxxx).
+contByte :: String -> Int -> Bool
+contByte s i = charAt i s >= 128 && charAt i s < 192
+-- The offset of the character before / after the one at `i`.
+prevChar :: String -> Int -> Int
+prevChar s i = if i <= 0 then 0 else backOverCont s (i - 1)
+backOverCont :: String -> Int -> Int
+backOverCont s i = if i > 0 && contByte s i then backOverCont s (i - 1) else i
+nextChar :: String -> Int -> Int
+nextChar s i = if i >= strLen s then strLen s else fwdOverCont s (i + 1)
+fwdOverCont :: String -> Int -> Int
+fwdOverCont s i = if i < strLen s && contByte s i then fwdOverCont s (i + 1) else i
+-- Where Ctrl-W stops: back over spaces, then over the word before them.
+wordStart :: String -> Int -> Int
+wordStart s i = wordBack s (spaceBack s i)
+spaceBack :: String -> Int -> Int
+spaceBack s i = if i > 0 && charAt (i - 1) s == ' ' then spaceBack s (i - 1) else i
+wordBack :: String -> Int -> Int
+wordBack s i = if i > 0 && charAt (i - 1) s /= ' ' then wordBack s (i - 1) else i
+-- Characters (not continuation bytes) in s[i, n): how far the cursor sits from the line's end.
+charsFrom :: String -> Int -> Int -> Int
+charsFrom s i n = if i >= n then 0 else (if contByte s i then 0 else 1) + charsFrom s (i + 1) n
+cursorBack :: Int -> String
+cursorBack n = if n > 0 then csi (strAppend (showInt n) "D") else ""
 
 -- Tab result: use the completion if non-empty, else keep what was typed.
 dupOrAcc :: String -> String -> String
@@ -1991,9 +2065,15 @@ doMkfile cwd sel marked prog hidden rows = do
   okOr code "mkfile failed" rows
   reloop cwd (clampSel sel (nEntries cwd hidden + 1)) marked prog hidden rows
 
+-- `r` renames the entry under the cursor: the line starts with its current name to edit. With
+-- entries selected (space) and no operation chosen, it renames them in $EDITOR instead (doBulk).
 doRename :: String -> Int -> String -> String -> Int -> Int -> String -> IO ()
-doRename cwd sel marked prog hidden rows raw = do
-  nm <- cmdLine (strAppend "rename " (strAppend (stripSlash (lineAt raw sel)) " to: ")) rows cwd
+doRename cwd sel marked prog hidden rows raw =
+  if markCount marked > 0 && strLen prog == 0 then doBulk cwd sel marked prog hidden rows
+  else doRenameOne cwd sel marked prog hidden rows raw
+doRenameOne :: String -> Int -> String -> String -> Int -> Int -> String -> IO ()
+doRenameOne cwd sel marked prog hidden rows raw = do
+  nm <- cmdLineInit "rename: " rows cwd (stripSlash (lineAt raw sel))
   code <- renameMaybe cwd raw sel nm rows
   okOr code "rename failed" rows
   reloop cwd sel marked prog hidden rows
@@ -2388,43 +2468,130 @@ qlGoParts xs = case xs of
   Nil -> Nil
   Cons y ys -> Cons (shQuote y) (Cons " " (qlGoParts ys))
 
--- `R` bulk-rename: write marked basenames to a temp, open $EDITOR, read back, rename each changed.
+-- `R` (and `r` with a selection) bulk-rename: the marked names go to a temp file, one a line (a name
+-- in cwd as it is, any other as its full path), $EDITOR opens it, and once the editor exits each
+-- changed line renames its file (a relative name is under cwd, ~ and /… as for `:`). Nothing is
+-- renamed when the file no longer has one non-empty line per file, two files would get one name,
+-- or a new name is already taken by a file outside the selection; the selection is then kept so
+-- `r` can try again. Files move to a temporary name first, then to the new one, so names can be
+-- swapped or rotated; a file whose new name cannot be taken goes back to its old one.
 doBulk :: String -> Int -> String -> String -> Int -> Int -> IO ()
 doBulk cwd sel marked prog hidden rows = do
-  fails <- (if markCount marked > 0 then bulkRun cwd marked (bulkTmp 0) else 0)
-  okOr fails "bulk-rename: some renames failed" rows
-  reloop cwd (clampSel sel (nEntries cwd hidden)) "" "" hidden rows
+  msg <- (if markCount marked > 0 then bulkRun cwd marked (bulkTmp 0) else "")
+  okOr (if strLen msg == 0 then 0 else 1) msg rows
+  if strLen msg == 0 then reloop cwd (clampSel sel (nEntries cwd hidden)) "" "" hidden rows
+  else reloop cwd sel marked prog hidden rows
 bulkTmp :: Int -> String
 bulkTmp d = strAppend "/tmp/axfm-bulk-" (randHex 8)
--- Returns the number of renames that FAILED (0 = all ok), surfaced by doBulk.
-bulkRun :: String -> String -> String -> Int
+-- "" when every rename went through, else what to tell the user.
+bulkRun :: String -> String -> String -> String
 bulkRun cwd marked tmp = do
-  writeFile tmp (baseNames marked)
+  writeFile tmp (relNames cwd marked)
   putStr resetSeq
   runStatus (strAppend (editorCmd 0) (strAppend " " (shQuote tmp)))
-  fails <- bulkApply (filter nonEmpty (lines marked)) (filter nonEmpty (lines (readFile tmp))) cwd
   putStr setupSeq
+  let olds = filter nonEmpty (lines marked)
+  let edited = dropTrailingEmpty (lines (readFile tmp))
   removeFile tmp
-  fails
--- basenames of the marked paths, one per line.
-baseNames :: String -> String
-baseNames m = bnGo (filter nonEmpty (lines m))
-bnGo :: List String -> String
-bnGo xs = strConcat (bnGoParts xs)
-bnGoParts :: List String -> List String
-bnGoParts xs = case xs of
+  bulkCheckEdited cwd olds edited
+-- An emptied line is refused before the names are made paths (where "" would become cwd itself).
+bulkCheckEdited :: String -> List String -> List String -> String
+bulkCheckEdited cwd olds edited =
+  if length olds == length edited && any (\y -> strLen y == 0) edited
+  then "bulk-rename: an empty name, nothing renamed"
+  else bulkCheckNews olds (map (expandDir cwd) edited)
+bulkCheckNews :: List String -> List String -> String
+bulkCheckNews olds news = bulkCheckRun olds news (bulkProblem olds news)
+bulkCheckRun :: List String -> List String -> String -> String
+bulkCheckRun olds news problem =
+  if strLen problem > 0 then dup problem
+  else bulkGo olds news (randHex 8)
+-- Both steps under one random tag for the temporary names.
+bulkGo :: List String -> List String -> String -> String
+bulkGo olds news tag = bulkReport (bulkPlace olds news (bulkStash olds news tag 0) tag 0)
+bulkReport :: Int -> String
+bulkReport fails =
+  if fails == 0 then ""
+  else strConcat ["bulk-rename: some renames failed (", showInt fails, " kept their old name)"]
+-- Why the edited list cannot be applied, "" when it can.
+bulkProblem :: List String -> List String -> String
+bulkProblem olds news =
+  if length olds /= length news then
+    strConcat ["bulk-rename: ", showInt (length news), " names for ", showInt (length olds),
+               " files, nothing renamed"]
+  else bulkClash olds news (firstDup news)
+bulkClash :: List String -> List String -> String -> String
+bulkClash olds news d =
+  if strLen d > 0 then strConcat ["bulk-rename: two files would be named ", baseName d, ", nothing renamed"]
+  else bulkTakenMsg (firstTaken olds news olds)
+bulkTakenMsg :: String -> String
+bulkTakenMsg t =
+  if strLen t == 0 then "" else strConcat ["bulk-rename: ", baseName t, " already exists, nothing renamed"]
+-- The first name that appears twice, "" when none does.
+firstDup :: List String -> String
+firstDup xs = case xs of
+  Nil -> ""
+  Cons y ys -> if elemBy y ys then dup y else firstDup ys
+-- The first new name (of a changed line) that exists and is not one of the files being renamed.
+firstTaken :: List String -> List String -> List String -> String
+firstTaken olds news all = case olds of
+  Nil -> ""
+  Cons o os -> case news of
+    Nil -> ""
+    Cons n ns ->
+      if o /= n && not (elemBy n all) && not (pathMissing n) then dup n
+      else firstTaken os ns all
+-- The temporary name of the i-th file, next to it.
+bulkTmpName :: String -> String -> Int -> String
+bulkTmpName o tag i = dirName o </> strAppend ".axfm-rename-" (strAppend tag (strAppend "-" (showInt i)))
+-- Step 1: each changed file to its temporary name. One result per file: 0 moved, else not.
+bulkStash :: List String -> List String -> String -> Int -> List Int
+bulkStash olds news tag i = case olds of
   Nil -> Nil
-  Cons y ys -> Cons (baseName y) (Cons "\n" (bnGoParts ys))
--- rename olds[i] → cwd/news[i] for each pair where they differ; returns the count of FAILED
--- renames (a non-zero renameFile exit) so doBulk can report partial failure.
-bulkApply :: List String -> List String -> String -> Int
-bulkApply olds news cwd = case olds of
+  Cons o os -> case news of
+    Nil -> Nil
+    Cons n ns -> do
+      rc <- (if o == n then 1
+             else if pathMissing (bulkTmpName o tag i) then renameFile o (bulkTmpName o tag i)
+             else 1)
+      Cons rc (bulkStashNext os ns tag (i + 1))
+bulkStashNext :: List String -> List String -> String -> Int -> List Int
+bulkStashNext os ns tag i = bulkStash os ns tag i
+-- Step 2: each moved file to its new name, or back to its old one when that is taken or fails.
+-- Returns how many did not get their new name (a changed file that never moved counts too).
+bulkPlace :: List String -> List String -> List Int -> String -> Int -> Int
+bulkPlace olds news rcs tag i = case olds of
   Nil -> 0
   Cons o os -> case news of
     Nil -> 0
-    Cons n ns -> do
-      rc <- (if o == cwd </> n then 0 else renameFile o (cwd </> n))
-      (if rc == 0 then 0 else 1) + bulkApply os ns cwd
+    Cons n ns -> case rcs of
+      Nil -> 0
+      Cons rc rs -> do
+        f <- (if o == n then 0
+              else if rc /= 0 then 1
+              else bulkPlaceOne o n (bulkTmpName o tag i))
+        f + bulkPlace os ns rs tag (i + 1)
+bulkPlaceOne :: String -> String -> String -> Int
+bulkPlaceOne o n t =
+  if pathMissing n && renameFile t n == 0 then 0
+  else bulkRestore o t
+bulkRestore :: String -> String -> Int
+bulkRestore o t = do
+  _ <- renameFile t o
+  1
+-- The marked paths for the editor: a name in cwd as it is, any other path whole.
+relNames :: String -> String -> String
+relNames cwd m = strConcat (relNamesParts cwd (filter nonEmpty (lines m)))
+relNamesParts :: String -> List String -> List String
+relNamesParts cwd xs = case xs of
+  Nil -> Nil
+  Cons y ys -> Cons (relName cwd y) (Cons "\n" (relNamesParts cwd ys))
+relName :: String -> String -> String
+relName cwd p =
+  if dirName p == cwd || dirName p == stripSlash cwd then baseName p else dup p
+-- The list without the empty lines an editor leaves at the end.
+dropTrailingEmpty :: List String -> List String
+dropTrailingEmpty xs = reverse (dropWhile (\y -> strLen y == 0) (reverse xs))
 
 -- `!` spawn $SHELL in cwd.
 doShell :: String -> Int -> String -> String -> Int -> Int -> IO ()
@@ -2547,7 +2714,7 @@ helpText =
   ++ "  b  set bookmark      B  jump to bookmark        1-9  favourites\n"
   ++ "  t  new tab           T  close tab      ] / [  next / prev tab\n"
   ++ "  <N> j/k/G  repeat / go to line N (count prefix)\n"
-  ++ "  space  select (then y m s, or d)    c  clear marks / selection\n"
+  ++ "  space  select (then y m s, d, or r: rename in $EDITOR)   c  clear marks / selection\n"
   ++ "  y m s  mark for cp / mv / ln         Y M S  mark ALL for the same     p  paste\n"
   ++ "  d  trash selection / entry   D  trash ALL (both ask Y/n)   u  undo trash\n"
   ++ "  P  copy path        R  bulk-rename     !  shell    q  quit\n\n"
