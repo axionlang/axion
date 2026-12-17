@@ -106,6 +106,30 @@ local colors = {
   -- { match = "*.md",  icon_color = "#519aba" },                     -- only the icon coloured
 }
 
+-- ─── PREVIEWS ────────────────────────────────────────────────────────────────────────────────────
+-- Your own previewers, for the files a rule matches (the first matching row wins; anything no rule
+-- matches keeps the built-in preview). Each row is { match = <what>, action = <command> }:
+--   match  = "audio/*", "video/*", "text/*" … a mime type (from `file`) under that type, or axfm's
+--            group of extensions of that name (also "archive/*", "doc/*", "code/*", "image/*")
+--          = "application/pdf" … one exact mime type
+--          = "*.md" an extension (any case) · "*" every file
+--   action = a shell command; `%s` is the file's path, quoted for you.
+-- Two kinds of action:
+--   "cmd %s"   its OUTPUT fills the preview pane (colours kept, J/K scroll it). It must finish quickly:
+--              after 3 seconds it is cut off. It gets no terminal input.
+--   "&cmd %s"  runs in the BACKGROUND while the cursor rests on the file and is stopped as soon as you
+--              move away (or quit, or open an editor or shell). Good for playing a song. It must not
+--              read from or draw on the terminal: its input and output go nowhere.
+-- Values may not contain double quotes ("); use single quotes inside a command.
+local previews = {
+  -- { match = "audio/*",  action = "&mpg123 -q %s" },             -- hear a song while it is selected
+  -- { match = "audio/*",  action = "&mpv --no-video --really-quiet %s" },
+  -- { match = "video/*",  action = "mediainfo %s" },               -- details instead of a thumbnail
+  -- { match = "image/*",  action = "exiftool %s" },
+  -- { match = "*.md",     action = "glow -s dark %s" },            -- rendered markdown
+  -- { match = "*.torrent", action = "transmission-show %s" },
+}
+
 -- ─── STATUS LINE ──────────────────────────────────────────────────────────────────────────────
 -- The line with the position, permissions, size, marks, tabs and directory is at the bottom; to
 -- have it at the top instead (a blank row, then the list under it), uncomment:

@@ -20,6 +20,10 @@
 --   the cursor) · D send all to trash (both ask Y/n: Enter trashes)
 --   u undo-trash (restore last trashed) · R bulk-rename (the marked entries in $EDITOR) · P copy path to clipboard · ? help · q quit
 --
+-- Preview rules (config.lua `previews`): `{ match = "audio/*", action = "&mpg123 -q %s" }` — a plain
+-- action's output fills the pane, an `&` action plays in the background while the cursor rests on
+-- the file (stopped when it moves). See examples/axfm-config.lua.
+--
 -- Live preview: a split pane (right half) previews the SELECTED entry as the cursor moves —
 --   directories as an `ls`, text as `head`, binaries as a `file` description. IMAGES render as real
 --   pixels via the terminal graphics protocol (`kitten icat`, else `img2sixel`); VIDEOS render an
@@ -877,6 +881,22 @@ prevIconRow icfg ty nm col name = paint col (iconPart icfg ty nm False col ++ " 
 -- from line poff+1 via `tail`, the others append scrollPipe. Image/video/pdf headers ignore poff.
 drawPreview :: String -> Int -> Int -> Int -> String -> Int -> Int -> String
 drawPreview path px pw ph mime poff hidden =
+  paneOr path px pw ph mime poff hidden (previewRule (previewRules 0) path mime)
+-- A config preview rule's output when one matches (and is not a background `&` rule), else the
+-- built-in preview.
+paneOr :: String -> Int -> Int -> Int -> String -> Int -> Int -> String -> String
+paneOr path px pw ph mime poff hidden act =
+  if strLen act > 0 && not (hasPrefix "&" act)
+  then drawLinesAnsi (lines (runCapture (paneCmd path act poff ph))) 1 px pw ph
+  else builtinPreview path px pw ph mime poff hidden
+-- The rule's command on `path` (quoted into every `%s`), its output cut off after 3 s, no terminal
+-- input, errors dropped, the J/K window of it.
+paneCmd :: String -> String -> Int -> Int -> String
+paneCmd path act poff ph =
+  strAppend "timeout 3 sh -c " (strAppend (shQuote (substPct act (shQuote path)))
+    (strAppend " </dev/null 2>/dev/null" (scrollPipe poff ph)))
+builtinPreview :: String -> Int -> Int -> Int -> String -> Int -> Int -> String
+builtinPreview path px pw ph mime poff hidden =
   if hasPrefix "inode/directory" mime
   then dirPreview path px pw ph poff hidden
   else if hasPrefix "image/" mime
@@ -925,6 +945,73 @@ previewSeg cwd sel raw cols mx prev mime poff hidden =
   if prev
   then drawPreview (selPathOf cwd raw sel) (paneX cols) (paneW cols) mx mime poff hidden
   else ""
+
+------------------------------------------------------------------- preview rules (config.lua)
+
+-- The parsed rules (`buildPreviewsCmd`), `match<TAB>action` lines; "" without any.
+previewsFile :: Int -> String
+previewsFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/previews"
+previewRules :: Int -> String
+previewRules d = readFile (previewsFile 0)
+-- The action of the first rule matching `path` (of type `mime`), "" when none does.
+previewRule :: String -> String -> String -> String
+previewRule rules path mime =
+  if strLen rules == 0 then "" else firstRule (lines rules) (extOf (baseName path)) mime
+firstRule :: List String -> String -> String -> String
+firstRule rs ext mime = case rs of
+  Nil -> ""
+  Cons r rest ->
+    if ruleMatches (ruleField r 0) ext mime then ruleField r 1 else firstRule rest ext mime
+-- Field 0 (the match) or 1 (the action) of a `match<TAB>action` line.
+ruleField :: String -> Int -> String
+ruleField r k =
+  let t = findChar 9 r 0 (strLen r) in
+  if k == 0 then substr 0 t r
+  else if t >= strLen r then "" else substr (t + 1) (strLen r - t - 1) r
+-- `*` anything · `*.ext` the extension (any case) · `type/*` a mime type under it or axfm's group of
+-- extensions of that name (so an empty .mp3 is still audio) · anything else an exact mime type.
+ruleMatches :: String -> String -> String -> Bool
+ruleMatches m ext mime =
+  if m == "*" then True
+  else if hasPrefix "*." m then toLower (substr 2 (strLen m - 2) m) == ext
+  else if hasSuffix "/*" m then
+    hasPrefix (substr 0 (strLen m - 1) m) mime || strAppend (catOf ext) "/*" == m
+  else m == mime
+paneRule :: String -> Bool
+paneRule act = strLen act > 0 && not (hasPrefix "&" act)
+
+-- Background (`&`) rules: the command runs in its own session while the cursor rests on the file.
+-- ~/.cache/axfm/hover holds `pgid` and `path` (two lines) of the one running; read without a fork.
+hoverFile :: Int -> String
+hoverFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/hover"
+-- After a full frame: keep the command for the same file, else stop it and start the new file's.
+hoverSync :: String -> String -> Int
+hoverSync path mime = hoverFor path (previewRule (previewRules 0) path mime) (readFile (hoverFile 0))
+hoverFor :: String -> String -> String -> Int
+hoverFor path act cur =
+  if hasPrefix "&" act then
+    (if strLen cur > 0 && lineAt cur 1 == path then 0 else hoverStart path act cur)
+  else if strLen cur > 0 then hoverKill cur
+  else 0
+hoverStart :: String -> String -> String -> Int
+hoverStart path act cur = do
+  _ <- (if strLen cur > 0 then hoverKill cur else 0)
+  runStatus (strAppend "setsid sh -c "
+    (strAppend (shQuote (strAppend "exec " (substPct (substr 1 (strLen act - 1) act) (shQuote path))))
+      (strAppend " </dev/null >/dev/null 2>&1 & printf '%s\\n%s\\n' \"$!\" "
+        (strAppend (shQuote path) (strAppend " > " (shQuote (hoverFile 0)))))))
+-- Stop a running command (its whole process group) and forget it.
+hoverKill :: String -> Int
+hoverKill cur =
+  runStatus (strAppend "kill -TERM -- -" (strAppend (lineAt cur 0)
+    (strAppend " 2>/dev/null; rm -f " (shQuote (hoverFile 0)))))
+-- Moving the cursor (the fast list frame): stop the command when it belongs to another file.
+hoverLeave :: String -> Int
+hoverLeave path = let cur = readFile (hoverFile 0) in
+  if strLen cur > 0 && lineAt cur 1 /= path then hoverKill cur else 0
+-- Before quitting or handing the terminal to another program.
+hoverStop :: Int -> Int
+hoverStop d = let cur = readFile (hoverFile 0) in if strLen cur > 0 then hoverKill cur else 0
 
 ------------------------------------------------------------------- image overlay (terminal graphics)
 
@@ -1068,6 +1155,7 @@ thumbCmd spawn path cols rows tpath make =
 previewImage :: Int -> String -> Int -> Int -> String -> Int -> String -> Int
 previewImage spawn cwd sel rows raw cols mime =
   if (onTty 0) && (previewOn cols) && (countLines raw > 0) && (hasImgTool 0)
+     && not (paneRule (previewRule (previewRules 0) (selPathOf cwd raw sel) mime))
   then runStatus (pixCmd spawn (selPathOf cwd raw sel) cols rows mime)
   else 0
 
@@ -1581,11 +1669,18 @@ buildIconsCmd =
   "cfg=" ++ shQuote (configFile 0) ++ "; icf=" ++ shQuote (iconsFile 0)
   ++ "; tmp=\"$icf.$$\"; mkdir -p \"${icf%/*}\"; : > \"$tmp\"; if [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | grep -qE 'icons[[:space:]]*=[[:space:]]*false'; then :; else printf ':' > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] || continue; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon_color*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon_color[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] && [ -n \"$v\" ] || continue; case \"$v\" in \\#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) r=$((0x$(printf %s \"$v\"|cut -c2-3))); g=$((0x$(printf %s \"$v\"|cut -c4-5))); b=$((0x$(printf %s \"$v\"|cut -c6-7))); v=\"38;2;$r;$g;$b\" ;; esac; printf 'ic.%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; fi; mv \"$tmp\" \"$icf\"; true"
 buildConfig :: Int -> Int
-buildConfig d = runStatus (strAppend buildConfigGuard (strAppend buildColorsCmd (strAppend "; " (strAppend buildIconsCmd (strAppend "; " (strAppend buildSettingsCmd (strAppend "; " buildKeymapCmd)))))))
+buildConfig d = runStatus (strAppend buildConfigGuard (strAppend buildColorsCmd (strAppend "; " (strAppend buildIconsCmd (strAppend "; " (strAppend buildSettingsCmd (strAppend "; " (strAppend buildPreviewsCmd (strAppend "; " buildKeymapCmd)))))))))
+-- Parse config.lua's preview rules → ~/.cache/axfm/previews, one `match<TAB>action` line per rule, in
+-- the config's order. A rule is a line with `match = "…"` and `action = "…"` and no `key =` field
+-- (a key binding), so `local previews = { … }` rows and a bare `preview = { … }` line both count.
+buildPreviewsCmd :: String
+buildPreviewsCmd =
+  "cfg=" ++ shQuote (configFile 0) ++ "; pf=" ++ shQuote (previewsFile 0)
+  ++ "; tmp=\"$pf.$$\"; mkdir -p \"${pf%/*}\"; : > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *match*=*action*=*|*action*=*match*=*) printf '%s\\n' \"$line\" | grep -qE '[{,][[:space:]]*key[[:space:]]*=' && continue; m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); a=$(printf '%s\\n' \"$line\" | sed -n 's/.*action[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] && [ -n \"$a\" ] && printf '%s\\t%s\\n' \"$m\" \"$a\" >> \"$tmp\" ;; esac; done; mv \"$tmp\" \"$pf\"; true"
 buildConfigGuard :: String
 buildConfigGuard =
-  "km=" ++ shQuote (keymapFile 0) ++ "; cf=" ++ shQuote (colorsFile 0) ++ "; ic=" ++ shQuote (iconsFile 0) ++ "; sb=" ++ shQuote (settingsFile 0) ++ "; cg=" ++ shQuote (configFile 0)
-  ++ "; [ -f \"$km\" ] && [ -f \"$cf\" ] && [ -f \"$ic\" ] && [ -f \"$sb\" ] && { [ ! -f \"$cg\" ] || { [ \"$km\" -nt \"$cg\" ] && [ \"$cf\" -nt \"$cg\" ] && [ \"$ic\" -nt \"$cg\" ] && [ \"$sb\" -nt \"$cg\" ]; }; } && exit 0; "
+  "km=" ++ shQuote (keymapFile 0) ++ "; cf=" ++ shQuote (colorsFile 0) ++ "; ic=" ++ shQuote (iconsFile 0) ++ "; sb=" ++ shQuote (settingsFile 0) ++ "; pv=" ++ shQuote (previewsFile 0) ++ "; cg=" ++ shQuote (configFile 0)
+  ++ "; [ -f \"$km\" ] && [ -f \"$cf\" ] && [ -f \"$ic\" ] && [ -f \"$sb\" ] && [ -f \"$pv\" ] && { [ ! -f \"$cg\" ] || { [ \"$km\" -nt \"$cg\" ] && [ \"$cf\" -nt \"$cg\" ] && [ \"$ic\" -nt \"$cg\" ] && [ \"$sb\" -nt \"$cg\" ] && [ \"$pv\" -nt \"$cg\" ]; }; } && exit 0; "
 
 -- The CANONICAL (default) key for an action name — the single source of truth for action→key, used
 -- both to resolve a remap and (implicitly) documenting every bindable action. "" = unknown action.
@@ -1784,6 +1879,7 @@ imageDelayMs :: Int
 imageDelayMs = 40
 settleStart :: String -> Int -> String -> String -> Int -> Int -> Int -> String -> Int -> IO ()
 settleStart cwd sel marked prog hidden rows cols raw poff = do
+  _ <- hoverLeave (selPathOf cwd raw sel)
   putStr (listFrame cwd sel marked prog rows raw cols poff)
   settleKey cwd sel marked prog hidden rows cols raw poff (readMainKeyTO imageDelayMs)
 settleKey :: String -> Int -> String -> String -> Int -> Int -> Int -> String -> Int -> String -> IO ()
@@ -1797,6 +1893,7 @@ settledFull cwd sel marked prog hidden rows cols raw poff = do
   settleMeta cwd sel rows raw
   info <- selInfo (selPathOf cwd raw sel)
   putStr (render cwd sel marked prog rows raw cols info poff hidden)
+  _ <- hoverSync (selPathOf cwd raw sel) (infoMime info)
   pixThen cwd sel marked prog hidden rows cols raw poff (infoMime info)
     (previewImage 1 cwd sel rows raw cols (infoMime info))
 -- After the full frame: `st` is previewImage's answer (its decode, if any, already started), then the
@@ -1829,6 +1926,7 @@ fullWait cwd sel marked prog hidden rows cols raw poff = do
   settleMeta cwd sel rows raw
   info <- selInfo (selPathOf cwd raw sel)
   putStr (render cwd sel marked prog rows raw cols info poff hidden)
+  _ <- hoverSync (selPathOf cwd raw sel) (infoMime info)
   prefetch cwd sel rows raw cols
   stepAt cwd sel marked prog hidden rows cols raw poff (readMainKey 0)
 -- TTY poll: a real key dispatches at once; a timeout tick ("") falls to the resize check. Recurses
@@ -2001,6 +2099,7 @@ openFile cwd sel marked prog hidden rows raw =
 
 openText :: String -> Int -> String -> String -> Int -> Int -> String -> IO ()
 openText cwd sel marked prog hidden rows raw = do
+  _ <- hoverStop 0
   putStr resetSeq
   runStatus (strAppend (editorCmd 0) (strAppend " " (shQuote (selPathOf cwd raw sel))))
   putStr setupSeq
@@ -2357,6 +2456,7 @@ infixGo q s i lim =
 -- `x` attributes: run stat, show it, wait for a key, redraw.
 doAttr :: String -> Int -> String -> String -> Int -> Int -> String -> IO ()
 doAttr cwd sel marked prog hidden rows raw = do
+  _ <- hoverStop 0
   putStr resetSeq
   putStr (runCapture (strAppend "stat -- " (shQuote (selPathOf cwd raw sel))))
   putStr "\n[any key]"
@@ -2487,6 +2587,7 @@ bulkTmp d = strAppend "/tmp/axfm-bulk-" (randHex 8)
 bulkRun :: String -> String -> String -> String
 bulkRun cwd marked tmp = do
   writeFile tmp (relNames cwd marked)
+  _ <- hoverStop 0
   putStr resetSeq
   runStatus (strAppend (editorCmd 0) (strAppend " " (shQuote tmp)))
   putStr setupSeq
@@ -2596,6 +2697,7 @@ dropTrailingEmpty xs = reverse (dropWhile (\y -> strLen y == 0) (reverse xs))
 -- `!` spawn $SHELL in cwd.
 doShell :: String -> Int -> String -> String -> Int -> Int -> IO ()
 doShell cwd sel marked prog hidden rows = do
+  _ <- hoverStop 0
   putStr resetSeq
   runStatus (strAppend "cd " (strAppend (shQuote cwd) (strAppend " && " (envOr "SHELL" "sh"))))
   putStr setupSeq
@@ -2621,6 +2723,7 @@ userCmd cwd raw sel cmd =
 -- shows and you can type it — then redraws (`setupSeq` + reloop). `%s` → the selected path as before.
 doUserCmdTty :: String -> Int -> String -> String -> Int -> Int -> String -> String -> IO ()
 doUserCmdTty cwd sel marked prog hidden rows raw cmd = do
+  _ <- hoverStop 0
   putStr resetSeq
   runStatus (userCmdTty cwd raw sel cmd)
   putStr setupSeq
@@ -2744,6 +2847,7 @@ quit :: String -> IO ()
 quit cwd = do
   writeFile (cdFile 0) (strAppend cwd "\n")
   runStatus "test -t 0 && stty sane 2>/dev/null"
+  _ <- hoverStop 0
   putStr resetSeq
 cdFile :: Int -> String
 cdFile d = strAppend (envOr "HOME" ".") "/.cache/axfm/axfm.d"

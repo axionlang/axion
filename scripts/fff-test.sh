@@ -207,6 +207,30 @@ for be in "${backends[@]}"; do
   printf 'j  rdrq' | HOME="$S" VISUAL= EDITOR="$TWICE" fff_run "$be" "$S" >/dev/null 2>&1
   ok "$be" "$([ -e "$S/r_a.txt" ] && [ -e "$S/r_b.txt" ] && echo Y)" "Y" "bulk-rename: the selection stays after a refusal"
 
+  # preview rules from config.lua. Pane rules print into the pane: by extension (any case; the first
+  # matching row wins), by mime type, and by axfm's extension group (an empty .mp3 is audio)
+  pvcfg() { mkdir -p "$S/.config/axfm"; printf '%b' "$1" > "$S/.config/axfm/config.lua"; }
+  seed "$S"; pvcfg 'local previews = {\n  { match = "*.TXT", action = "echo PREVIEW-OF %s" },\n  { match = "*.txt", action = "echo SECOND %s" },\n}\n'
+  pout="$(printf 'jq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$(printf '%s' "$pout" | grep -qaF 'PREVIEW-OF' && ! printf '%s' "$pout" | grep -qaF 'SECOND' && echo Y)" "Y" "preview rule by extension (first match wins)"
+  seed "$S"; printf 'hello\n' > "$S/notes"; pvcfg 'local previews = { { match = "text/*", action = "echo MIME-RULE" } }\n'
+  pout="$(printf 'jjjq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$(printf '%s' "$pout" | grep -qaF 'MIME-RULE' && echo Y)" "Y" "preview rule by mime type"
+  seed "$S"; : > "$S/x.mp3"; pvcfg 'local previews = { { match = "audio/*", action = "echo AUDIO-RULE" } }\n'
+  pout="$(printf 'jjjq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$(printf '%s' "$pout" | grep -qaF 'AUDIO-RULE' && echo Y)" "Y" "preview rule by extension group (audio/*)"
+  # a background (&) rule runs while the cursor is on the file: started once (a refresh keeps it),
+  # stopped when the cursor moves away (axfm still running), nothing left after quitting
+  PL="$WORK/play.log"; PLAY="$WORK/play.sh"; rm -f "$PL"
+  printf '#!/bin/sh\necho "start $1" >> %s\ntrap "echo stop >> %s; exit" TERM\nsleep 30 &\nwait\n' "$PL" "$PL" > "$PLAY"; chmod +x "$PLAY"
+  seed "$S"; : > "$S/x.mp3"; pvcfg "local previews = { { match = \"audio/*\", action = \"&$PLAY %s\" } }\n"
+  waitfor() { for _ in $(seq 100); do grep -qx "$1" "$PL" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
+  { printf 'jjje'; waitfor "start $S/x.mp3"; printf 'k'; waitfor stop; cp "$PL" "$WORK/play.snap" 2>/dev/null; printf 'q'; } \
+    | HOME="$S" fff_run "$be" "$S" >/dev/null 2>&1
+  sleep 0.3
+  ok "$be" "$(tr '\n' ' ' < "$WORK/play.snap" 2>/dev/null)$(ps -eo args | grep -c "^/bin/sh $PLAY")" "start $S/x.mp3 stop 0" "background preview rule: start, keep, stop on move"
+  rm -f "$WORK/play.snap"
+
   # F: filter to a substring — the filtered frame lists only matches. The cumulative capture also
   # holds the initial (unfiltered) frame, so assert by OCCURRENCE COUNT: a.txt appears once (initial
   # only) while b.txt appears twice (initial + filtered), i.e. the filter really hid a.txt.
