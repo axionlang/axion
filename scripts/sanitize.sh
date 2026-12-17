@@ -167,6 +167,8 @@ NATIVE=(
   axionc/tests/fixtures/maybe_heap_default.axi
   axionc/tests/fixtures/record_update_shapes.axi
   axionc/tests/fixtures/cond_owned_shapes.axi
+  axionc/tests/fixtures/field_read_updates.axi
+  axionc/tests/fixtures/resource_lists.axi
   axionc/tests/fixtures/wire_map_write.axi
   axionc/tests/fixtures/user_ord.axi
   axionc/tests/fixtures/multi_var_getters.axi

@@ -6201,6 +6201,32 @@ impl<'a> Infer<'a> {
         true
     }
 
+    /// AX0206: a record construction or update names a field the record does not have.
+    fn err_no_field(&mut self, field: &str, ty: &str, span: Span) {
+        let owners: Vec<String> = self
+            .records
+            .iter()
+            .filter(|(_, fs)| fs.iter().any(|(n, _)| n == field))
+            .map(|(t, _)| format!("`{t}`"))
+            .collect();
+        let help = if owners.is_empty() {
+            format!("no record has a field `{field}`")
+        } else {
+            let mut owners = owners;
+            owners.sort();
+            format!("`{field}` is a field of {}", owners.join(", "))
+        };
+        self.diags.push(
+            Diagnostic::error("AX0206", format!("`{ty}` has no field `{field}`"))
+                .label(
+                    span.0,
+                    span.1,
+                    format!("`{field}` is not a field of `{ty}`"),
+                )
+                .with_help(help),
+        );
+    }
+
     fn err_mismatch(&mut self, a: &Ty, b: &Ty, span: Span) {
         let sa = show_ty(&self.apply(a));
         let sb = show_ty(&self.apply(b));
@@ -6803,6 +6829,8 @@ impl<'a> Infer<'a> {
                     let fe = self.infer_expr(env, fexpr);
                     if let Some((_, ft)) = fields.iter().find(|(n, _)| n == fname) {
                         self.unify(&fe, ft, *span);
+                    } else {
+                        self.err_no_field(fname, &tyname, *span);
                     }
                 }
                 let ty = Ty::Con(tyname, vec![]);
@@ -6813,15 +6841,53 @@ impl<'a> Infer<'a> {
             }
             Expr::RecordUpd(base, assigns, span) => {
                 let tb = self.infer_expr(env, base);
-                let resolved = self.apply(&tb);
+                let mut resolved = self.apply(&tb);
+                // a base whose type is not known yet (a lambda's parameter, a field read of one)
+                // is the record that has the first field updated — when that is a record with no
+                // type parameters, so its field types are concrete
+                if let (Ty::Var(_), Some((first, _))) = (&resolved, assigns.first()) {
+                    let owner = self
+                        .records
+                        .iter()
+                        .filter(|(_, fs)| fs.iter().any(|(n, _)| n == first))
+                        .map(|(t, fs)| (t.clone(), fs.clone()))
+                        .collect::<Vec<_>>();
+                    if let [(t, fs)] = owner.as_slice() {
+                        let mut vs = Vec::new();
+                        for (_, ft) in fs {
+                            free_ty_vars(ft, &mut vs);
+                        }
+                        if vs.is_empty() {
+                            let rt = Ty::Con(t.clone(), vec![]);
+                            self.unify(&tb, &rt, *span);
+                            resolved = self.apply(&tb);
+                        }
+                    }
+                }
                 if let Ty::Con(tyname, _) = &resolved {
                     if let Some(fields) = self.records.get(tyname).cloned() {
                         for (fname, fexpr) in assigns {
                             let fe = self.infer_expr(env, fexpr);
                             if let Some((_, ft)) = fields.iter().find(|(n, _)| n == fname) {
                                 self.unify(&fe, ft, *span);
+                            } else {
+                                // `c { x = 5 }` with `x` a field of another record wrote `5` into
+                                // whatever slot `x` has there
+                                self.err_no_field(fname, tyname, *span);
                             }
                         }
+                    } else {
+                        let tyname = tyname.clone();
+                        for (fname, fexpr) in assigns {
+                            self.infer_expr(env, fexpr);
+                            self.err_no_field(fname, &tyname, *span);
+                        }
+                    }
+                } else if !matches!(resolved, Ty::Var(_)) {
+                    let shown = show_ty(&resolved);
+                    for (fname, fexpr) in assigns {
+                        self.infer_expr(env, fexpr);
+                        self.err_no_field(fname, &shown, *span);
                     }
                 } else {
                     // base still unknown: only infers the fields

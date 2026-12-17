@@ -671,6 +671,40 @@ else
   echo "- drag and drop: skipped (no ripdrag)"
 fi
 # memory: the busiest case (every layout and tag operation) under ASan/LSan
+# The Smithay core keeps reference cycles alive to the end (Rc-linked Wayland objects, and the xkb
+# keymap its keyboard holds, never torn down): at exit LeakSanitizer reports them as INDIRECT leaks
+# only — a cycle nothing outside points to — allocated by the core or by a library it called
+# (libxkbcommon). Those are expected. Anything else fails: an ASan error, a DIRECT leak anywhere
+# (the core's included: memory nothing points to), a leak whose stack never passes through the
+# core, or one ALLOCATED BY AXIÓN CODE — its first frame past ASan's malloc and interceptors
+# (named with addr2line) in the program binary, whatever called it. (A blanket
+# `leak:libaxrwl_core.so` suppression would match the core anywhere in the stack, hiding an Axión
+# allocation made from a callback the core called.)
+# `unexpected_leaks ERRFILE BINARY` prints the unexpected reports; fails when there is one.
+unexpected_leaks() {
+  python3 - "$1" "$2" <<'PY'
+import re, subprocess, sys
+text, binary = open(sys.argv[1], errors="replace").read(), sys.argv[2]
+bad = [l for l in text.splitlines() if "ERROR: AddressSanitizer" in l]
+reports = [b for b in re.split(r"\n(?=(?:Direct|Indirect) leak of)", text)
+           if re.match(r"(Direct|Indirect) leak of", b)]
+frames = [re.findall(r"#\d+ 0x[0-9a-f]+ .*?\(?([^ ()]+)\+(0x[0-9a-f]+)\)?$", b, re.M) for b in reports]
+offs = sorted({o for fr in frames for m, o in fr if m == binary})
+names = dict(zip(offs, subprocess.run(["addr2line", "-f", "-e", binary, *offs], capture_output=True,
+                                      text=True).stdout.splitlines()[::2])) if offs else {}
+asan = re.compile(r"malloc|calloc|realloc|memalign|aligned_alloc|posix_memalign|interceptor|__asan|"
+                  r"__lsan|strdup|strndup")
+for rep, fr in zip(reports, frames):
+    first = next(((m, o) for m, o in fr if not (m == binary and asan.search(names.get(o, "")))), None)
+    ours = first is not None and first[0] == binary
+    core = any(m.endswith("libaxrwl_core.so") for m, _ in fr)
+    if rep.startswith("Direct") or ours or not core:
+        why = "direct" if rep.startswith("Direct") else "allocated by Axión code" if ours else "not the core's"
+        bad.append(f"{rep.splitlines()[0]} ({why}: {names.get(first[1], first[0]) if first else '?'})")
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+PY
+}
 if command -v "$CLANG" >/dev/null; then
   if "$AXIONC" --emit llvm examples/axrwl/axrwl.axi > "$W/wm.ll" &&
      "$CLANG" -fsanitize=address,leak -pthread -O1 -w "$W/wm.ll" axion-rt/target/release/libaxion_rt.a \
@@ -684,10 +718,11 @@ if command -v "$CLANG" >/dev/null; then
         : > "$W/err"   # (each case's own report: one failure no longer marks every later case)
         out=$(run_wm "$n" "$gp" "$bw" "$script" "$cfg" "$more" "$W/wm-asan")
         stop_terms
-        if grep -qE "ERROR: (Address|Leak)Sanitizer" "$W/err"; then
-          echo "✗ ASan/LSan ($name):"; grep -E "ERROR|SUMMARY" "$W/err" | head -5; fail=1
+        if ! bad=$(unexpected_leaks "$W/err" "$W/wm-asan"); then
+          echo "✗ ASan/LSan ($name):"; echo "$bad" | head -10; grep -E "SUMMARY" "$W/err" | head -2; fail=1
         elif [ "$out" = "${!want_var}" ]; then
-          echo "✓ ASan + LSan clean: $name"
+          cyc=$(grep -c "^Indirect leak" "$W/err")
+          echo "✓ ASan + LSan clean: $name (only the core's $cyc reference cycles at exit)"
         else
           echo "✗ ASan build ($name): wrong output"; diff <(echo "${!want_var}") <(echo "$out") | head; fail=1
         fi

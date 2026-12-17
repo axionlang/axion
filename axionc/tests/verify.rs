@@ -376,6 +376,41 @@ fn verifier_catches_multiparam_sum_miskey_without_the_fix() {
 /// call, so the reuse gate leaves it a zero-cost move — no per-iteration `axion_bignum_copy`
 /// (the exact regression that reverted the first, ungated Integer attempt). Guards RSA-shaped
 /// Integer folds against re-introducing it: their Core must contain no `axion_bignum_copy`.
+/// An update of a record read out of another (`(st o) { n = 1 }`, a where-local's `(st q) { … }`)
+/// shares the fields it does not set with the outer record. With the copies that prevent it off
+/// (`AXION_NO_FIELD_READ_COPY`), the verifier must reject the Core: the outer record freed while
+/// the update is read (a use after free Cranelift ran into, which the verifier once accepted),
+/// and an update of a borrowed parameter's field handed to the caller, who frees it whole.
+#[test]
+fn verifier_catches_field_read_updates_without_the_copies() {
+    let path = format!(
+        "{}/tests/fixtures/field_read_updates.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption"),
+        "normal build must verify clean, got:\n{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_FIELD_READ_COPY", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    assert!(
+        bads.contains("FAIL:") && bads.contains("UseAfterFree: `k0` in `main`"),
+        "without the copies the verifier must catch the use after free in `main`, got:\n{bads}"
+    );
+    for f in ["twice", "viaLocal$f2", "chain"] {
+        assert!(
+            bads.contains(&format!("EmbeddedBorrow: `_t0` in `{f}`")),
+            "…and the update of a borrowed parameter's field in `{f}`, got:\n{bads}"
+        );
+    }
+}
+
 #[test]
 fn integer_accumulators_are_not_copied() {
     for fx in [

@@ -10089,6 +10089,13 @@ pub fn explain_text(code: &str) -> Option<&'static str> {
              `_ -> …`. Non-exhaustiveness is an error: there is no runtime\n\
              'pattern match failure' fallback (§ exhaustiveness)."
         }
+        "AX0206" => {
+            "AX0206 — no such field. A record construction (`C { x = 1 }`) or update\n\
+             (`c { x = 1 }`) names a field the record's type does not have — often a\n\
+             field of another record. Name a field of that record, or update the\n\
+             record that has it (`(inner c) { x = 1 }`). Accepted before: the value\n\
+             was written into whatever slot the field has in its own record."
+        }
         "AX0203" => {
             "AX0203 — unreachable pattern (warning). An arm can never match because\n\
              an earlier arm (a catch-all `_`, or a subsuming/duplicate pattern)\n\

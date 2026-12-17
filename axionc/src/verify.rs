@@ -1276,6 +1276,7 @@ fn run_fn(
         deep_freed_sharing: HashSet::default(),
         contents_freed: HashSet::default(),
         shares: HashMap::default(),
+        foreign_shares: HashMap::default(),
         tuple_drop_keys: tuple_drop_keys(&f.body),
     };
     // the whole body is in function-EXIT (tail) position: a `ret` reached here is a real
@@ -1383,6 +1384,11 @@ struct Verifier<'a> {
     contents_freed: HashSet<String>,
     /// by-copy update result → (its base, the field indices they share) — CHECK pass only
     shares: HashMap<String, (String, Vec<usize>)>,
+    /// by-copy update result → the field indices it shares with a base NOT owned here (a field
+    /// read, a borrowed parameter or binder): those fields belong to the base's owner, so a deep
+    /// free of the result that does not skip them frees memory someone else frees too — CHECK
+    /// pass only
+    foreign_shares: HashMap<String, Vec<usize>>,
     f: &'a str,
     ba: &'a BorrowArgs,
     recinfo: &'a RecordInfo,
@@ -1730,6 +1736,26 @@ impl Verifier<'_> {
                 }
             }
         }
+        // …and a by-copy UPDATE of one (or of the borrowed parameter itself) builds every heap
+        // field it does not set into the new record: `f2 q = (st q) { items = Nil }` handed its
+        // caller a record sharing `q`'s `bs` and `nm`, freed with it while `q` still held them.
+        // (The lowering gives such an update its own copies of those fields.)
+        if let Op::UpdateRecord {
+            base: Atom::Var(b),
+            fields,
+            inplace: false,
+            ..
+        } = op
+        {
+            let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+            if !self.mode.poly_elem
+                && (self.param_field_reads.contains(b) || from_param(b, self))
+                && !self.recinfo.update_shared_fields(&names).is_empty()
+            {
+                let b = b.clone();
+                self.finding(Cat::EmbeddedBorrow, &b, sp);
+            }
+        }
     }
 
     /// A `let x = op`: check operand liveness, classify the result, then apply the operands'
@@ -1996,6 +2022,13 @@ impl Verifier<'_> {
                 let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
                 let shared = self.recinfo.update_shared_fields(&names);
                 self.shares.insert(x.to_string(), (b.clone(), shared));
+            }
+            if !self.mode.poly_elem && !st.get(b).is_some_and(|v| v.owned) {
+                let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+                let shared = self.recinfo.update_shared_fields(&names);
+                if !shared.is_empty() {
+                    self.foreign_shares.insert(x.to_string(), shared);
+                }
             }
         }
         // which slots of `x` take ownership of a heap resource moved into them (`heap_inside`)?
@@ -2322,6 +2355,42 @@ impl Verifier<'_> {
                 };
             }
         }
+        // …and an update of a record NOT owned here (a field read `(st c) { n = 1 }`, a borrowed
+        // parameter or pattern binder) shares those heap fields with the base's OWNER: the result
+        // borrows whatever the base borrows, so freeing that owner while the result is still read
+        // is a use-after-free (and a deep free of the result, a double free: `foreign_shares`).
+        if let Op::UpdateRecord {
+            base: Atom::Var(b),
+            fields,
+            inplace: false,
+            ..
+        } = op
+        {
+            let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+            if !self.mode.poly_elem
+                && self.mode.track_fields
+                && !st.get(b).is_some_and(|v| v.owned)
+                && self.recinfo.update_shares_heap(&names)
+            {
+                let mut borrows: HashSet<String> =
+                    st.get(b).map(|v| v.borrows.clone()).unwrap_or_default();
+                for (_, a) in fields {
+                    if let Atom::Var(v) = a {
+                        if let Some(val) = st.get(v) {
+                            borrows.extend(val.borrows.iter().cloned());
+                        }
+                    }
+                }
+                return Val {
+                    owned: true,
+                    borrows,
+                    dead: None,
+                    key: None,
+                    moved_in: false,
+                    share_key: None,
+                };
+            }
+        }
         // A closure owns its cell and BORROWS every capture (the cell holds their pointers, the
         // lambda reads them on each call): freeing a capture while the closure can still be
         // called — or letting the closure escape past the capture's free — is a use-after-free.
@@ -2557,6 +2626,17 @@ impl Verifier<'_> {
             if matches!(ctor_base(dk), "Int" | "Float" | "Bool" | "Char") {
                 self.finding(Cat::WrongDropKey, x, sp);
             }
+        }
+        // a deep free of an update result that does not skip a field it shares with a base not
+        // owned here frees that field under its owner
+        if key.is_some()
+            && self
+                .foreign_shares
+                .get(x)
+                .is_some_and(|idxs| idxs.iter().any(|i| !skip.contains(i)))
+            && st.get(x).is_some_and(|v| v.owned && v.dead.is_none())
+        {
+            self.finding(Cat::DoubleFree, x, sp);
         }
         match st.get(x) {
             Some(v) if v.dead == Some(Cat::DoubleFree) || v.dead.is_some() => {

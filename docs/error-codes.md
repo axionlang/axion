@@ -26,6 +26,7 @@ as JSON and are explainable via `axion --explain AXnnnn`.
 | `AX0202` | Types | Non-exhaustive patterns: a `case` does not cover every constructor of the scrutinee's type (or lacks a wildcard for `Int`/`Float`/`String`) | **enforced by `axionc`** |
 | `AX0203` | Types | Redundant pattern: an arm after a catch-all is unreachable (*warning*) | **enforced by `axionc`** |
 | `AX0205` | Types | A signature's type variable that the body fixes or merges with another: `inc :: a -> a` with `inc x = x + 1` (a literal is an `Int`: Axión has no overloaded literals), or `pick :: a -> b -> a` returning the `b`. The signature promises any type, so it must hold for every one — write the concrete type (`Int -> Int`) or the same variable. Accepted before: specialization compiled `inc 2.5` as `Int` addition on a `Float`'s bits | **enforced by `axionc`** |
+| `AX0206` | Types | A record construction or update names a field its record does not have (`c { x = 5 }` with `x` a field of another record). Accepted before: the value was written into the slot `x` has in its own record — on a heap field, memory corruption natively | **enforced by `axionc`** |
 | `AX0300` | Sessions | Channel operation does not follow the endpoint's session type (`send`/`recv`/`close` in the wrong state) | **enforced by `axionc`** (Phase 3) |
 | `AX0301` | Sessions | Incomplete session protocol: an endpoint is not carried to `close` | **enforced by `axionc`** (Phase 3) |
 | `AX0302` | Sessions | Endpoint escape: an endpoint created in a `bound` is returned from the nursery (breaks the acyclic topology → deadlock risk) | **enforced by `axionc`** (Phase 3) |
@@ -61,7 +62,7 @@ as JSON and are explainable via `axion --explain AXnnnn`.
 The ownership errors (`AX0001`, `AX0002`, `AX0004`, `AX0007`, and the native-build `AX0910`,
 `AX0911`, `AX0912`, `AX0914`) and `AX0706` print the rule of [`spec.md`](spec.md) they enforce.
 
-Next free per band — language: `AX0008`; front-end: `AX0102`; types: `AX0206`;
+Next free per band — language: `AX0008`; front-end: `AX0102`; types: `AX0207`;
 channels/sessions: `AX0306`; typeclasses: `AX0406`; levels: `AX0501`; refinements and contracts: `AX0604`; totality, purity and evaluation order: `AX0707`; parallel loops: `AX0802`.
 
 **`AX03xx` channels and session types (Phase 3).** The §17 band for the session

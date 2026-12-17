@@ -21,7 +21,12 @@ Two linear types join `Sock` and `Listener` (spec R3):
   consumes it and hands back the resized one.
 
 Forgetting one is AX0002, using one twice AX0001, using one after it was consumed AX0004. A
-record holding one is itself linear.
+record holding one is itself linear, and so is any value holding one anywhere in its type: a
+`List Fd`, a `Maybe Mapping`, an `(Int, Sock)`, a `List Pool` of such records, or a record with a
+field of one of those. Take it apart with `case` and consume each part (a function over the list,
+`%1`, one element at a time); a parameter without `%1` only reads it. Dropping one, a `_` over an
+element, and `take`/`drop`/`head`/`last`/`nub`/`delete` on one (they drop elements) are AX0002.
+`++` hands both lists on.
 
 ## Primitives
 

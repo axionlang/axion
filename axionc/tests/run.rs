@@ -2952,6 +2952,62 @@ fn owned_values_through_conditionals_and_field_reads() {
 }
 
 #[test]
+fn updates_of_a_record_read_out_of_another() {
+    // `(st o) { n = 1 }` with `o` used again, a where-local returning an update of its
+    // parameter's field, a fresh record or a field read from either branch (was AX0911), an
+    // update of an arm's own temp against a field read, and a chain of updates
+    agree_across_backends(
+        "field_read_updates.axi",
+        "99 36\n43\n51 61\n66 86 82\n58\n2 2\n100 15 2\n",
+    );
+    assert_balanced("field_read_updates.axi");
+}
+
+/// AX0206: a record construction or update naming a field its record does not have. It was
+/// accepted, and `c { x = 5 }` wrote 5 into the slot `x` has in its own record (memory corruption
+/// natively when that slot holds a heap field).
+#[test]
+fn a_field_the_record_does_not_have_is_an_error() {
+    let fx = fixture("record_no_such_field.axi");
+    let out = axionc().arg("--check").arg(&fx).output().unwrap();
+    let err =
+        String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{err}");
+    assert!(
+        err.contains("AX0206") && err.contains("`C` has no field `x`"),
+        "{err}"
+    );
+    assert!(err.contains("`x` is a field of `A`"), "{err}");
+    assert!(err.contains("`C` has no field `s`"), "{err}");
+}
+
+/// A list (or Maybe, tuple, record) holding resources with no Drop is must-use like the resource:
+/// dropping `[fdMemfd 16]`, a `List Pool %1` only measured, `drop 1` of a list of descriptors, a
+/// `_` over an element, an unused `Maybe Fd` or half a tuple — each leaked every descriptor inside
+/// with no error. Taken apart with `case`, consumed element by element, it compiles and runs.
+#[test]
+fn resource_lists_must_be_consumed() {
+    agree_across_backends("resource_lists.axi", "3\n48\n51\n1\n7\n");
+    let fx = fixture("resource_lists_dropped.axi");
+    let out = axionc().arg("--check").arg(&fx).output().unwrap();
+    let err =
+        String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{err}");
+    for want in [
+        "must-use resource 'fs' dropped without being consumed",
+        "must-use resource 'ps' dropped without being consumed",
+        "`drop` drops elements of 'fs'",
+        "`drop` drops elements of a value holding resources",
+        "must-use resource 'a part matched by `_`' dropped",
+        "must-use resource 'm' dropped without being consumed",
+        "must-use resource 'f' dropped without being consumed",
+    ] {
+        assert!(err.contains(want), "missing {want:?} in:\n{err}");
+    }
+    assert_eq!(err.matches("error[AX0002]").count(), 9, "{err}");
+}
+
+#[test]
 fn shared_memory_is_written_copied_and_guarded() {
     // fdMemfd / fdDup / mapWriteU32 / mapFill32 / mapCopy: what one mapping writes the other reads
     agree_across_backends("wire_map_write.axi", "7 305419896 305419896 7\n99 8\n");

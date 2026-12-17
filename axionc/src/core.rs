@@ -8411,7 +8411,9 @@ pub fn lower_with(
             // …and a base bound to a FIELD READ (`let p = field st c`): it points into `c`, which
             // frees those fields with itself — at its last use, before the update's result is done
             // with them (`(st c) { n = 1 }` read freed memory once `c` was used twice)
-            field_bound_names(&f.body, &mut conds);
+            if std::env::var_os("AXION_NO_FIELD_READ_COPY").is_none() {
+                field_bound_names(&f.body, &mut conds);
+            }
             lets.retain(|n| !conds.contains(n));
             let owned: HashSet<String> = f.owned_params.iter().cloned().collect();
             let mut ctr = 0usize;
@@ -17178,7 +17180,7 @@ fn arm_owned_key_env(
     match t {
         Term::Let(x, rhs, _, b) => {
             let k = match rhs {
-                Rhs::Op(op) => op_owned_key(op, br, recinfo),
+                Rhs::Op(op) => op_owned_key(op, br, recinfo).or_else(|| local_update_key(op, env)),
                 Rhs::If(..) | Rhs::Case(..) => cond_temp_key(rhs, br, recinfo),
             };
             env.insert(x.clone(), k);
@@ -17186,8 +17188,25 @@ fn arm_owned_key_env(
         }
         Term::Drop(_, _, _, _, b) => arm_owned_key_env(b, br, recinfo, env),
         Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v))), _) => env.get(v).cloned().flatten(),
-        Term::Ret(Rhs::Op(op), _) => op_owned_key(op, br, recinfo),
+        Term::Ret(Rhs::Op(op), _) => {
+            op_owned_key(op, br, recinfo).or_else(|| local_update_key(op, env))
+        }
         Term::Ret(rhs @ (Rhs::If(..) | Rhs::Case(..)), _) => cond_temp_key(rhs, br, recinfo),
+    }
+}
+
+/// A by-copy update of a fresh value made earlier in the same arm (`(mkIn 1) { n = 1 }`): the
+/// fields it shares are that temp's, which the arm frees with a skip-destructor leaving them to
+/// the update — so the update is a fresh owned value of the temp's key.
+fn local_update_key(op: &Op, env: &HashMap<String, Option<String>>) -> Option<String> {
+    match op {
+        Op::UpdateRecord {
+            base: Atom::Var(b),
+            inplace: false,
+            ty: Some(k),
+            ..
+        } if env.get(b).cloned().flatten().as_deref() == Some(k.as_str()) => Some(k.clone()),
+        _ => None,
     }
 }
 
@@ -17614,6 +17633,15 @@ fn copy_leaves(
         }
         Term::Ret(Rhs::Op(Op::Atom(a)), sp) => {
             wrap_tail_copy(Term::Ret(Rhs::Op(Op::Atom(a)), sp), key)
+        }
+        // a heap FIELD read (`if c then mkIn 1 else st o`): it points into its record, which
+        // frees it — bind the read and hand on a copy of it, like a bare borrowed variable
+        Term::Ret(Rhs::Op(op @ Op::Field { .. }), sp) if key != "String" && key != "Integer" => {
+            static LEAF: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = LEAF.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let v = format!("$fieldleaf{n}");
+            let tail = wrap_tail_copy(Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v.clone()))), sp), key)?;
+            Some(Term::Let(v, Rhs::Op(op), sp, Box::new(tail)))
         }
         Term::Ret(Rhs::Op(op), sp) => (op_owned_key(&op, br, recinfo).as_deref() == Some(key))
             .then_some(Term::Ret(Rhs::Op(op), sp)),

@@ -1911,10 +1911,173 @@ fn bind_named(name: &str, r: OpResult, env: &mut HashMap<String, SessTy>) {
 /// A type is *must-use* if its head is a primitive without `Drop`, or a
 /// `data` cuja must-use-ness foi propagada estruturalmente (ver `build_ctx`).
 /// `true` for a must-use type with NO destructor (not a `Buffer`, nor a record holding only those).
+/// A type with NO destructor ANYWHERE in it (not only at its head): `List Fd`, `Maybe Mapping`,
+/// `(Int, Sock)`, a `List Pool` of records holding one. Dropping a list of descriptors frees its
+/// cells and leaks every descriptor, so the list is as must-use as one descriptor. A function type
+/// holds none (a closure that would return one is not one).
 fn is_no_drop(ty: &Type, no_drop_types: &HashSet<String>) -> bool {
+    contains_type(ty, &|h| {
+        (MUST_USE_PRIMS.contains(&h) && !AUTO_DROPPED_PRIMS.contains(&h))
+            || no_drop_types.contains(h)
+    })
+}
+
+/// [`is_no_drop`] by the type's head only (`Fd`, `Client`; not `List Fd`).
+fn head_no_drop(ty: &Type, no_drop_types: &HashSet<String>) -> bool {
     matches!(ty.head_con(), Some(h)
         if (MUST_USE_PRIMS.contains(&h) && !AUTO_DROPPED_PRIMS.contains(&h))
             || no_drop_types.contains(h))
+}
+
+/// Prelude functions that take a list (or map) and drop some of its elements: on one holding
+/// resources (`drop 1 clients`), each dropped element leaks its resource.
+const DROPS_ELEMENTS: &[&str] = &[
+    "take",
+    "drop",
+    "head",
+    "last",
+    "nub",
+    "nubBy",
+    "delete",
+    "mapInsert",
+    "mapDelete",
+];
+
+/// AX0002 for each call in `es` handing the resource `x` to a function that drops elements.
+fn dropping_calls(es: &[&Expr], x: &str, decl: Span, diags: &mut Diagnostics) {
+    fn go(e: &Expr, x: &str, decl: Span, diags: &mut Diagnostics) {
+        if let (Expr::Var(f, sp), args) = spine(e) {
+            if DROPS_ELEMENTS.contains(&f.as_str())
+                && args.iter().any(|a| matches!(a, Expr::Var(v, _) if v == x))
+            {
+                diags.push(
+                    Diagnostic::error(
+                        "AX0002",
+                        format!(
+                            "`{f}` drops elements of '{x}', which hold resources nothing consumes"
+                        ),
+                    )
+                    .label(sp.0, sp.1, format!("`{f}` drops some of '{x}''s elements"))
+                    .label(
+                        decl.0,
+                        decl.1,
+                        format!("'{x}' holds a resource with no Drop"),
+                    )
+                    .with_help(
+                        "take the elements you drop apart with `case` and consume their resources \
+                         (close, unmap, send) first; keep the rest",
+                    ),
+                );
+            }
+        }
+        match e {
+            Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => {
+                go(a, x, decl, diags);
+                go(b, x, decl, diags);
+            }
+            Expr::If(c, t, el, _) => {
+                go(c, x, decl, diags);
+                go(t, x, decl, diags);
+                go(el, x, decl, diags);
+            }
+            Expr::Case(sc, arms, _) => {
+                go(sc, x, decl, diags);
+                arms.iter().for_each(|(_, b)| go(b, x, decl, diags));
+            }
+            Expr::Let(binds, body, _) => {
+                for c in binds.iter().flat_map(|b| &b.clauses) {
+                    if let Body::Plain(e) = &c.body {
+                        go(e, x, decl, diags);
+                    }
+                }
+                go(body, x, decl, diags);
+            }
+            Expr::Tuple(es, _) => es.iter().for_each(|e| go(e, x, decl, diags)),
+            Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, e)| go(e, x, decl, diags)),
+            Expr::RecordUpd(b, fs, _) => {
+                go(b, x, decl, diags);
+                fs.iter().for_each(|(_, e)| go(e, x, decl, diags));
+            }
+            Expr::Lam(_, b, _) => go(b, x, decl, diags),
+            Expr::Var(..) | Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) => {}
+        }
+    }
+    for e in es {
+        go(e, x, decl, diags);
+    }
+}
+
+/// AX0002 for a call like `drop 1 (mkFds k)`: a value made right there holding resources (a call
+/// returning one, a literal built around one), handed to a function that drops elements.
+fn fresh_dropping_calls(es: &[&Expr], ctx: &Ctx, diags: &mut Diagnostics) {
+    fn fresh(e: &Expr, ctx: &Ctx) -> bool {
+        matches!(spine(e), (Expr::Var(g, _), _) if ctx.fn_ret_must_use.contains_key(g))
+            || holds_fresh_resource(e, ctx).is_some()
+    }
+    fn go(e: &Expr, ctx: &Ctx, diags: &mut Diagnostics) {
+        if let (Expr::Var(f, sp), args) = spine(e) {
+            if DROPS_ELEMENTS.contains(&f.as_str()) && args.iter().any(|a| fresh(a, ctx)) {
+                diags.push(
+                    Diagnostic::error(
+                        "AX0002",
+                        format!(
+                            "`{f}` drops elements of a value holding resources nothing consumes"
+                        ),
+                    )
+                    .label(sp.0, sp.1, format!("`{f}` drops some of its elements"))
+                    .with_help(
+                        "bind the value, take the elements you drop apart with `case` and consume \
+                         their resources (close, unmap, send) first",
+                    ),
+                );
+            }
+        }
+        match e {
+            Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => {
+                go(a, ctx, diags);
+                go(b, ctx, diags);
+            }
+            Expr::If(c, t, el, _) => {
+                go(c, ctx, diags);
+                go(t, ctx, diags);
+                go(el, ctx, diags);
+            }
+            Expr::Case(sc, arms, _) => {
+                go(sc, ctx, diags);
+                arms.iter().for_each(|(_, b)| go(b, ctx, diags));
+            }
+            Expr::Let(binds, body, _) => {
+                for c in binds.iter().flat_map(|b| &b.clauses) {
+                    if let Body::Plain(e) = &c.body {
+                        go(e, ctx, diags);
+                    }
+                }
+                go(body, ctx, diags);
+            }
+            Expr::Tuple(es, _) => es.iter().for_each(|e| go(e, ctx, diags)),
+            Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, e)| go(e, ctx, diags)),
+            Expr::RecordUpd(b, fs, _) => {
+                go(b, ctx, diags);
+                fs.iter().for_each(|(_, e)| go(e, ctx, diags));
+            }
+            Expr::Lam(_, b, _) => go(b, ctx, diags),
+            Expr::Var(..) | Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) => {}
+        }
+    }
+    for e in es {
+        go(e, ctx, diags);
+    }
+}
+
+/// Does `ty` mention a type constructor `pred` accepts — at its head or in an argument, through
+/// tuples, never through a function arrow?
+fn contains_type(ty: &Type, pred: &dyn Fn(&str) -> bool) -> bool {
+    match ty {
+        Type::Con(h) => pred(h),
+        Type::App(f, a) => contains_type(f, pred) || contains_type(a, pred),
+        Type::Tuple(ts) => ts.iter().any(|t| contains_type(t, pred)),
+        Type::Var(_) | Type::Arrow { .. } | Type::Unit => false,
+    }
 }
 
 fn is_must_use(ty: &Type, must_use_types: &HashSet<String>) -> bool {
@@ -1960,10 +2123,11 @@ fn build_no_drop_types(module: &Module) -> HashSet<String> {
             if set.contains(&d.name) {
                 continue;
             }
+            // (a field holding one anywhere: `pools :: List Pool`)
             let any = d.cons.iter().any(|c| {
                 c.fields
                     .iter()
-                    .any(|f| matches!(f.ty.head_con(), Some(h) if prim(h) || set.contains(h)))
+                    .any(|f| contains_type(&f.ty, &|h| prim(h) || set.contains(h)))
             });
             if any {
                 set.insert(d.name.clone());
@@ -2232,6 +2396,11 @@ fn check_func(
         }
         resolve_clause(clause, &mut scope, globals, diags);
 
+        // --- a fresh list of resources handed straight to a function dropping elements ---
+        if !f.name.contains('$') {
+            fresh_dropping_calls(&clause_exprs(clause), ctx, diags);
+        }
+
         // --- fine linearity + Auto-Drop: %1 parameters ---
         let mut lin: HashMap<String, Lin> = HashMap::default();
         for (i, p) in clause.pats.iter().enumerate() {
@@ -2239,29 +2408,40 @@ fn check_func(
                 continue;
             }
             if let (Pat::Var(name, span), Some(ty)) = (p, ptypes.get(i)) {
-                let class = class_of_type(ty, ctx);
-                let (c, b) = analyze_clause(clause, name, ctx);
-                let use_ = ResUse {
-                    consumes: c,
-                    min_consumes: analyze_clause_with(clause, name, ctx, alt_min).0,
-                    borrows: b,
-                    uam: use_after_move(clause, name, ctx),
-                    death: last_occurrence_clause(clause, name),
-                    sites: if c > 1 {
-                        clause_sites(clause, name, ctx)
-                    } else {
-                        Vec::new()
-                    },
-                };
-                if use_.consumes > 1 {
-                    if let Some(d) = clone_capture_given_away(&f.name, name, ctx) {
-                        diags.push(d);
-                        lin.insert(name.clone(), class);
-                        continue;
-                    }
+                let mut class = class_of_type(ty, ctx);
+                if f.name.contains('$') {
+                    // a specialization the compiler made (`filter$…` at `Client`): its callers
+                    // are checked, a resource only by its head here (as in the generic original)
+                    class.no_drop = head_no_drop(ty, &ctx.no_drop_types);
+                    class.must_use = is_must_use(ty, &ctx.must_use_types);
                 }
-                report_resource(name, &class, *span, &use_, &f.name, diags, out);
-                lin.insert(name.clone(), class);
+                with_resource(name, &class.clone(), || {
+                    if class.no_drop {
+                        dropping_calls(&clause_exprs(clause), name, *span, diags);
+                    }
+                    let (c, b) = analyze_clause(clause, name, ctx);
+                    let use_ = ResUse {
+                        consumes: c,
+                        min_consumes: analyze_clause_with(clause, name, ctx, alt_min).0,
+                        borrows: b,
+                        uam: use_after_move(clause, name, ctx),
+                        death: last_occurrence_clause(clause, name),
+                        sites: if c > 1 {
+                            clause_sites(clause, name, ctx)
+                        } else {
+                            Vec::new()
+                        },
+                    };
+                    if use_.consumes > 1 {
+                        if let Some(d) = clone_capture_given_away(&f.name, name, ctx) {
+                            diags.push(d);
+                            lin.insert(name.clone(), class);
+                            return;
+                        }
+                    }
+                    report_resource(name, &class, *span, &use_, &f.name, diags, out);
+                    lin.insert(name.clone(), class);
+                });
             }
         }
 
@@ -2388,22 +2568,27 @@ fn check_func(
             let mut lets = Vec::new();
             scan_lets(body, &lin, ctx, &mut lets, &mut out.inplace, &f.name);
             for (name, class, sp_scope, bind_span) in lets {
-                let (c, b) = analyze(sp_scope, &name, Mode::Consume, ctx);
-                let mut death = None;
-                collect_last(sp_scope, &name, &mut death);
-                let use_ = ResUse {
-                    consumes: c,
-                    min_consumes: analyze_with(sp_scope, &name, Mode::Consume, ctx, alt_min).0,
-                    borrows: b,
-                    uam: walk(sp_scope, &name, Mode::Consume, ctx, MoveState::default()).error,
-                    death,
-                    sites: if c > 1 {
-                        consume_path(sp_scope, &name, Some(RETURNED), ctx)
-                    } else {
-                        Vec::new()
-                    },
-                };
-                report_resource(&name, &class, bind_span, &use_, &f.name, diags, out);
+                with_resource(&name, &class, || {
+                    if class.no_drop {
+                        dropping_calls(&[sp_scope], &name, bind_span, diags);
+                    }
+                    let (c, b) = analyze(sp_scope, &name, Mode::Consume, ctx);
+                    let mut death = None;
+                    collect_last(sp_scope, &name, &mut death);
+                    let use_ = ResUse {
+                        consumes: c,
+                        min_consumes: analyze_with(sp_scope, &name, Mode::Consume, ctx, alt_min).0,
+                        borrows: b,
+                        uam: walk(sp_scope, &name, Mode::Consume, ctx, MoveState::default()).error,
+                        death,
+                        sites: if c > 1 {
+                            consume_path(sp_scope, &name, Some(RETURNED), ctx)
+                        } else {
+                            Vec::new()
+                        },
+                    };
+                    report_resource(&name, &class, bind_span, &use_, &f.name, diags, out);
+                });
             }
             // An ordinary `let` value is not a linear resource, but handing it to a `%1` HEAP
             // parameter moves it all the same (the callee frees it): any later use reads freed
@@ -3497,6 +3682,8 @@ struct Ctx {
     /// user and foreign functions whose declared RESULT has no destructor (`Handle a`, an
     /// endpoint…) → that type's head, so `let h = openDev 7` is tracked like a `%1` parameter.
     fn_ret_must_use: HashMap<String, String>,
+    /// …and the whole result type of each (`List Pool`), to type a `case` on the value
+    fn_ret_full: HashMap<String, Type>,
     /// higher-order calls that only lend an argument the generic function owns
     lends: crate::ast::Lends,
     /// must-use types with no destructor at all (see [`build_no_drop_types`])
@@ -3815,8 +4002,11 @@ fn build_ctx(module: &Module) -> Ctx {
         .map(|f| f.name.clone())
         .chain(ARRAY_MAKERS.iter().map(|n| (*n).to_string()))
         .collect();
-    let must_use_types = build_must_use_types(module);
     let no_drop_types = build_no_drop_types(module);
+    // a record holding a no-destructor resource only inside a field's type (`pools :: List Pool`)
+    // is must-use as well
+    let mut must_use_types = build_must_use_types(module);
+    must_use_types.extend(no_drop_types.iter().cloned());
     let sigs = module
         .funcs
         .iter()
@@ -3841,6 +4031,15 @@ fn build_ctx(module: &Module) -> Ctx {
         .iter()
         .map(|f| f.name.as_str())
         .chain(module.foreigns.iter().map(|f| f.name.as_str()))
+        .collect();
+    let fn_ret_full: HashMap<String, Type> = BUILTIN_MUST_USE_RESULTS
+        .iter()
+        .filter(|(name, _)| !user_names.contains(name))
+        .map(|(name, ty)| (name.to_string(), Type::Con(ty.to_string())))
+        .chain(module.funcs.iter().filter_map(|f| {
+            let rt = crate::core::result_type(f.sig.as_ref()?);
+            is_no_drop(rt, &no_drop_types).then(|| (f.name.clone(), rt.clone()))
+        }))
         .collect();
     let fn_ret_must_use = BUILTIN_MUST_USE_RESULTS
         .iter()
@@ -3884,6 +4083,7 @@ fn build_ctx(module: &Module) -> Ctx {
             })
             .collect(),
         fn_ret_must_use,
+        fn_ret_full,
         no_drop_types,
         fn_ret_scalar,
         lends: module.lends.clone(),
@@ -3958,10 +4158,10 @@ fn analyze_with(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, pick: fn(Uses, Uses) -
         }
         Expr::Int(_, _) | Expr::Float(_, _) | Expr::Str(_, _) | Expr::Con(_, _) => (0, 0),
         // arithmetic/comparison operands are read, not consumed
-        Expr::BinOp(_, l, r, _) => add(
-            analyze(l, x, Mode::Borrow, ctx),
-            analyze(r, x, Mode::Borrow, ctx),
-        ),
+        Expr::BinOp(op, l, r, _) => {
+            let m = binop_mode(op, x, mode);
+            add(analyze(l, x, m, ctx), analyze(r, x, m, ctx))
+        }
         Expr::App(_, _, _) => {
             let (head, args) = spine(e);
             // A CONSTRUCTOR application takes OWNERSHIP of every field (the value is
@@ -4012,7 +4212,7 @@ fn analyze_with(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, pick: fn(Uses, Uses) -
                     arms.iter().map(|(p, b)| {
                         if pat_binds(p, x) {
                             (0, 0)
-                        } else if moves_from_x && pat_moves_no_drop(p, ctx) {
+                        } else if moves_from_x && pat_moves(p, x, ctx) {
                             add((1, 0), analyze(b, x, mode, ctx))
                         } else {
                             analyze(b, x, mode, ctx)
@@ -4146,6 +4346,115 @@ const RUNS_ITS_LAMBDA_ONCE: &[&str] = &[
     "imperative",
 ];
 
+/// The type of a resource a pattern binds: known (instantiated from the scrutinee's), or not.
+#[derive(Clone)]
+enum BinderTy {
+    Known(Type),
+    Unknown,
+}
+
+/// Does a part of type `t` (None: not known) hold a no-destructor resource? An unknown part, or
+/// one whose type is still a variable, might.
+fn part_holds_resource(t: Option<&Type>, ctx: &Ctx) -> bool {
+    match t {
+        Some(t) => is_no_drop(t, &ctx.no_drop_types) || has_type_var(t),
+        None => true,
+    }
+}
+
+fn has_type_var(t: &Type) -> bool {
+    match t {
+        Type::Var(_) => true,
+        Type::App(f, a) => has_type_var(f) || has_type_var(a),
+        Type::Tuple(ts) => ts.iter().any(has_type_var),
+        Type::Con(_) | Type::Arrow { .. } | Type::Unit => false,
+    }
+}
+
+/// The resources a pattern takes out of a value of type `sty` holding one (`Cons p rest` on a
+/// `List Pool`: `p` a `Pool`, `rest` a `List Pool`), at any depth; a `_` over such a part is
+/// pushed under a name no expression can mention, so dropping it is an error.
+fn resource_binders(
+    p: &Pat,
+    sty: Option<&Type>,
+    ctx: &Ctx,
+    out: &mut Vec<(String, BinderTy, Span)>,
+) {
+    let parts: Vec<(&Pat, Option<Type>)> = match p {
+        Pat::Con(c, ps, _) => {
+            let known = sty.is_some();
+            match con_field_types(c, sty, ctx) {
+                Some(tys) => ps
+                    .iter()
+                    .zip(tys)
+                    .map(|(p, t)| (p, (known || !has_type_var(&t)).then_some(t)))
+                    .collect(),
+                None => ps.iter().map(|p| (p, None)).collect(),
+            }
+        }
+        Pat::Tuple(ps, _) => match sty {
+            Some(Type::Tuple(ts)) if ts.len() == ps.len() => {
+                ps.iter().zip(ts.iter().cloned().map(Some)).collect()
+            }
+            _ => ps.iter().map(|p| (p, None)).collect(),
+        },
+        _ => Vec::new(),
+    };
+    for (p, t) in parts {
+        if !part_holds_resource(t.as_ref(), ctx) {
+            continue;
+        }
+        match p {
+            Pat::Var(x, sp) => {
+                out.push((x.clone(), t.map_or(BinderTy::Unknown, BinderTy::Known), *sp));
+            }
+            Pat::Wild(sp) => out.push((
+                "a part matched by `_`".to_string(),
+                t.map_or(BinderTy::Unknown, BinderTy::Known),
+                *sp,
+            )),
+            Pat::Con(..) | Pat::Tuple(..) => resource_binders(p, t.as_ref(), ctx, out),
+            _ => {}
+        }
+    }
+}
+
+thread_local! {
+    /// The no-destructor resource being checked now (`analyze` on it) and its type when known:
+    /// any constructor or tuple pattern on it takes it apart, which consumes it.
+    static RESOURCE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with `x` (of class `class`) as the resource being checked, when it has no destructor.
+fn with_resource<R>(x: &str, class: &Lin, f: impl FnOnce() -> R) -> R {
+    if !class.no_drop {
+        return f();
+    }
+    let prev = RESOURCE.with(|r| r.replace(Some(x.to_string())));
+    let out = f();
+    RESOURCE.with(|r| *r.borrow_mut() = prev);
+    out
+}
+
+/// Does matching `p` against `x` move `x`? A pattern naming a no-destructor field always does
+/// (`pat_moves_no_drop`); on a resource being checked (`with_resource`) any constructor or tuple
+/// pattern does — its parts become the arm's resources, and a nullary one (`Nil`) holds none.
+fn pat_moves(p: &Pat, x: &str, ctx: &Ctx) -> bool {
+    pat_moves_no_drop(p, ctx)
+        || matches!(p, Pat::Con(..) | Pat::Tuple(..))
+            && RESOURCE.with(|r| r.borrow().as_deref() == Some(x))
+}
+
+/// An operator reads its operands, except `++` on a list holding resources (the one being
+/// checked, `with_resource`): the result takes its elements, so it consumes the operands.
+fn binop_mode(op: &str, x: &str, mode: Mode) -> Mode {
+    if op == "++" && RESOURCE.with(|r| r.borrow().as_deref() == Some(x)) {
+        mode
+    } else {
+        Mode::Borrow
+    }
+}
+
 /// True if a `let` binds the name `x` again: from there on, `x` is the new binding.
 fn rebinds(binds: &[Func], x: &str) -> bool {
     binds.iter().any(|b| b.name == x)
@@ -4168,13 +4477,13 @@ fn pat_moves_no_drop(p: &Pat, ctx: &Ctx) -> bool {
 }
 
 /// The names a constructor pattern gives to no-destructor fields, with the field's type name.
-fn no_drop_binders(p: &Pat, ctx: &Ctx, out: &mut Vec<(String, String, Span)>) {
+fn no_drop_binders(p: &Pat, ctx: &Ctx, out: &mut Vec<(String, BinderTy, Span)>) {
     if let Pat::Con(c, ps, _) = p {
         if let Some(tys) = ctx.con_fields.get(c) {
             for (p, t) in ps.iter().zip(tys) {
                 match p {
                     Pat::Var(x, sp) if is_no_drop(t, &ctx.no_drop_types) => {
-                        out.push((x.clone(), t.head_con().unwrap_or("?").to_string(), *sp));
+                        out.push((x.clone(), BinderTy::Known(t.clone()), *sp));
                     }
                     Pat::Con(..) => no_drop_binders(p, ctx, out),
                     _ => {}
@@ -4580,9 +4889,10 @@ fn walk(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, mut st: MoveState) -> MoveStat
             st
         }
         Expr::Int(_, _) | Expr::Float(_, _) | Expr::Str(_, _) | Expr::Con(_, _) => st,
-        Expr::BinOp(_, l, r, _) => {
-            st = walk(l, x, Mode::Borrow, ctx, st);
-            walk(r, x, Mode::Borrow, ctx, st)
+        Expr::BinOp(op, l, r, _) => {
+            let m = binop_mode(op, x, mode);
+            st = walk(l, x, m, ctx, st);
+            walk(r, x, m, ctx, st)
         }
         Expr::App(_, _, _) => {
             let (head, args) = spine(e);
@@ -4628,7 +4938,7 @@ fn walk(e: &Expr, x: &str, mode: Mode, ctx: &Ctx, mut st: MoveState) -> MoveStat
                         st
                     } else {
                         let mut a = st;
-                        if let Some(sp) = from_x.filter(|_| pat_moves_no_drop(p, ctx)) {
+                        if let Some(sp) = from_x.filter(|_| pat_moves(p, x, ctx)) {
                             a.moved = a.moved.or(Some(sp));
                         }
                         walk(b, x, mode, ctx, a)
@@ -4731,11 +5041,15 @@ struct Lin {
     /// no destructor at all: must be consumed on EVERY path (a `Buffer` is must-use but auto-dropped)
     no_drop: bool,
     ty: String,
+    /// the whole type when known (`List Pool`): a `case` on the value types its binders with it
+    full: Option<Type>,
 }
 
 fn class_of_type(ty: &Type, ctx: &Ctx) -> Lin {
     Lin {
-        must_use: is_must_use(ty, &ctx.must_use_types),
+        full: Some(ty.clone()),
+        // (a value holding a no-destructor resource anywhere — `List Fd` — is must-use too)
+        must_use: is_must_use(ty, &ctx.must_use_types) || is_no_drop(ty, &ctx.no_drop_types),
         no_drop: is_no_drop(ty, &ctx.no_drop_types),
         ty: ty.head_con().unwrap_or("?").to_string(),
     }
@@ -4803,6 +5117,37 @@ fn scalar_valued(e: &Expr, ctx: &Ctx) -> bool {
     }
 }
 
+/// If `e` builds a fresh no-destructor resource into a value — a constructor (a list literal is
+/// `Cons` applications), a record or a tuple with, among its parts (at any depth), a call returning
+/// one (`fdMemfd 16`) — the built value's type name.
+fn holds_fresh_resource(e: &Expr, ctx: &Ctx) -> Option<String> {
+    fn fresh(e: &Expr, ctx: &Ctx) -> bool {
+        match spine(e) {
+            (Expr::Var(f, _), _) if ctx.fn_ret_must_use.contains_key(f) => true,
+            _ => holds_fresh_resource(e, ctx).is_some(),
+        }
+    }
+    match e {
+        Expr::Tuple(es, _) => es.iter().any(|x| fresh(x, ctx)).then(|| "(,)".to_string()),
+        Expr::RecordCon(c, assigns, _) => assigns
+            .iter()
+            .any(|(_, x)| fresh(x, ctx))
+            .then(|| c.clone()),
+        _ => match spine(e) {
+            (Expr::Con(c, _), args) if !args.is_empty() => {
+                args.iter().any(|x| fresh(x, ctx)).then(|| {
+                    if c == "Cons" {
+                        "List".to_string()
+                    } else {
+                        c.clone()
+                    }
+                })
+            }
+            _ => None,
+        },
+    }
+}
+
 /// Walks the body collecting (1) the `let`s that take ownership of a linear
 /// linear — which become linear resources in their scope — and (2) the sites
 /// of in-place update (RecordUpd whose base is a live linear resource).
@@ -4839,10 +5184,22 @@ fn scan_lets<'a>(
                                 must_use: true,
                                 no_drop: true,
                                 ty: ty.clone(),
+                                full: ctx.fn_ret_full.get(f).cloned(),
                             };
                             lets.push((b.name.clone(), class.clone(), body, b.span));
                             cur.insert(b.name.clone(), class);
                         }
+                    } else if let Some(ty) = holds_fresh_resource(rhs, ctx) {
+                        // …and a value BUILT around one (`let fs = [fdMemfd 16]`, `Pool 1 (fdMap
+                        // f n)`, a tuple): dropping it would leak the resource inside
+                        let class = Lin {
+                            must_use: true,
+                            no_drop: true,
+                            ty,
+                            full: None,
+                        };
+                        lets.push((b.name.clone(), class.clone(), body, b.span));
+                        cur.insert(b.name.clone(), class);
                     }
                 } else {
                     for c in &b.clauses {
@@ -4902,6 +5259,7 @@ fn scan_lets<'a>(
                         must_use: true,
                         no_drop: true,
                         ty: ty.clone(),
+                        full: ctx.fn_ret_full.get(f).cloned(),
                     };
                     match pat {
                         Pat::Var(x, sp) => {
@@ -4916,21 +5274,40 @@ fn scan_lets<'a>(
             }
             // `case c of Client s … ->` with `c` an owned resource: the no-destructor fields it
             // names (`s`) are moved out, and the arm must consume them like any resource
-            let owned_scrut = matches!(s.as_ref(), Expr::Var(v, _) if lin.contains_key(v));
+            let scrut_class = match s.as_ref() {
+                Expr::Var(v, _) => lin.get(v),
+                _ => None,
+            };
             for (pat, b) in arms {
                 let mut binders = Vec::new();
-                if owned_scrut {
-                    no_drop_binders(pat, ctx, &mut binders);
+                match scrut_class {
+                    // a value holding a no-destructor resource (`List Pool`, `Maybe Fd`): every
+                    // part a pattern takes out that holds one is a resource of the arm — and a
+                    // part it discards with `_` is one no expression can consume (AX0002)
+                    Some(c) if c.no_drop => {
+                        resource_binders(pat, c.full.as_ref(), ctx, &mut binders);
+                    }
+                    Some(_) => no_drop_binders(pat, ctx, &mut binders),
+                    None => {}
                 }
                 if binders.is_empty() {
                     scan_lets(b, &cur, ctx, lets, inplace, func);
                 } else {
                     let mut acur = cur.clone();
                     for (x, ty, sp) in binders {
+                        let full = match &ty {
+                            BinderTy::Known(t) => Some(t.clone()),
+                            BinderTy::Unknown => None,
+                        };
+                        let ty = full
+                            .as_ref()
+                            .and_then(|t| t.head_con().map(str::to_string))
+                            .unwrap_or_else(|| "?".into());
                         let class = Lin {
                             must_use: true,
                             no_drop: true,
                             ty,
+                            full,
                         };
                         lets.push((x.clone(), class.clone(), b, sp));
                         acur.insert(x, class);

@@ -2794,6 +2794,9 @@ def gen(rng):
     if r < 0.03:
         return gen_wm(rng)              # axrwl's shapes: a state record over a list of records
     r = (r - 0.03) / 0.97
+    if r < 0.03:
+        return gen_fieldupd(rng)        # axwl's shape: updates of a record read out of another
+    r = (r - 0.03) / 0.97
     if r < 0.04:
         return gen_field_embed(rng)     # borrowed fields built into new values (copies, verifier)
     r = (r - 0.04) / 0.96
@@ -4437,6 +4440,100 @@ def gen_wm(rng):
                  f"showInt (view {cur}), strJoin \",\" (picked {cur})])")
     return "\n".join(out) + "\n" + "\n".join(lines) + "\n"
 
+# `gen_fieldupd` (`--only fieldupd`): by-copy updates of a record READ OUT OF another record —
+# `(st c) { n = 1 }`, a `let`-bound field read, a getter's result, a pattern binder, two levels
+# deep — with the outer record used before and after, read twice, handed on, kept in a list, on
+# one branch of a conditional. The update shares every heap field it does not set with the record
+# it copies, and that record belongs to the OUTER one: the lowering must give the result its own
+# copies, and the verifier must reject output that does not (a use after free under Cranelift the
+# verifier once missed, axwl's `(st c) { … }`). Safe by construction: every program is ordinary
+# value-semantics code, so a refusal is a gap and ASan/LSan is the net.
+FIELDUPD_PRE = """-- fuzz:fieldupd
+data B = B { bid :: Int, bw :: String }
+data In = In { items :: List Int, bs :: List B, n :: Int, nm :: String }
+data Out = Out { st :: In, ev :: List Int, tag :: String }
+data Two = Two { outer :: Out, extra :: List String }
+
+mkB :: Int -> B
+mkB k = B k ("b" ++ showInt k)
+
+mkIn :: Int -> In
+mkIn k = In [k, k + 1] [mkB k, mkB (k + 2)] k ("in" ++ showInt k)
+
+mkOut :: Int -> Out
+mkOut k = Out (mkIn k) [k, 2 * k] ("o" ++ showInt k)
+
+mkTwo :: Int -> Two
+mkTwo k = Two (mkOut k) ["x" ++ showInt k]
+
+sumL :: List Int -> Int
+sumL xs = foldl (\\a x -> a + x) 0 xs
+
+mIn :: In -> Int
+mIn i = sumL (items i) + n i + strLen (nm i) + sumL (map (\\b -> bid b + strLen (bw b)) (bs i))
+
+mOut :: Out -> Int
+mOut o = mIn (st o) + sumL (ev o) + strLen (tag o)
+
+getSt :: Out -> In
+getSt o = st o
+
+keep :: In -> In
+keep i = i
+
+"""
+
+def gen_fieldupd(rng):
+    def upd(base, k):
+        opts = [f"n = {k}", f"nm = \"u{k}\"", f"items = [{k}]", f"bs = [mkB {k}]", "items = Nil"]
+        fs = rng.sample(opts, rng.randint(1, 2))
+        if len({f.split(" =")[0] for f in fs}) < len(fs):
+            fs = fs[:1]
+        return f"({base}) {{ {', '.join(fs)} }}"
+    def ostep(base, k):
+        opts = [f"tag = \"t{k}\"", f"ev = [{k}]"]
+        return f"({base}) {{ {rng.choice(opts)} }}"
+    funs = []
+    for i in range(rng.randint(3, 7)):
+        k, c = rng.randint(0, 9), rng.randint(0, 6)
+        t = rng.randint(0, 11)
+        if t == 0:    # the axwl shape: read the outer record, update a field read of it, use both
+            body = f"let a = mOut o in let r = {upd('st o', k)} in a + mIn r"
+        elif t == 1:  # the outer record used after the update too
+            body = f"let r = {upd('st o', k)} in mIn r + mOut o"
+        elif t == 2:  # a let-bound field read, updated twice
+            body = f"let s = st o in let r1 = {upd('s', k)} in let r2 = {upd('s', c)} in mIn r1 + mIn r2 + mIn s"
+        elif t == 3:  # the update handed to the outer record by an update of it
+            body = f"mOut (o {{ st = {upd('st o', k)} }})"
+        elif t == 4:  # through a getter and a borrowing function
+            body = f"mIn {upd(rng.choice(['getSt o', 'keep (st o)']), k)} + mOut o"
+        elif t == 5:  # a pattern binder
+            body = f"case o of\n    Out s e g -> mIn {upd('s', k)} + sumL e + strLen g"
+        elif t == 6:  # two levels deep
+            body = f"let w = mkTwo {k} in mIn {upd('st (outer w)', c)} + mOut (outer w) + length (extra w)"
+        elif t == 7:  # on one branch of a conditional
+            body = f"let r = if x > {c} then {upd('st o', k)} else st o in mIn r + mOut o"
+        elif t == 8:  # kept in a list with the original
+            body = f"sumL (map mIn [{upd('st o', k)}, st o, {upd('st o', c)}])"
+        elif t == 9:  # a chain: an update of an update of a field read
+            body = f"let r = {upd(upd('st o', k), c)} in mIn r + mOut o"
+        elif t == 10: # the outer updated by copy first, then a field of the copy updated
+            body = f"let o2 = {ostep('o', k)} in let r = {upd('st o2', c)} in mIn r + mOut o2 + mOut o"
+        else:         # returned from a where-local
+            body = f"mIn (f2 o) + mOut o\n  where\n    f2 q = {upd('st q', k)}"
+        funs.append(f"f{i} :: Out -> Int -> Int\nf{i} o x = {body}\n")
+    lines = []
+    for i in range(len(funs)):
+        for _ in range(rng.randint(1, 2)):
+            arg = rng.choice([f"(mkOut {rng.randint(0, 9)})", f"(outer (mkTwo {rng.randint(0, 9)}))"])
+            if rng.random() < 0.4:
+                lines.append(f"  let v{len(lines)} = mkOut {rng.randint(0, 9)}")
+                v = f"v{len(lines) - 1}"
+                lines.append(f"  putStrLn (showInt (f{i} {v} {rng.randint(0, 9)} + mOut {v}))")
+            else:
+                lines.append(f"  putStrLn (showInt (f{i} {arg} {rng.randint(0, 9)}))")
+    return FIELDUPD_PRE + "\n".join(funs) + "\nmain :: IO ()\nmain = do\n" + "\n".join(lines) + "\n"
+
 # `gen_bytes` (`--only bytes`): a String is bytes on every backend, not necessarily UTF-8. Strings
 # built from non-ASCII literals (`ç`, `€`, an emoji, `\xNN` escapes), `chr` of any byte 1..255,
 # `substr` cuts that may split a multi-byte character, `++`, `strConcat`/`strJoin`, `toUpper`/
@@ -4497,14 +4594,14 @@ def _safe_by_construction(prog):
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
     `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`,
     `gen_field_embed`, `gen_field_consume`, `gen_wm`, `gen_capture_consume`, `gen_local_lambdas`,
-    `gen_local_fn_values`, `gen_bytes`."""
+    `gen_local_fn_values`, `gen_bytes`, `gen_fieldupd`."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
             or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
             or "fuzz:userborrow" in prog or "fuzz:embed" in prog or "fuzz:consume" in prog
             or "fuzz:wm" in prog or "fuzz:capcons" in prog or "fuzz:capval" in prog or "fuzz:loclam" in prog
-            or "fuzz:locfn" in prog or "fuzz:bytes" in prog)
+            or "fuzz:locfn" in prog or "fuzz:bytes" in prog or "fuzz:fieldupd" in prog)
 
 # ─── scheduler stress: session programs with an exact expected result ─────────────────────────
 # `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than
