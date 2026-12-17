@@ -352,14 +352,16 @@ commit s x =
                damage = if b /= 0 then pdamage x else damage x, pdamage = Nil } in
   let objs2 = filter (\p -> not (elem (fst p) (frames x))) (objs s) in
   let s2 = s { objs = objs2, surfs = putSurf x2 (surfs s), serial = serial s + 1 } in
-  if b /= 0 && top x /= 0 && configured x && focus s == 0 then
+  -- a toplevel's first buffer takes the keyboard focus when the client has none
+  if b /= 0 && top x /= 0 && configured x && current x == 0 && focus s == 0 then
     case focusSurface s2 (sid x) of
       Out s3 ev _ -> Out s3 (configure ++ release ++ done ++ ev) shownNow
   else Out s2 (configure ++ release ++ done) shownNow
 
--- xdg_toplevel.configure's arguments: the size and the states (maximized 1, activated 4)
+-- xdg_toplevel.configure's arguments: the size (0x0: the client chooses) and no states (a
+-- floating window)
 sizeArgs :: St -> List Int
-sizeArgs s = if cfgW s > 0 then [cfgW s, cfgH s, 8, 1, 4] else [0, 0, 0]
+sizeArgs s = if cfgW s > 0 then [cfgW s, cfgH s, 0] else [0, 0, 0]
 
 -- the client's toplevels told their new size (`w`x`h`)
 reconfigure :: St -> Int -> Int -> Out
@@ -375,6 +377,16 @@ damageShowing :: Int -> St -> List Int
 damageShowing b s = case find (\x -> current x == b) (surfs s) of
   Just x -> damage x
   Nothing -> wholeDamage
+
+-- the toplevel surface showing buffer `b` (0: none, or not a toplevel)
+topShowing :: Int -> St -> Int
+topShowing b s = case find (\x -> current x == b && top x /= 0) (surfs s) of
+  Just x -> sid x
+  Nothing -> 0
+
+-- whether surface `o` is a toplevel showing a buffer
+isShownTop :: Int -> St -> Bool
+isShownTop o s = any (\x -> sid x == o && top x /= 0 && current x /= 0) (surfs s)
 
 -- the surface showing buffer `b` (0: none)
 surfShowing :: Int -> St -> Int

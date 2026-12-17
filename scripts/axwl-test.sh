@@ -178,9 +178,28 @@ move 100 50
 click"
 
 # nested: the server under test ($@) as a client of the --release build, headless, which types
+# framed_at INNER OUTER X Y: text PPM image INNER appears in OUTER with its top left at (X, Y)
+framed_at() {
+  python3 -I - "$@" <<'PY'
+import sys
+def load(p):
+    t = open(p).read().split()
+    w, h = int(t[1]), int(t[2])
+    v = list(map(int, t[4:]))
+    return w, h, [v[i * w * 3:(i + 1) * w * 3] for i in range(h)]
+iw, ih, inner = load(sys.argv[1])
+ow, oh, outer = load(sys.argv[2])
+x, y = int(sys.argv[3]), int(sys.argv[4])
+ok = x + iw <= ow and y + ih <= oh and all(
+    outer[y + r][x * 3:(x + iw) * 3] == inner[r] for r in range(ih))
+sys.exit(0 if ok else 1)
+PY
+}
+
 nested() {
   local name=$1; shift
-  rm -f "$W/outer" "$W/sock" "$W/outer.err" "$W/srv.err" "$W/typed" "$W/inner.ppm" "$W/outer.ppm"
+  rm -f "$W/outer" "$W/sock" "$W/outer.err" "$W/srv.err" "$W/typed" "$W/inner.ppm" "$W/outer.ppm" \
+    "$W/inner.snap" "$W/outer.snap"
   # the release build: foot's last frame (inner) and the window that showed it (outer) are written
   # as images, to compare (too slow for the interpreter)
   local shots=""
@@ -188,7 +207,7 @@ nested() {
   AXWL_SHOT=${shots:+$W/outer.ppm} AXWL_ONCE=1 AXWL_IDLE=20 AXWL_DEBUG=1 AXWL_INPUT="wait 40
 type echo nested ok > $W/typed
 key enter
-wait 5
+wait 30
 type exit
 key enter" timeout 90 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
   local opid=$! i=0
@@ -198,9 +217,17 @@ key enter" timeout 90 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
   local pid=$!
   i=0
   while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  # once the line is typed, and the frames have settled, both images as they are: foot exits
+  # after it, and its window goes (the host window is background again)
+  if [ -n "$shots" ]; then
+    ( i=0; while [ ! -s "$W/typed" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+      sleep 1.5; cp "$W/inner.ppm" "$W/inner.snap"; cp "$W/outer.ppm" "$W/outer.snap" ) &
+  fi
+  local snapper=$!
   WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout -s KILL 60 "$FOOT" -c /dev/null \
     -o colors-dark.background=123456 sh >"$W/cli.out" 2>&1
   local cst=$?
+  [ -n "$shots" ] && wait "$snapper"
   wait "$pid"
   local sst=$?
   wait "$opid"
@@ -216,11 +243,60 @@ key enter" timeout 90 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
   grep -oE "wl_surface@8\.9 [0-9]+ [0-9]+ [0-9]+ [0-9]+" "$W/outer.err" \
     | awk '$4 < 800 || $5 < 600 { p = 1 } END { exit !p }' \
     || bad "$name: every frame was sent to the window whole (no partial damage)"
-  # …and copying only that leaves the window exactly as foot drew its last frame
+  # …and copying only that leaves foot's window (the first placed: at 16,16) in the host window
+  # exactly as foot drew its last frame
   if [ -n "$shots" ]; then
-    { [ -s "$W/inner.ppm" ] && cmp -s "$W/inner.ppm" "$W/outer.ppm"; } \
-      || bad "$name: the window differs from foot's last frame (a damaged part not copied?)"
+    { [ -s "$W/inner.snap" ] && framed_at "$W/inner.snap" "$W/outer.snap" 16 16; } \
+      || bad "$name: foot's window differs from its last frame (a damaged part not copied?)"
   fi
+}
+
+# two foots in the nested server, each typing its name ($WIN) into a file: the second, on top,
+# has the focus; a click on the part of the first it does not cover raises the first and gives it
+# the focus; when the first exits, the focus goes back to the second (else it never exits)
+windows() {
+  local name=$1; shift
+  rm -f "$W/outer" "$W/sock" "$W/typedA" "$W/typedB"
+  AXWL_ONCE=1 AXWL_IDLE=30 AXWL_INPUT="wait 60
+type echo \$WIN > $W/typedB
+key enter
+wait 10
+move 24 24
+click
+wait 10
+type echo \$WIN > $W/typedA
+key enter
+wait 10
+type exit
+key enter
+wait 20
+type exit
+key enter" timeout 120 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
+  local opid=$! i=0
+  while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 timeout 110 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  WIN=A WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout -s KILL 100 "$FOOT" -c /dev/null sh \
+    >"$W/cliA.out" 2>&1 &
+  local fa=$!
+  sleep 2
+  WIN=B WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout -s KILL 100 "$FOOT" -c /dev/null sh \
+    >"$W/cliB.out" 2>&1
+  local bst=$?
+  wait "$fa"
+  local ast=$?
+  wait "$pid"
+  local sst=$?
+  wait "$opid"
+  [ $ast -eq 0 ] && [ $bst -eq 0 ] || bad "$name: foot exit $ast, $bst"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "served 2 clients" "$W/srv.out" || bad "$name: the nested server did not serve both foots"
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  [ "$(cat "$W/typedB" 2>/dev/null)" = "B" ] || bad "$name: the new window did not have the focus"
+  [ "$(cat "$W/typedA" 2>/dev/null)" = "A" ] || bad "$name: the click did not give the first window the focus"
 }
 
 servers=("interp" "cranelift" "release")
@@ -243,11 +319,12 @@ for s in "${servers[@]}"; do
     else serve foot "$s foot" "${run[@]}"; fi
     AXWL_INPUT="$input_script" serve input "$s input" "${run[@]}"
     nested "$s nested" "${run[@]}"
+    case $s in release | asan) windows "$s windows" "${run[@]}" ;; esac
   fi
 done
 
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, shm pools, the registry, foot's window, its input and the nested window on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, shm pools, the registry, foot's window, its input, the nested window and several windows in it on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

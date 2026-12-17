@@ -13,11 +13,16 @@
 --   AXWL_INPUT=SCRIPT    input to play to the focused window (see Input.axi), a step each time
 --                        the clients have gone quiet
 --   AXWL_HOST=DISPLAY    nested: open a window on that Wayland display (a socket path, or a name
---                        in $XDG_RUNTIME_DIR like wayland-1) and show the focused client in it,
---                        with the host's keyboard and pointer as its input (Host.axi)
+--                        in $XDG_RUNTIME_DIR like wayland-1) and show the clients' toplevels in it
+--                        as windows, with the host's keyboard and pointer as their input (Host.axi)
+--
+-- Windows (nested): each toplevel is a window, placed in a cascade from the top left and given two
+-- thirds of the host window's size; a new one goes on top. A click raises the window under the
+-- pointer and gives it the keyboard focus; the pointer goes to the window under it.
 --
 -- Keyboard focus: a toplevel takes it with its first buffer, and the client that had it is sent
--- leave. Keys, modifiers and the pointer go to the focused surface.
+-- leave; when the focused window goes, the top window takes it. Keys and modifiers go to the
+-- focused surface (and, played from AXWL_INPUT, the pointer too).
 import Wire
 import Proto
 import Input
@@ -188,128 +193,247 @@ closeClient c = case c of
     _ <- netClose s
     0
 
--- ─── the host window (nested) ────────────────────────────────────────────────────────────────────
+-- ─── the windows (nested) ────────────────────────────────────────────────────────────────────────
+-- Nested, the host window shows every client's toplevels as windows, stacked bottom to top. Each
+-- keeps a copy of its last frame (`back`, `ww`x`wh` xrgb words): any part of the host window can
+-- be drawn again from the copies, without the clients' buffers, which they reuse once released.
+data Win = Win { wcid :: Int, wsurf :: Int, wx :: Int, wy :: Int, ww :: Int, wh :: Int,
+                 back :: Mapping }
+
+-- the host window's pixels, its windows bottom to top, where the pointer is in it, and how many
+-- windows were placed so far (where the next goes)
+data Scene = Scene { smem :: Mapping, wins :: List Win, spx :: Int, spy :: Int, placed :: Int }
+
 background :: Int
 background = 4280295456
 
--- rows `y` … `rows - 1` of client buffer `f` (in pool mapping `src`) copied into the window's
--- buffer `dst`, `cols` pixels each from column `x`
-copyRows :: Mapping -> HostSt -> Buf -> Mapping -> Int -> Int -> Int -> Int -> Int
-copyRows dst hs f src x y rows cols =
-  if y >= rows then 0
-  else do
-    _ <- mapCopy dst ((y * hw hs + x) * 4) src (boff f + y * bstride f + x * 4) (cols * 4)
-    copyRows dst hs f src x (y + 1) rows cols
+-- where the `k`th window goes, across and down: a cascade from the top left
+placeAt :: Int -> Int
+placeAt k = 16 + 32 * mod k 8
 
--- the part of client buffer `f` the window shows: its width and height
-shownW :: HostSt -> Buf -> Int
-shownW hs f = min (bw f) (hw hs)
-shownH :: HostSt -> Buf -> Int
-shownH hs f = min (bh f) (hh hs)
+-- the size a new toplevel is given, from the host window's (two thirds; 0: the client chooses)
+newSize :: Int -> Int
+newSize n = n * 2 / 3
 
--- whether that part lies inside pool mapping `src`
-fitsIn :: HostSt -> Buf -> Mapping -> Bool
-fitsIn hs f src =
-  let rows = shownH hs f in
-  let cols = shownW hs f in
-  rows > 0 && cols > 0 && boff f >= 0 && bstride f >= cols * 4
-    && boff f + (rows - 1) * bstride f + cols * 4 <= mapLen src
+-- rectangle (x, y, w, h) clipped to (0, 0, cw, ch): one x, y, w, h quad, or none
+clipTo :: Int -> Int -> Int -> Int -> Int -> Int -> List Int
+clipTo cw ch x y w h =
+  let x0 = max 0 x in
+  let y0 = max 0 y in
+  let x1 = min cw (x + w) in
+  let y1 = min ch (y + h) in
+  if x1 > x0 && y1 > y0 then [x0, y0, x1 - x0, y1 - y0] else Nil
 
--- rectangles `ds` (x, y, w, h quads) clipped to what the window shows of `f`; empty ones dropped
-clipDamage :: HostSt -> Buf -> List Int -> List Int
-clipDamage hs f ds = case ds of
-  Cons x (Cons y (Cons w (Cons h rest))) ->
-    let x0 = max 0 x in
-    let y0 = max 0 y in
-    let x1 = min (shownW hs f) (if w > shownW hs f then shownW hs f else x + w) in
-    let y1 = min (shownH hs f) (if h > shownH hs f then shownH hs f else y + h) in
-    if x1 > x0 && y1 > y0 then [x0, y0, x1 - x0, y1 - y0] ++ clipDamage hs f rest
-    else clipDamage hs f rest
+clipAll :: Int -> Int -> List Int -> List Int
+clipAll cw ch rs = case rs of
+  Cons x (Cons y (Cons w (Cons h rest))) -> clipTo cw ch x y w h ++ clipAll cw ch rest
   _ -> Nil
 
--- the rectangles `rs` (clipped) of client buffer `f` copied into the window's buffer
-copyRects :: Mapping -> HostSt -> Buf -> Mapping -> List Int -> Int
-copyRects dst hs f src rs = case rs of
+-- the rectangles moved by (dx, dy)
+moved :: Int -> Int -> List Int -> List Int
+moved dx dy rs = case rs of
+  Cons x (Cons y (Cons w (Cons h rest))) -> [x + dx, y + dy, w, h] ++ moved dx dy rest
+  _ -> Nil
+
+-- a window's copy: `w`x`h` words of memory of ours
+newCopy :: Int -> Int -> Mapping
+newCopy w h = fdMap (fdMemfd (w * h * 4)) (w * h * 4)
+
+-- whether all of client buffer `f` lies inside pool mapping `src`
+inPool :: Buf -> Mapping -> Bool
+inPool f src =
+  bw f > 0 && bh f > 0 && boff f >= 0 && bstride f >= bw f * 4
+    && boff f + (bh f - 1) * bstride f + bw f * 4 <= mapLen src
+
+-- rows y … y1 - 1, columns x … x + w - 1 of client buffer `f` (in pool mapping `src`) copied
+-- into window copy `m`
+takeRows :: Mapping -> Buf -> Mapping -> Int -> Int -> Int -> Int -> Int
+takeRows m f src x y y1 w =
+  if y >= y1 then 0
+  else do
+    _ <- mapCopy m ((y * bw f + x) * 4) src (boff f + y * bstride f + x * 4) (w * 4)
+    takeRows m f src x (y + 1) y1 w
+
+-- rectangles `rs` (inside `f`) copied
+takeRects :: Mapping -> Buf -> Mapping -> List Int -> Int
+takeRects m f src rs = case rs of
   Cons x (Cons y (Cons w (Cons h rest))) -> do
-    _ <- copyRows dst hs f src x y (y + h) w
-    copyRects dst hs f src rest
+    _ <- if mapLen m >= bw f * bh f * 4 then takeRows m f src x y (y + h) w else 0
+    takeRects m f src rest
   _ -> 0
 
--- The window's buffer keeps, in the 16 bytes after its pixels (outside what the host shows), whose
--- frame the pixels hold: client, surface, width, height; all 0 in a new buffer. A frame of that
--- same surface and size needs only its damage copied; any other frame is copied whole.
-drawnAt :: HostSt -> Int
-drawnAt hs = hw hs * hh hs * 4
+-- the windows after a change, the rectangles of the host window it changed, and whether a window
+-- was placed
+data Drawn = Drawn { dwins :: List Win, drs :: List Int, dnew :: Bool }
 
--- the window's buffer when it has room for its pixels and that record
-hasRecord :: Mapping -> HostSt -> Bool
-hasRecord dst hs = hw hs > 0 && mapLen dst >= drawnAt hs + 16
+-- client `i`'s toplevel `sf` showing buffer `f` (pool mapping `src`) with damage `ds`, its window
+-- brought up to date: the damage copied, or all of it at a new size; a new window goes on top,
+-- the `k`th placed
+frameIn :: Int -> Int -> Buf -> List Int -> Mapping -> Int -> List Win %1 -> Drawn
+frameIn i sf f ds src k vs = case vs of
+  Nil -> do
+    let m = newCopy (bw f) (bh f)
+    _ <- takeRects m f src [0, 0, bw f, bh f]
+    let p = placeAt k
+    Drawn [Win i sf p p (bw f) (bh f) m] [p, p, bw f, bh f] True
+  Cons v rest ->
+    if wcid v == i && wsurf v == sf then case v of
+      Win _ _ x y w h m ->
+        if w == bw f && h == bh f then do
+          let rs = clipAll w h ds
+          _ <- takeRects m f src rs
+          Drawn (Cons (Win i sf x y w h m) rest) (moved x y rs) False
+        else do
+          _ <- mapUnmap m
+          let m2 = newCopy (bw f) (bh f)
+          _ <- takeRects m2 f src [0, 0, bw f, bh f]
+          Drawn (Cons (Win i sf x y (bw f) (bh f) m2) rest) [x, y, max w (bw f), max h (bh f)] False
+    else case frameIn i sf f ds src k rest of
+      Drawn ws rs n -> Drawn (Cons v ws) rs n
 
-holds :: Mapping -> HostSt -> Int -> Int -> Buf -> Bool
-holds dst hs i sf f =
-  let a = drawnAt hs in
-  mapReadU32 dst a == i && mapReadU32 dst (a + 4) == sf && mapReadU32 dst (a + 8) == bw f
-    && mapReadU32 dst (a + 12) == bh f
-
-record :: Mapping -> HostSt -> Int -> Int -> Int -> Int -> Int
-record dst hs i sf w h = do
-  let a = drawnAt hs
-  _ <- mapWriteU32 dst a i
-  _ <- mapWriteU32 dst (a + 4) sf
-  _ <- mapWriteU32 dst (a + 8) w
-  mapWriteU32 dst (a + 12) h
-
--- client `i`'s buffer `f` (in pool mapping `src`), the frame of its surface `sf` with damage `ds`,
--- drawn at the window's top left: only the damage when the window holds that surface's previous
--- frame, else all of it with the rest of the window cleared. The rectangles to show again (none
--- when nothing was drawn: the record is cleared, so the next frame is drawn whole).
-drawFrame :: Mapping -> HostSt -> Int -> Int -> Buf -> List Int -> Mapping -> List Int
-drawFrame dst hs i sf f ds src =
-  if not (hasRecord dst hs) then Nil
-  else if not (fitsIn hs f src) then do
-    _ <- record dst hs 0 0 0 0
-    Nil
-  else if holds dst hs i sf f then do
-    let rs = clipDamage hs f ds
-    _ <- copyRects dst hs f src rs
-    rs
-  else do
-    let rows = shownH hs f
-    let cols = shownW hs f
-    _ <- if cols < hw hs || rows < hh hs then mapFill32 dst 0 (hw hs * hh hs) background else 0
-    _ <- copyRows dst hs f src 0 0 rows cols
-    _ <- record dst hs i sf (bw f) (bh f)
-    [0, 0, hw hs, hh hs]
-
-drawFrom :: Mapping -> HostSt -> Int -> Int -> Buf -> List Int -> List Pool -> List Int
-drawFrom dst hs i sf f ds ps = case ps of
-  Nil -> Nil
+-- the same, with `f`'s pool found in the client's pools `ps` (unknown, or `f` not inside it:
+-- nothing changes)
+frameFrom :: Int -> Int -> Buf -> List Int -> List Pool -> Int -> List Win %1 -> Drawn
+frameFrom i sf f ds ps k vs = case ps of
+  Nil -> Drawn vs Nil False
   Cons p rest ->
-    if poolId p == bpool f then drawFrame dst hs i sf f ds (mem p) else drawFrom dst hs i sf f ds rest
+    if poolId p == bpool f then
+      (if inPool f (mem p) then frameIn i sf f ds (mem p) k vs else Drawn vs Nil False)
+    else frameFrom i sf f ds rest k vs
 
--- buffer `b`, just shown by client `i` in state `t`, drawn in the host window when it is the
--- client's focused surface; the host is told only the rectangles that changed
-present :: Sock -> Mapping -> HostSt -> Int -> St -> List Pool -> Int -> Int
-present host hmem hs i t ps b =
-  if hbuf hs == 0 || focus t == 0 || surfShowing b t /= focus t then 0
-  else case bufOf b (bufs t) of
-    Nothing -> 0
-    Just f -> do
-      let rs = drawFrom hmem hs i (focus t) f (damageShowing b t) ps
-      if rs == Nil then 0 else sendWords host (presentRects (hbuf hs) rs)
+-- rows y … y1 - 1, columns x … x + w - 1 of the host window filled with the background
+fillRows :: Mapping -> HostSt -> Int -> Int -> Int -> Int -> Int
+fillRows dst hs x y y1 w =
+  if y >= y1 then 0
+  else do
+    _ <- mapFill32 dst ((y * hw hs + x) * 4) w background
+    fillRows dst hs x (y + 1) y1 w
 
-presentAll :: Sock -> Mapping -> HostSt -> Int -> St -> List Pool -> List Int -> Int
-presentAll host hmem hs i t ps bs = case bs of
+-- the same rows and columns (host window coordinates, inside window `v`) drawn from its copy
+copyWinRows :: Mapping -> HostSt -> Win -> Int -> Int -> Int -> Int -> Int
+copyWinRows dst hs v x y y1 w =
+  if y >= y1 then 0
+  else do
+    _ <- mapCopy dst ((y * hw hs + x) * 4) (back v) (((y - wy v) * ww v + x - wx v) * 4) (w * 4)
+    copyWinRows dst hs v x (y + 1) y1 w
+
+-- the windows `vs`, bottom first, drawn over rectangle (x, y, w, h) of the host window
+overlay :: Mapping -> HostSt -> List Win -> Int -> Int -> Int -> Int -> Int
+overlay dst hs vs x y w h = case vs of
   Nil -> 0
-  Cons b rest -> do
-    _ <- present host hmem hs i t ps b
-    presentAll host hmem hs i t ps rest
+  Cons v rest -> do
+    let x0 = max x (wx v)
+    let y0 = max y (wy v)
+    let x1 = min (x + w) (wx v + ww v)
+    let y1 = min (y + h) (wy v + wh v)
+    _ <- if x1 > x0 && y1 > y0 && mapLen (back v) >= ww v * wh v * 4
+         then copyWinRows dst hs v x0 y0 y1 (x1 - x0) else 0
+    overlay dst hs rest x y w h
+
+-- rectangles `rs` (inside the host window) drawn again: the background, then each window
+compose :: Mapping -> HostSt -> List Win -> List Int -> Int
+compose dst hs vs rs = case rs of
+  Cons x (Cons y (Cons w (Cons h rest))) -> do
+    _ <- fillRows dst hs x y (y + h) w
+    _ <- overlay dst hs vs x y w h
+    compose dst hs vs rest
+  _ -> 0
+
+-- rectangles `rs` of the host window drawn again and shown: clipped to it, composed, sent to the
+-- host as the damage
+redraw :: Sock -> Scene -> HostSt -> List Int -> Int
+redraw host sc hs rs =
+  let cs = clipAll (hw hs) (hh hs) rs in
+  if hbuf hs == 0 || cs == Nil || mapLen (smem sc) < hw hs * hh hs * 4 then 0
+  else do
+    _ <- compose (smem sc) hs (wins sc) cs
+    sendWords host (presentRects (hbuf hs) cs)
+
+-- buffer `b`, just shown by client `i` in state `t`: when a toplevel of the client shows it (and
+-- axwl is nested), its window brought up to date and what changed drawn again
+present :: Sock -> HostSt -> Int -> St -> List Pool -> Int -> Scene %1 -> Scene
+present host hs i t ps b sc =
+  let sf = topShowing b t in
+  if sf == 0 || sockFd host < 0 then sc
+  else case bufOf b (bufs t) of
+    Nothing -> sc
+    Just f -> case sc of
+      Scene m vs x y k -> case frameFrom i sf f (damageShowing b t) ps k vs of
+        Drawn vs2 rs n -> do
+          let sc2 = Scene m vs2 x y (if n then k + 1 else k)
+          _ <- redraw host sc2 hs rs
+          sc2
+
+presentAll :: Sock -> HostSt -> Int -> St -> List Pool -> List Int -> Scene %1 -> Scene
+presentAll host hs i t ps bs sc = foldl (\s b -> present host hs i t ps b s) sc bs
+
+-- [client, surface, x, y in it, and its window's x, y, width, height] of the topmost window at
+-- (x, y) of the host window; Nil: none there
+hit :: Int -> Int -> List Win -> List Int
+hit x y vs = case vs of
+  Nil -> Nil
+  Cons v rest ->
+    let above = hit x y rest in
+    if above /= Nil then above
+    else if x >= wx v && x < wx v + ww v && y >= wy v && y < wy v + wh v then
+      [wcid v, wsurf v, x - wx v, y - wy v, wx v, wy v, ww v, wh v]
+    else Nil
+
+-- the windows split: the others, and window (i, sf)
+data Split = Split { below :: List Win, picked :: List Win }
+
+split :: Int -> Int -> List Win %1 -> Split
+split i sf vs = case vs of
+  Nil -> Split Nil Nil
+  Cons v rest -> case split i sf rest of
+    Split b p ->
+      if wcid v == i && wsurf v == sf then Split b (Cons v p) else Split (Cons v b) p
+
+-- window (i, sf) on top of the others
+raise :: Int -> Int -> List Win %1 -> List Win
+raise i sf vs = case split i sf vs of
+  Split b p -> b ++ p
+
+-- whether client `i` (among `cs`) still shows toplevel `sf`
+alive :: List Client -> Int -> Int -> Bool
+alive cs i sf = any (\c -> cid c == i && isShownTop sf (cst c)) cs
+
+-- the windows whose toplevel is still shown; the copies of the others dropped, and the
+-- rectangles they covered
+prune :: List Client -> List Win %1 -> Drawn
+prune cs vs = case vs of
+  Nil -> Drawn Nil Nil False
+  Cons v rest -> case prune cs rest of
+    Drawn ws rs n ->
+      if alive cs (wcid v) (wsurf v) then Drawn (Cons v ws) rs n
+      else case v of
+        Win _ _ x y w h m -> do
+          _ <- mapUnmap m
+          Drawn ws ([x, y, w, h] ++ rs) n
+
+dropWins :: List Win %1 -> Int
+dropWins vs = case vs of
+  Nil -> 0
+  Cons v rest -> case v of
+    Win _ _ _ _ _ _ m -> do
+      _ <- mapUnmap m
+      dropWins rest
+
+dropScene :: Scene %1 -> Int
+dropScene sc = case sc of
+  Scene m vs _ _ _ -> do
+    _ <- dropWins vs
+    _ <- mapUnmap m
+    0
 
 -- answer the messages in order; `km` is the keymap memfd (a copy goes with each wl_keyboard);
--- `host`, `hmem`, `hs`: the host window, when nested
-serveMsgs :: Fd -> Sock -> Mapping -> HostSt -> List Msg -> Client %1 -> Client
-serveMsgs km host hmem hs ms c = case ms of
-  Nil -> c
+-- `host` and `hs`: the host window, when nested, whose windows `sc` a frame shown updates (before
+-- the client is told its buffer is released, as it may draw into it again then)
+data One = One { onec :: Client, onesc :: Scene }
+
+serveMsgs :: Fd -> Sock -> HostSt -> List Msg -> Client %1 -> Scene %1 -> One
+serveMsgs km host hs ms c sc = case ms of
+  Nil -> One c sc
   Cons m rest -> case c of
     Client s i t p ps -> do
       _ <- if debug 0 then ePutStrLn ("client " ++ showInt i ++ ": " ++ describe t m) else putStr ""
@@ -320,7 +444,6 @@ serveMsgs km host hmem hs ms c = case ms of
            else if debug 0 && iface == ifPool && op m == 2 then ePutStrLn (poolInfo (obj m) ps2)
            else putStr ""
       let r = handle t m
-      _ <- sendWords s (events r)
       -- each frame shown, when headless (nothing else shows it) or with AXWL_DEBUG; nested, the
       -- window shows it
       _ <- if debug 0 || getEnv "AXWL_HOST" == ""
@@ -329,29 +452,36 @@ serveMsgs km host hmem hs ms c = case ms of
       _ <- mapM_ (\b -> do
                    _ <- shot (st r) ps2 b
                    putStr "") (shown r)
-      _ <- presentAll host hmem hs i (st r) ps2 (shown r)
-      serveMsgs km host hmem hs rest (Client s i (st r) p ps2)
+      let sc2 = presentAll host hs i (st r) ps2 (shown r) sc
+      _ <- sendWords s (events r)
+      serveMsgs km host hs rest (Client s i (st r) p ps2) sc2
 
--- read what a readable client sent and answer it; Nil when it has gone
-serveClient :: Fd -> Sock -> Mapping -> HostSt -> Client %1 -> List Client
-serveClient km host hmem hs c = do
+-- the clients after serving some: Nil for one that has gone
+data Many = Many { manyc :: List Client, manysc :: Scene }
+
+-- read what a readable client sent and answer it
+serveClient :: Fd -> Sock -> HostSt -> Client %1 -> Scene %1 -> Many
+serveClient km host hs c sc = do
   let b = netRecvBuf (sock c) 4096
   let n = bufLen b
   if n == 0 then do
     _ <- closeClient c
-    Nil
+    Many Nil sc
   else case c of
     Client s i t p ps -> case parse (p ++ words32 b 0 n) of
-      (ms, left) -> [serveMsgs km host hmem hs ms (Client s i t left ps)]
+      (ms, left) -> case serveMsgs km host hs ms (Client s i t left ps) sc of
+        One c2 sc2 -> Many [c2] sc2
 
 -- serve the clients whose fd is ready
-serveReady :: Fd -> Sock -> Mapping -> HostSt -> List Int -> List Client %1 -> List Client
-serveReady km host hmem hs ready cs = case cs of
-  Nil -> Nil
+serveReady :: Fd -> Sock -> HostSt -> List Int -> List Client %1 -> Scene %1 -> Many
+serveReady km host hs ready cs sc = case cs of
+  Nil -> Many Nil sc
   Cons c rest ->
-    if elem (clientFd c) ready then
-      serveClient km host hmem hs c ++ serveReady km host hmem hs ready rest
-    else Cons c (serveReady km host hmem hs ready rest)
+    if elem (clientFd c) ready then case serveClient km host hs c sc of
+      Many c2 sc2 -> case serveReady km host hs ready rest sc2 of
+        Many cs3 sc3 -> Many (c2 ++ cs3) sc3
+    else case serveReady km host hs ready rest sc of
+      Many cs3 sc3 -> Many (Cons c cs3) sc3
 
 closeAll :: List Client %1 -> Int
 closeAll cs = case cs of
@@ -385,6 +515,14 @@ unfocusOthers active cs = case cs of
       Cons (apply (\t -> focusSurface t 0) c) (unfocusOthers active rest)
     else Cons c (unfocusOthers active rest)
 
+-- client `i`'s surface `sf` given the keyboard focus (the others lose it)
+giveFocus :: Int -> Int -> List Client %1 -> List Client
+giveFocus i sf cs = case cs of
+  Nil -> Nil
+  Cons c rest ->
+    if cid c == i then Cons (apply (\t -> focusSurface t sf) c) (giveFocus i sf rest)
+    else Cons c (giveFocus i sf rest)
+
 -- input step `xs` played to client `active`
 play :: Int -> List Act -> List Client %1 -> List Client
 play active xs cs = case cs of
@@ -393,11 +531,25 @@ play active xs cs = case cs of
     if cid c == active then Cons (apply (\t -> acts t xs) c) rest
     else Cons c (play active xs rest)
 
+-- event `a` given to every client (a button or a scroll: only the one with the pointer has it)
+toAll :: Act -> List Client %1 -> List Client
+toAll a cs = map (\c -> apply (\t -> act t a) c) cs
+
+-- the pointer over surface `sf` of client `i` at (x, y) (`i` 0: over no window): that client is
+-- sent enter or motion, any other that had the pointer leave
+pointTo :: Int -> Int -> Int -> Int -> List Client %1 -> List Client
+pointTo i sf x y cs = case cs of
+  Nil -> Nil
+  Cons c rest ->
+    if cid c == i then Cons (apply (\t -> pointerAt t sf x y) c) (pointTo i sf x y rest)
+    else if pfocus (cst c) /= 0 then Cons (apply (\t -> pointerAt t 0 0 0) c) (pointTo i sf x y rest)
+    else Cons c (pointTo i sf x y rest)
+
 -- ─── what the host asks ──────────────────────────────────────────────────────────────────────────
--- what the host's events change: the keymap memfd and its size, the window's buffer, its state,
--- the clients, and why to stop ("": go on)
-data World = World { wkm :: Fd, wkms :: Int, wmem :: Mapping, whs :: HostSt,
-                     wcs :: List Client, wstop :: String }
+-- what the host's events change: the keymap memfd and its size, the windows, the host window's
+-- state, the clients, the client with the keyboard focus, and why to stop ("": go on)
+data World = World { wkm :: Fd, wkms :: Int, wsc :: Scene, whs :: HostSt,
+                     wcs :: List Client, wact :: Int, wstop :: String }
 
 -- keymap memfd `km` (`n` bytes) sent to each of a client's keyboards `ks`
 sendKeymaps :: Sock -> Fd -> Int -> List Int -> Int
@@ -416,29 +568,58 @@ rekey km n cs = case cs of
       _ <- sendKeymaps s km n (keyboards t)
       Cons (Client s i (t { kmSize = n }) p ps) (rekey km n rest)
 
-resizeAll :: Int -> Int -> List Client %1 -> List Client
-resizeAll w h cs = case cs of
-  Nil -> Nil
-  Cons c rest -> Cons (apply (\t -> reconfigure t w h) c) (resizeAll w h rest)
+-- a pointer button pressed at (x, y): the window there raised and given the keyboard focus
+clickAt :: Sock -> Int -> Int -> World %1 -> World
+clickAt host x y wd = case wd of
+  World km kms sc hs cs active stop -> case hit x y (wins sc) of
+    Cons i (Cons sf (Cons _ (Cons _ (Cons vx (Cons vy (Cons vw (Cons vh _))))))) -> case sc of
+      Scene m vs px py k -> do
+        let sc2 = Scene m (raise i sf vs) px py k
+        _ <- redraw host sc2 hs [vx, vy, vw, vh]
+        World km kms sc2 hs (unfocusOthers i (giveFocus i sf cs)) i stop
+    _ -> World km kms sc hs cs active stop
 
--- the host's actions done in order: a new window buffer (a memfd sent to the host, mapped here,
--- the clients told the new size), the host's keymap (copied into a memfd of ours, sent to every
--- keyboard), input for the client with the focus, a stop
-hostActs :: Sock -> Int -> List HAct -> World %1 -> World
-hostActs host active xs wd = case xs of
+-- input from the host: keys to the client with the keyboard focus, the pointer to the window
+-- under it (a press raises that window and gives it the focus)
+hostInput :: Sock -> Act -> World %1 -> World
+hostInput host a wd = case a of
+  Move x y -> case wd of
+    World km kms sc hs cs active stop -> case sc of
+      Scene m vs _ _ k -> case hit x y vs of
+        Cons i (Cons sf (Cons lx (Cons ly _))) ->
+          World km kms (Scene m vs x y k) hs (pointTo i sf lx ly cs) active stop
+        _ -> World km kms (Scene m vs x y k) hs (pointTo 0 0 0 0 cs) active stop
+  Leave -> case wd of
+    World km kms sc hs cs active stop -> World km kms sc hs (pointTo 0 0 0 0 cs) active stop
+  Button b s ->
+    let wd2 = if s == 1 then clickAt host (spx (wsc wd)) (spy (wsc wd)) wd else wd in
+    case wd2 of
+      World km kms sc hs cs active stop -> World km kms sc hs (toAll a cs) active stop
+  Axis _ _ -> case wd of
+    World km kms sc hs cs active stop -> World km kms sc hs (toAll a cs) active stop
+  _ -> case wd of
+    World km kms sc hs cs active stop -> World km kms sc hs (play active [a] cs) active stop
+
+-- the host's actions done in order: a new host window buffer (a memfd sent to the host, mapped
+-- here, every window drawn into it), the host's keymap (copied into a memfd of ours, sent to
+-- every keyboard), input, a stop
+hostActs :: Sock -> List HAct -> World %1 -> World
+hostActs host xs wd = case xs of
   Nil -> wd
-  Cons x rest -> case wd of
-    World km kms hmem hs cs stop -> case x of
-      HBuffer w h -> do
-        _ <- mapUnmap hmem
-        -- the pixels, then 16 bytes recording whose frame they hold (`drawnAt`), zero: none
-        let f = fdMemfd (w * h * 4 + 16)
-        let m = fdMap (fdDup f) (w * h * 4 + 16)
-        _ <- if mapLen m > 0 then mapFill32 m 0 (w * h) background else 0
-        _ <- netSendFd host f
-        _ <- sendWords host (bufferReqs hs w h)
-        hostActs host active rest (World km kms m (withBuffer hs w h) (resizeAll w h cs) stop)
-      HKeymap n -> do
+  Cons x rest -> case x of
+    HBuffer w h -> case wd of
+      World km kms sc hs cs active stop -> case sc of
+        Scene old vs px py k -> do
+          _ <- mapUnmap old
+          let f = fdMemfd (w * h * 4)
+          let m = fdMap (fdDup f) (w * h * 4)
+          let hs2 = withBuffer hs w h
+          _ <- if mapLen m >= w * h * 4 then compose m hs2 vs [0, 0, w, h] else 0
+          _ <- netSendFd host f
+          _ <- sendWords host (bufferReqs hs w h)
+          hostActs host rest (World km kms (Scene m vs px py k) hs2 cs active stop)
+    HKeymap n -> case wd of
+      World km kms sc hs cs active stop -> do
         let hm = fdMap (netTakeFd host) n
         let f = fdMemfd n
         let m = fdMap (fdDup f) n
@@ -447,10 +628,13 @@ hostActs host active xs wd = case xs of
         _ <- mapUnmap hm
         _ <- fdClose km
         let cs2 = rekey f n cs
-        hostActs host active rest (World f n hmem hs cs2 stop)
-      HInput a -> hostActs host active rest (World km kms hmem hs (play active [a] cs) stop)
-      HClose -> hostActs host active rest (World km kms hmem hs cs "the host closed the window")
-      HFail e -> hostActs host active rest (World km kms hmem hs cs e)
+        hostActs host rest (World f n sc hs cs2 active stop)
+    HInput a -> hostActs host rest (hostInput host a wd)
+    HClose -> case wd of
+      World km kms sc hs cs active stop ->
+        hostActs host rest (World km kms sc hs cs active "the host closed the window")
+    HFail e -> case wd of
+      World km kms sc hs cs active stop -> hostActs host rest (World km kms sc hs cs active e)
 
 -- ─── the loop ────────────────────────────────────────────────────────────────────────────────────
 -- what the host sent, when its socket is ready (else nothing)
@@ -459,47 +643,76 @@ hostRecv host ready = if ready then netRecvBuf host 65536 else newBuffer 0
 
 -- `km`/`kmSize`: the keymap memfd and its size; `next`: the next client number; `idle`: seconds
 -- without a client; `active`: the client with the keyboard focus (0: none); `steps`: the input
--- script still to play; `host`, `hmem`, `hs`, `hp`: the host connection (a failed one when not
--- nested), the window's pixels, its state and the words of a host message not complete yet
+-- script still to play; `host`, `sc`, `hs`, `hp`: the host connection (a failed one when not
+-- nested), the windows and the host window's pixels, its state and the words of a host message
+-- not complete yet
 loop :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> List (List Act)
-     -> Sock %1 -> Mapping %1 -> HostSt -> List Int -> IO ()
-loop l km kms cs next idle active steps host hmem hs hp = do
+     -> Sock %1 -> Scene %1 -> HostSt -> List Int -> IO ()
+loop l km kms cs next idle active steps host sc hs hp = do
   let playing = length steps > 0 && active /= 0
   let hfd = sockFd host
   let fds = Cons (listenerFd l) (clientFds cs) ++ (if hfd >= 0 then [hfd] else Nil)
   let ready = netPoll fds (if playing then 100 else 1000)
   let cs2 = if elem (listenerFd l) ready then do
               _ <- if debug 0 then ePutStrLn ("client " ++ showInt next ++ " connected") else putStr ""
-              cs ++ [Client (netAccept l) next (fresh { kmSize = kms, cfgW = hw hs, cfgH = hh hs })
+              cs ++ [Client (netAccept l) next
+                            (fresh { kmSize = kms, cfgW = newSize (hw hs), cfgH = newSize (hh hs) })
                             Nil Nil]
             else cs
   let next2 = next + (if elem (listenerFd l) ready then 1 else 0)
-  let cs2b = serveReady km host hmem hs ready cs2
-  let hready = hfd >= 0 && elem hfd ready
-  let hb = hostRecv host hready
-  let hn = bufLen hb
-  let parsed = parse (hp ++ words32 hb 0 hn)
-  let ho = hostEvents hs (fst parsed)
-  _ <- sendWords host (reqs ho)
-  let gone = if hready && hn == 0 then "the host went away" else ""
-  let wd = hostActs host active (hacts ho) (World km kms hmem (hst ho) cs2b gone)
-  afterHost l wd next2 idle active steps host (snd parsed) ready
+  case serveReady km host hs ready cs2 sc of
+    Many cs2b sc2 -> do
+      let hready = hfd >= 0 && elem hfd ready
+      let hb = hostRecv host hready
+      let hn = bufLen hb
+      let parsed = parse (hp ++ words32 hb 0 hn)
+      let ho = hostEvents hs (fst parsed)
+      _ <- sendWords host (reqs ho)
+      let gone = if hready && hn == 0 then "the host went away" else ""
+      let wd = hostActs host (hacts ho) (World km kms sc2 (hst ho) cs2b active gone)
+      afterHost l wd next2 idle steps host (snd parsed) ready
 
 -- the rest of a turn of the loop: focus, input, whether to stop
-afterHost :: Listener %1 -> World %1 -> Int -> Int -> Int -> List (List Act) -> Sock %1 -> List Int
+afterHost :: Listener %1 -> World %1 -> Int -> Int -> List (List Act) -> Sock %1 -> List Int
      -> List Int -> IO ()
-afterHost l wd next2 idle active steps host hp ready = case wd of
-  World km kms hmem hs cs3 stop -> turn l km kms cs3 next2 idle active steps host hmem hs hp ready stop
+afterHost l wd next2 idle steps host hp ready = case wd of
+  World km kms sc hs cs3 active stop ->
+    turn l km kms cs3 next2 idle active steps host sc hs hp ready stop
+
+-- the windows of toplevels no longer shown dropped (what they covered drawn again); with no
+-- client focused, the top window given the focus
+tidy :: Sock -> HostSt -> List Client -> Scene %1 -> Scene
+tidy host hs cs sc = case sc of
+  Scene m vs px py k -> case prune cs vs of
+    Drawn vs2 rs _ -> do
+      let sc2 = Scene m vs2 px py k
+      _ <- redraw host sc2 hs rs
+      sc2
+
+-- [client, surface] of the top window (Nil: none)
+topWin :: List Win -> List Int
+topWin vs = case vs of
+  Nil -> Nil
+  Cons v rest -> case rest of
+    Nil -> [wcid v, wsurf v]
+    _ -> topWin rest
 
 turn :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> List (List Act)
-     -> Sock %1 -> Mapping %1 -> HostSt -> List Int -> List Int -> String -> IO ()
-turn l km kms cs3 next2 idle active steps host hmem hs hp ready stop = do
+     -> Sock %1 -> Scene %1 -> HostSt -> List Int -> List Int -> String -> IO ()
+turn l km kms cs3 next2 idle active steps host sc hs hp ready stop = do
   let playing = length steps > 0 && active /= 0
   let active2 = newActive active cs3
   let cs4 = unfocusOthers active2 cs3
   let active3 = if elem active2 (map cid cs4) then active2 else 0
+  let sc2 = tidy host hs cs4 sc
+  -- the focused window went away: the one on top takes the focus
+  let top = if active3 == 0 then topWin (wins sc2) else Nil
+  let cs4b = case top of
+               Cons i (Cons sf _) -> giveFocus i sf cs4
+               _ -> cs4
+  let active4 = fromMaybe active3 (head top)
   let quietNow = length ready == 0
-  let cs5 = if playing && quietNow then play active3 (fromMaybe Nil (head steps)) cs4 else cs4
+  let cs5 = if playing && quietNow then play active4 (fromMaybe Nil (head steps)) cs4b else cs4b
   let steps2 = if playing && quietNow then drop 1 steps else steps
   let idle2 = if length cs5 == 0 && quietNow then idle + 1 else 0
   let once = getEnv "AXWL_ONCE" /= "" && next2 > 1 && length cs5 == 0
@@ -510,9 +723,9 @@ turn l km kms cs3 next2 idle active steps host hmem hs hp ready stop = do
     _ <- netCloseL l
     _ <- fdClose km
     _ <- netClose host
-    _ <- mapUnmap hmem
+    _ <- dropScene sc2
     putStrLn ("axwl: served " ++ showInt (next2 - 1) ++ " clients")
-  else loop l km kms cs5 next2 idle2 active3 steps2 host hmem hs hp
+  else loop l km kms cs5 next2 idle2 active4 steps2 host sc2 hs hp
 
 main :: IO ()
 main = do
@@ -540,4 +753,4 @@ main = do
       let kmFile = getEnv "AXWL_KEYMAP"
       case keymapFd (if kmFile == "" then defaultKeymap else readFile kmFile) of
         (km, kms) -> loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) host
-                          (fdMap (fdMemfd 0) 0) hostFresh Nil
+                          (Scene (fdMap (fdMemfd 0) 0) Nil 0 0 0) hostFresh Nil

@@ -1,6 +1,6 @@
 -- axwl Host — axwl as a client of another Wayland compositor (nested), pure. axwl opens one window
--- there and draws the focused client's frames in it; the host's keyboard and pointer become input
--- for that client. `hostEvent` answers each event the host sends: the requests to send back, and
+-- there and draws the clients' windows in it (axwl.axi); the host's keyboard and pointer become
+-- their input. `hostEvent` answers each event the host sends: the requests to send back, and
 -- what the server must do (map a new buffer, take the keymap fd, play input, stop).
 --
 -- The objects axwl makes on the host have fixed ids: the registry 2, the first sync 3, then
@@ -77,7 +77,7 @@ bufferReqs h w ht =
   let pool = nextId h in
   let buf = nextId h + 1 in
   let old = if hbuf h /= 0 then msg (hbuf h) 0 Nil ++ msg (hpool h) 1 Nil else Nil in
-  msg 5 0 [pool, w * ht * 4 + 16] ++ msg pool 0 [buf, 0, w, ht, w * 4, 1] ++ old
+  msg 5 0 [pool, w * ht * 4] ++ msg pool 0 [buf, 0, w, ht, w * 4, 1] ++ old
     ++ presentReqs buf w ht
 
 -- the window's buffer shown again (its pixels changed)

@@ -91,9 +91,12 @@ keyboard focus goes to a toplevel with its first buffer.
 - Headless (the default): `AXWL_INPUT` plays an input script (`type TEXT`, `key NAME`, `move X Y`,
   `click`, `wait N`, one a line) to the focused window, and `AXWL_SHOT=FILE` writes each
   window-sized frame as an image.
-- Nested: `AXWL_HOST=wayland-1` (or a socket path) opens a window on that display; the focused
-  client's frames are copied into it (`mapCopy`) and given the window's size, maximized, and the
-  host's keyboard (its keymap included) and pointer become that client's input. Try it inside
+- Nested: `AXWL_HOST=wayland-1` (or a socket path) opens a window on that display, and the
+  clients' toplevels become windows in it: placed in a cascade, two thirds of its size, stacked
+  (a new one on top). Each keeps a copy of its last frame, so only the damaged rectangles are
+  copied in (`mapCopy`) and any part of the window can be drawn again. The host's keyboard (its
+  keymap included) goes to the focused window, the pointer to the window under it, and a click
+  raises that window and gives it the focus. Try it inside
   your session with `AXWL_HOST=$WAYLAND_DISPLAY axionc --release examples/axwl/axwl.axi -- /tmp/axwl.sock`,
   then `WAYLAND_DISPLAY=/tmp/axwl.sock foot`.
 
