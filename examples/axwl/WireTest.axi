@@ -78,13 +78,33 @@ main = do
       let h1 = hostEvents hostFresh
                  [Msg 2 0 (Cons 1 (strWords "wl_compositor" ++ [6])),
                   Msg 2 0 (Cons 2 (strWords "wl_shm" ++ [1])),
-                  Msg 2 0 (Cons 3 (strWords "xdg_wm_base" ++ [5])), Msg 3 0 [9]]
+                  Msg 2 0 (Cons 3 (strWords "xdg_wm_base" ++ [5])),
+                  Msg 2 0 (Cons 4 (strWords "wl_seat" ++ [7])), Msg 3 0 [9]]
       putStrLn ("host set up: " ++ showInt (length (reqs h1)) ++ " words, started "
                 ++ (if started (hst h1) then "yes" else "no"))
-      let h2 = hostEvents (hst h1) [Msg 10 0 [640, 480, 0], Msg 9 0 [77], Msg 6 0 [5]]
+      -- the seat has a pointer and a keyboard: the keyboard takes 11, the pointer 12 (a host
+      -- refuses a new id that skips one), the buffer then 13 and 14
+      let h2 = hostEvents (hst h1) [Msg 7 0 [3], Msg 10 0 [640, 480, 0], Msg 9 0 [77], Msg 6 0 [5]]
       putStrLn ("host configure: " ++ showWords (reqs h2) ++ "; " ++ unwords (map showAct (hacts h2)))
       let h3 = hostEvents (withBuffer (hst h2) 640 480)
                  [Msg 9 0 [78], Msg 11 3 [1, 2, 30, 1], Msg 12 2 [9, 2560, 1280], Msg 10 1 []]
       putStrLn ("host input: " ++ showWords (reqs h3) ++ "; " ++ unwords (map showAct (hacts h3)))
+      -- a seat that has a pointer first and a keyboard later, and a host with no seat (7 is a
+      -- sync callback then, so the surface can still be 8)
+      -- (a second host from scratch: `hst h1` passed twice to `hostEvents`, which may hand its
+      -- argument back, is refused natively — a missing copy, AX0910)
+      let g1 = hostEvents hostFresh
+                 [Msg 2 0 (Cons 1 (strWords "wl_compositor" ++ [6])),
+                  Msg 2 0 (Cons 2 (strWords "wl_shm" ++ [1])),
+                  Msg 2 0 (Cons 3 (strWords "xdg_wm_base" ++ [5])),
+                  Msg 2 0 (Cons 4 (strWords "wl_seat" ++ [7])), Msg 3 0 [9]]
+      let p1 = hostEvents (hst g1) [Msg 7 0 [1], Msg 7 0 [3], Msg 7 0 [3]]
+      putStrLn ("pointer first: " ++ showWords (reqs p1) ++ "; next " ++ showInt (nextId (hst p1)))
+      let n1 = hostEvents hostFresh
+                 [Msg 2 0 (Cons 1 (strWords "wl_compositor" ++ [6])),
+                  Msg 2 0 (Cons 2 (strWords "wl_shm" ++ [1])),
+                  Msg 2 0 (Cons 3 (strWords "xdg_wm_base" ++ [5])), Msg 3 0 [9]]
+      putStrLn ("no seat: " ++ showWords (reqs n1) ++ "; "
+                ++ showInt (length (hacts (hostEvents (hst n1) [Msg 7 0 [3]]))) ++ " acts")
       putStrLn ("no wm_base: " ++ unwords (map showAct (hacts (hostEvents hostFresh [Msg 3 0 [1]]))))
   putStrLn (showInt (signed 4294967295) ++ " " ++ showInt (signed 5))

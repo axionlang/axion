@@ -253,7 +253,11 @@ serveMsgs km host hmem hs ms c = case ms of
            else putStr ""
       let r = handle t m
       _ <- sendWords s (events r)
-      _ <- mapM_ (\b -> ePutStrLn ("client " ++ showInt i ++ " " ++ frameInfo (st r) ps2 b)) (shown r)
+      -- each frame shown, when headless (nothing else shows it) or with AXWL_DEBUG; nested, the
+      -- window shows it
+      _ <- if debug 0 || getEnv "AXWL_HOST" == ""
+           then mapM_ (\b -> ePutStrLn ("client " ++ showInt i ++ " " ++ frameInfo (st r) ps2 b)) (shown r)
+           else putStr ""
       _ <- mapM_ (\b -> do
                    _ <- shot (st r) ps2 b
                    putStr "") (shown r)

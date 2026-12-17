@@ -5,8 +5,10 @@
 --
 -- The objects axwl makes on the host have fixed ids: the registry 2, the first sync 3, then
 -- wl_compositor 4, wl_shm 5, xdg_wm_base 6, wl_seat 7, the surface 8, its xdg_surface 9 and
--- xdg_toplevel 10, the keyboard 11, the pointer 12; each buffer the window gets takes two more
--- (its pool and the wl_buffer).
+-- xdg_toplevel 10 (7 is a throwaway sync callback when the host has no seat). Then each object
+-- takes the next free id when it is made: the keyboard and the pointer when the seat says it has
+-- them, each buffer two (its pool and the wl_buffer). A compositor refuses an id that skips one
+-- (libwayland and Smithay: "invalid new_id"), so ids are never skipped.
 {-# PURE module #-}
 
 import Wire
@@ -17,9 +19,11 @@ data Glob = Glob { gname :: Int, giface :: String, gver :: Int }
 
 -- the window: its globals, whether it was set up (after the first sync), its size (0 until the
 -- host configures it; `pw`/`ph` what the last configure asked), its pool and buffer (0: none
--- yet), the next free id, and whether the keyboard and pointer were asked for
+-- yet), the next free id, the keyboard's and the pointer's ids (0: not asked for), and whether
+-- the host has a seat (else 7 is not the seat)
 data HostSt = HostSt { globs :: List Glob, started :: Bool, hw :: Int, hh :: Int, pw :: Int,
-                       ph :: Int, hpool :: Int, hbuf :: Int, nextId :: Int, kbd :: Bool, ptr :: Bool }
+                       ph :: Int, hpool :: Int, hbuf :: Int, nextId :: Int, kbd :: Int, ptr :: Int,
+                       seat :: Bool }
 
 -- what the server must do for an event
 data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
@@ -27,7 +31,7 @@ data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
 data HOut = HOut { hst :: HostSt, reqs :: List Int, hacts :: List HAct }
 
 hostFresh :: HostSt
-hostFresh = HostSt Nil False 0 0 0 0 0 0 13 False False
+hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False
 
 -- the first requests: wl_display.get_registry(2) and sync(3)
 hostHello :: List Int
@@ -56,9 +60,11 @@ setUp h =
   let gs = globs h in
   case (globOf "wl_compositor" gs, globOf "wl_shm" gs, globOf "xdg_wm_base" gs) of
     (Just c, Just s, Just w) ->
-      let seat = maybe Nil (\g -> bindReq g 5 7) (globOf "wl_seat" gs) in
-      HOut (h { started = True })
-           (bindReq c 4 4 ++ bindReq s 1 5 ++ bindReq w 1 6 ++ seat
+      let seatG = globOf "wl_seat" gs in
+      -- id 7 is the seat, or a sync callback in its place (ignored) so that no id is skipped
+      let bindSeat = maybe (msg 1 0 [7]) (\g -> bindReq g 5 7) seatG in
+      HOut (h { started = True, seat = isJust seatG })
+           (bindReq c 4 4 ++ bindReq s 1 5 ++ bindReq w 1 6 ++ bindSeat
               ++ msg 4 0 [8] ++ msg 6 2 [9, 8] ++ msg 9 1 [10] ++ msg 10 2 (strWords "axwl")
               ++ msg 10 3 (strWords "axwl") ++ msg 8 6 Nil)
            Nil
@@ -120,22 +126,27 @@ hostEvent h m =
     let ht = if ph h > 0 then ph h else if hh h > 0 then hh h else defaultH in
     if w /= hw h || ht /= hh h then HOut h (msg 9 4 [a0]) [HBuffer w ht]
     else HOut h (msg 9 4 [a0]) Nil
-  else if o == 7 then
-    -- capabilities(pointer 1 | keyboard 2): ask for them once
+  else if o == 7 && seat h then
+    -- capabilities(pointer 1 | keyboard 2): ask for each once, the keyboard first, each with the
+    -- next free id
     if e == 0 then
-      let wantP = a0 .&. 1 /= 0 && not (ptr h) in
-      let wantK = a0 .&. 2 /= 0 && not (kbd h) in
-      HOut (h { ptr = ptr h || wantP, kbd = kbd h || wantK })
-           ((if wantP then msg 7 0 [12] else Nil) ++ (if wantK then msg 7 1 [11] else Nil)) Nil
+      let wantK = a0 .&. 2 /= 0 && kbd h == 0 in
+      let wantP = a0 .&. 1 /= 0 && ptr h == 0 in
+      let k = if wantK then nextId h else kbd h in
+      let n1 = if wantK then nextId h + 1 else nextId h in
+      let p = if wantP then n1 else ptr h in
+      let n2 = if wantP then n1 + 1 else n1 in
+      HOut (h { kbd = k, ptr = p, nextId = n2 })
+           ((if wantK then msg 7 1 [k] else Nil) ++ (if wantP then msg 7 0 [p] else Nil)) Nil
     else hquiet h
-  else if o == 11 then
+  else if o == kbd h && o /= 0 then
     -- keymap(format, size; the fd beside), key(serial, time, key, state), modifiers(serial,
     -- depressed, latched, locked, group)
     if e == 0 then HOut h Nil [HKeymap (argAt 1 a)]
     else if e == 3 then HOut h Nil [HInput (Key (argAt 2 a) (argAt 3 a))]
     else if e == 4 then HOut h Nil [HInput (Mods (argAt 1 a) (argAt 2 a) (argAt 3 a) (argAt 4 a))]
     else hquiet h
-  else if o == 12 then
+  else if o == ptr h && o /= 0 then
     -- enter(serial, surface, x, y), leave, motion(time, x, y), button(serial, time, button,
     -- state), axis(time, axis, value)
     if e == 0 then HOut h Nil [HInput (Move (pixels (argAt 2 a)) (pixels (argAt 3 a)))]
