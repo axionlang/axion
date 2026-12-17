@@ -193,49 +193,117 @@ background :: Int
 background = 4280295456
 
 -- rows `y` … `rows - 1` of client buffer `f` (in pool mapping `src`) copied into the window's
--- buffer `dst`, `cols` pixels each
-copyRows :: Mapping -> HostSt -> Buf -> Mapping -> Int -> Int -> Int -> Int
-copyRows dst hs f src y rows cols =
+-- buffer `dst`, `cols` pixels each from column `x`
+copyRows :: Mapping -> HostSt -> Buf -> Mapping -> Int -> Int -> Int -> Int -> Int
+copyRows dst hs f src x y rows cols =
   if y >= rows then 0
   else do
-    _ <- mapCopy dst (y * hw hs * 4) src (boff f + y * bstride f) (cols * 4)
-    copyRows dst hs f src (y + 1) rows cols
+    _ <- mapCopy dst ((y * hw hs + x) * 4) src (boff f + y * bstride f + x * 4) (cols * 4)
+    copyRows dst hs f src x (y + 1) rows cols
 
--- client buffer `f` (in pool mapping `src`) drawn at the window's top left, the rest of the
--- window cleared; nothing when the buffer does not fit in its pool
-copyFrame :: Mapping -> HostSt -> Buf -> Mapping -> Int
-copyFrame dst hs f src = do
-  let rows = min (bh f) (hh hs)
-  let cols = min (bw f) (hw hs)
-  let fits = rows > 0 && cols > 0 && boff f >= 0 && bstride f >= cols * 4
-             && boff f + (rows - 1) * bstride f + cols * 4 <= mapLen src
-  if not fits then 0
+-- the part of client buffer `f` the window shows: its width and height
+shownW :: HostSt -> Buf -> Int
+shownW hs f = min (bw f) (hw hs)
+shownH :: HostSt -> Buf -> Int
+shownH hs f = min (bh f) (hh hs)
+
+-- whether that part lies inside pool mapping `src`
+fitsIn :: HostSt -> Buf -> Mapping -> Bool
+fitsIn hs f src =
+  let rows = shownH hs f in
+  let cols = shownW hs f in
+  rows > 0 && cols > 0 && boff f >= 0 && bstride f >= cols * 4
+    && boff f + (rows - 1) * bstride f + cols * 4 <= mapLen src
+
+-- rectangles `ds` (x, y, w, h quads) clipped to what the window shows of `f`; empty ones dropped
+clipDamage :: HostSt -> Buf -> List Int -> List Int
+clipDamage hs f ds = case ds of
+  Cons x (Cons y (Cons w (Cons h rest))) ->
+    let x0 = max 0 x in
+    let y0 = max 0 y in
+    let x1 = min (shownW hs f) (if w > shownW hs f then shownW hs f else x + w) in
+    let y1 = min (shownH hs f) (if h > shownH hs f then shownH hs f else y + h) in
+    if x1 > x0 && y1 > y0 then [x0, y0, x1 - x0, y1 - y0] ++ clipDamage hs f rest
+    else clipDamage hs f rest
+  _ -> Nil
+
+-- the rectangles `rs` (clipped) of client buffer `f` copied into the window's buffer
+copyRects :: Mapping -> HostSt -> Buf -> Mapping -> List Int -> Int
+copyRects dst hs f src rs = case rs of
+  Cons x (Cons y (Cons w (Cons h rest))) -> do
+    _ <- copyRows dst hs f src x y (y + h) w
+    copyRects dst hs f src rest
+  _ -> 0
+
+-- The window's buffer keeps, in the 16 bytes after its pixels (outside what the host shows), whose
+-- frame the pixels hold: client, surface, width, height; all 0 in a new buffer. A frame of that
+-- same surface and size needs only its damage copied; any other frame is copied whole.
+drawnAt :: HostSt -> Int
+drawnAt hs = hw hs * hh hs * 4
+
+-- the window's buffer when it has room for its pixels and that record
+hasRecord :: Mapping -> HostSt -> Bool
+hasRecord dst hs = hw hs > 0 && mapLen dst >= drawnAt hs + 16
+
+holds :: Mapping -> HostSt -> Int -> Int -> Buf -> Bool
+holds dst hs i sf f =
+  let a = drawnAt hs in
+  mapReadU32 dst a == i && mapReadU32 dst (a + 4) == sf && mapReadU32 dst (a + 8) == bw f
+    && mapReadU32 dst (a + 12) == bh f
+
+record :: Mapping -> HostSt -> Int -> Int -> Int -> Int -> Int
+record dst hs i sf w h = do
+  let a = drawnAt hs
+  _ <- mapWriteU32 dst a i
+  _ <- mapWriteU32 dst (a + 4) sf
+  _ <- mapWriteU32 dst (a + 8) w
+  mapWriteU32 dst (a + 12) h
+
+-- client `i`'s buffer `f` (in pool mapping `src`), the frame of its surface `sf` with damage `ds`,
+-- drawn at the window's top left: only the damage when the window holds that surface's previous
+-- frame, else all of it with the rest of the window cleared. The rectangles to show again (none
+-- when nothing was drawn: the record is cleared, so the next frame is drawn whole).
+drawFrame :: Mapping -> HostSt -> Int -> Int -> Buf -> List Int -> Mapping -> List Int
+drawFrame dst hs i sf f ds src =
+  if not (hasRecord dst hs) then Nil
+  else if not (fitsIn hs f src) then do
+    _ <- record dst hs 0 0 0 0
+    Nil
+  else if holds dst hs i sf f then do
+    let rs = clipDamage hs f ds
+    _ <- copyRects dst hs f src rs
+    rs
   else do
+    let rows = shownH hs f
+    let cols = shownW hs f
     _ <- if cols < hw hs || rows < hh hs then mapFill32 dst 0 (hw hs * hh hs) background else 0
-    copyRows dst hs f src 0 rows cols
+    _ <- copyRows dst hs f src 0 0 rows cols
+    _ <- record dst hs i sf (bw f) (bh f)
+    [0, 0, hw hs, hh hs]
 
-copyFrom :: Mapping -> HostSt -> Buf -> List Pool -> Int
-copyFrom dst hs f ps = case ps of
-  Nil -> 0
-  Cons p rest -> if poolId p == bpool f then copyFrame dst hs f (mem p) else copyFrom dst hs f rest
+drawFrom :: Mapping -> HostSt -> Int -> Int -> Buf -> List Int -> List Pool -> List Int
+drawFrom dst hs i sf f ds ps = case ps of
+  Nil -> Nil
+  Cons p rest ->
+    if poolId p == bpool f then drawFrame dst hs i sf f ds (mem p) else drawFrom dst hs i sf f ds rest
 
--- buffer `b`, just shown by a client in state `t`, drawn in the host window when it is the
--- client's focused surface
-present :: Sock -> Mapping -> HostSt -> St -> List Pool -> Int -> Int
-present host hmem hs t ps b =
+-- buffer `b`, just shown by client `i` in state `t`, drawn in the host window when it is the
+-- client's focused surface; the host is told only the rectangles that changed
+present :: Sock -> Mapping -> HostSt -> Int -> St -> List Pool -> Int -> Int
+present host hmem hs i t ps b =
   if hbuf hs == 0 || focus t == 0 || surfShowing b t /= focus t then 0
   else case bufOf b (bufs t) of
     Nothing -> 0
     Just f -> do
-      _ <- copyFrom hmem hs f ps
-      sendWords host (presentReqs (hbuf hs) (hw hs) (hh hs))
+      let rs = drawFrom hmem hs i (focus t) f (damageShowing b t) ps
+      if rs == Nil then 0 else sendWords host (presentRects (hbuf hs) rs)
 
-presentAll :: Sock -> Mapping -> HostSt -> St -> List Pool -> List Int -> Int
-presentAll host hmem hs t ps bs = case bs of
+presentAll :: Sock -> Mapping -> HostSt -> Int -> St -> List Pool -> List Int -> Int
+presentAll host hmem hs i t ps bs = case bs of
   Nil -> 0
   Cons b rest -> do
-    _ <- present host hmem hs t ps b
-    presentAll host hmem hs t ps rest
+    _ <- present host hmem hs i t ps b
+    presentAll host hmem hs i t ps rest
 
 -- answer the messages in order; `km` is the keymap memfd (a copy goes with each wl_keyboard);
 -- `host`, `hmem`, `hs`: the host window, when nested
@@ -261,7 +329,7 @@ serveMsgs km host hmem hs ms c = case ms of
       _ <- mapM_ (\b -> do
                    _ <- shot (st r) ps2 b
                    putStr "") (shown r)
-      _ <- presentAll host hmem hs (st r) ps2 (shown r)
+      _ <- presentAll host hmem hs i (st r) ps2 (shown r)
       serveMsgs km host hmem hs rest (Client s i (st r) p ps2)
 
 -- read what a readable client sent and answer it; Nil when it has gone
@@ -363,8 +431,9 @@ hostActs host active xs wd = case xs of
     World km kms hmem hs cs stop -> case x of
       HBuffer w h -> do
         _ <- mapUnmap hmem
-        let f = fdMemfd (w * h * 4)
-        let m = fdMap (fdDup f) (w * h * 4)
+        -- the pixels, then 16 bytes recording whose frame they hold (`drawnAt`), zero: none
+        let f = fdMemfd (w * h * 4 + 16)
+        let m = fdMap (fdDup f) (w * h * 4 + 16)
         _ <- if mapLen m > 0 then mapFill32 m 0 (w * h) background else 0
         _ <- netSendFd host f
         _ <- sendWords host (bufferReqs hs w h)

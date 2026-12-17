@@ -16220,6 +16220,34 @@ fn copy_embedded_field_reads(
                 );
             }
         }
+        // the value of an `if`/`case` built into something (`x { dm = if b then pd x else dm x }`):
+        // a branch that ends in a field read of a borrowed value hands that piece out, so it
+        // hands out a copy (the binding of a plain read is copied the same way, above)
+        Term::Let(x, r @ (Rhs::If(..) | Rhs::Case(..)), _, body)
+            if built_into(x, body, ba)
+                && std::env::var_os("AXION_NO_FIELD_READ_COPY").is_none() =>
+        {
+            let joined = kept.joined(r, body);
+            rhs(r, borrowed, fields_of, datas, copy_seeds, ctr, ba, &joined);
+            match r {
+                Rhs::If(_, a, b) => {
+                    copy_tail_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr);
+                    copy_tail_field_reads(b, borrowed, fields_of, datas, copy_seeds, ctr);
+                }
+                Rhs::Case(sc, arms) => {
+                    let from_borrowed = matches!(sc, Atom::Var(v) if borrowed.contains(v));
+                    for (p, a) in arms {
+                        let mut more = borrowed.clone();
+                        if from_borrowed {
+                            pattern_binders(p, &mut more);
+                        }
+                        copy_tail_field_reads(a, &more, fields_of, datas, copy_seeds, ctr);
+                    }
+                }
+                Rhs::Op(_) => {}
+            }
+            copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept);
+        }
         Term::Let(_, r, _, body) => {
             // an owned parameter used whole after the join of this `if`/`case`: a field of it
             // consumed inside a branch is still copied
@@ -16237,6 +16265,66 @@ fn copy_embedded_field_reads(
             copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept);
         }
         Term::Ret(r, _) => rhs(r, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept),
+    }
+}
+
+/// The tails of a branch whose value is built into something: `ret field f r` with `r` borrowed
+/// becomes `let $embedfieldN = field f r in ret <copy of it>` (a heap field whose type can be
+/// copied); nested `if`/`case` tails likewise.
+fn copy_tail_field_reads(
+    t: &mut Term,
+    borrowed: &HashSet<String>,
+    fields_of: &HashMap<String, Vec<(String, Type)>>,
+    datas: &[ast::DataDecl],
+    copy_seeds: &mut Vec<Type>,
+    ctr: &mut usize,
+) {
+    match t {
+        Term::Let(_, _, _, body) | Term::Drop(_, _, _, _, body) => {
+            copy_tail_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr);
+        }
+        Term::Ret(Rhs::If(_, a, b), _) => {
+            copy_tail_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr);
+            copy_tail_field_reads(b, borrowed, fields_of, datas, copy_seeds, ctr);
+        }
+        Term::Ret(Rhs::Case(_, arms), _) => {
+            for (_, a) in arms {
+                copy_tail_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr);
+            }
+        }
+        Term::Ret(
+            Rhs::Op(Op::Field {
+                rec: Atom::Var(r),
+                name,
+            }),
+            sp,
+        ) if borrowed.contains(r.as_str()) => {
+            let ty = fields_of
+                .get(name.as_str())
+                .and_then(|all| all.iter().find(|(n, _)| n == name))
+                .map(|(_, ty)| ty.clone());
+            let Some(ty) = ty else { return };
+            let Some(kind) = copy_kind_of(&ty, datas) else {
+                return;
+            };
+            if matches!(kind, CopyKind::Container(_)) {
+                copy_seeds.push(ty);
+            }
+            let src = format!("$embedfield{ctr}");
+            *ctr += 1;
+            let sp = *sp;
+            let read = Rhs::Op(Op::Field {
+                rec: Atom::Var(r.clone()),
+                name: name.clone(),
+            });
+            *t = Term::Let(
+                src.clone(),
+                read,
+                sp,
+                Box::new(Term::Ret(Rhs::Op(alias_copy_op(&src, &kind)), sp)),
+            );
+        }
+        Term::Ret(..) => {}
     }
 }
 

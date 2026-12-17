@@ -53,6 +53,8 @@ keyboard: 13 1048576 1 100 13 1048581 25 600 13 1310721 4 7 0 13 1835012 4 0 0 0
 typed A: 13 1572867 5 50 42 1 13 1835012 6 1 0 0 0 13 1572867 7 70 30 1 13 1572867 8 80 30 0 13 1572867 9 90 42 0 13 1835012 10 0 0 0 0
 pointer: 14 1572864 11 7 768 1024 14 524293 14 1310722 120 1280 1024 14 524293 14 1572867 12 120 272 1 14 524293
 decoration: 24 786432 2
+damage: 1 2 3 4 -1 0 2 2
+damage past 16: 0 0 2147483647 2147483647
 script steps: 6, 6 events
 host set up: 57 words, started yes
 host configure: 7 786433 11 7 786432 12 9 786436 77 6 786435 5; buffer 640x480
@@ -178,8 +180,12 @@ click"
 # nested: the server under test ($@) as a client of the --release build, headless, which types
 nested() {
   local name=$1; shift
-  rm -f "$W/outer" "$W/sock" "$W/outer.err" "$W/srv.err" "$W/typed"
-  AXWL_ONCE=1 AXWL_IDLE=20 AXWL_DEBUG=1 AXWL_INPUT="wait 40
+  rm -f "$W/outer" "$W/sock" "$W/outer.err" "$W/srv.err" "$W/typed" "$W/inner.ppm" "$W/outer.ppm"
+  # the release build: foot's last frame (inner) and the window that showed it (outer) are written
+  # as images, to compare (too slow for the interpreter)
+  local shots=""
+  [ "$name" = "release nested" ] && shots=1
+  AXWL_SHOT=${shots:+$W/outer.ppm} AXWL_ONCE=1 AXWL_IDLE=20 AXWL_DEBUG=1 AXWL_INPUT="wait 40
 type echo nested ok > $W/typed
 key enter
 wait 5
@@ -187,8 +193,8 @@ type exit
 key enter" timeout 90 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
   local opid=$! i=0
   while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
-  AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=20 ASAN_OPTIONS=detect_leaks=1 timeout 80 "$@" \
-    >"$W/srv.out" 2>"$W/srv.err" &
+  AXWL_SHOT=${shots:+$W/inner.ppm} AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=20 \
+    ASAN_OPTIONS=detect_leaks=1 timeout 80 "$@" >"$W/srv.out" 2>"$W/srv.err" &
   local pid=$!
   i=0
   while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
@@ -206,6 +212,15 @@ key enter" timeout 90 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
   grep -q "frame 800x600: .*centre ff123456" "$W/outer.err" \
     || { grep -E "frame" "$W/outer.err" | head -3; bad "$name: foot not shown in the window"; }
   [ "$(cat "$W/typed" 2>/dev/null)" = "nested ok" ] || bad "$name: the line typed through it"
+  # damage: the window is told only what changed — some rectangle smaller than the window
+  grep -oE "wl_surface@8\.9 [0-9]+ [0-9]+ [0-9]+ [0-9]+" "$W/outer.err" \
+    | awk '$4 < 800 || $5 < 600 { p = 1 } END { exit !p }' \
+    || bad "$name: every frame was sent to the window whole (no partial damage)"
+  # …and copying only that leaves the window exactly as foot drew its last frame
+  if [ -n "$shots" ]; then
+    { [ -s "$W/inner.ppm" ] && cmp -s "$W/inner.ppm" "$W/outer.ppm"; } \
+      || bad "$name: the window differs from foot's last frame (a damaged part not copied?)"
+  fi
 }
 
 servers=("interp" "cranelift" "release")

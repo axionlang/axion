@@ -141,9 +141,10 @@ data Buf = Buf { bid :: Int, bpool :: Int, boff :: Int, bw :: Int, bh :: Int, bs
 
 -- a wl_surface: the buffer attached since the last commit (0: none), the frame callbacks to fire
 -- at the next commit, its xdg_surface and xdg_toplevel (0: none yet), whether the toplevel was
--- sent its first configure, and the buffer it shows (0: none yet)
+-- sent its first configure, the buffer it shows (0: none yet), the damage since the last commit
+-- and the damage of the frame it shows (rectangles as x, y, w, h quads; see `addDamage`)
 data Surf = Surf { sid :: Int, attached :: Int, frames :: List Int, xdg :: Int, top :: Int,
-                   configured :: Bool, current :: Int }
+                   configured :: Bool, current :: Int, pdamage :: List Int, damage :: List Int }
 
 -- a client's state: its objects, buffers and surfaces, the next serial; its wl_keyboards and
 -- wl_pointers, the surface with its keyboard focus and the one under the pointer (0: none), the
@@ -224,7 +225,7 @@ handle s m =
   else if i == ifCompositor then
     -- create_surface(id), create_region(id)
     if o == 0 then
-      Out ((added a0 ifSurface s) { surfs = Cons (Surf a0 0 Nil 0 0 False 0) (surfs s) }) Nil Nil
+      Out ((added a0 ifSurface s) { surfs = Cons (Surf a0 0 Nil 0 0 False 0 Nil Nil) (surfs s) }) Nil Nil
     else if o == 1 then quiet (added a0 ifRegion s)
     else quiet s
   else if i == ifShm then
@@ -298,8 +299,9 @@ handle s m =
     if o == 0 then destroyed (obj m) s else quiet s
   else quiet s
 
--- wl_surface: destroy, attach(buffer, x, y), frame(callback), commit; the rest (damage, regions,
--- scale, …) does not change what this server shows
+-- wl_surface: destroy, attach(buffer, x, y), damage(x, y, w, h) 2, frame(callback), commit,
+-- damage_buffer(x, y, w, h) 9; the rest (regions, scale, …) does not change what this server shows.
+-- Surface and buffer coordinates are the same here (scale 1, no transform).
 surfaceRequest :: St -> Msg -> Out
 surfaceRequest s m =
   let o = op m in
@@ -312,7 +314,26 @@ surfaceRequest s m =
       else if o == 3 then
         quiet ((added a0 ifCallback s) { surfs = putSurf (x { frames = frames x ++ [a0] }) (surfs s) })
       else if o == 6 then commit s x
+      else if o == 2 || o == 9 then
+        let a = args m in
+        let r = [signed a0, signed (argAt 1 a), signed (argAt 2 a), signed (argAt 3 a)] in
+        quiet (s { surfs = putSurf (x { pdamage = addDamage r (pdamage x) }) (surfs s) })
       else quiet s
+
+-- the most rectangles of damage kept for a frame: past them, the whole buffer counts as damaged
+maxDamage :: Int
+maxDamage = 16
+
+-- the whole buffer as one rectangle (clipped to the buffer where it is used)
+wholeDamage :: List Int
+wholeDamage = [0, 0, 2147483647, 2147483647]
+
+-- rectangle `r` (x, y, w, h) added to damage `ds`; an empty one is dropped
+addDamage :: List Int -> List Int -> List Int
+addDamage r ds =
+  if argAt 2 r <= 0 || argAt 3 r <= 0 then ds
+  else if length ds >= 4 * maxDamage then wholeDamage
+  else ds ++ r
 
 -- a commit: the attached buffer is shown and released, the frame callbacks fire; the first commit
 -- of a toplevel is answered with its first configure (size 0x0: the client chooses), and its first
@@ -325,8 +346,10 @@ commit s x =
   let done = concatMap (\cb -> msg cb 0 [serial s] ++ deleted cb) (frames x) in
   let first = top x /= 0 && not (configured x) in
   let configure = if first then msg (top x) 0 (sizeArgs s) ++ msg (xdg x) 0 [serial s] else Nil in
+  -- the damage goes with the buffer it describes; a commit without one shows nothing new
   let x2 = x { attached = 0, frames = Nil, configured = configured x || first,
-               current = if b /= 0 then b else current x } in
+               current = if b /= 0 then b else current x,
+               damage = if b /= 0 then pdamage x else damage x, pdamage = Nil } in
   let objs2 = filter (\p -> not (elem (fst p) (frames x))) (objs s) in
   let s2 = s { objs = objs2, surfs = putSurf x2 (surfs s), serial = serial s + 1 } in
   if b /= 0 && top x /= 0 && configured x && focus s == 0 then
@@ -346,6 +369,12 @@ reconfigure s w h =
   let tops = filter (\x -> top x /= 0 && configured x) (surfs s) in
   let ev = concatMap (\x -> msg (top x) 0 (sizeArgs s2) ++ msg (xdg x) 0 [n]) tops in
   Out (s2 { serial = n + 1 }) ev Nil
+
+-- the damage of the frame the surface showing buffer `b` shows (x, y, w, h quads)
+damageShowing :: Int -> St -> List Int
+damageShowing b s = case find (\x -> current x == b) (surfs s) of
+  Just x -> damage x
+  Nothing -> wholeDamage
 
 -- the surface showing buffer `b` (0: none)
 surfShowing :: Int -> St -> Int
@@ -444,4 +473,10 @@ pointerButton s b state =
 
 -- "wl_registry@2.0" for the log
 describe :: St -> Msg -> String
-describe s m = ifaceName (ifaceOf (obj m) (objs s)) ++ "@" ++ showInt (obj m) ++ "." ++ showInt (op m)
+describe s m =
+  let i = ifaceOf (obj m) (objs s) in
+  let base = ifaceName i ++ "@" ++ showInt (obj m) ++ "." ++ showInt (op m) in
+  -- a damage rectangle, with where and how big
+  if i == ifSurface && (op m == 2 || op m == 9) then
+    base ++ " " ++ unwords (map (\k -> showInt (signed (argAt k (args m)))) [0, 1, 2, 3])
+  else base

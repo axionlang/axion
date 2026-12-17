@@ -411,6 +411,39 @@ fn verifier_catches_field_read_updates_without_the_copies() {
     }
 }
 
+/// A record updated with a field of a borrowed value chosen by an `if`/`case`
+/// (`x { dm = if b then pd x else dm x }`): the lowering copies each branch's read, and without
+/// those copies the verifier refuses it (the join's value is a read of the borrowed parameter,
+/// built into the new record). Before, the native build freed the list twice and verified clean.
+#[test]
+fn verifier_catches_conditional_field_reads_built_into_updates() {
+    let path = format!(
+        "{}/tests/fixtures/conditional_field_updates.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption"),
+        "normal build must verify clean:\n{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_FIELD_READ_COPY", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    for want in [
+        "EmbeddedBorrow: `_t1` in `commit`",
+        "EmbeddedBorrow: `_t2` in `pick`",
+    ] {
+        assert!(
+            bads.contains(want),
+            "missing {want:?} without the copies:\n{bads}"
+        );
+    }
+}
+
 #[test]
 fn integer_accumulators_are_not_copied() {
     for fx in [

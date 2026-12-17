@@ -77,12 +77,22 @@ bufferReqs h w ht =
   let pool = nextId h in
   let buf = nextId h + 1 in
   let old = if hbuf h /= 0 then msg (hbuf h) 0 Nil ++ msg (hpool h) 1 Nil else Nil in
-  msg 5 0 [pool, w * ht * 4] ++ msg pool 0 [buf, 0, w, ht, w * 4, 1] ++ old
+  msg 5 0 [pool, w * ht * 4 + 16] ++ msg pool 0 [buf, 0, w, ht, w * 4, 1] ++ old
     ++ presentReqs buf w ht
 
 -- the window's buffer shown again (its pixels changed)
 presentReqs :: Int -> Int -> Int -> List Int
-presentReqs buf w ht = msg 8 1 [buf, 0, 0] ++ msg 8 9 [0, 0, w, ht] ++ msg 8 6 Nil
+presentReqs buf w ht = presentRects buf [0, 0, w, ht]
+
+-- the window's buffer shown again, the rectangles `rs` (x, y, w, h quads) changed:
+-- attach, damage_buffer for each, commit
+presentRects :: Int -> List Int -> List Int
+presentRects buf rs = msg 8 1 [buf, 0, 0] ++ damageReqs rs ++ msg 8 6 Nil
+
+damageReqs :: List Int -> List Int
+damageReqs rs = case rs of
+  Cons x (Cons y (Cons w (Cons h rest))) -> msg 8 9 [x, y, w, h] ++ damageReqs rest
+  _ -> Nil
 
 -- the state once that buffer is the window's
 withBuffer :: HostSt -> Int -> Int -> HostSt

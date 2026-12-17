@@ -1679,8 +1679,54 @@ impl Verifier<'_> {
         }
     }
 
+    /// Does some branch of `t` end by handing out a heap field read from a borrowed parameter
+    /// (`ret field pd x`, or `ret v` with `v` such a read)? Then the joined value is one too.
+    fn tail_reads_param_field(&self, t: &Term, st: &State) -> bool {
+        match t {
+            Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => self.tail_reads_param_field(b, st),
+            Term::Ret(Rhs::If(_, a, b), _) => {
+                self.tail_reads_param_field(a, st) || self.tail_reads_param_field(b, st)
+            }
+            Term::Ret(Rhs::Case(_, arms), _) => {
+                arms.iter().any(|(_, a)| self.tail_reads_param_field(a, st))
+            }
+            Term::Ret(
+                Rhs::Op(Op::Field {
+                    name,
+                    rec: Atom::Var(r),
+                }),
+                _,
+            ) => {
+                self.recinfo.named_field_is_heap(name)
+                    && (self.param_field_reads.contains(r)
+                        || (self.borrowed_params.contains(r) || self.borrowed_binders.contains(r))
+                            && !st.get(r).is_some_and(|val| val.owned))
+            }
+            Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v))), _) => self.param_field_reads.contains(v),
+            Term::Ret(..) => false,
+        }
+    }
+
     /// A `let x = rhs`: evaluate the rhs's effect on `st`, then classify `x`.
     fn bind(&mut self, x: &str, rhs: &Rhs, sp: Span, st: &mut State) {
+        // the value of an `if`/`case` some branch of which is a heap field read from a borrowed
+        // parameter is such a read too (`x { dm = if b then pd x else dm x }` built `x`'s list
+        // into the new record, freed with both)
+        // (checked after the branches, which record their own reads: `let y = field pd x in ret y`)
+        self.bind_rhs(x, rhs, sp, st);
+        let joins_field_read = match rhs {
+            Rhs::If(_, a, b) => {
+                self.tail_reads_param_field(a, st) || self.tail_reads_param_field(b, st)
+            }
+            Rhs::Case(_, arms) => arms.iter().any(|(_, a)| self.tail_reads_param_field(a, st)),
+            Rhs::Op(_) => false,
+        };
+        if joins_field_read {
+            self.param_field_reads.insert(x.to_string());
+        }
+    }
+
+    fn bind_rhs(&mut self, x: &str, rhs: &Rhs, sp: Span, st: &mut State) {
         match rhs {
             Rhs::Op(op) => self.bind_op(x, op, sp, st),
             Rhs::If(c, th, el) => {

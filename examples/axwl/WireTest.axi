@@ -26,6 +26,11 @@ showMsgs ms = unwords (map (\m -> showInt (obj m) ++ "." ++ showInt (op m) ++ "[
 hello :: List Int
 hello = msg 1 1 [2] ++ msg 1 0 [3] ++ [2, shiftL 28 16, 2]
 
+-- the damage of the frame showing buffer `b`, read from a borrowed state as the server reads it
+-- (from a state owned right here, `damageShowing`'s result is its own list: refused natively)
+damageText :: Int -> St -> String
+damageText b t = showWords (damageShowing b t)
+
 main :: IO ()
 main = do
   putStrLn (showWords (strWords "wl_shm"))
@@ -71,7 +76,23 @@ main = do
       putStrLn ("pointer: " ++ showWords (events p))
       -- server-side decorations: the manager bound as 23, toplevel 9's decoration 24
       let d1 = st (handle (st p) (Msg 2 0 (Cons 8 (strWords "zxdg_decoration_manager_v1" ++ [1, 23]))))
-      putStrLn ("decoration: " ++ showWords (events (handle d1 (Msg 23 1 [24, 9]))))
+      let dd = handle d1 (Msg 23 1 [24, 9])
+      putStrLn ("decoration: " ++ showWords (events dd))
+      -- (from the state after the decoration: every earlier one is read again later)
+      -- damage: two rectangles (one empty, dropped; a negative one kept, the server clips it) go
+      -- with the next buffer; a commit without a buffer keeps the frame's damage; past 16
+      -- rectangles the whole buffer counts
+      let dm1 = foldl (\s m -> st (handle s m)) (st dd)
+                 [Msg 7 2 [1, 2, 3, 4], Msg 7 9 [0, 0, 0, 5], Msg 7 9 [4294967295, 0, 2, 2],
+                  Msg 7 1 [10, 0, 0], Msg 7 6 [], Msg 7 6 []]
+      putStrLn ("damage: " ++ damageText 10 dm1)
+      -- (two folds: `map … ++ […]` handed to the fold leaks its messages natively, a compiler
+      -- bug kept in fuzz-fail/leak-map-append-2026-12-17)
+      let dm17 = foldl (\s m -> st (handle s m)) dm1
+                   (map (\k -> Msg 7 9 [k, 0, 1, 1]) [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                                                       16, 17])
+      let dm2 = foldl (\s m -> st (handle s m)) dm17 [Msg 7 1 [10, 0, 0], Msg 7 6 []]
+      putStrLn ("damage past 16: " ++ damageText 10 dm2)
       putStrLn ("script steps: " ++ showInt (length (script "wait 3\ntype a;b\n\nkey enter\nclick right"))
                 ++ ", " ++ showInt (length (concat (script "type a;b"))) ++ " events")
       -- nested: the host's globals and its first sync, then a configure (640x480) and a ping

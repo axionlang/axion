@@ -311,6 +311,14 @@ fn qualified_imports_are_used_with_dotted_names() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A record updated with a field of the found surface chosen by an `if` or `case` — axwl's
+/// damage moving into the shown frame — runs the same on every backend (it was a double free
+/// natively).
+#[test]
+fn conditional_field_reads_in_updates_are_copied() {
+    agree_across_backends("conditional_field_updates.axi", "92\n132\n52\n");
+}
+
 #[test]
 fn buffer_peek_poke_roundtrip_on_all_backends() {
     // First-class Buffer (§4): newBuffer + the peek/poke family over every width + f64, LE. The
