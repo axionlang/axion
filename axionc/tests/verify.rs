@@ -1350,3 +1350,30 @@ fn verifier_catches_concat_results_dropped_without_their_elements() {
         "the bare-key drop must be refused:\n{bads}"
     );
 }
+
+/// A field read handed to a function that keeps it, with the same field read again later
+/// (`step (st o1)` twice): the first read is a copy. Without it (`AXION_NO_FIELD_REREAD_COPY`)
+/// both results hold `o1`'s record, and the verifier refuses the build.
+#[test]
+fn verifier_catches_a_field_read_given_away_then_read_again() {
+    let path = format!(
+        "{}/tests/fixtures/field_read_passed_twice.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption"),
+        "normal build must verify clean:\n{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_FIELD_REREAD_COPY", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    assert!(
+        bads.contains("DropOfAlias: `_t6` in `main`"),
+        "the shared field must be refused without the copy:\n{bads}"
+    );
+}

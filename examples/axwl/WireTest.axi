@@ -26,11 +26,6 @@ showMsgs ms = unwords (map (\m -> showInt (obj m) ++ "." ++ showInt (op m) ++ "[
 hello :: List Int
 hello = msg 1 1 [2] ++ msg 1 0 [3] ++ [2, shiftL 28 16, 2]
 
--- the damage of the frame showing buffer `b`, read from a borrowed state as the server reads it
--- (from a state owned right here, `damageShowing`'s result is its own list: refused natively)
-damageText :: Int -> St -> String
-damageText b t = showWords (damageShowing b t)
-
 main :: IO ()
 main = do
   putStrLn (showWords (strWords "wl_shm"))
@@ -85,11 +80,11 @@ main = do
       let dm1 = foldl (\s m -> st (handle s m)) (st dd)
                  [Msg 7 2 [1, 2, 3, 4], Msg 7 9 [0, 0, 0, 5], Msg 7 9 [4294967295, 0, 2, 2],
                   Msg 7 1 [10, 0, 0], Msg 7 6 [], Msg 7 6 []]
-      putStrLn ("damage: " ++ damageText 10 dm1)
+      putStrLn ("damage: " ++ showWords (damageShowing 10 dm1))
       let dm2 = foldl (\s m -> st (handle s m)) dm1
                  (map (\k -> Msg 7 9 [k, 0, 1, 1]) [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
                                                      16, 17] ++ [Msg 7 1 [10, 0, 0], Msg 7 6 []])
-      putStrLn ("damage past 16: " ++ damageText 10 dm2)
+      putStrLn ("damage past 16: " ++ showWords (damageShowing 10 dm2))
       putStrLn ("script steps: " ++ showInt (length (script "wait 3\ntype a;b\n\nkey enter\nclick right"))
                 ++ ", " ++ showInt (length (concat (script "type a;b"))) ++ " events")
       -- nested: the host's globals and its first sync, then a configure (640x480) and a ping
@@ -109,14 +104,7 @@ main = do
       putStrLn ("host input: " ++ showWords (reqs h3) ++ "; " ++ unwords (map showAct (hacts h3)))
       -- a seat that has a pointer first and a keyboard later, and a host with no seat (7 is a
       -- sync callback then, so the surface can still be 8)
-      -- (a second host from scratch: `hst h1` passed twice to `hostEvents`, which may hand its
-      -- argument back, is refused natively — a missing copy, AX0910)
-      let g1 = hostEvents hostFresh
-                 [Msg 2 0 (Cons 1 (strWords "wl_compositor" ++ [6])),
-                  Msg 2 0 (Cons 2 (strWords "wl_shm" ++ [1])),
-                  Msg 2 0 (Cons 3 (strWords "xdg_wm_base" ++ [5])),
-                  Msg 2 0 (Cons 4 (strWords "wl_seat" ++ [7])), Msg 3 0 [9]]
-      let p1 = hostEvents (hst g1) [Msg 7 0 [1], Msg 7 0 [3], Msg 7 0 [3]]
+      let p1 = hostEvents (hst h1) [Msg 7 0 [1], Msg 7 0 [3], Msg 7 0 [3]]
       putStrLn ("pointer first: " ++ showWords (reqs p1) ++ "; next " ++ showInt (nextId (hst p1)))
       let n1 = hostEvents hostFresh
                  [Msg 2 0 (Cons 1 (strWords "wl_compositor" ++ [6])),

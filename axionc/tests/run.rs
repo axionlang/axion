@@ -314,6 +314,13 @@ fn qualified_imports_are_used_with_dotted_names() {
 /// A record updated with a field of the found surface chosen by an `if` or `case` — axwl's
 /// damage moving into the shown frame — runs the same on every backend (it was a double free
 /// natively).
+/// A field read given to a function that keeps it, then read again (`field_read_passed_twice.axi`;
+/// under ASan/LSan in sanitize.sh): native, and the same answer as the interpreter.
+#[test]
+fn a_field_read_given_away_twice_is_copied() {
+    agree_across_backends("field_read_passed_twice.axi", "19\none one! one\n");
+}
+
 /// `map f ks ++ [m]` of heap elements, read by a borrowing callee, frees its elements
 /// (`concat_heap_elements.axi`; under ASan/LSan in sanitize.sh).
 #[test]

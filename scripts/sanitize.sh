@@ -170,6 +170,7 @@ NATIVE=(
   axionc/tests/fixtures/field_read_updates.axi
   axionc/tests/fixtures/conditional_field_updates.axi
   axionc/tests/fixtures/concat_heap_elements.axi
+  axionc/tests/fixtures/field_read_passed_twice.axi
   axionc/tests/fixtures/resource_lists.axi
   axionc/tests/fixtures/wire_map_write.axi
   axionc/tests/fixtures/user_ord.axi

@@ -16034,7 +16034,10 @@ impl Kept {
     /// with `body` the rest of its path: copy it when `r` is still used whole on that path (an
     /// update replacing that very field is not such a use: the field is moved out and replaced).
     fn wants_copy(&self, r: &str, name: &str, body: &Term) -> bool {
-        self.after.contains(r) || used_whole(r, body, Some(name))
+        self.after.contains(r)
+            || used_whole(r, body, Some(name))
+            || (std::env::var_os("AXION_NO_FIELD_REREAD_COPY").is_none()
+                && reads_field(r, name, body))
     }
 
     /// For the branches of `rhs`, a `let`-bound `if`/`case` followed by `body`: the values a
@@ -16049,6 +16052,34 @@ impl Kept {
             }
         }
         Kept { after }
+    }
+}
+
+/// Is field `name` of `r` read anywhere in `t`? Read again after it was given away (`step (st o)`
+/// twice, `step` keeping the record it is given), the first read must hand out a copy: the field
+/// still belongs to `r`.
+fn reads_field(r: &str, name: &str, t: &Term) -> bool {
+    let hit = |rhs: &Rhs| match rhs {
+        Rhs::Op(Op::Field {
+            rec: Atom::Var(v),
+            name: n,
+        }) => v == r && n == name,
+        Rhs::Op(_) => false,
+        Rhs::If(_, a, b) => reads_field(r, name, a) || reads_field(r, name, b),
+        Rhs::Case(_, arms) => arms.iter().any(|(_, a)| reads_field(r, name, a)),
+    };
+    let mut t = t;
+    loop {
+        match t {
+            Term::Let(_, rhs, _, body) => {
+                if hit(rhs) {
+                    return true;
+                }
+                t = body;
+            }
+            Term::Drop(_, _, _, _, body) => t = body,
+            Term::Ret(rhs, _) => return hit(rhs),
+        }
     }
 }
 
