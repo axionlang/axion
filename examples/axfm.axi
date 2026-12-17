@@ -1656,8 +1656,9 @@ buildColorsCmd =
 -- Parse config.lua ONCE at startup in a SINGLE fork: run the colours pass then the keymap pass in one
 -- `sh -c` (colours FIRST — it never `exit`s; the keymap pass's no-config `exit 0` is harmless as the last
 -- statement). Same two cache files as before, one fork instead of two. CACHED: a leading freshness guard
--- `exit 0`s when both caches already exist and are newer than config.lua (or there is no config.lua) — so
--- an unchanged config is NOT re-parsed on every launch; editing config.lua makes it newer → re-parse.
+-- `exit 0`s when the caches exist and config.lua is byte-for-byte the copy the last parse read (or there
+-- is neither) — so an unchanged config is NOT re-parsed on every launch, and any change (an edit, a
+-- home-manager switch, removing the file) is.
 -- Parse config.lua's `icons` table → ~/.cache/axfm/icons (`match=glyph:…`), the icon twin of
 -- `buildColorsCmd`. A `{ match = "K", icon = "V" }` row: K is a `di`/`ln`/`or`/`ex` type key, an `*.ext`
 -- glob, or a category `image/*`; V is the glyph (passed through raw — no hex conversion). Icons are ON by
@@ -1669,7 +1670,13 @@ buildIconsCmd =
   "cfg=" ++ shQuote (configFile 0) ++ "; icf=" ++ shQuote (iconsFile 0)
   ++ "; tmp=\"$icf.$$\"; mkdir -p \"${icf%/*}\"; : > \"$tmp\"; if [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | grep -qE 'icons[[:space:]]*=[[:space:]]*false'; then :; else printf ':' > \"$tmp\"; [ -r \"$cfg\" ] && sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] || continue; printf '%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; sed '/^[[:space:]]*--/d' \"$cfg\" | while IFS= read -r line; do case \"$line\" in *icon_color*=*) m=$(printf '%s\\n' \"$line\" | sed -n 's/.*match[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); v=$(printf '%s\\n' \"$line\" | sed -n 's/.*icon_color[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); [ -n \"$m\" ] && [ -n \"$v\" ] || continue; case \"$v\" in \\#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) r=$((0x$(printf %s \"$v\"|cut -c2-3))); g=$((0x$(printf %s \"$v\"|cut -c4-5))); b=$((0x$(printf %s \"$v\"|cut -c6-7))); v=\"38;2;$r;$g;$b\" ;; esac; printf 'ic.%s=%s:' \"$m\" \"$v\" >> \"$tmp\" ;; esac; done; fi; mv \"$tmp\" \"$icf\"; true"
 buildConfig :: Int -> Int
-buildConfig d = runStatus (strAppend buildConfigGuard (strAppend buildColorsCmd (strAppend "; " (strAppend buildIconsCmd (strAppend "; " (strAppend buildSettingsCmd (strAppend "; " (strAppend buildPreviewsCmd (strAppend "; " buildKeymapCmd)))))))))
+buildConfig d = runStatus (strAppend buildConfigGuard (strAppend buildColorsCmd (strAppend "; " (strAppend buildIconsCmd (strAppend "; " (strAppend buildSettingsCmd (strAppend "; " (strAppend buildPreviewsCmd (strAppend "; " (strAppend buildSnapshotCmd (strAppend "; " buildKeymapCmd)))))))))))
+-- After a parse, keep a copy of the config it read (none without a config): the guard compares the
+-- config's CONTENTS with it, not dates — a home-manager config is a link into /nix/store, whose
+-- files are all dated 1970, so "newer than the cache" never fired and edits were never read.
+buildSnapshotCmd :: String
+buildSnapshotCmd =
+  "if [ -r \"$cg\" ]; then cp \"$cg\" \"$cs.$$\" && mv \"$cs.$$\" \"$cs\"; else rm -f \"$cs\"; fi"
 -- Parse config.lua's preview rules → ~/.cache/axfm/previews, one `match<TAB>action` line per rule, in
 -- the config's order. A rule is a line with `match = "…"` and `action = "…"` and no `key =` field
 -- (a key binding), so `local previews = { … }` rows and a bare `preview = { … }` line both count.
@@ -1680,7 +1687,8 @@ buildPreviewsCmd =
 buildConfigGuard :: String
 buildConfigGuard =
   "km=" ++ shQuote (keymapFile 0) ++ "; cf=" ++ shQuote (colorsFile 0) ++ "; ic=" ++ shQuote (iconsFile 0) ++ "; sb=" ++ shQuote (settingsFile 0) ++ "; pv=" ++ shQuote (previewsFile 0) ++ "; cg=" ++ shQuote (configFile 0)
-  ++ "; [ -f \"$km\" ] && [ -f \"$cf\" ] && [ -f \"$ic\" ] && [ -f \"$sb\" ] && [ -f \"$pv\" ] && { [ ! -f \"$cg\" ] || { [ \"$km\" -nt \"$cg\" ] && [ \"$cf\" -nt \"$cg\" ] && [ \"$ic\" -nt \"$cg\" ] && [ \"$sb\" -nt \"$cg\" ] && [ \"$pv\" -nt \"$cg\" ]; }; } && exit 0; "
+  ++ "; cs=" ++ shQuote (strAppend (envOr "HOME" ".") "/.cache/axfm/config.lua.read")
+  ++ "; [ -f \"$km\" ] && [ -f \"$cf\" ] && [ -f \"$ic\" ] && [ -f \"$sb\" ] && [ -f \"$pv\" ] && { if [ -e \"$cg\" ]; then cmp -s \"$cg\" \"$cs\"; else [ ! -e \"$cs\" ]; fi; } && exit 0; "
 
 -- The CANONICAL (default) key for an action name — the single source of truth for action→key, used
 -- both to resolve a remap and (implicitly) documenting every bindable action. "" = unknown action.

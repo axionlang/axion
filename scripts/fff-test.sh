@@ -219,6 +219,12 @@ for be in "${backends[@]}"; do
   seed "$S"; : > "$S/x.mp3"; pvcfg 'local previews = { { match = "audio/*", action = "echo AUDIO-RULE" } }\n'
   pout="$(printf 'jjjq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
   ok "$be" "$(printf '%s' "$pout" | grep -qaF 'AUDIO-RULE' && echo Y)" "Y" "preview rule by extension group (audio/*)"
+  # a config dated 1970 (home-manager links into /nix/store) is still re-read when its contents change
+  seed "$S"; pvcfg 'local previews = { { match = "*.txt", action = "echo RULE-ONE" } }\n'; touch -d @1 "$S/.config/axfm/config.lua"
+  printf 'q' | HOME="$S" fff_run "$be" "$S" >/dev/null 2>&1
+  pvcfg 'local previews = { { match = "*.txt", action = "echo RULE-TWO" } }\n'; touch -d @1 "$S/.config/axfm/config.lua"
+  pout="$(printf 'jq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
+  ok "$be" "$(printf '%s' "$pout" | grep -qaF 'RULE-TWO' && echo Y)" "Y" "config.lua dated 1970 is re-read after a change"
   # a background (&) rule runs while the cursor is on the file: started once (a refresh keeps it),
   # stopped when the cursor moves away (axfm still running), nothing left after quitting
   PL="$WORK/play.log"; PLAY="$WORK/play.sh"; rm -f "$PL"
