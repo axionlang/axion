@@ -2275,6 +2275,7 @@ mod tests {
             local_param_keys: crate::fxhash::HashMap::default(),
             param_scalar: crate::fxhash::HashMap::default(),
             capture_keys: crate::fxhash::HashMap::default(),
+            ret_as_param: crate::fxhash::HashMap::default(),
         };
         crate::verify::verify(&lw)
     }

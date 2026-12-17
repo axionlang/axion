@@ -3712,7 +3712,21 @@ impl TyCx<'_> {
                         }
                     }
                 }
-                ty.clone().map(|k| (k, poly))
+                // a result typed as one of the parameters has that argument's key, when the
+                // call knows only the bare constructor (`append` of two `List$Msg`)
+                let from_arg = self
+                    .lowered
+                    .ret_as_param
+                    .get(g.as_str())
+                    .and_then(|&i| args.get(i))
+                    .and_then(|a| Self::atom_key(env, a))
+                    .filter(|(ka, p)| !p && ka.contains('$'));
+                match (ty, from_arg) {
+                    (Some(k), Some((ka, _))) if !k.contains('$') && keys_agree(k, &ka) => {
+                        Some((ka, poly))
+                    }
+                    _ => ty.clone().map(|k| (k, poly)),
+                }
             }
             Op::MakeCon { ty, .. } | Op::MakeRecord { ty, .. } => ty.clone().map(|k| (k, poly)),
             _ => None,
@@ -3756,7 +3770,15 @@ impl TyCx<'_> {
                 self.term(rest, env, out);
             }
             Term::Drop(x, Some(k), _, sp, rest) => {
-                if env.get(x).is_some_and(|kx| !Self::agree(k, kx)) {
+                // (a bare constructor key on a value whose full key is known frees its cells and
+                // none of its elements: `drop r : List` of a `List$Msg`)
+                let bare_of_known = |kx: &(String, bool)| {
+                    !kx.1 && !k.contains('$') && kx.0.contains('$') && kx.0 != *k
+                };
+                if env
+                    .get(x)
+                    .is_some_and(|kx| !Self::agree(k, kx) || bare_of_known(kx))
+                {
                     self.finding(x, *sp, out);
                 }
                 self.term(rest, env, out);
@@ -3794,6 +3816,7 @@ mod tests {
             local_param_keys: crate::fxhash::HashMap::default(),
             param_scalar: crate::fxhash::HashMap::default(),
             capture_keys: crate::fxhash::HashMap::default(),
+            ret_as_param: crate::fxhash::HashMap::default(),
         })
     }
 
@@ -4015,6 +4038,7 @@ mod tests {
                 local_param_keys: crate::fxhash::HashMap::default(),
                 param_scalar: crate::fxhash::HashMap::default(),
                 capture_keys: crate::fxhash::HashMap::default(),
+                ret_as_param: crate::fxhash::HashMap::default(),
             })
         };
         let fs = check(vec![]);
@@ -4096,6 +4120,7 @@ mod tests {
                 local_param_keys: crate::fxhash::HashMap::default(),
                 param_scalar: crate::fxhash::HashMap::default(),
                 capture_keys: crate::fxhash::HashMap::default(),
+                ret_as_param: crate::fxhash::HashMap::default(),
             })
         };
         let fs = check(vec![]);
@@ -4190,6 +4215,7 @@ mod tests {
                 local_param_keys: crate::fxhash::HashMap::default(),
                 param_scalar: crate::fxhash::HashMap::default(),
                 capture_keys: crate::fxhash::HashMap::default(),
+                ret_as_param: crate::fxhash::HashMap::default(),
             })
         };
         let fs = run(2);
@@ -4367,6 +4393,7 @@ mod tests {
                 local_param_keys: crate::fxhash::HashMap::default(),
                 param_scalar: crate::fxhash::HashMap::default(),
                 capture_keys: crate::fxhash::HashMap::default(),
+                ret_as_param: crate::fxhash::HashMap::default(),
             })
         };
         let bad = mk("List$List$String");
@@ -4442,6 +4469,7 @@ mod tests {
                 local_param_keys: crate::fxhash::HashMap::default(),
                 param_scalar: crate::fxhash::HashMap::default(),
                 capture_keys: crate::fxhash::HashMap::default(),
+                ret_as_param: crate::fxhash::HashMap::default(),
             })
         };
         // let t = field tag x; drop x (flat); ret t

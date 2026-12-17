@@ -6745,6 +6745,10 @@ impl<'a> Infer<'a> {
                 if op == "++" {
                     self.concat_uses
                         .push((self.cur_fn.clone(), *span, res.clone()));
+                    // …and its result type, as an application's: a list `++` lowers to a call
+                    // of `append`, whose own result type (`List a`) cannot free the elements
+                    self.call_ret_tys.insert(*span, res.clone());
+                    self.note_con_span(*span);
                 }
                 res
             }

@@ -90,7 +90,7 @@
                   let _t34 = con Cons _t32 _t33  ; Δ{_t31 _t32 _t33 r t u} · moves{_t32 _t33} · makes List$String
                   let _t35 = case v of
                   let _t36 = case v of
-                  let _t37 = call append _t35 _t36  ; Δ{r t u v} · makes List
+                  let _t37 = call append _t35 _t36  ; Δ{r t u v} · makes List$String
                   let _t38 = call strConcat$own0 _t37  ; Δ{_t37 r t u v} · moves{_t37} · makes String
                   let _t39 = putStrLn _t38  ; Δ{_t38 r t u v}
                   let v = tuple _t31 _t34  ; Δ{_t31 _t34 r t u} · moves{_t31 _t34} · makes heap
@@ -225,7 +225,7 @@
   ; Δ{}
   ; Δ{}
   drop _t0
-  drop _t7 : List
+  drop _t7 : List$Int
   drop _t9 : String
   drop xs : List$String
   else
@@ -303,7 +303,7 @@
   let _t4 = con Cons 3 _t3  ; Δ{_t2 _t3} · moves{_t3} · makes List$Int
   let _t5 = case t of
   let _t6 = case t of
-  let _t7 = call append _t5 _t6  ; Δ{t} · makes List
+  let _t7 = call append _t5 _t6  ; Δ{t} · makes List$Int
   let _t8 = call length _t7  ; Δ{_t7 t}
   let _t9 = showInt _t8  ; Δ{t} · makes String
   let t = tuple _t2 _t4  ; Δ{_t2 _t4} · moves{_t2 _t4} · makes heap

@@ -2804,7 +2804,13 @@ impl Lower<'_> {
                 } else if op == "++" {
                     // list concatenation: lowers to the prelude's `append`. (A
                     // `String` `++` is resolved to `++#str` by inference.)
-                    self.call_named("append", vec![a, b])
+                    // (keyed at its result type: `append`'s own, `List a`, frees no element;
+                    // AXION_NO_CONCAT_KEY leaves it so, for the verifier's tests)
+                    let mut call = self.call_named("append", vec![a, b]);
+                    if std::env::var_os("AXION_NO_CONCAT_KEY").is_none() {
+                        self.key_call_at(&mut call, *sp);
+                    }
+                    call
                 } else if op == "++#str" {
                     // native String concatenation (`strAppend` → axion_strcat).
                     Op::RtCall {
@@ -3477,14 +3483,20 @@ impl Lower<'_> {
             }
         }
         let mut op = self.call_named(name, vals);
+        self.key_call_at(&mut op, e.span());
+        op
+    }
+
+    /// Phase 4 (deep-drop): the drop key of a call's result from its type at `sp` (see below).
+    fn key_call_at(&mut self, op: &mut Op, sp: Span) {
         // Phase 4 (deep-drop): if this call's result is a concrete parametric heap
         // type (`List (List Int)`, `List P`, …), key its drop at that concrete type
         // and seed the specialized destructor, instead of the callee's generic result
         // head — so a call-bound local reclaims its heap ELEMENT payloads, not just
         // the spine. Bare/monomorphic heads (`List$Int`, whose element is unboxed) are
         // harmless; a plain `Int`/function result (no `$`) is left untouched.
-        if let Op::CallDirect(_, _, key) = &mut op {
-            if let Some(ty) = self.makecon_tys.get(&e.span()) {
+        if let Op::CallDirect(_, _, key) = op {
+            if let Some(ty) = self.makecon_tys.get(&sp) {
                 // only parametric `data` types (List/Maybe/user) have generated
                 // mono-destructors — NOT native builtins like `Array` (freed flat).
                 let head = ty_head_args(ty).0;
@@ -3514,7 +3526,6 @@ impl Lower<'_> {
                 }
             }
         }
-        op
     }
 
     /// Lowers a call by name (`name` applied to `vals`), resolving whether it is
@@ -7358,6 +7369,12 @@ pub struct Lowered {
     /// type-key check (`verify::type_mismatches`): a local has no signature, so a value of the
     /// wrong type handed to it, or by it to a clone, went unchecked.
     pub local_param_keys: HashMap<String, Vec<Option<String>>>,
+    /// Each generic signed function whose result type IS one of its parameter types (`append ::
+    /// List a -> List a -> List a`: 0), with that parameter's position. Its result has that
+    /// argument's type at every call, so the verifier's type-key check gives a call's result the
+    /// argument's full key where the call carries only the bare constructor (`List`) — a drop at
+    /// that bare key frees no element, and the check now sees it disagree.
+    pub ret_as_param: HashMap<String, usize>,
 }
 
 /// Stream-fusion pass: rewrites producer→consumer chains on `List`
@@ -9709,6 +9726,7 @@ pub fn lower_with(
             param_scalar: std::mem::take(&mut param_scalar),
             capture_keys: std::mem::take(&mut capture_keys),
             local_param_keys: HashMap::default(),
+            ret_as_param: HashMap::default(),
         };
         undo_refused_owning_calls(&mut lowered, owning);
         param_scalar = std::mem::take(&mut lowered.param_scalar);
@@ -9787,6 +9805,19 @@ pub fn lower_with(
         param_scalar,
         capture_keys,
         local_param_keys,
+        ret_as_param: module
+            .funcs
+            .iter()
+            .filter_map(|f| {
+                let sig = f.sig.as_ref()?;
+                let rt = result_type(sig);
+                if !ty_has_var(rt) {
+                    return None;
+                }
+                let i = sig.param_types().iter().position(|p| *p == rt)?;
+                Some((f.name.clone(), i))
+            })
+            .collect(),
     }
 }
 

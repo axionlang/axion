@@ -1323,3 +1323,30 @@ main = do
         assert!(ok && text.trim() == want, "{name}: {text}");
     }
 }
+
+/// A list `++` of heap elements read by a borrowing callee: the caller's drop of the result
+/// must be keyed at the element type. Without that key (`AXION_NO_CONCAT_KEY`), `drop r : List`
+/// freed no element — a leak the verifier passed, as a bare key agreed with any `List$…`.
+#[test]
+fn verifier_catches_concat_results_dropped_without_their_elements() {
+    let path = format!(
+        "{}/tests/fixtures/concat_heap_elements.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption"),
+        "normal build must verify clean:\n{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_CONCAT_KEY", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    assert!(
+        bads.contains("TypeMismatch: `") && bads.contains("in `main`"),
+        "the bare-key drop must be refused:\n{bads}"
+    );
+}

@@ -197,7 +197,7 @@
   let _t4 = con Cons _t2 _t3  ; Δ{_t3} · moves{_t3} · makes List$Fd
   let _t5 = showInt _t4  ; Δ{} · makes String
   let _t6 = putStrLn _t5  ; Δ{_t5}
-  let fs = call append _t0 _t3  ; Δ{_t0 _t3} · moves{_t0 _t3} · makes List
+  let fs = call append _t0 _t3  ; Δ{_t0 _t3} · moves{_t0 _t3} · makes List$Fd
   ret 0  ; Δ{}
   ret call sum$own0 _t1  ; Δ{_t1} · moves{_t1}
   ret case _t6 of

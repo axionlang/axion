@@ -491,7 +491,7 @@
             let _t6 = call itemBody refs tight _t5 rest  ; Δ{_t4} · makes List$String
             let _t6 = con Cons l blanks  ; Δ{_t5 blanks kept l} · moves{blanks l} · makes List$String
             let _t6 = con TDelim d n op cl orig done  ; Δ{rest} · makes Tok
-            let _t7 = call append _t4 _t6  ; Δ{_t4 _t6} · moves{_t4 _t6} · makes List
+            let _t7 = call append _t4 _t6  ; Δ{_t4 _t6} · moves{_t4 _t6} · makes List$String
             let _t7 = call itemLines _t6 rest  ; Δ{l rest t} · moves{rest} · makes Split
             let _t7 = con Cons _t6 body  ; Δ{_t6 after body l} · moves{_t6 body} · makes List$String
             let _t7 = con Cons _t6 inner  ; Δ{_t6 rest} · moves{_t6} · makes List$Tok
@@ -637,7 +637,7 @@
           let _t11 = call itemBody refs tight _t10 rest  ; Δ{_t9} · makes List$String
           let _t11 = call linkHtml refs img text d t  ; Δ{d t} · makes String
           let _t11 = rtcall axion_str_at _t10 s  ; Δ{}
-          let _t12 = call append _t9 _t11  ; Δ{_t11 _t9} · moves{_t11 _t9} · makes List
+          let _t12 = call append _t9 _t11  ; Δ{_t11 _t9} · moves{_t11 _t9} · makes List$String
           let _t12 = call not _t11  ; Δ{l rest}
           let _t12 = call skipWs s _t11  ; Δ{}
           let _t12 = con Cons l rest  ; Δ{l rest} · moves{l rest} · makes List$String
@@ -1481,7 +1481,7 @@
       let _t21 = call render refs inner  ; Δ{} · makes List$String
       let _t22 = con Nil  ; Δ{_t21} · makes List$String
       let _t23 = con Cons "</blockquote>\n" _t22  ; Δ{_t21 _t22} · moves{_t22} · makes List$String
-      let _t24 = call append _t21 _t23  ; Δ{_t21 _t23} · moves{_t21 _t23} · makes List
+      let _t24 = call append _t21 _t23  ; Δ{_t21 _t23} · moves{_t21 _t23} · makes List$String
       let _t25 = call escUrl u  ; Δ{} · makes String
       let _t25 = call not ordered  ; Δ{}
       let _t26 = call escape u  ; Δ{_t25} · makes String
@@ -1524,7 +1524,7 @@
       let _t31 = con Cons close _t30  ; Δ{_t29 _t30} · moves{_t30} · makes List$String
       let _t31 = con TRaw _t30  ; Δ{_t30} · moves{_t30} · makes Tok
       let _t32 = + e 1  ; Δ{_t31}
-      let _t32 = call append _t29 _t31  ; Δ{_t29 _t31} · moves{_t29 _t31} · makes List
+      let _t32 = call append _t29 _t31  ; Δ{_t29 _t31} · moves{_t29 _t31} · makes List$String
       let _t33 = + e 1  ; Δ{_t31}
       let _t33 = con Nil  ; Δ{} · makes List$String
       let _t34 = call tokens refs s _t32 _t33  ; Δ{_t31} · makes List$Tok
@@ -1539,7 +1539,7 @@
       let _t4 = == c 62  ; Δ{}
       let _t4 = call >=$Int c 91  ; Δ{}
       let _t4 = call >=$Int c 97  ; Δ{}
-      let _t4 = call append _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List
+      let _t4 = call append _t1 _t3  ; Δ{_t1 _t3} · moves{_t1 _t3} · makes List$String
       let _t4 = call from w s  ; Δ{} · makes String
       let _t4 = call isSp _t3  ; Δ{}
       let _t4 = call isSp d  ; Δ{}

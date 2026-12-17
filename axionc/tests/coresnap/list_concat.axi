@@ -47,7 +47,7 @@
   let _t3 = con Nil  ; Δ{_t2} · makes List$Int
   let _t4 = con Cons 4 _t3  ; Δ{_t2 _t3} · moves{_t3} · makes List$Int
   let _t5 = con Cons 3 _t4  ; Δ{_t2 _t4} · moves{_t4} · makes List$Int
-  let _t6 = call append _t2 _t5  ; Δ{_t2 _t5} · moves{_t2 _t5} · makes List
+  let _t6 = call append _t2 _t5  ; Δ{_t2 _t5} · moves{_t2 _t5} · makes List$Int
   ret call sum$own0 _t6  ; Δ{_t6} · moves{_t6}
   ret case xs of
   ret case xs of

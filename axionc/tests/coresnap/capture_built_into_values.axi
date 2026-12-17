@@ -339,7 +339,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-  ret call append _t4 _t6  ; Δ{_t4 _t6} · moves{_t4 _t6} · makes List
+  ret call append _t4 _t6  ; Δ{_t4 _t6} · moves{_t4 _t6} · makes List$List$String
   ret call hoflamcap2$own0 $capcopy6 eta$6  ; Δ{$capcopy6} · moves{$capcopy6} · makes List$String
   ret case _t3 of
   ret case b of

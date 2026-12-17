@@ -452,7 +452,7 @@
       let _t1 = tuple st i  ; Δ{i} · moves{i} · makes heap
       let _t1 = tuple v a  ; Δ{} · makes heap
       let _t10 = con Cons " -> " _t9  ; Δ{_t5 _t9} · moves{_t9} · makes List$String
-      let _t11 = call append _t5 _t10  ; Δ{_t10 _t5} · moves{_t10 _t5} · makes List
+      let _t11 = call append _t5 _t10  ; Δ{_t10 _t5} · moves{_t10 _t5} · makes List$String
       let _t2 = + c 1  ; Δ{_t1 sub}
       let _t2 = con Cons _t1 store  ; Δ{_t1 store sub} · moves{_t1 store} · makes List$tuple2$Int$Node
       let _t2 = con Cons _t1 sub  ; Δ{_t1} · moves{_t1} · makes List$tuple2$Int$Int
@@ -473,7 +473,7 @@
       let _t6 = call typePieces store sub b  ; Δ{_t5} · makes List$String
       let _t7 = con Nil  ; Δ{_t5 _t6} · makes List$String
       let _t8 = con Cons ")" _t7  ; Δ{_t5 _t6 _t7} · moves{_t7} · makes List$String
-      let _t9 = call append _t6 _t8  ; Δ{_t5 _t6 _t8} · moves{_t6 _t8} · makes List
+      let _t9 = call append _t6 _t8  ; Δ{_t5 _t6 _t8} · moves{_t6 _t8} · makes List$String
       ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}

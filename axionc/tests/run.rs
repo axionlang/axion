@@ -314,6 +314,13 @@ fn qualified_imports_are_used_with_dotted_names() {
 /// A record updated with a field of the found surface chosen by an `if` or `case` — axwl's
 /// damage moving into the shown frame — runs the same on every backend (it was a double free
 /// natively).
+/// `map f ks ++ [m]` of heap elements, read by a borrowing callee, frees its elements
+/// (`concat_heap_elements.axi`; under ASan/LSan in sanitize.sh).
+#[test]
+fn concat_results_free_their_elements() {
+    agree_across_backends("concat_heap_elements.axi", "21\n4\n");
+}
+
 #[test]
 fn conditional_field_reads_in_updates_are_copied() {
     agree_across_backends("conditional_field_updates.axi", "92\n132\n52\n153\n");

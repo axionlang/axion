@@ -86,12 +86,9 @@ main = do
                  [Msg 7 2 [1, 2, 3, 4], Msg 7 9 [0, 0, 0, 5], Msg 7 9 [4294967295, 0, 2, 2],
                   Msg 7 1 [10, 0, 0], Msg 7 6 [], Msg 7 6 []]
       putStrLn ("damage: " ++ damageText 10 dm1)
-      -- (two folds: `map … ++ […]` handed to the fold leaks its messages natively, a compiler
-      -- bug kept in fuzz-fail/leak-map-append-2026-12-17)
-      let dm17 = foldl (\s m -> st (handle s m)) dm1
-                   (map (\k -> Msg 7 9 [k, 0, 1, 1]) [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-                                                       16, 17])
-      let dm2 = foldl (\s m -> st (handle s m)) dm17 [Msg 7 1 [10, 0, 0], Msg 7 6 []]
+      let dm2 = foldl (\s m -> st (handle s m)) dm1
+                 (map (\k -> Msg 7 9 [k, 0, 1, 1]) [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                                                     16, 17] ++ [Msg 7 1 [10, 0, 0], Msg 7 6 []])
       putStrLn ("damage past 16: " ++ damageText 10 dm2)
       putStrLn ("script steps: " ++ showInt (length (script "wait 3\ntype a;b\n\nkey enter\nclick right"))
                 ++ ", " ++ showInt (length (concat (script "type a;b"))) ++ " events")
