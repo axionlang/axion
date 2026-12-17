@@ -2797,6 +2797,9 @@ def gen(rng):
     if r < 0.03:
         return gen_fieldupd(rng)        # axwl's shape: updates of a record read out of another
     r = (r - 0.03) / 0.97
+    if r < 0.03:
+        return gen_intedge(rng)         # Int arithmetic at the edges vs a model of spec §9
+    r = (r - 0.03) / 0.97
     if r < 0.04:
         return gen_field_embed(rng)     # borrowed fields built into new values (copies, verifier)
     r = (r - 0.04) / 0.96
@@ -4482,6 +4485,87 @@ keep :: In -> In
 keep i = i
 
 """
+
+# `gen_intedge` (`--only intedge`): Int arithmetic at the edges (docs/spec.md §9, R24–R27) against a
+# model of the rules, on every backend: + - * negation wrap, div/mod truncating toward zero (`div minInt (-1)` is
+# minInt), shift amounts mod 64, saturating truncate, `readInt` refusing what does not fit. Leaves are
+# literals and values read at run time (`rd "…"`), so no backend can fold its way past a rule.
+_MIN, _MAX = -(1 << 63), (1 << 63) - 1
+
+def _wrap(v):
+    return ((v - _MIN) % (1 << 64)) + _MIN
+
+def _trunc(f):
+    if f != f:
+        return 0
+    if f >= 2.0 ** 63:
+        return _MAX
+    if f < -(2.0 ** 63):
+        return _MIN
+    return int(f)
+
+def _quot(a, b):
+    q = abs(a) // abs(b)
+    return q if (a < 0) == (b < 0) else -q
+
+def gen_intedge(rng):
+    edges = [_MAX, _MIN, _MAX - 1, _MIN + 1, 0, 1, -1, 2, -2, 63, 64, 65, 3037000499, 3037000500,
+             1 << 32, -(1 << 32), 10, 7, -7]
+    def lit(v):
+        return "(0 - 9223372036854775807 - 1)" if v == _MIN else (f"({v})" if v < 0 else str(v))
+    nvars = rng.randint(2, 4)
+    vals = [rng.choice(edges + [rng.randint(_MIN, _MAX)]) for _ in range(nvars)]
+    binds = []
+    for i, v in enumerate(vals):
+        # read at run time: rd of the magnitude, negated in the program
+        if v < 0:
+            binds.append(f'  let x{i} = 0 - rd "{-(v + 1)}" - 1')
+        else:
+            binds.append(f'  let x{i} = rd "{v}"')
+    def expr(d):
+        r = rng.random()
+        if d == 0 or r < 0.2:
+            if rng.random() < 0.5:
+                i = rng.randrange(nvars)
+                return f"x{i}", vals[i]
+            v = rng.choice(edges)
+            return lit(v), v
+        (a, va), (b, vb) = expr(d - 1), expr(d - 1)
+        k = rng.randrange(12)
+        if k == 0: return f"({a} + {b})", _wrap(va + vb)
+        if k == 1: return f"({a} - {b})", _wrap(va - vb)
+        if k == 2: return f"({a} * {b})", _wrap(va * vb)
+        if k == 3: return f"(- {a})", _wrap(-va)
+        if k in (4, 5):
+            dv = vb if vb != 0 else 1
+            if k == 4:
+                return f"(div {a} (nz {b}))", _wrap(_quot(va, dv))
+            return f"(mod {a} (nz {b}))", _wrap(va - dv * _quot(va, dv))
+        if k == 6: return f"(shiftL {a} {b})", _wrap(va << (vb & 63))
+        if k == 7: return f"(shiftR {a} {b})", va >> (vb & 63)
+        if k == 8: return f"({a} .&. {b})", va & vb
+        if k == 9: return f"(xor {a} {b})", _wrap(va ^ vb)
+        if k == 10:
+            c = rng.choice(["2.0", "0.5", "1.0", "-1.0", "1.0e300", "-3.5"])
+            return f"(truncate (toFloat {a} *. {c}))", _trunc(float(va) * float(c))
+        return f"(if {a} < {b} then {a} else {b})", min(va, vb)
+    lines, want = [], []
+    for _ in range(rng.randint(3, 8)):
+        e, v = expr(rng.randint(1, 4))
+        lines.append(f"  p {e}")
+        want.append(str(v))
+    for _ in range(rng.randint(0, 2)):
+        n = rng.randint(1, 22)
+        digits = str(rng.randint(1, 9)) + "".join(str(rng.randint(0, 9)) for _ in range(n - 1))
+        if rng.random() < 0.3:
+            digits = rng.choice(["9223372036854775807", "9223372036854775808", "18446744073709551616"])
+        lines.append(f'  p (rd "{digits}")')
+        want.append(str(int(digits)) if int(digits) <= _MAX else "-1")
+    return ("-- fuzz:exact\n-- fuzz:intedge\n-- expect-out: " + "|".join(want) + "\n"
+            "p :: Int -> IO ()\np n = putStrLn (showInt n)\n\n"
+            "rd :: String -> Int\nrd s = case readInt s of\n  Just n -> n\n  Nothing -> 0 - 1\n\n"
+            "nz :: Int -> Int\nnz v = if v == 0 then 1 else v\n\n"
+            "main :: IO ()\nmain = do\n" + "\n".join(binds + lines) + "\n")
 
 def gen_fieldupd(rng):
     def upd(base, k):

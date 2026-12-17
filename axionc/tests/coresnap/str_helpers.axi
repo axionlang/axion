@@ -78,8 +78,15 @@
           let _t9 = putStrLn _t8  ; Δ{_t8}
           ret case _t9 of
         _ ->
+        let _t10 = * acc 10  ; Δ{}
+        let _t11 = rtcall axion_str_at i s  ; Δ{}
+        let _t12 = - _t11 48  ; Δ{}
+        let _t13 = + _t10 _t12  ; Δ{}
+        let _t9 = + i 1  ; Δ{}
         ret 1  ; Δ{}
         ret == c 13  ; Δ{}
+        ret call readIntGo s _t9 _t13  ; Δ{} · makes Maybe$Int
+        ret con Nothing  ; Δ{} · makes Maybe$Int
       drop _t0 : String
       drop _t0 : String
       drop _t1 : String
@@ -87,6 +94,7 @@
       drop _t5 : String
       drop x
       drop x
+      else
       else
       let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
       let _d1000000 = rtcall axion_strcat _t0 _t1  ; Δ{_t0 _t1} · makes String
@@ -97,16 +105,16 @@
       let _t2 = == c 10  ; Δ{}
       let _t4 = + i 1  ; Δ{}
       let _t4 = + i 1  ; Δ{}
-      let _t4 = + i 1  ; Δ{}
       let _t4 = - j 1  ; Δ{}
       let _t4 = call hasPrefix "fo" "foo"  ; Δ{}
-      let _t5 = * acc 10  ; Δ{}
+      let _t4 = rtcall axion_str_at i s  ; Δ{}
       let _t5 = + i 1  ; Δ{}
+      let _t5 = - _t4 48  ; Δ{}
       let _t5 = call show$Bool _t4  ; Δ{} · makes String
+      let _t6 = - 9223372036854775807 _t5  ; Δ{}
       let _t6 = putStrLn _t5  ; Δ{_t5}
-      let _t6 = rtcall axion_str_at i s  ; Δ{}
-      let _t7 = - _t6 48  ; Δ{}
-      let _t8 = + _t5 _t7  ; Δ{}
+      let _t7 = div _t6 10  ; Δ{}
+      let _t8 = > acc _t7  ; Δ{}
       ret "Nothing"  ; Δ{}
       ret "Nothing"  ; Δ{}
       ret 1  ; Δ{}
@@ -114,13 +122,13 @@
       ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
       ret call lastIndex c s _t4 i  ; Δ{}
       ret call lastIndex c s _t5 best  ; Δ{}
-      ret call readIntGo s _t4 _t8  ; Δ{} · makes Maybe$Int
       ret call trimEnd s _t4  ; Δ{}
       ret call trimStart s _t4  ; Δ{}
       ret case _t6 of
       ret con Nothing  ; Δ{} · makes Maybe$Int
       ret i  ; Δ{}
       ret if _t2 then
+      ret if _t8 then
       ret j  ; Δ{}
     Just a0 ->
     Just a0 ->
@@ -190,6 +198,7 @@
     ret rtcall axion_strcat s ""  ; Δ{} · makes String
     ret rtcall axion_substr 0 k s  ; Δ{} · makes String
     ret rtcall axion_substr _t1 _t4 s  ; Δ{} · makes String
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}

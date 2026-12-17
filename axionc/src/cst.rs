@@ -2142,6 +2142,19 @@ fn binop_operator(node: &SyntaxNode) -> Option<String> {
 
 /// Lower a CST expression node to `ast::Expr`, re-lexing literal/name leaves for
 /// their values and applying the same desugarings as the recursive-descent parser.
+/// A token's text as the name it stands for: a qualified use (`S.double`, one token since
+/// `lexer::merge_qualified`) becomes the prefixed name the import merged (`S_double`), as the
+/// recursive-descent parser's token carries it; any other text is itself.
+trait AsName {
+    fn as_name(&self) -> String;
+}
+
+impl AsName for str {
+    fn as_name(&self) -> String {
+        crate::lexer::unqualify(self).into_owned()
+    }
+}
+
 fn lower_expr(node: &SyntaxNode) -> Option<Expr> {
     // Compound/block forms and bracketed forms end at the NEXT token (parser.rs uses
     // `(s, span_here().0)` for them); atoms and App/BinOp derive their span otherwise.
@@ -2174,7 +2187,7 @@ fn lower_expr(node: &SyntaxNode) -> Option<Expr> {
             }
             let neg = toks.first().is_some_and(|t| t.text() == "-");
             let lit = if neg { toks.get(1)? } else { toks.first()? };
-            let text = lit.text().to_string();
+            let text = lit.text().as_name();
             match lex(&text).ok()?.first()?.tok.clone() {
                 Tok::Int(IntLit::Small(n)) => Some(Expr::Int(if neg { -n } else { n }, sp)),
                 Tok::Int(IntLit::Big(d)) => Some(Expr::App(
@@ -2189,7 +2202,7 @@ fn lower_expr(node: &SyntaxNode) -> Option<Expr> {
         }
         NAME_EXPR => {
             let tok = head_token(node)?;
-            let name = tok.text().to_string();
+            let name = tok.text().as_name();
             Some(if tok.kind() == CONID {
                 Expr::Con(name, sp)
             } else {
@@ -2320,7 +2333,7 @@ fn lower_expr(node: &SyntaxNode) -> Option<Expr> {
             for el in node.children_with_tokens() {
                 match el {
                     rowan::NodeOrToken::Token(t) if t.kind() == IDENT => {
-                        pending = Some(t.text().to_string());
+                        pending = Some(t.text().as_name());
                     }
                     rowan::NodeOrToken::Node(n) if is_expr_kind(n.kind()) => {
                         if let Some(name) = pending.take() {
@@ -2427,7 +2440,7 @@ fn lower_pat_alts(node: &SyntaxNode) -> Option<Vec<Pat>> {
     let sp = node_span(node);
     match node.kind() {
         WILD_PAT => Some(vec![Pat::Wild(sp)]),
-        VAR_PAT => Some(vec![Pat::Var(head_token(node)?.text().to_string(), sp)]),
+        VAR_PAT => Some(vec![Pat::Var(head_token(node)?.text().as_name(), sp)]),
         LIT_PAT => {
             // a negative integer pattern groups two tokens (`-` then the integer); negate
             // when the leading token is `-` (mirrors the LITERAL_EXPR lowering).
@@ -2445,7 +2458,7 @@ fn lower_pat_alts(node: &SyntaxNode) -> Option<Vec<Pat>> {
             }
         }
         CON_PAT => {
-            let name = head_token(node)?.text().to_string();
+            let name = head_token(node)?.text().as_name();
             let args: Vec<Vec<Pat>> = node
                 .children()
                 .map(|c| lower_pat_alts(&c))
@@ -2658,8 +2671,8 @@ fn mult_of(text: &str) -> crate::ast::Mult {
 fn lower_type(node: &SyntaxNode) -> Option<crate::ast::Type> {
     use crate::ast::Type;
     match node.kind() {
-        TYPE_CON => Some(Type::Con(head_token(node)?.text().to_string())),
-        TYPE_VAR => Some(Type::Var(head_token(node)?.text().to_string())),
+        TYPE_CON => Some(Type::Con(head_token(node)?.text().as_name())),
+        TYPE_VAR => Some(Type::Var(head_token(node)?.text().as_name())),
         TYPE_UNIT => Some(Type::Unit),
         // a named or refined signature position: its type (`sig_refinement` reads the rest)
         TYPE_NAMED | TYPE_REFINE => lower_type(&node.children().find(|c| is_type_kind(c.kind()))?),
@@ -2781,7 +2794,7 @@ fn direct_tokens(node: &SyntaxNode) -> impl Iterator<Item = rowan::SyntaxToken<A
 fn first_kind_token(node: &SyntaxNode, kind: SyntaxKind) -> Option<String> {
     direct_tokens(node)
         .find(|t| t.kind() == kind)
-        .map(|t| t.text().to_string())
+        .map(|t| t.text().as_name())
 }
 
 /// The refinements of a top-level signature (`refine.rs`): each named or refined position of
@@ -2800,7 +2813,7 @@ fn sig_refinement(sig: &SyntaxNode) -> Option<crate::ast::Refinement> {
             (node.clone(), None)
         };
         match param.kind() {
-            TYPE_NAMED => names.push((pos, head_token(&param)?.text().to_string())),
+            TYPE_NAMED => names.push((pos, head_token(&param)?.text().as_name())),
             TYPE_REFINE => {
                 let binder = direct_tokens(&param)
                     .find(|t| t.kind() == IDENT)?
@@ -3094,13 +3107,13 @@ fn lower_foreign_enum(node: &SyntaxNode) -> Option<crate::ast::ForeignEnum> {
     while i < toks.len() && toks[i].kind() != CONID {
         i += 1;
     }
-    let name = toks.get(i)?.text().to_string();
+    let name = toks.get(i)?.text().as_name();
     i += 1;
     let mut members = Vec::new();
     let mut next_val = 0i64;
     while i < toks.len() {
         if toks[i].kind() == CONID {
-            let mname = toks[i].text().to_string();
+            let mname = toks[i].text().as_name();
             i += 1;
             let val = if toks.get(i).is_some_and(|t| t.text() == "=") {
                 let lit = toks.get(i + 1)?;
@@ -3150,7 +3163,7 @@ fn lower_foreign(node: &SyntaxNode) -> Option<crate::ast::Foreign> {
     // Two direct IDENTs means the first is the `pure` marker (see `foreign_decl`).
     let idents: Vec<String> = direct_tokens(node)
         .filter(|t| t.kind() == IDENT)
-        .map(|t| t.text().to_string())
+        .map(|t| t.text().as_name())
         .collect();
     let pure = idents.len() == 2 && idents[0] == "pure";
     let name = idents.last()?.clone();
@@ -3192,9 +3205,9 @@ fn lower_import(node: &SyntaxNode) -> crate::ast::ImportDecl {
             "as" => after_as = true,
             _ if matches!(t.kind(), IDENT | CONID) => {
                 if after_as {
-                    alias = Some(t.text().to_string());
+                    alias = Some(t.text().as_name());
                 } else {
-                    module.push(t.text().to_string());
+                    module.push(t.text().as_name());
                 }
             }
             _ => {}
@@ -3211,7 +3224,7 @@ fn lower_import(node: &SyntaxNode) -> crate::ast::ImportDecl {
 fn lower_module_name(node: &SyntaxNode) -> Vec<String> {
     direct_tokens(node)
         .filter(|t| matches!(t.kind(), IDENT | CONID))
-        .map(|t| t.text().to_string())
+        .map(|t| t.text().as_name())
         .collect()
 }
 

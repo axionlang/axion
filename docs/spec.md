@@ -1,7 +1,7 @@
 # Ownership and evaluation order specification
 
-This page states Axion's ownership rules (§1–7) and its evaluation order (§8) as numbered,
-normative rules. [`ownership.md`](ownership.md)
+This page states Axion's ownership rules (§1–7), its evaluation order (§8) and its integer
+arithmetic (§9) as numbered, normative rules. [`ownership.md`](ownership.md)
 explains them with examples; this page is the reference. Each rule names the fixture under
 `axionc/tests/fixtures/` that pins it, and every ownership error prints the rule it enforces
 (`= rule: R5 (docs/spec.md#r5)`). A test (`spec_rules_are_pinned`) keeps the rule numbers, the
@@ -281,3 +281,50 @@ Pinned by: `eval_order.axi`
 evaluate something once, bind it with `let` or as a `where` value (R22).
 
 Pinned by: `eval_order.axi`
+
+## 9. Arithmetic
+
+`Int` is a 64-bit two's-complement integer. Its arithmetic is defined for every input and is
+the same on the interpreter, Cranelift and LLVM: no operation is undefined, and an optimization
+may not assume an overflow away. Where the refinement checker proves an operation cannot
+overflow (`docs/refinements.md`), the native code may use that proof; the result is the same.
+For integers that do not wrap, use `Integer` (arbitrary precision): its `+`, `-`, `*`, `div` and
+`mod` never overflow.
+
+<a id="r24"></a>
+### R24. `+`, `-`, `*` and negation wrap
+
+The result is the exact result modulo 2^64, read as a signed value:
+`9223372036854775807 + 1` is `-9223372036854775808`, and `- (-9223372036854775808)` is
+`-9223372036854775808`. Nothing is reported. An `Int` literal is at most `9223372036854775807`;
+a larger one is an `Integer`. `readInt` returns `Nothing` for a number that does not fit, rather
+than a wrapped one.
+
+Pinned by: `int_arith.axi`
+
+<a id="r25"></a>
+### R25. `div` and `mod` truncate; a zero divisor stops the program
+
+`div` rounds toward zero and `mod` has the sign of the dividend (C's `/` and `%`, Haskell's
+`quot` and `rem`), so `div x y * y + mod x y == x`: `div (-7) 2` is `-3`, `mod (-7) 2` is `-1`,
+`mod 7 (-2)` is `1`. `/` on `Int` is `div`; `Integer`'s `div` and `mod` truncate the same way. The one quotient that does not fit, `div (-9223372036854775808) (-1)`, wraps to
+`-9223372036854775808` (R24), and its `mod` is `0`. A zero divisor stops the program with
+`axion: division by zero` on stderr and exit status 1; effects before it have happened.
+
+Pinned by: `int_arith.axi`, `int_div_zero.axi`
+
+<a id="r26"></a>
+### R26. A shift amount is taken modulo 64
+
+`shiftL x n` and `shiftR x n` shift by `n mod 64` (the low six bits of `n`): `shiftL 1 64` is
+`1`, `shiftL 1 (-1)` is `shiftL 1 63`. `shiftR` is arithmetic (it copies the sign bit).
+
+Pinned by: `int_arith.axi`
+
+<a id="r27"></a>
+### R27. `truncate` saturates
+
+`truncate` rounds a `Float` toward zero. A value above the largest `Int` gives
+`9223372036854775807`, one below the smallest `-9223372036854775808`, and NaN `0`.
+
+Pinned by: `int_arith.axi`

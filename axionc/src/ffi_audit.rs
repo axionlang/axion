@@ -133,6 +133,52 @@ const RAW_MEMORY: &[&str] = &[
     "pokeAddrU64",
 ];
 
+/// Every place a program steps outside what Axión checks — the `--no-ffi` / `{-# NO_FFI #-}`
+/// surface, Axión's `forbid(unsafe_code)`: each `foreign` import and `foreign struct` declared in
+/// `user` (the program's own files with their imports merged, not the prelude, whose runtime
+/// imports are part of the trusted runtime), and each use of a builtin that reads or writes C
+/// memory at an address (`peekAddr*`/`pokeAddr*`) or makes a pointer from an integer
+/// (`intToPtr`). Sorted by position.
+pub fn unsafe_uses(user: &Module) -> Vec<(Span, String)> {
+    let mut out: Vec<(Span, String)> = user
+        .foreigns
+        .iter()
+        .map(|f| (f.span, format!("`foreign` import `{}`", f.name)))
+        .chain(
+            user.foreign_structs
+                .iter()
+                .map(|s| (s.span, format!("`foreign struct {}`", s.name))),
+        )
+        .collect();
+    let probes: Vec<Foreign> = RAW_MEMORY
+        .iter()
+        .chain(std::iter::once(&"intToPtr"))
+        .map(|n| Foreign {
+            name: (*n).to_string(),
+            symbol: None,
+            sig: Type::Unit,
+            lib: None,
+            pure: false,
+            span: (0, 0),
+        })
+        .collect();
+    let by: HashMap<&str, &Foreign> = probes.iter().map(|f| (f.name.as_str(), f)).collect();
+    let mut sites = Vec::new();
+    for f in &user.funcs {
+        walk_func(f, &f.name, &by, &mut HashSet::default(), &mut sites);
+    }
+    for s in sites {
+        let what = if s.name == "intToPtr" {
+            "`intToPtr` (a pointer made from an integer)".to_string()
+        } else {
+            format!("`{}` (raw C memory)", s.name)
+        };
+        out.push((s.span, what));
+    }
+    out.sort_by_key(|(sp, _)| sp.0);
+    out
+}
+
 /// Whether the user's code mentions the import `name` anywhere (shadowing respected).
 pub fn mentions(user: &Module, name: &str) -> bool {
     let probe = Foreign {
@@ -211,11 +257,15 @@ fn walk_func(
 ) {
     for c in &f.clauses {
         let mut b = bound.clone();
+        // (only names that shadow one being looked for matter: the set stays small, so copying it
+        // at each nested `let` is not quadratic in a long `do` block)
         for p in &c.pats {
-            bind_pat(p, &mut b);
+            bind_pat(p, ffi, &mut b);
         }
         for w in &c.wher {
-            b.insert(w.name.clone());
+            if ffi.contains_key(w.name.as_str()) {
+                b.insert(w.name.clone());
+            }
         }
         for w in &c.wher {
             walk_func(w, &format!("{owner}.{}", w.name), ffi, &mut b.clone(), out);
@@ -232,14 +282,16 @@ fn walk_func(
     }
 }
 
-fn bind_pat(p: &Pat, b: &mut HashSet<String>) {
+fn bind_pat(p: &Pat, ffi: &HashMap<&str, &Foreign>, b: &mut HashSet<String>) {
     match p {
         Pat::Var(n, _) => {
-            b.insert(n.clone());
+            if ffi.contains_key(n.as_str()) {
+                b.insert(n.clone());
+            }
         }
         Pat::Con(_, ps, _) | Pat::Tuple(ps, _) => {
             for p in ps {
-                bind_pat(p, b);
+                bind_pat(p, ffi, b);
             }
         }
         Pat::Wild(_) | Pat::Int(..) | Pat::Str(..) => {}
@@ -303,7 +355,9 @@ fn walk(
         Expr::Let(fs, body, _) => {
             let mut b = bound.clone();
             for f in fs {
-                b.insert(f.name.clone());
+                if ffi.contains_key(f.name.as_str()) {
+                    b.insert(f.name.clone());
+                }
             }
             for f in fs {
                 walk_func(f, owner, ffi, &mut b.clone(), out);
@@ -314,7 +368,7 @@ fn walk(
             walk(s, owner, ffi, bound, out);
             for (p, a) in alts {
                 let mut b = bound.clone();
-                bind_pat(p, &mut b);
+                bind_pat(p, ffi, &mut b);
                 walk(a, owner, ffi, &b, out);
             }
         }
@@ -337,7 +391,7 @@ fn walk(
         Expr::Lam(ps, body, _) => {
             let mut b = bound.clone();
             for p in ps {
-                bind_pat(p, &mut b);
+                bind_pat(p, ffi, &mut b);
             }
             walk(body, owner, ffi, &b, out);
         }

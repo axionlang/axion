@@ -297,6 +297,94 @@ impl LineMap {
     }
 }
 
+/// The name a qualified use stands for: `S.double` → `S_double`, `S.Circle` → `S_Circle`,
+/// `Data.Map.insert` → `Map_insert` (an `import qualified A.B` without `as` prefixes with its last
+/// component). Any other text is returned unchanged, so the CST lowering can pass every identifier
+/// through it.
+pub fn unqualify(text: &str) -> std::borrow::Cow<'_, str> {
+    let parts: Vec<&str> = text.split('.').collect();
+    let ident = |p: &str| {
+        let mut cs = p.chars();
+        cs.next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && cs.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '\'')
+    };
+    let qualified = parts.len() >= 2
+        && parts.iter().all(|p| ident(p))
+        && parts[..parts.len() - 1]
+            .iter()
+            .all(|p| p.starts_with(|c: char| c.is_ascii_uppercase()));
+    if qualified {
+        let n = parts.len();
+        format!("{}_{}", parts[n - 2], parts[n - 1]).into()
+    } else {
+        text.into()
+    }
+}
+
+/// Merges a qualified use written without spaces — `S.double`, `S.Circle`, `A.B.f` — into one
+/// identifier token (`VarId("S_double")`, `ConId("S_Circle")`) spanning all of it, as Haskell
+/// reads it: `F.g` is a qualified name, `F . g` a composition. A module path after `import` or
+/// `module` stays as written (the declaration parses its parts).
+fn merge_qualified(toks: &[Spanned]) -> Vec<Spanned> {
+    let name_of = |t: &Spanned| match &t.tok {
+        Tok::VarId(n) | Tok::ConId(n) => n.clone(),
+        _ => String::new(),
+    };
+    let mut out: Vec<Spanned> = Vec::with_capacity(toks.len());
+    let mut i = 0;
+    while i < toks.len() {
+        let after_path_kw = matches!(
+            out.last().map(|t| &t.tok),
+            Some(Tok::Import | Tok::Module | Tok::Qualified)
+        );
+        if let Tok::ConId(_) = toks[i].tok {
+            if after_path_kw {
+                // skip the whole dotted path of the declaration
+                while i + 2 < toks.len()
+                    && matches!(toks[i].tok, Tok::ConId(_))
+                    && matches!(toks[i + 1].tok, Tok::Dot)
+                    && matches!(toks[i + 2].tok, Tok::ConId(_))
+                {
+                    out.push(toks[i].clone());
+                    out.push(toks[i + 1].clone());
+                    i += 2;
+                }
+            } else {
+                // the longest run ConId . ConId . … . (VarId | ConId), each part touching the next
+                let mut j = i;
+                while j + 2 < toks.len()
+                    && matches!(toks[j].tok, Tok::ConId(_))
+                    && matches!(toks[j + 1].tok, Tok::Dot)
+                    && matches!(toks[j + 2].tok, Tok::VarId(_) | Tok::ConId(_))
+                    && toks[j].end == toks[j + 1].start
+                    && toks[j + 1].end == toks[j + 2].start
+                {
+                    j += 2;
+                }
+                if j > i {
+                    let dotted: Vec<String> = toks[i..=j].iter().step_by(2).map(name_of).collect();
+                    let name = unqualify(&dotted.join(".")).into_owned();
+                    let tok = match toks[j].tok {
+                        Tok::VarId(_) => Tok::VarId(name),
+                        _ => Tok::ConId(name),
+                    };
+                    out.push(Spanned {
+                        tok,
+                        start: toks[i].start,
+                        end: toks[j].end,
+                    });
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(toks[i].clone());
+        i += 1;
+    }
+    out
+}
+
 /// Lexical error (unexpected character): reported as AX0100.
 #[derive(Debug, Clone)]
 pub struct LexError {
@@ -324,7 +412,7 @@ pub fn lex(src: &str) -> Result<Vec<Spanned>, LexError> {
             }
         }
     }
-    Ok(out)
+    Ok(merge_qualified(&out))
 }
 
 /// Like [`lex`], but never fails: an unrecognized character is **skipped** (its span
@@ -352,5 +440,5 @@ pub fn lex_recover(src: &str) -> (Vec<Spanned>, Vec<LexError>) {
             }),
         }
     }
-    (out, errs)
+    (merge_qualified(&out), errs)
 }

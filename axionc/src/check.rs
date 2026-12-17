@@ -2069,6 +2069,105 @@ fn fresh_dropping_calls(es: &[&Expr], ctx: &Ctx, diags: &mut Diagnostics) {
     }
 }
 
+/// AX0002 for a resource made right there and only lent: `fdNum (fdMemfd 16)`, `size (openDev 7)`
+/// with `size` borrowing its parameter. The callee reads the value and the caller keeps it, but the
+/// caller never named it, so nothing can ever consume it (close, unmap, send): it leaks on every
+/// path. A fresh value is a complete call returning a no-destructor resource, or a value built
+/// around one (`[fdMemfd 16]`); only calls whose callee the checker knows are judged.
+fn fresh_lent_calls(es: &[&Expr], ctx: &Ctx, diags: &mut Diagnostics) {
+    /// What `e` is, if a fresh resource: "the resource `fdMemfd` returns" for `fdMemfd 16`, "a
+    /// `List` built around a resource" for `[fdMemfd 16]`.
+    fn fresh(e: &Expr, ctx: &Ctx) -> Option<String> {
+        match spine(e) {
+            (Expr::Var(g, _), args)
+                if ctx.fn_ret_must_use.contains_key(g)
+                    && fn_arity(g, ctx).is_some_and(|n| n == args.len()) =>
+            {
+                Some(format!("the resource `{g}` returns"))
+            }
+            _ => holds_fresh_resource(e, ctx).map(|t| format!("a `{t}` built around a resource")),
+        }
+    }
+    fn report(what: &str, by: &str, sp: Span, diags: &mut Diagnostics) {
+        diags.push(
+            Diagnostic::error(
+                "AX0002",
+                format!("{what} is lent to {by} and never consumed"),
+            )
+            .label(
+                sp.0,
+                sp.1,
+                format!("{by} only reads it; nothing closes it after"),
+            )
+            .with_help(
+                "bind it with `let` (or `<-`), use it, then consume it (close, unmap, send) — or \
+                 hand it to a function that takes ownership",
+            ),
+        );
+    }
+    fn go(e: &Expr, ctx: &Ctx, diags: &mut Diagnostics) {
+        match e {
+            Expr::App(..) => {
+                let (head, args) = spine(e);
+                if let Expr::Var(g, _) = head {
+                    let known = ctx.consumers.contains_key(g)
+                        || ctx.fn_sigs.contains_key(g)
+                        || crate::infer::builtin_arity(g).is_some();
+                    if known {
+                        let mults = call_mults(head, &args, ctx);
+                        for (i, a) in args.iter().enumerate() {
+                            if arg_mode(mults.get(i)) == Mode::Borrow {
+                                if let Some(what) = fresh(a, ctx) {
+                                    report(&what, &format!("`{g}`"), a.span(), diags);
+                                }
+                            }
+                        }
+                    }
+                }
+                go(head, ctx, diags);
+                args.iter().for_each(|a| go(a, ctx, diags));
+            }
+            Expr::BinOp(op, l, r, _) => {
+                if op != "++" && scalar_valued(e, ctx) {
+                    for x in [l, r] {
+                        if let Some(what) = fresh(x, ctx) {
+                            report(&what, &format!("`{op}`"), x.span(), diags);
+                        }
+                    }
+                }
+                go(l, ctx, diags);
+                go(r, ctx, diags);
+            }
+            Expr::If(c, t, el, _) => {
+                go(c, ctx, diags);
+                go(t, ctx, diags);
+                go(el, ctx, diags);
+            }
+            Expr::Case(sc, arms, _) => {
+                go(sc, ctx, diags);
+                arms.iter().for_each(|(_, b)| go(b, ctx, diags));
+            }
+            Expr::Let(binds, body, _) => {
+                for c in binds.iter().flat_map(|b| &b.clauses) {
+                    clause_exprs(c).into_iter().for_each(|e| go(e, ctx, diags));
+                }
+                go(body, ctx, diags);
+            }
+            Expr::Tuple(es, _) => es.iter().for_each(|e| go(e, ctx, diags)),
+            Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, e)| go(e, ctx, diags)),
+            Expr::RecordUpd(b, fs, _) => {
+                go(b, ctx, diags);
+                fs.iter().for_each(|(_, e)| go(e, ctx, diags));
+            }
+            Expr::Lam(_, b, _) => go(b, ctx, diags),
+            Expr::Var(..) | Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) => {}
+        }
+    }
+    for e in es {
+        go(e, ctx, diags);
+    }
+}
+
 /// Does `ty` mention a type constructor `pred` accepts — at its head or in an argument, through
 /// tuples, never through a function arrow?
 fn contains_type(ty: &Type, pred: &dyn Fn(&str) -> bool) -> bool {
@@ -2398,7 +2497,9 @@ fn check_func(
 
         // --- a fresh list of resources handed straight to a function dropping elements ---
         if !f.name.contains('$') {
-            fresh_dropping_calls(&clause_exprs(clause), ctx, diags);
+            let es = with_where_exprs(clause);
+            fresh_dropping_calls(&es, ctx, diags);
+            fresh_lent_calls(&es, ctx, diags);
         }
 
         // --- fine linearity + Auto-Drop: %1 parameters ---
@@ -3283,6 +3384,17 @@ fn consume_sites(name: &str, e: &Expr, ctx: &Ctx, out: &mut Vec<(String, Span)>)
 }
 
 /// The expressions of a clause (body, guards).
+/// A clause's body expressions and those of its `where` functions, at any depth.
+fn with_where_exprs(c: &Clause) -> Vec<&Expr> {
+    let mut es = clause_exprs(c);
+    for w in &c.wher {
+        for wc in &w.clauses {
+            es.extend(with_where_exprs(wc));
+        }
+    }
+    es
+}
+
 fn clause_exprs(c: &Clause) -> Vec<&Expr> {
     match &c.body {
         Body::Plain(e) => vec![e],
@@ -3551,14 +3663,14 @@ fn resolve_expr(
                 "+", "-", "*", "/", "==", "<", ">", "++", "+.", "-.", "*.", "/.", "==.", "<.",
                 ">.", ".&.", ".|.",
             ];
-            // Only SYMBOLIC operators (`<+>`) are resolved: an alphabetic backtick name
-            // (`` `mod` ``, `` `div` ``) may be a builtin that lives outside `globals`, so
-            // it keeps its prior (unchecked) treatment rather than a false positive.
-            let symbolic = op
+            // An alphabetic backtick name (`` `mod` ``, `` `div` ``) may be a builtin that
+            // lives outside `globals`: those are known to `builtin_arity`.
+            let builtin_name = op
                 .chars()
                 .next()
-                .is_some_and(|c| !c.is_alphabetic() && c != '_');
-            if symbolic
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
+                && crate::infer::builtin_arity(op).is_some();
+            if !builtin_name
                 && !BUILTIN_OPS.contains(&op.as_str())
                 && !scope.contains(op)
                 && !globals.contains(op)

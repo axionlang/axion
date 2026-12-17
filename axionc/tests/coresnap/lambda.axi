@@ -374,7 +374,11 @@
         let _t1 = - i 1  ; Δ{}
         let _t1 = - i 1  ; Δ{}
         let _t1 = - i 1  ; Δ{}
+        let _t10 = * acc 10  ; Δ{}
         let _t10 = call isAlphaCh c  ; Δ{}
+        let _t11 = rtcall axion_str_at i s  ; Δ{}
+        let _t12 = - _t11 48  ; Δ{}
+        let _t13 = + _t10 _t12  ; Δ{}
         let _t15 = + i 1  ; Δ{}
         let _t16 = rtcall axion_str_at _t15 s  ; Δ{}
         let _t5 = - j i  ; Δ{}
@@ -383,6 +387,7 @@
         let _t7 = == _t6 0  ; Δ{}
         let _t7 = call readIntOr _t6  ; Δ{_t6}
         let _t8 = con TNum _t7  ; Δ{} · makes Tok
+        let _t9 = + i 1  ; Δ{}
         let _t9 = con Cons _t8 acc  ; Δ{_t8} · moves{_t8} · makes List$Tok
         let j = call scanWhile s i 0  ; Δ{}
         ret 0  ; Δ{}
@@ -398,12 +403,14 @@
         ret call kindAt rest _t1  ; Δ{}
         ret call kindAt$own0 rest _t1  ; Δ{rest} · moves{rest}
         ret call numAt rest _t1  ; Δ{}
+        ret call readIntGo s _t9 _t13  ; Δ{} · makes Maybe$Int
         ret call tokKind t  ; Δ{}
         ret call tokKind$own0 t  ; Δ{t} · moves{t}
         ret call tokLoop s j _t9  ; Δ{_t9} · moves{_t9} · makes List$Tok
         ret call tokNum t  ; Δ{}
         ret call tokWord t  ; Δ{} · makes String
         ret call wordAt rest _t1  ; Δ{} · makes String
+        ret con Nothing  ; Δ{} · makes Maybe$Int
         ret if _dd31 then
         ret if _t10 then
         ret if _t7 then
@@ -528,6 +535,7 @@
       else
       else
       else
+      else
       let $clargcopy0 = call axion_copy_List$Tok z  ; Δ{y ys} · makes List$Tok
       let _d1000000 = call eval _t4 body  ; Δ{_t4} · makes Either$String$Value
       let _d1000000 = rtcall axion_strcat "eval error: " msg  ; Δ{msg} · makes String
@@ -634,29 +642,29 @@
       let _t3 = rtcall axion_str_cmp _t2 "("  ; Δ{_t2}
       let _t3 = tuple _t1 _t2  ; Δ{_t1} · moves{_t1} · makes heap
       let _t4 = + i 1  ; Δ{}
-      let _t4 = + i 1  ; Δ{}
       let _t4 = call copyExpr b$2  ; Δ{_t3} · makes Expr
       let _t4 = call copyExpr$own0 b$2  ; Δ{_t3 b$2} · moves{b$2} · makes Expr
       let _t4 = call isDigitCh c  ; Δ{}
       let _t4 = con CloV _t1 _t2 _t3  ; Δ{_t1 _t2 _t3} · moves{_t1 _t2 _t3} · makes Value
       let _t4 = con Cons _t2 _t3  ; Δ{_t2 _t3} · moves{_t2 _t3} · makes List$tuple2$String$Value
+      let _t4 = rtcall axion_str_at i s  ; Δ{}
       let _t4 = rtcall axion_str_cmp x "if"  ; Δ{}
       let _t4 = tuple l p  ; Δ{} · makes heap
       let _t4 = tuple l p  ; Δ{} · makes heap
-      let _t5 = * acc 10  ; Δ{}
+      let _t5 = - _t4 48  ; Δ{}
       let _t5 = == _t4 0  ; Δ{}
       let _t5 = call copyExpr a$3  ; Δ{} · makes Expr
       let _t5 = call copyExpr$own0 a$3  ; Δ{a$3 b$4} · moves{a$3} · makes Expr
       let _t5 = rtcall axion_str_at _t4 s  ; Δ{}
+      let _t6 = - 9223372036854775807 _t5  ; Δ{}
       let _t6 = call copyExpr b$4  ; Δ{_t5} · makes Expr
       let _t6 = call copyExpr$own0 b$4  ; Δ{_t5 b$4} · moves{b$4} · makes Expr
-      let _t6 = rtcall axion_str_at i s  ; Δ{}
       let _t7 = + p 1  ; Δ{}
       let _t7 = + p 1  ; Δ{}
-      let _t7 = - _t6 48  ; Δ{}
       let _t7 = call copyExpr a$5  ; Δ{} · makes Expr
       let _t7 = call copyExpr$own0 a$5  ; Δ{a$5 b$6} · moves{a$5} · makes Expr
-      let _t8 = + _t5 _t7  ; Δ{}
+      let _t7 = div _t6 10  ; Δ{}
+      let _t8 = > acc _t7  ; Δ{}
       let _t8 = call copyExpr b$6  ; Δ{_t7} · makes Expr
       let _t8 = call copyExpr$own0 b$6  ; Δ{_t7 b$6} · moves{b$6} · makes Expr
       let _t8 = call wordAt toks p  ; Δ{} · makes String
@@ -731,7 +739,6 @@
       ret call pCmpTail toks 4 l p  ; Δ{} · makes Either$String$tuple2$Expr$Int
       ret call pIf toks _t7  ; Δ{} · makes Either$String$tuple2$Expr$Int
       ret call pLam toks _t7  ; Δ{} · makes Either$String$tuple2$Expr$Int
-      ret call readIntGo s _t4 _t8  ; Δ{} · makes Maybe$Int
       ret call scanWhile s _t3 kind  ; Δ{}
       ret call tokLoop s _t18 _t21  ; Δ{_t21} · moves{_t21} · makes List$Tok
       ret call tokLoop s _t22 _t25  ; Δ{_t25} · moves{_t25} · makes List$Tok
@@ -845,6 +852,7 @@
       ret if _t2 then
       ret if _t4 then
       ret if _t5 then
+      ret if _t8 then
       ret n  ; Δ{}
       ret showInt n  ; Δ{} · makes String
       ret showInt n  ; Δ{} · makes String
@@ -1262,6 +1270,7 @@
   ; Δ{rest t}
   ; Δ{s}
   ; Δ{s}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}

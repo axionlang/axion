@@ -19,6 +19,7 @@ as JSON and are explainable via `axion --explain AXnnnn`.
 | `AX0005` | Regions | Use-after-release: value allocated after `arena_mark` used after `arena_release` | **enforced by `axionc`** (Phase 2) |
 | `AX0006` | Linearity | Write through a `%0.5` half (shared read) | **enforced by `axionc`** (Phase 2) |
 | `AX0007` | Linearity | A borrowed resource parameter (a `Handle`/`Sock`/endpoint whose type has no `%1`) is consumed — the caller would consume it again | **enforced by `axionc`** |
+| `AX0008` | Language | With `--no-ffi` or `{-# NO_FFI #-}` in the main file: a `foreign` import or `foreign struct`, a read or write of C memory at an address (`peekAddr*`/`pokeAddr*`) or `intToPtr`, in any file of the program. Everything such a program runs is checked by Axión, the runtime aside — Axión's `forbid(unsafe_code)` | **enforced by `axionc`** |
 | `AX0100` | Syntax | Syntax error / unexpected character | **enforced by `axionc`** (Phase 1) |
 | `AX0101` | Names | Name not found (out of scope) | **enforced by `axionc`** (Phase 1) |
 | `AX0200` | Types | Type mismatch (unification failed) | **enforced by `axionc`** (Phase 1) |
@@ -62,7 +63,7 @@ as JSON and are explainable via `axion --explain AXnnnn`.
 The ownership errors (`AX0001`, `AX0002`, `AX0004`, `AX0007`, and the native-build `AX0910`,
 `AX0911`, `AX0912`, `AX0914`) and `AX0706` print the rule of [`spec.md`](spec.md) they enforce.
 
-Next free per band — language: `AX0008`; front-end: `AX0102`; types: `AX0207`;
+Next free per band — language: `AX0009`; front-end: `AX0102`; types: `AX0207`;
 channels/sessions: `AX0306`; typeclasses: `AX0406`; levels: `AX0501`; refinements and contracts: `AX0604`; totality, purity and evaluation order: `AX0707`; parallel loops: `AX0802`.
 
 **`AX03xx` channels and session types (Phase 3).** The §17 band for the session

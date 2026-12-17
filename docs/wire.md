@@ -26,7 +26,9 @@ record holding one is itself linear, and so is any value holding one anywhere in
 field of one of those. Take it apart with `case` and consume each part (a function over the list,
 `%1`, one element at a time); a parameter without `%1` only reads it. Dropping one, a `_` over an
 element, and `take`/`drop`/`head`/`last`/`nub`/`delete` on one (they drop elements) are AX0002.
-`++` hands both lists on.
+`++` hands both lists on. A resource made right there and only read is AX0002 too:
+`fdNum (fdMemfd 16)`, or `size (fdMemfd 8)` with `size` reading its parameter, leaves nothing that
+could close it; bind it (`let f = fdMemfd 16`), use it, then close it.
 
 ## Primitives
 

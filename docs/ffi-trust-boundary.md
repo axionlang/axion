@@ -189,6 +189,16 @@ animations are all `Handle`s, so a missing or doubled destroy on any path — th
 config `!cmd` reload, quit, the NULL-load skip — is a compile error rather than a leak or double-free
 at runtime. It remains a *demo of reach*: C itself, and the `Own`/`Borrow` annotations, are trusted.
 
+### Building without FFI
+
+`axionc --no-ffi file.axi`, or the line `{-# NO_FFI #-}` in the main file, refuses the whole
+boundary in every file of the program (its imports included; the prelude's own runtime imports are
+part of the trusted runtime, not of the program): each `foreign` import and `foreign struct`, each
+read or write of C memory at an address (`peekAddr*`/`pokeAddr*`) and each `intToPtr` is AX0008.
+It is Axión's `forbid(unsafe_code)`: a program that builds with it runs only code Axión checks,
+the runtime aside. `--certified` says which kind of program it stamped: "no FFI", or how many uses
+the guarantee stops at.
+
 ---
 
 ## 5. Relationship to the guarantee, and what would move the boundary

@@ -424,14 +424,18 @@
         let _rcl2000000 = call animNamed win ren n idx anim nf fp dp fi _t8  ; Δ{}
         let _t1 = - i 1  ; Δ{ys}
         let _t1 = - i 1  ; Δ{}
+        let _t10 = * acc 10  ; Δ{}
         let _t10 = - _t9 1  ; Δ{}
         let _t10 = mod _t9 n  ; Δ{}
         let _t10 = rtcall axion_buf_ptr_n hbuf 4  ; Δ{hbuf wbuf}
         let _t11 = ffi SDL_QueryTexture tex 0 0 _t9 _t10  ; Δ{hbuf wbuf}
         let _t11 = mod _t10 n  ; Δ{}
+        let _t11 = rtcall axion_str_at i s  ; Δ{}
         let _t11 = rtcall axion_str_cmp act "first"  ; Δ{}
+        let _t12 = - _t11 48  ; Δ{}
         let _t12 = == _t11 0  ; Δ{}
         let _t12 = rtcall axion_str_cmp act "first"  ; Δ{}
+        let _t13 = + _t10 _t12  ; Δ{}
         let _t13 = == _t12 0  ; Δ{}
         let _t3 = + i 1  ; Δ{ys}
         let _t3 = + i 1  ; Δ{}
@@ -443,6 +447,7 @@
         let _t8 = + idx n  ; Δ{}
         let _t8 = > eh 0  ; Δ{}
         let _t8 = if _t7 then
+        let _t9 = + i 1  ; Δ{}
         let _t9 = + idx n  ; Δ{}
         let _t9 = - _t8 1  ; Δ{}
         let _t9 = call <=$Int nf 1  ; Δ{hdr}
@@ -496,9 +501,11 @@
         ret call laGo$own0 ys k  ; Δ{ys} · moves{ys} · makes String
         ret call nthLine ys _t1  ; Δ{} · makes String
         ret call nthLine$own0 ys _t1  ; Δ{ys} · moves{ys} · makes String
+        ret call readIntGo s _t9 _t13  ; Δ{} · makes Maybe$Int
         ret call reopen win ren tex n _t11  ; Δ{}
         ret case _t11 of
         ret case _t4 of
+        ret con Nothing  ; Δ{} · makes Maybe$Int
         ret fitPct  ; Δ{}
         ret i  ; Δ{}
         ret i  ; Δ{}
@@ -587,6 +594,7 @@
       else
       else
       else
+      else
       let _d1000001 = base  ; Δ{base} · moves{base}
       let _t0 = == i 0  ; Δ{y ys}
       let _t0 = == i 0  ; Δ{}
@@ -624,7 +632,6 @@
       let _t4 = + i 1  ; Δ{}
       let _t4 = + i 1  ; Δ{}
       let _t4 = + i 1  ; Δ{}
-      let _t4 = + i 1  ; Δ{}
       let _t4 = + i 2  ; Δ{_t3}
       let _t4 = + idx 1  ; Δ{}
       let _t4 = - j 1  ; Δ{}
@@ -632,11 +639,12 @@
       let _t4 = call keyToken key md  ; Δ{_t3} · makes String
       let _t4 = call shEscParts s _t3 n  ; Δ{} · makes List$String
       let _t4 = rtcall axion_buf_ptr_n db 4  ; Δ{db}
-      let _t5 = * acc 10  ; Δ{}
+      let _t4 = rtcall axion_str_at i s  ; Δ{}
       let _t5 = * fi 4  ; Δ{db}
       let _t5 = + i 1  ; Δ{}
       let _t5 = + i 1  ; Δ{}
       let _t5 = + idx 1  ; Δ{}
+      let _t5 = - _t4 48  ; Δ{}
       let _t5 = call hasPrefix "!" cact  ; Δ{cact}
       let _t5 = call spGoParts cmd rep _t4  ; Δ{_t3} · makes List$String
       let _t5 = mod _t4 n  ; Δ{}
@@ -644,23 +652,23 @@
       let _t5 = rtcall axion_substr i 1 s  ; Δ{} · makes String
       let _t6 = + dp _t5  ; Δ{db}
       let _t6 = + i 1  ; Δ{_t5}
+      let _t6 = - 9223372036854775807 _t5  ; Δ{}
       let _t6 = == _t5 90  ; Δ{}
       let _t6 = ffi IMG_FreeAnimation anim [o]  ; Δ{}
       let _t6 = ffi SDL_DestroyTexture tex [o]  ; Δ{}
       let _t6 = mod _t5 n  ; Δ{}
       let _t6 = rtcall axion_str_at _t5 cmd  ; Δ{}
-      let _t6 = rtcall axion_str_at i s  ; Δ{}
       let _t6 = rtcall axion_str_cmp act "prev"  ; Δ{}
       let _t6 = rtcall axion_substr i 1 cmd  ; Δ{} · makes String
       let _t7 = + i 1  ; Δ{_t6}
-      let _t7 = - _t6 48  ; Δ{}
       let _t7 = == _t6 0  ; Δ{}
       let _t7 = > ew 0  ; Δ{}
       let _t7 = call shEscParts s _t6 n  ; Δ{_t5} · makes List$String
+      let _t7 = div _t6 10  ; Δ{}
       let _t7 = ffi memcpy _t4 _t6 4  ; Δ{db}
       let _t7 = rtcall axion_str_cmp act "prev"  ; Δ{}
-      let _t8 = + _t5 _t7  ; Δ{}
       let _t8 = == _t7 0  ; Δ{}
+      let _t8 = > acc _t7  ; Δ{}
       let _t8 = call spGoParts cmd rep _t7  ; Δ{_t6} · makes List$String
       let cact = call lookupAction _t3 _t4  ; Δ{_t3 _t4} · makes String
       let curPct = if _t13 then
@@ -733,7 +741,6 @@
       ret call quitTex win ren tex  ; Δ{}
       ret call quitWith win ren  ; Δ{}
       ret call quitWith win ren  ; Δ{}
-      ret call readIntGo s _t4 _t8  ; Δ{} · makes Maybe$Int
       ret call reopen win ren tex n _t6  ; Δ{}
       ret call shiftGlyph key  ; Δ{} · makes String
       ret call shiftHeld md  ; Δ{base}
@@ -769,6 +776,7 @@
       ret if _t3 then
       ret if _t5 then
       ret if _t7 then
+      ret if _t8 then
       ret if _t8 then
       ret j  ; Δ{}
     103 ->
@@ -1062,6 +1070,7 @@
   ; Δ{y ys}
   ; Δ{ys}
   ; Δ{ys}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}

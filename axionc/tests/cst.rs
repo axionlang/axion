@@ -273,6 +273,9 @@ fn token_driven_module_matches_recursive_descent() {
         "a :: Int\na = 1\n\nb :: Int\nb = a + 1\n\nmain :: Int\nmain = b\n",
         "unit :: ()\nunit = 0\n",
         "h y = case y of\n    Nil -> 0\n    Cons z zs -> z\n",
+        // qualified uses (one token: `S.double` is `S_double`), a module path left as written
+        "import qualified Geo.Shapes as S\nq :: S.Shape -> Int\nq s = case s of\n  S.Circle r -> \
+         S.area (S.Circle r) + (S.double . S.double) r\n  _ -> Geo.Shapes.f 1\n",
     ] {
         assert!(
             module_matches_parser(m),

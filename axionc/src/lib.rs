@@ -235,6 +235,7 @@ pub fn run_cli() -> ExitCode {
     let mut no_verify = false;
     let mut allow_leaks = false;
     let mut certified = false;
+    let mut no_ffi = false;
     let mut out_path: Option<String> = None;
 
     let mut prog_args: Vec<String> = Vec::new();
@@ -254,6 +255,7 @@ pub fn run_cli() -> ExitCode {
             "--no-verify" => no_verify = true,
             "--allow-leaks" => allow_leaks = true,
             "--certified" => certified = true,
+            "--no-ffi" => no_ffi = true,
             "--release" => backend = Backend::Llvm,
             "-o" | "--output" => {
                 i += 1;
@@ -436,6 +438,30 @@ pub fn run_cli() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let (module, analysis) = compile_front(&src, &path, &mut diags);
+
+    // `--no-ffi` / `{-# NO_FFI #-}`: nothing outside what Axión checks, in any file of the program
+    // (walked only when asked: it parses the program's files again)
+    let pragma = has_no_ffi_pragma(&src);
+    let unsafe_uses = if no_ffi || pragma || certified {
+        program_unsafe_uses(&src, &path)
+    } else {
+        Vec::new()
+    };
+    if no_ffi || pragma {
+        for (sp, what) in &unsafe_uses {
+            diags.push(
+                Diagnostic::error("AX0008", format!("{what} in a program built without FFI"))
+                    .label(sp.0, sp.1, "outside what Axión checks")
+                    .with_help(if pragma {
+                        "the file says {-# NO_FFI #-}: remove this use, or the pragma \
+                         (`axionc --emit ffi` lists the whole boundary)"
+                    } else {
+                        "--no-ffi refuses C imports and raw C memory: remove it, or build \
+                         without --no-ffi (`axionc --emit ffi` lists the whole boundary)"
+                    }),
+            );
+        }
+    }
 
     // report diagnostics
     if emit == Emit::Json {
@@ -1158,6 +1184,18 @@ pub fn run_cli() -> ExitCode {
                  double-free/use-after-free (AX0910), no leaks (AX0911), no unsound native \
                  aliasing (AX0912); no verification bypass in effect."
             );
+            if unsafe_uses.is_empty() {
+                eprintln!(
+                    "axionc: no FFI: no `foreign` import, raw C memory or `intToPtr` in any \
+                     file of the program, so the guarantee covers all of it but the runtime."
+                );
+            } else {
+                eprintln!(
+                    "axionc: FFI: {} use(s) of C imports or raw C memory; the guarantee stops at \
+                     them (`axionc --emit ffi` lists them; `--no-ffi` refuses them).",
+                    unsafe_uses.len()
+                );
+            }
             eprintln!(
                 "axionc: {} of {} functions re-checked by the Lean-proven model checker \
                  (AxionDrop.acceptsL) and accepted; the other {} are outside its fragment and \
@@ -1671,6 +1709,28 @@ pub fn parse_source(src: &str, diags: &mut Diagnostics) -> Option<ast::Module> {
     module.contracts = contracts::scan(src, diags);
     levels::check_levels(&module, diags);
     Some(module)
+}
+
+/// Does the file say `{-# NO_FFI #-}` (on a line of its own)? Then the whole program is built as
+/// with `--no-ffi`.
+fn has_no_ffi_pragma(src: &str) -> bool {
+    src.lines().any(|l| {
+        l.trim()
+            .strip_prefix("{-#")
+            .and_then(|r| r.strip_suffix("#-}"))
+            .is_some_and(|r| r.trim() == "NO_FFI")
+    })
+}
+
+/// The program's own files (the one at `path` and every module it imports, not the prelude) parsed
+/// and merged, and each FFI or raw-memory use in them (`ffi_audit::unsafe_uses`).
+fn program_unsafe_uses(src: &str, path: &str) -> Vec<(ast::Span, String)> {
+    let mut scratch = Diagnostics::new();
+    let Some(mut module) = parse_source(src, &mut scratch) else {
+        return Vec::new();
+    };
+    resolve_imports_with(&mut module, path, &mut scratch, &disk_import_resolver);
+    ffi_audit::unsafe_uses(&module)
 }
 
 /// Every contract obligation of the program at `path` and whether it is proven
@@ -4008,6 +4068,110 @@ fn for_each_func_expr_mut(f: &mut ast::Func, g: &mut dyn FnMut(&mut ast::Expr)) 
     }
 }
 
+/// Renames, throughout `m`, the `data` types in `types` (declarations, signatures, field types,
+/// instance heads, `foreign` signatures) and the constructors in `cons` (declarations, uses,
+/// patterns, record construction). Types and constructors are global, so no scope is tracked.
+fn rename_types_and_cons(
+    m: &mut ast::Module,
+    types: &crate::fxhash::HashMap<String, String>,
+    cons: &crate::fxhash::HashMap<String, String>,
+) {
+    fn ty(t: &mut ast::Type, types: &crate::fxhash::HashMap<String, String>) {
+        match t {
+            ast::Type::Con(n) => {
+                if let Some(to) = types.get(n) {
+                    *n = to.clone();
+                }
+            }
+            ast::Type::App(a, b) => {
+                ty(a, types);
+                ty(b, types);
+            }
+            ast::Type::Arrow { from, to, .. } => {
+                ty(from, types);
+                ty(to, types);
+            }
+            ast::Type::Tuple(ts) => ts.iter_mut().for_each(|t| ty(t, types)),
+            ast::Type::Var(_) | ast::Type::Unit => {}
+        }
+    }
+    fn pat(p: &mut ast::Pat, cons: &crate::fxhash::HashMap<String, String>) {
+        match p {
+            ast::Pat::Con(n, ps, _) => {
+                if let Some(to) = cons.get(n) {
+                    *n = to.clone();
+                }
+                ps.iter_mut().for_each(|p| pat(p, cons));
+            }
+            ast::Pat::Tuple(ps, _) => ps.iter_mut().for_each(|p| pat(p, cons)),
+            ast::Pat::Wild(_) | ast::Pat::Var(..) | ast::Pat::Int(..) | ast::Pat::Str(..) => {}
+        }
+    }
+    fn expr(
+        e: &mut ast::Expr,
+        types: &crate::fxhash::HashMap<String, String>,
+        cons: &crate::fxhash::HashMap<String, String>,
+    ) {
+        match e {
+            ast::Expr::Con(n, _) | ast::Expr::RecordCon(n, _, _) => {
+                if let Some(to) = cons.get(n) {
+                    *n = to.clone();
+                }
+            }
+            ast::Expr::Case(_, arms, _) => arms.iter_mut().for_each(|(p, _)| pat(p, cons)),
+            ast::Expr::Lam(ps, _, _) => ps.iter_mut().for_each(|p| pat(p, cons)),
+            ast::Expr::Let(binds, _, _) => binds.iter_mut().for_each(|f| func(f, types, cons)),
+            _ => {}
+        }
+        // (a `let`'s functions were renamed whole above; the walk below renames their bodies'
+        // expressions again, which finds nothing left to rename)
+        for_each_subexpr_mut(e, &mut |x| expr(x, types, cons));
+    }
+    fn func(
+        f: &mut ast::Func,
+        types: &crate::fxhash::HashMap<String, String>,
+        cons: &crate::fxhash::HashMap<String, String>,
+    ) {
+        if let Some(t) = &mut f.sig {
+            ty(t, types);
+        }
+        for c in &mut f.clauses {
+            c.pats.iter_mut().for_each(|p| pat(p, cons));
+            match &mut c.body {
+                ast::Body::Plain(e) => expr(e, types, cons),
+                ast::Body::Guarded(arms) => arms.iter_mut().for_each(|(g, r)| {
+                    expr(g, types, cons);
+                    expr(r, types, cons);
+                }),
+            }
+            c.wher.iter_mut().for_each(|w| func(w, types, cons));
+        }
+    }
+    for d in &mut m.datas {
+        if let Some(to) = types.get(&d.name) {
+            d.name = to.clone();
+        }
+        for c in &mut d.cons {
+            if let Some(to) = cons.get(&c.name) {
+                c.name = to.clone();
+            }
+            c.fields.iter_mut().for_each(|f| ty(&mut f.ty, types));
+        }
+    }
+    m.funcs.iter_mut().for_each(|f| func(f, types, cons));
+    for i in &mut m.instances {
+        if let Some(to) = types.get(&i.ty_head) {
+            i.ty_head = to.clone();
+        }
+        ty(&mut i.head_ty, types);
+        i.methods.iter_mut().for_each(|f| func(f, types, cons));
+    }
+    for c in &mut m.classes {
+        c.methods.iter_mut().for_each(|(_, t)| ty(t, types));
+    }
+    m.foreigns.iter_mut().for_each(|f| ty(&mut f.sig, types));
+}
+
 /// Mutable analogue of `for_each_subexpr`: applies `g` to each DIRECT child expression.
 fn for_each_subexpr_mut(e: &mut ast::Expr, g: &mut dyn FnMut(&mut ast::Expr)) {
     match e {
@@ -4694,6 +4858,13 @@ fn band_module_spans(m: &mut ast::Module, band: usize) {
     m.classes
         .iter_mut()
         .for_each(|c| offset_span(&mut c.span, d));
+    // (and its `foreign` declarations, so a diagnostic on one names the module's file and line)
+    m.foreigns
+        .iter_mut()
+        .for_each(|f| offset_span(&mut f.span, d));
+    m.foreign_structs
+        .iter_mut()
+        .for_each(|f| offset_span(&mut f.span, d));
 }
 
 fn offset_func_spans(f: &mut ast::Func, d: usize) {
@@ -7833,11 +8004,12 @@ die :: String -> a
 die msg = do
   ePutStrLn msg
   exitWith 1
--- Parse a non-empty run of ASCII digits; `Nothing` on empty or a non-digit byte.
+-- Parse a non-empty run of ASCII digits; `Nothing` on empty, a non-digit byte, or a number past
+-- the largest `Int` (it would wrap).
 readInt :: String -> Maybe Int
 readInt s = if strLen s == 0 then Nothing else readIntGo s 0 0
 readIntGo :: String -> Int -> Int -> Maybe Int
-readIntGo s i acc = if i >= strLen s then Just acc else (if isDigit (charAt i s) then readIntGo s (i + 1) (acc * 10 + (charAt i s - 48)) else Nothing)
+readIntGo s i acc = if i >= strLen s then Just acc else (if isDigit (charAt i s) then (if acc > div (9223372036854775807 - (charAt i s - 48)) 10 then Nothing else readIntGo s (i + 1) (acc * 10 + (charAt i s - 48))) else Nothing)
 class Eq a where
   eq :: a -> a -> Bool
 class Ord a where
@@ -9192,15 +9364,24 @@ fn resolve_imports_rec(
         for i in &mut imported.instances {
             letlift::rename_globals(&mut i.methods, &renames);
         }
+        // under a qualified import its types and constructors are prefixed too (`S.Shape`,
+        // `S.Circle` → `S_Shape`, `S_Circle`), everywhere the module mentions them
+        if let Some(p) = &prefix {
+            let types: crate::fxhash::HashMap<String, String> = imported
+                .datas
+                .iter()
+                .map(|d| (d.name.clone(), format!("{p}{}", d.name)))
+                .collect();
+            let cons: crate::fxhash::HashMap<String, String> = imported
+                .datas
+                .iter()
+                .flat_map(|d| &d.cons)
+                .map(|c| (c.name.clone(), format!("{p}{}", c.name)))
+                .collect();
+            rename_types_and_cons(&mut imported, &types, &cons);
+        }
         for d in imported.datas.into_iter().rev() {
-            let name = if let Some(ref p) = prefix {
-                p.clone() + &d.name
-            } else {
-                d.name.clone()
-            };
-            if !has_data.contains(&name) {
-                let mut d = d;
-                d.name = name;
+            if !has_data.contains(&d.name) {
                 module.datas.insert(0, d);
             }
         }
@@ -10089,6 +10270,15 @@ pub fn explain_text(code: &str) -> Option<&'static str> {
              `_ -> …`. Non-exhaustiveness is an error: there is no runtime\n\
              'pattern match failure' fallback (§ exhaustiveness)."
         }
+        "AX0008" => {
+            "AX0008 — FFI in a program built without it. With `--no-ffi`, or the\n\
+             pragma `{-# NO_FFI #-}` in the main file, no file of the program may\n\
+             declare a `foreign` import or `foreign struct`, read or write C memory\n\
+             at an address (`peekAddr*`/`pokeAddr*`) or make a pointer from an\n\
+             integer (`intToPtr`): everything it runs is then checked by Axión\n\
+             (the runtime aside). Axión's `forbid(unsafe_code)`. `axionc --emit ffi`\n\
+             lists the boundary of a program that has one."
+        }
         "AX0206" => {
             "AX0206 — no such field. A record construction (`C { x = 1 }`) or update\n\
              (`c { x = 1 }`) names a field the record's type does not have — often a\n\
@@ -10316,6 +10506,7 @@ fn print_usage() {
          axionc --no-verify <file>      skip the default-on drop-balance safety gate\n  \
          axionc --allow-leaks <file>    permit leaks (AX0911); still gate on corruption\n  \
          axionc --certified --release <file>  native build that MUST pass the verifier (no bypass), stamped\n  \
+         axionc --no-ffi <file>         refuse `foreign`, raw C memory and `intToPtr` in every file (AX0008)\n  \
          axionc --explain AX0001        explain an error code"
     );
 }

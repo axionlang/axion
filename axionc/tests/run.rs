@@ -261,6 +261,56 @@ fn multi_file_imports_resolve_and_handle_cycles() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `import qualified Shapes as S` is used as in Haskell: `S.double`, `S.area`, the type `S.Shape`
+/// and its constructors `S.Circle`/`S.Square` in expressions and patterns, a module path without
+/// `as` by its last component (`Shapes.area`). The importing file's own `double` and `Shape` do not
+/// clash. `S.double . S.double` (spaces) is still composition. Before, `S.double` parsed as a
+/// composition with a constructor and the module's types were renamed but not its signatures.
+#[test]
+fn qualified_imports_are_used_with_dotted_names() {
+    let dir = std::env::temp_dir().join(format!("axion_qual_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("Geo")).unwrap();
+    let shapes = "data Shape = Circle Int | Square Int\n\
+                  area :: Shape -> Int\n\
+                  area s = case s of\n  Circle r -> 3 * r * r\n  Square w -> w * w\n\
+                  double :: Int -> Int\ndouble n = helper n + helper n\n\
+                  helper :: Int -> Int\nhelper n = n\n";
+    std::fs::write(dir.join("Shapes.axi"), shapes).unwrap();
+    std::fs::write(dir.join("Geo/Shapes.axi"), shapes).unwrap();
+    std::fs::write(
+        dir.join("Main.axi"),
+        "import qualified Shapes as S\nimport qualified Geo.Shapes\n\
+         double :: Int -> Int\ndouble n = n * 100\n\
+         data Shape = Dot\n\
+         total :: List S.Shape -> Int\n\
+         total xs = case xs of\n  Nil -> 0\n  Cons s rest -> S.area s + total rest\n\
+         isCircle :: S.Shape -> Bool\n\
+         isCircle s = case s of\n  S.Circle _ -> True\n  S.Square _ -> False\n\
+         main :: IO ()\nmain = do\n\
+         \x20 putStrLn (showInt (S.double 21 + double 1))\n\
+         \x20 putStrLn (showInt (total [S.Circle 2, S.Square 3]))\n\
+         \x20 putStrLn (if isCircle (S.Square 1) then \"circle\" else \"square\")\n\
+         \x20 putStrLn (showInt (S.area (S.Circle 1) + (S.double . S.double) 1))\n\
+         \x20 putStrLn (showInt (Geo.Shapes.area (Geo.Shapes.Square 5)))\n",
+    )
+    .unwrap();
+    for backend in ["interp", "cranelift", "llvm"] {
+        let out = axionc()
+            .args(["run", "--backend", backend])
+            .arg(dir.join("Main.axi"))
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "142\n21\nsquare\n7\n25\n",
+            "{backend}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn buffer_peek_poke_roundtrip_on_all_backends() {
     // First-class Buffer (§4): newBuffer + the peek/poke family over every width + f64, LE. The
@@ -3007,6 +3057,96 @@ fn resource_lists_must_be_consumed() {
     assert_eq!(err.matches("error[AX0002]").count(), 9, "{err}");
 }
 
+/// A resource made right there and only lent — `fdNum (fdMemfd 16)`, a user function borrowing its
+/// parameter, `fdDup`'s source, a list literal of descriptors handed to `length` — is never
+/// consumed: nothing named it, so nothing could close it. Each leaked with no error (AX0002 now);
+/// consumed on the spot, or bound, used and closed, it compiles.
+#[test]
+fn fresh_resources_lent_and_never_consumed() {
+    let fx = fixture("resource_lent_fresh.axi");
+    let out = axionc().arg("--check").arg(&fx).output().unwrap();
+    let err =
+        String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{err}");
+    for want in [
+        "the resource `fdMemfd` returns is lent to `fdNum`",
+        "the resource `fdMap` returns is lent to `mapLen`",
+        "the resource `fdMemfd` returns is lent to `size`",
+        "the resource `fdDup` returns is lent to `fdNum`",
+        "the resource `fdMemfd` returns is lent to `fdDup`",
+        "a `List` built around a resource is lent to `count`",
+        "resource_lent_fresh.axi:21:20",
+    ] {
+        assert!(err.contains(want), "missing {want:?} in:\n{err}");
+    }
+    assert_eq!(err.matches("error[AX0002]").count(), 7, "{err}");
+}
+
+/// docs/spec.md §9: Int arithmetic wraps (R24), `div`/`mod` truncate toward zero and `div minInt (-1)`
+/// wraps (R25), shift amounts are taken mod 64 (R26), `truncate` saturates (R27) — on constants
+/// and on values read at run time, identically on every backend; `readInt` refuses a number past
+/// the largest `Int` instead of wrapping it.
+#[test]
+fn int_arithmetic_is_defined_everywhere() {
+    let row = "-9223372036854775808\n9223372036854775807\n-2\n-9223372036854775808\n\
+               -9223372036854775808\n-9223372036854775808\n-9223372036854775808\n0\n-3\n1\n\
+               -3\n-1\n-9223372036854775808\n1\n2\n-1\n1\n-9223372036854775808\n\
+               9223372036854775807\n-9223372036854775808\n0\n";
+    let want = format!("{row}--\n{row}--\n9223372036854775807\n-1\n-1\n922337203685477580\n");
+    agree_across_backends("int_arith.axi", &want);
+}
+
+/// R25: a zero divisor stops the program on every backend with the same message and status,
+/// after the effects before it.
+#[test]
+fn a_zero_divisor_stops_the_program() {
+    let fx = fixture("int_div_zero.axi");
+    for args in [&[][..], &["--backend", "cranelift"][..], &["--release"][..]] {
+        let out = axionc().args(args).arg(&fx).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "before\n", "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("axion: division by zero"),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+/// AX0008: `--no-ffi`, or `{-# NO_FFI #-}` in the main file, refuses every `foreign` import,
+/// raw C memory access and `intToPtr` in the program (Axión's `forbid(unsafe_code)`); a program
+/// without any is accepted, and `--certified` says whether the guarantee covers all of it.
+#[test]
+fn no_ffi_refuses_the_unchecked_boundary() {
+    let err_of = |args: &[&str], fx: &str| {
+        let out = axionc().args(args).arg(fixture(fx)).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stderr).into_owned()
+            + &String::from_utf8_lossy(&out.stdout);
+        (out.status.success(), text)
+    };
+    let (ok, text) = err_of(&["--check"], "no_ffi_pragma.axi");
+    assert!(!ok, "{text}");
+    for want in [
+        "`foreign` import `cAbs`",
+        "`peekAddrU8` (raw C memory)",
+        "`intToPtr`",
+    ] {
+        assert!(text.contains(want), "missing {want:?}:\n{text}");
+    }
+    assert_eq!(text.matches("error[AX0008]").count(), 3, "{text}");
+    // the flag does the same for a file without the pragma
+    let (ok, text) = err_of(&["--no-ffi", "--check"], "ffi_string_result.axi");
+    assert!(!ok && text.contains("error[AX0008]"), "{text}");
+    let (ok, text) = err_of(&["--check"], "ffi_string_result.axi");
+    assert!(ok, "{text}");
+    // no FFI: accepted, and the certified stamp says so
+    let (ok, text) = err_of(&["--certified", "--release"], "no_ffi_clean.axi");
+    assert!(
+        ok && text.contains("49") && text.contains("axionc: no FFI"),
+        "{text}"
+    );
+}
+
 #[test]
 fn shared_memory_is_written_copied_and_guarded() {
     // fdMemfd / fdDup / mapWriteU32 / mapFill32 / mapCopy: what one mapping writes the other reads
@@ -4929,6 +5069,16 @@ fn undefined_operator_is_rejected_ax0101() {
     assert!(!out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("AX0101"), "expected AX0101, output: {text}");
+    // …and so is an alphabetic backtick name (`` 7 `quot` 2 ``), while a builtin one (`` `mod` ``)
+    // resolves
+    let out = axionc()
+        .args(["--check", &fixture("undefined_backtick.axi")])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("name not found: 'quot'"), "{text}");
+    assert_eq!(text.matches("AX0101").count(), 1, "{text}");
 }
 
 #[test]

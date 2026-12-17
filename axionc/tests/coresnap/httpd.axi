@@ -216,6 +216,10 @@
         let _d1000000 = y  ; Δ{y ys} · moves{y}
         let _t1 = - n 1  ; Δ{ys}
         let _t1 = - n 1  ; Δ{}
+        let _t10 = * acc 10  ; Δ{}
+        let _t11 = rtcall axion_str_at i s  ; Δ{}
+        let _t12 = - _t11 48  ; Δ{}
+        let _t13 = + _t10 _t12  ; Δ{}
         let _t20 = + i 3  ; Δ{}
         let _t21 = + i 1  ; Δ{}
         let _t22 = rtcall axion_str_at _t21 t  ; Δ{}
@@ -232,6 +236,7 @@
         let _t6 = if _t4 then
         let _t7 = rtcall axion_str_cmp _t0 "js"  ; Δ{_t0}
         let _t8 = == _t7 0  ; Δ{_t0}
+        let _t9 = + i 1  ; Δ{}
         ret "text/css"  ; Δ{}
         ret - c 55  ; Δ{}
         ret -1  ; Δ{}
@@ -243,8 +248,10 @@
         ret call percentDecode t _t20 _t30  ; Δ{_t30} · moves{_t30} · makes Either$Int$String
         ret call pick _t1 ys  ; Δ{} · makes String
         ret call pick$own1 _t1 ys  ; Δ{ys} · moves{ys} · makes String
+        ret call readIntGo s _t9 _t13  ; Δ{} · makes Maybe$Int
         ret con Left 400  ; Δ{} · makes Either$Int$String
         ret con Left 403  ; Δ{} · makes Either$Int$List$String
+        ret con Nothing  ; Δ{} · makes Maybe$Int
         ret if _t6 then
         ret if _t8 then
         ret rtcall axion_strcat y ""  ; Δ{} · makes String
@@ -265,6 +272,7 @@
       drop xs
       drop xs
       drop xs
+      else
       else
       else
       else
@@ -297,23 +305,23 @@
       let _t3 = + i 1  ; Δ{}
       let _t3 = call pick 0 parts  ; Δ{parts} · makes String
       let _t4 = + i 1  ; Δ{}
-      let _t4 = + i 1  ; Δ{}
       let _t4 = call >=$Int c 65  ; Δ{}
       let _t4 = call knownMethod _t3  ; Δ{_t3 parts} · moves{_t3} · makes Either$Int$String
       let _t4 = rtcall axion_str_at i s  ; Δ{}
+      let _t4 = rtcall axion_str_at i s  ; Δ{}
       let _t4 = rtcall axion_str_at i t  ; Δ{}
-      let _t5 = * acc 10  ; Δ{}
       let _t5 = + i 1  ; Δ{}
+      let _t5 = - _t4 48  ; Δ{}
       let _t5 = if _t4 then
       let _t5 = rtcall axion_str_cmp _t0 "css"  ; Δ{_t0}
       let _t6 = + i 1  ; Δ{}
+      let _t6 = - 9223372036854775807 _t5  ; Δ{}
       let _t6 = == _t5 0  ; Δ{_t0}
-      let _t6 = rtcall axion_str_at i s  ; Δ{}
       let _t7 = + i 2  ; Δ{}
-      let _t7 = - _t6 48  ; Δ{}
+      let _t7 = div _t6 10  ; Δ{}
       let _t7 = rtcall axion_substr i 1 t  ; Δ{} · makes String
-      let _t8 = + _t5 _t7  ; Δ{}
       let _t8 = + i 1  ; Δ{}
+      let _t8 = > acc _t7  ; Δ{}
       let _t8 = con Cons _t7 acc  ; Δ{_t7} · moves{_t7} · makes List$String
       let _t8 = rtcall axion_str_at _t7 t  ; Δ{}
       let _t9 = call hexVal _t8  ; Δ{}
@@ -351,7 +359,6 @@
       ret call lastIndex c s _t4 i  ; Δ{}
       ret call lastIndex c s _t5 best  ; Δ{}
       ret call percentDecode t _t6 _t8  ; Δ{_t8} · moves{_t8} · makes Either$Int$String
-      ret call readIntGo s _t4 _t8  ; Δ{} · makes Maybe$Int
       ret call reverseOnto$String ys _t0  ; Δ{_t0 ys} · moves{_t0 ys} · makes List$String
       ret call wordEnd s _t3 n  ; Δ{}
       ret callclo f x  ; Δ{x} · moves{x}
@@ -375,6 +382,7 @@
       ret if _t2 then
       ret if _t5 then
       ret if _t6 then
+      ret if _t8 then
     200 ->
     400 ->
     403 ->
@@ -632,6 +640,7 @@
   ; Δ{rest s}
   ; Δ{rest s}
   ; Δ{y ys}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}

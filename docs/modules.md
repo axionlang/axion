@@ -34,15 +34,39 @@ axionc run Main.axi           # resolves `import Lib` → ./Lib.axi
 
 ## Qualified imports
 
-`import qualified Foo as F` prefixes the imported names with `F_` (e.g. `F_double`), and the
-module's calls to its own functions follow. A plain `import Foo` merges names unprefixed. (A
-prefixed name starting with an uppercase letter reads as a constructor, and `F.double` as
-composition, so qualified names cannot be called yet: see the limitations below.)
+```haskell
+-- Shapes.axi
+data Shape = Circle Int | Square Int
+area :: Shape -> Int
+area s = case s of
+  Circle r -> 3 * r * r
+  Square w -> w * w
+
+-- Main.axi
+import qualified Shapes as S
+isCircle :: S.Shape -> Bool
+isCircle s = case s of
+  S.Circle _ -> True
+  _ -> False
+main :: Int
+main = S.area (S.Circle 2)        -- 12
+```
+
+`import qualified Foo as F` brings in Foo's functions, types and constructors under `F.`: `F.f`,
+`F.T`, `F.C`, in expressions, patterns and signatures. Without `as`, the last component of the
+module path is the qualifier: `import qualified Geo.Shapes` is used as `Shapes.area` or
+`Geo.Shapes.area`. The importing file can define the same names (its own `area`, `Shape`) without
+a clash, and the module's own code keeps calling its own definitions.
+
+As in Haskell, a qualified name has no spaces: `F.f` is the name, `F . f` composes a constructor
+with a function, and `S.double . S.double` composes two qualified names. Internally `F.f` is the
+name `F_f`, which is also what an error message shows.
 
 ## Status / limitations
 
 Whole-module import works and is exercised across all three backends
-(`multi_file_imports_resolve_and_handle_cycles`). Not yet supported: selective import lists
-(`import Foo (bar, baz)`) and dotted qualified *use* syntax (`F.double` — the prefix is the
-underscore form `F_double`). Explicit export lists are not enforced — every top-level
-definition of an imported module is visible.
+(`multi_file_imports_resolve_and_handle_cycles`, `qualified_imports_are_used_with_dotted_names`).
+Not yet supported: selective import lists (`import Foo (bar, baz)`), and record field names of a
+qualified import keep no qualifier (write `radius r`, not `S.radius r`). Classes are merged
+unqualified. Explicit export lists are not enforced — every top-level definition of an imported
+module is visible. The tree-sitter grammar (editor highlighting) still reads `F.f` as a composition.

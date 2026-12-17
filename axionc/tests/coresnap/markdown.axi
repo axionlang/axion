@@ -866,6 +866,7 @@
         let _t1 = call indentOf l  ; Δ{}
         let _t1 = call indentOf m  ; Δ{}
         let _t1 = con BBlank  ; Δ{l rest} · makes Block
+        let _t10 = * acc 10  ; Δ{}
         let _t10 = == _t9 61  ; Δ{}
         let _t10 = == c 41  ; Δ{}
         let _t10 = call hexDigit _t9  ; Δ{} · makes String
@@ -878,9 +879,12 @@
         let _t11 = call indentOf l  ; Δ{l rest}
         let _t11 = call interrupts l  ; Δ{l rest}
         let _t11 = div c 16  ; Δ{_t10}
+        let _t11 = rtcall axion_str_at i s  ; Δ{}
         let _t12 = * _t11 16  ; Δ{_t10}
+        let _t12 = - _t11 48  ; Δ{}
         let _t12 = - cn use  ; Δ{outer wrapped}
         let _t12 = call >=$Int _t11 col  ; Δ{l rest}
+        let _t13 = + _t10 _t12  ; Δ{}
         let _t13 = - c _t12  ; Δ{_t10}
         let _t13 = 0  ; Δ{outer wrapped}
         let _t13 = call hasChar 32 u  ; Δ{}
@@ -978,6 +982,7 @@
         let _t8 = con Cons _t7 tail  ; Δ{_t4 _t7 tail} · moves{_t7 tail} · makes List$Block
         let _t8 = con Nil  ; Δ{l rest} · makes List$String
         let _t9 = + depth 1  ; Δ{}
+        let _t9 = + i 1  ; Δ{}
         let _t9 = - depth 1  ; Δ{}
         let _t9 = == c 40  ; Δ{}
         let _t9 = call isBlank inner  ; Δ{l rest}
@@ -1075,6 +1080,7 @@
         ret call not _t8  ; Δ{}
         ret call not _t9  ; Δ{s}
         ret call quoteEnd s _t4 q start  ; Δ{}
+        ret call readIntGo s _t9 _t13  ; Δ{} · makes Maybe$Int
         ret call ruleCount s _t5 c n  ; Δ{}
         ret call startsAt col rest  ; Δ{}
         ret call stripGo s _t6 _t7 acc  ; Δ{} · makes List$String
@@ -1097,6 +1103,7 @@
         ret con Cons _t9 _t10  ; Δ{_t10 _t9} · moves{_t10 _t9} · makes List$Block
         ret con Cons y ys  ; Δ{y ys} · moves{y ys} · makes List$String
         ret con Marker kind num w _t6  ; Δ{} · makes Marker
+        ret con Nothing  ; Δ{} · makes Maybe$Int
         ret con Split _t10 $borrowcopy0  ; Δ{$borrowcopy0 _t10} · moves{$borrowcopy0 _t10} · makes Split
         ret con Split _t10 $borrowcopy0  ; Δ{_t10} · moves{_t10} · makes Split
         ret con Split _t5 _t6  ; Δ{_t5 _t6} · moves{_t5 _t6} · makes Split
@@ -1235,6 +1242,7 @@
       drop xs
       drop y : String
       drop y : String
+      else
       else
       else
       else
@@ -1524,7 +1532,6 @@
       let _t36 = > h 0  ; Δ{}
       let _t4 = + i 1  ; Δ{}
       let _t4 = + i 1  ; Δ{}
-      let _t4 = + i 1  ; Δ{}
       let _t4 = - col _t3  ; Δ{}
       let _t4 = < _t3 4  ; Δ{l rest t}
       let _t4 = < _t3 4  ; Δ{l rest t}
@@ -1546,11 +1553,12 @@
       let _t4 = if _t2 then
       let _t4 = rtcall axion_str_at _t3 l  ; Δ{}
       let _t4 = rtcall axion_str_at _t3 s  ; Δ{}
+      let _t4 = rtcall axion_str_at i s  ; Δ{}
       let _t4 = rtcall axion_strcat tag ">"  ; Δ{_t3 outer} · makes String
-      let _t5 = * acc 10  ; Δ{}
       let _t5 = + i 1  ; Δ{}
       let _t5 = + i 1  ; Δ{}
       let _t5 = + i 2  ; Δ{}
+      let _t5 = - _t4 48  ; Δ{}
       let _t5 = == _t4 0  ; Δ{}
       let _t5 = == _t4 58  ; Δ{}
       let _t5 = == c 39  ; Δ{}
@@ -1568,30 +1576,30 @@
       let _t6 = + depth 1  ; Δ{}
       let _t6 = + i 1  ; Δ{}
       let _t6 = + i 2  ; Δ{}
+      let _t6 = - 9223372036854775807 _t5  ; Δ{}
       let _t6 = - n 1  ; Δ{s}
       let _t6 = 0  ; Δ{}
       let _t6 = call <=$Int d 9  ; Δ{}
       let _t6 = call atxLevel t  ; Δ{t}
       let _t6 = call isWs before  ; Δ{}
       let _t6 = if _t4 then
-      let _t6 = rtcall axion_str_at i s  ; Δ{}
       let _t6 = rtcall axion_str_at j s  ; Δ{}
       let _t6 = rtcall axion_strcat "<h" _t5  ; Δ{_t5} · makes String
       let _t6 = rtcall axion_strcat _t3 _t5  ; Δ{_t3 _t5 outer} · makes String
       let _t7 = + i 1  ; Δ{}
-      let _t7 = - _t6 48  ; Δ{}
       let _t7 = == _t6 62  ; Δ{}
       let _t7 = == c 40  ; Δ{}
       let _t7 = == depth 0  ; Δ{}
       let _t7 = > _t6 0  ; Δ{t}
       let _t7 = call inline refs s$1  ; Δ{_t6} · makes String
       let _t7 = call spaces w  ; Δ{} · makes String
+      let _t7 = div _t6 10  ; Δ{}
       let _t7 = if _t5 then
       let _t7 = rtcall axion_str_at _t6 s  ; Δ{s}
       let _t7 = rtcall axion_str_at _t6 s  ; Δ{}
       let _t7 = rtcall axion_strcat ">" _t6  ; Δ{_t6 outer} · makes String
-      let _t8 = + _t5 _t7  ; Δ{}
       let _t8 = == _t7 32  ; Δ{s}
+      let _t8 = > acc _t7  ; Δ{}
       let _t8 = call schemeLen u 0  ; Δ{}
       let _t8 = call show$Int n  ; Δ{_t6 _t7} · makes String
       let _t8 = con Cons _t7 acc  ; Δ{_t7} · moves{_t7} · makes List$String
@@ -1759,7 +1767,6 @@
       ret call not _t7  ; Δ{}
       ret call paraGo _t3 rest  ; Δ{_t3 rest} · moves{_t3 rest} · makes List$Block
       ret call quoteEnd s _t2 q start  ; Δ{}
-      ret call readIntGo s _t4 _t8  ; Δ{} · makes Maybe$Int
       ret call rep c n  ; Δ{} · makes String
       ret call rep c n  ; Δ{} · makes String
       ret call reverse$Tok before  ; Δ{} · makes List$Tok
@@ -1900,6 +1907,7 @@
       ret if _t7 then
       ret if _t7 then
       ret if _t7 then
+      ret if _t8 then
       ret if _t8 then
       ret if _t8 then
       ret if _t8 then
@@ -2826,6 +2834,7 @@
   ; Δ{t}
   ; Δ{t}
   ; Δ{y ys}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
