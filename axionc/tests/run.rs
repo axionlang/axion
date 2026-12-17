@@ -316,7 +316,7 @@ fn qualified_imports_are_used_with_dotted_names() {
 /// natively).
 #[test]
 fn conditional_field_reads_in_updates_are_copied() {
-    agree_across_backends("conditional_field_updates.axi", "92\n132\n52\n");
+    agree_across_backends("conditional_field_updates.axi", "92\n132\n52\n153\n");
 }
 
 #[test]

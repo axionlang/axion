@@ -29,6 +29,23 @@ req f s i b = case find (\x -> sid x == i) (surfs s) of
   Nothing -> s
   Just x -> f s x b
 
+-- the field read out of a field read (`pd (cur o)`), and a `where`-local updating its
+-- parameter, applied to a field read (`g (cur o)`): the update shares the other fields with
+-- `cur o`, which `o` frees (refused natively until the update's copies were made once the local's
+-- parameter was known to be borrowed)
+data Box = Box { cur :: Surf, tag :: Int }
+
+deep :: Box -> Int -> Surf
+deep o b = (cur o) { dm = if b > 0 then pd (cur o) else dm (cur o) }
+
+viaWhere :: Box -> Int -> Surf
+viaWhere o b = g (cur o)
+  where
+    g q = q { sid = b }
+
+measure :: Surf -> Int
+measure x = 10 * sum (pd x) + sum (dm x) + sid x
+
 total :: St -> Int
 total s = sum (map (\x -> 10 * sum (pd x) + sum (dm x)) (surfs s))
 
@@ -41,3 +58,5 @@ main = do
   putStrLn (showInt (total s2))
   let s3 = req commit (req pick s2 3 1) 3 7
   putStrLn (showInt (total s3))
+  let o = Box (Surf 4 [1, 2] [3]) 0
+  putStrLn (showInt (measure (deep o 1) + measure (deep o 0) + measure (viaWhere o 9) + measure (cur o)))

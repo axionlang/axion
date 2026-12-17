@@ -8654,6 +8654,31 @@ pub fn lower_with(
                     &mut copy_seeds,
                 );
             }
+            // so did the copies for an update of a parameter (`g q = q { nm = "z" }` shares
+            // `q`'s other fields, which `q`'s owner frees): run it again now that they are not
+            // owned (an update that already has its copies sets those fields and is left alone)
+            if !read_only.is_empty() {
+                let mut lets = HashSet::default();
+                let_bound_names(&f.body, &mut lets);
+                let mut conds = HashSet::default();
+                cond_bound_names(&f.body, &mut conds);
+                if std::env::var_os("AXION_NO_FIELD_READ_COPY").is_none() {
+                    field_bound_names(&f.body, &mut conds);
+                }
+                lets.retain(|n| !conds.contains(n));
+                let owned: HashSet<String> = f.owned_params.iter().cloned().collect();
+                let mut ctr = 3000usize;
+                copy_shared_update_fields(
+                    &mut f.body,
+                    &owned,
+                    &lets,
+                    &record_field_types(module),
+                    &data_types,
+                    &enum_types,
+                    &mut copy_seeds,
+                    &mut ctr,
+                );
+            }
             // the mixed-return copy ran while these were still owned
             if !read_only.is_empty() {
                 copy_mixed_returns(
@@ -16145,19 +16170,6 @@ fn copy_embedded_field_reads(
             }
         }
     }
-    fn pattern_binders(p: &CPat, out: &mut HashSet<String>) {
-        match p {
-            CPat::Var(n) => {
-                out.insert(n.clone());
-            }
-            CPat::Con(_, subs) | CPat::Tuple(subs) => {
-                for q in subs {
-                    pattern_binders(q, out);
-                }
-            }
-            CPat::Int(_) | CPat::Wild => {}
-        }
-    }
     match t {
         // a plain rename of a borrowed parameter (a clause binder) is that parameter too
         Term::Let(x, Rhs::Op(Op::Atom(Atom::Var(y))), _, body) if borrowed.contains(y) => {
@@ -16223,29 +16235,19 @@ fn copy_embedded_field_reads(
         // the value of an `if`/`case` built into something (`x { dm = if b then pd x else dm x }`):
         // a branch that ends in a field read of a borrowed value hands that piece out, so it
         // hands out a copy (the binding of a plain read is copied the same way, above)
-        Term::Let(x, r @ (Rhs::If(..) | Rhs::Case(..)), _, body)
+        Term::Let(x, r @ (Rhs::If(..) | Rhs::Case(..)), sp, body)
             if built_into(x, body, ba)
                 && std::env::var_os("AXION_NO_FIELD_READ_COPY").is_none() =>
         {
             let joined = kept.joined(r, body);
             rhs(r, borrowed, fields_of, datas, copy_seeds, ctr, ba, &joined);
-            match r {
-                Rhs::If(_, a, b) => {
-                    copy_tail_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr);
-                    copy_tail_field_reads(b, borrowed, fields_of, datas, copy_seeds, ctr);
-                }
-                Rhs::Case(sc, arms) => {
-                    let from_borrowed = matches!(sc, Atom::Var(v) if borrowed.contains(v));
-                    for (p, a) in arms {
-                        let mut more = borrowed.clone();
-                        if from_borrowed {
-                            pattern_binders(p, &mut more);
-                        }
-                        copy_tail_field_reads(a, &more, fields_of, datas, copy_seeds, ctr);
-                    }
-                }
-                Rhs::Op(_) => {}
-            }
+            // the same walk as over a tail `ret if …`/`ret case …`
+            let mut tail = Term::Ret(std::mem::replace(r, Rhs::Op(Op::Atom(Atom::Int(0)))), *sp);
+            copy_tail_field_reads(&mut tail, borrowed, fields_of, datas, copy_seeds, ctr);
+            let Term::Ret(back, _) = tail else {
+                unreachable!("a tail `ret` stays one")
+            };
+            *r = back;
             copy_embedded_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept);
         }
         Term::Let(_, r, _, body) => {
@@ -16268,6 +16270,21 @@ fn copy_embedded_field_reads(
     }
 }
 
+/// The variables a Core pattern binds.
+fn pattern_binders(p: &CPat, out: &mut HashSet<String>) {
+    match p {
+        CPat::Var(n) => {
+            out.insert(n.clone());
+        }
+        CPat::Con(_, subs) | CPat::Tuple(subs) => {
+            for q in subs {
+                pattern_binders(q, out);
+            }
+        }
+        CPat::Int(_) | CPat::Wild => {}
+    }
+}
+
 /// The tails of a branch whose value is built into something: `ret field f r` with `r` borrowed
 /// becomes `let $embedfieldN = field f r in ret <copy of it>` (a heap field whose type can be
 /// copied); nested `if`/`case` tails likewise.
@@ -16280,6 +16297,19 @@ fn copy_tail_field_reads(
     ctr: &mut usize,
 ) {
     match t {
+        // a field read of a borrowed value inside the branch (`nm (st o)`) is borrowed too
+        Term::Let(
+            x,
+            Rhs::Op(Op::Field {
+                rec: Atom::Var(r), ..
+            }),
+            _,
+            body,
+        ) if borrowed.contains(r.as_str()) => {
+            let mut more = borrowed.clone();
+            more.insert(x.clone());
+            copy_tail_field_reads(body, &more, fields_of, datas, copy_seeds, ctr);
+        }
         Term::Let(_, _, _, body) | Term::Drop(_, _, _, _, body) => {
             copy_tail_field_reads(body, borrowed, fields_of, datas, copy_seeds, ctr);
         }
@@ -16287,9 +16317,16 @@ fn copy_tail_field_reads(
             copy_tail_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr);
             copy_tail_field_reads(b, borrowed, fields_of, datas, copy_seeds, ctr);
         }
-        Term::Ret(Rhs::Case(_, arms), _) => {
-            for (_, a) in arms {
-                copy_tail_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr);
+        Term::Ret(Rhs::Case(sc, arms), _) => {
+            let from_borrowed = matches!(sc, Atom::Var(v) if borrowed.contains(v.as_str()));
+            for (p, a) in arms {
+                if from_borrowed {
+                    let mut more = borrowed.clone();
+                    pattern_binders(p, &mut more);
+                    copy_tail_field_reads(a, &more, fields_of, datas, copy_seeds, ctr);
+                } else {
+                    copy_tail_field_reads(a, borrowed, fields_of, datas, copy_seeds, ctr);
+                }
             }
         }
         Term::Ret(

@@ -4449,11 +4449,15 @@ def gen_wm(rng):
 # one branch of a conditional. The update shares every heap field it does not set with the record
 # it copies, and that record belongs to the OUTER one: the lowering must give the result its own
 # copies, and the verifier must reject output that does not (a use after free under Cranelift the
-# verifier once missed, axwl's `(st c) { … }`). Safe by construction: every program is ordinary
-# value-semantics code, so a refusal is a gap and ASan/LSan is the net.
+# verifier once missed, axwl's `(st c) { … }`). Also a field SET to an `if`/`case` whose branches
+# read fields of borrowed records (`s { items = if x > 3 then more s else ev o }`, nested, mixed
+# with a fresh branch, in a where-local over its parameter): every branch must be copied (a double
+# free natively the verifier missed, axwl's `x { damage = if b /= 0 then pdamage x else damage x }`).
+# Safe by construction: every program is ordinary value-semantics code, so a refusal is a gap and
+# ASan/LSan is the net.
 FIELDUPD_PRE = """-- fuzz:fieldupd
 data B = B { bid :: Int, bw :: String }
-data In = In { items :: List Int, bs :: List B, n :: Int, nm :: String }
+data In = In { items :: List Int, bs :: List B, n :: Int, nm :: String, more :: List Int, alt :: String }
 data Out = Out { st :: In, ev :: List Int, tag :: String }
 data Two = Two { outer :: Out, extra :: List String }
 
@@ -4461,7 +4465,7 @@ mkB :: Int -> B
 mkB k = B k ("b" ++ showInt k)
 
 mkIn :: Int -> In
-mkIn k = In [k, k + 1] [mkB k, mkB (k + 2)] k ("in" ++ showInt k)
+mkIn k = In [k, k + 1] [mkB k, mkB (k + 2)] k ("in" ++ showInt k) [3 * k] ("al" ++ showInt k)
 
 mkOut :: Int -> Out
 mkOut k = Out (mkIn k) [k, 2 * k] ("o" ++ showInt k)
@@ -4474,6 +4478,7 @@ sumL xs = foldl (\\a x -> a + x) 0 xs
 
 mIn :: In -> Int
 mIn i = sumL (items i) + n i + strLen (nm i) + sumL (map (\\b -> bid b + strLen (bw b)) (bs i))
+       + 7 * sumL (more i) + 3 * strLen (alt i)
 
 mOut :: Out -> Int
 mOut o = mIn (st o) + sumL (ev o) + strLen (tag o)
@@ -4574,13 +4579,32 @@ def gen_fieldupd(rng):
         if len({f.split(" =")[0] for f in fs}) < len(fs):
             fs = fs[:1]
         return f"({base}) {{ {', '.join(fs)} }}"
+    def cread(rec, own, ty):
+        if ty == "L":
+            opts = [f"items {rec}", f"more {rec}"] + ([f"ev {own}"] if own else [])
+            fresh = [f"[{rng.randint(0, 9)}]", "Nil"]
+        else:
+            opts = [f"nm {rec}", f"alt {rec}"] + ([f"tag {own}"] if own else [])
+            fresh = [f"\"c{rng.randint(0, 9)}\""]
+        return rng.choice(fresh) if rng.random() < 0.15 else rng.choice(opts)
+    def cexpr(rec, own, ty, c, d):
+        r = rng.random()
+        if d == 0 or r < 0.25:
+            return cread(rec, own, ty)
+        a, b = cexpr(rec, own, ty, c, d - 1), cexpr(rec, own, ty, c, d - 1)
+        if r < 0.65:
+            return f"(if x > {c} then {a} else {b})"
+        return f"(case mod x 3 of 0 -> {a}; 1 -> {b}; _ -> {cread(rec, own, ty)})"
+    def cupd(rec, own, c):
+        fs = rng.sample([("items", "L"), ("more", "L"), ("nm", "S"), ("alt", "S")], rng.randint(1, 2))
+        return ", ".join(f"{f} = {cexpr(rec, own, ty, c, rng.randint(1, 2))}" for f, ty in fs)
     def ostep(base, k):
         opts = [f"tag = \"t{k}\"", f"ev = [{k}]"]
         return f"({base}) {{ {rng.choice(opts)} }}"
     funs = []
     for i in range(rng.randint(3, 7)):
         k, c = rng.randint(0, 9), rng.randint(0, 6)
-        t = rng.randint(0, 11)
+        t = rng.randint(0, 15)
         if t == 0:    # the axwl shape: read the outer record, update a field read of it, use both
             body = f"let a = mOut o in let r = {upd('st o', k)} in a + mIn r"
         elif t == 1:  # the outer record used after the update too
@@ -4603,8 +4627,16 @@ def gen_fieldupd(rng):
             body = f"let r = {upd(upd('st o', k), c)} in mIn r + mOut o"
         elif t == 10: # the outer updated by copy first, then a field of the copy updated
             body = f"let o2 = {ostep('o', k)} in let r = {upd('st o2', c)} in mIn r + mOut o2 + mOut o"
-        else:         # returned from a where-local
+        elif t == 11: # returned from a where-local
             body = f"mIn (f2 o) + mOut o\n  where\n    f2 q = {upd('st q', k)}"
+        elif t == 12: # a field set to a conditional over field reads of the record and its owner
+            body = f"let s = st o in let r = s {{ {cupd('s', 'o', c)} }} in mIn r + mIn s + mOut o"
+        elif t == 13: # the same over a field read updated in place
+            body = f"let r = (st o) {{ {cupd('(st o)', 'o', c)} }} in mIn r + mOut o"
+        elif t == 14: # a where-local over its (borrowed) parameter, the axwl `commit` shape
+            body = f"mIn (g (st o)) + mOut o\n  where\n    g q = q {{ {cupd('q', None, c)} }}"
+        else:         # handed back into the owner
+            body = f"mOut (o {{ st = (st o) {{ {cupd('(st o)', 'o', c)} }} }}) + mOut o"
         funs.append(f"f{i} :: Out -> Int -> Int\nf{i} o x = {body}\n")
     lines = []
     for i in range(len(funs)):
