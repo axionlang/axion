@@ -1672,11 +1672,12 @@ buildIconsCmd =
 buildConfig :: Int -> Int
 buildConfig d = runStatus (strAppend buildConfigGuard (strAppend buildColorsCmd (strAppend "; " (strAppend buildIconsCmd (strAppend "; " (strAppend buildSettingsCmd (strAppend "; " (strAppend buildPreviewsCmd (strAppend "; " (strAppend buildSnapshotCmd (strAppend "; " buildKeymapCmd)))))))))))
 -- After a parse, keep a copy of the config it read (none without a config): the guard compares the
--- config's CONTENTS with it, not dates — a home-manager config is a link into /nix/store, whose
+-- config's CONTENTS with it, not dates. Written with `cat` (not `cp`, which keeps a store file's
+-- read-only mode: the next `mv` onto it then asked on the terminal) and replaced with `mv -f` — a home-manager config is a link into /nix/store, whose
 -- files are all dated 1970, so "newer than the cache" never fired and edits were never read.
 buildSnapshotCmd :: String
 buildSnapshotCmd =
-  "if [ -r \"$cg\" ]; then cp \"$cg\" \"$cs.$$\" && mv \"$cs.$$\" \"$cs\"; else rm -f \"$cs\"; fi"
+  "if [ -r \"$cg\" ]; then cat \"$cg\" > \"$cs.$$\" && mv -f \"$cs.$$\" \"$cs\"; else rm -f \"$cs\"; fi"
 -- Parse config.lua's preview rules → ~/.cache/axfm/previews, one `match<TAB>action` line per rule, in
 -- the config's order. A rule is a line with `match = "…"` and `action = "…"` and no `key =` field
 -- (a key binding), so `local previews = { … }` rows and a bare `preview = { … }` line both count.

@@ -8714,7 +8714,7 @@
   ret "38;2;247;118;142"  ; Δ{}
   ret "38;2;86;95;137"  ; Δ{}
   ret "\u{1b}"  ; Δ{}
-  ret "if [ -r \"$cg\" ]; then cp \"$cg\" \"$cs.$$\" && mv \"$cs.$$\" \"$cs\"; else rm -f \"$cs\"; fi"  ; Δ{}
+  ret "if [ -r \"$cg\" ]; then cat \"$cg\" > \"$cs.$$\" && mv -f \"$cs.$$\" \"$cs\"; else rm -f \"$cs\"; fi"  ; Δ{}
   ret "{ [ -f \"$k\" ] && ! [ \"$src\" -nt \"$k\" ]; }"  ; Δ{}
   ret "{ [ -f \"$th\" ] && [ \"$th\" -nt \"$src\" ]; }"  ; Δ{}
   ret "{ pdftoppm -png -f 1 -l 1 -r 96 -singlefile \"$src\" \"${th%.png}.$$\" 2>/dev/null; mv \"${th%.png}.$$.png\" \"$th\" 2>/dev/null; }"  ; Δ{}

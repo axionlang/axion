@@ -225,6 +225,12 @@ for be in "${backends[@]}"; do
   pvcfg 'local previews = { { match = "*.txt", action = "echo RULE-TWO" } }\n'; touch -d @1 "$S/.config/axfm/config.lua"
   pout="$(printf 'jq' | HOME="$S" fff_run "$be" "$S" 2>/dev/null)"
   ok "$be" "$(printf '%s' "$pout" | grep -qaF 'RULE-TWO' && echo Y)" "Y" "config.lua dated 1970 is re-read after a change"
+  # a read-only config (store files are 0444): axfm's copy of it stays writable, so the next change
+  # replaces it without mv asking on the terminal
+  chmod 444 "$S/.config/axfm/config.lua"; rm -f "$S/.cache/axfm/config.lua.read"
+  printf 'q' | HOME="$S" fff_run "$be" "$S" >/dev/null 2>&1
+  ok "$be" "$([ -w "$S/.cache/axfm/config.lua.read" ] && echo Y)" "Y" "the copy of a read-only config.lua is writable"
+  chmod 644 "$S/.config/axfm/config.lua"
   # a background (&) rule runs while the cursor is on the file: started once (a refresh keeps it),
   # stopped when the cursor moves away (axfm still running), nothing left after quitting
   PL="$WORK/play.log"; PLAY="$WORK/play.sh"; rm -f "$PL"
