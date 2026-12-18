@@ -256,12 +256,36 @@ key enter" timeout 90 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
 # the focus; when the first exits, the focus goes back to the second (else it never exits)
 windows() {
   local name=$1; shift
-  rm -f "$W/outer" "$W/sock" "$W/typedA" "$W/typedB"
+  rm -f "$W/outer" "$W/sock" "$W/typedA" "$W/typedB" "$W/sizeB0" "$W/sizeB1"
+  # B (on top, at 48,48, 533x400) types, is dragged with Alt+left 200 right and 100 down, and
+  # resized with Alt+right 150 narrower and 100 shorter (its terminal then has fewer rows and
+  # columns); a plain click at 60,60, which B covered before it moved, then gives A the focus
   AXWL_ONCE=1 AXWL_IDLE=30 AXWL_INPUT="wait 60
 type echo \$WIN > $W/typedB
 key enter
 wait 10
-move 24 24
+type stty size > $W/sizeB0
+key enter
+wait 10
+move 60 60
+press alt
+down
+move 160 110
+move 260 160
+up
+release alt
+wait 10
+move 400 300
+press alt
+down right
+move 250 200
+up right
+release alt
+wait 20
+type stty size > $W/sizeB1
+key enter
+wait 10
+move 60 60
 click
 wait 10
 type echo \$WIN > $W/typedA
@@ -296,7 +320,10 @@ key enter" timeout 120 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
   grep -q "served 2 clients" "$W/srv.out" || bad "$name: the nested server did not serve both foots"
   grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
   [ "$(cat "$W/typedB" 2>/dev/null)" = "B" ] || bad "$name: the new window did not have the focus"
-  [ "$(cat "$W/typedA" 2>/dev/null)" = "A" ] || bad "$name: the click did not give the first window the focus"
+  [ "$(cat "$W/typedA" 2>/dev/null)" = "A" ] || bad "$name: the click where B was did not give A the focus (B not moved?)"
+  read -r r0 c0 < "$W/sizeB0" 2>/dev/null; read -r r1 c1 < "$W/sizeB1" 2>/dev/null
+  { [ -n "$r0" ] && [ -n "$r1" ] && [ "$r1" -lt "$r0" ] && [ "$c1" -lt "$c0" ]; } \
+    || bad "$name: the resize did not shrink B's terminal ($(cat "$W/sizeB0" 2>/dev/null) → $(cat "$W/sizeB1" 2>/dev/null))"
 }
 
 servers=("interp" "cranelift" "release")
@@ -324,7 +351,7 @@ for s in "${servers[@]}"; do
 done
 
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, shm pools, the registry, foot's window, its input, the nested window and several windows in it on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized) on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

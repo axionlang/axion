@@ -18,7 +18,10 @@
 --
 -- Windows (nested): each toplevel is a window, placed in a cascade from the top left and given two
 -- thirds of the host window's size; a new one goes on top. A click raises the window under the
--- pointer and gives it the keyboard focus; the pointer goes to the window under it.
+-- pointer and gives it the keyboard focus; the pointer goes to the window under it. Alt+drag (or
+-- Super+drag with AXWL_MOD=super, for a host that keeps Alt) with the left button moves a window,
+-- with the right button resizes it: its client is asked for the new size, and the window takes
+-- it with the client's next frame.
 --
 -- Keyboard focus: a toplevel takes it with its first buffer, and the client that had it is sent
 -- leave; when the focused window goes, the top window takes it. Keys and modifiers go to the
@@ -200,9 +203,26 @@ closeClient c = case c of
 data Win = Win { wcid :: Int, wsurf :: Int, wx :: Int, wy :: Int, ww :: Int, wh :: Int,
                  back :: Mapping }
 
--- the host window's pixels, its windows bottom to top, where the pointer is in it, and how many
--- windows were placed so far (where the next goes)
-data Scene = Scene { smem :: Mapping, wins :: List Win, spx :: Int, spy :: Int, placed :: Int }
+-- a drag going on: none, or Grab kind (1 move, 2 resize), the window's client and surface, where
+-- the pointer was and the window's x, y, width and height when it began, and the size its client
+-- was last asked for
+data Grab = NoGrab | Grab Int Int Int Int Int Int Int Int Int Int Int
+
+-- the host window's pixels, its windows bottom to top, where the pointer is in it, how many
+-- windows were placed so far (where the next goes), the modifiers held (xkb mask) and the drag
+-- going on
+data Scene = Scene { smem :: Mapping, wins :: List Win, spx :: Int, spy :: Int, placed :: Int,
+                     smods :: Int, sgrab :: Grab }
+
+-- the modifier that makes a press a drag: Alt (8), or Super (64) with AXWL_MOD=super
+dragMod :: Int -> Int
+dragMod d = if getEnv "AXWL_MOD" == "super" then 64 else 8
+
+-- the smallest size a resize leaves a window
+minW :: Int
+minW = 64
+minH :: Int
+minH = 48
 
 background :: Int
 background = 4280295456
@@ -358,9 +378,9 @@ present host hs i t ps b sc =
   else case bufOf b (bufs t) of
     Nothing -> sc
     Just f -> case sc of
-      Scene m vs x y k -> case frameFrom i sf f (damageShowing b t) ps k vs of
+      Scene m vs x y k md g -> case frameFrom i sf f (damageShowing b t) ps k vs of
         Drawn vs2 rs n -> do
-          let sc2 = Scene m vs2 x y (if n then k + 1 else k)
+          let sc2 = Scene m vs2 x y (if n then k + 1 else k) md g
           _ <- redraw host sc2 hs rs
           sc2
 
@@ -394,6 +414,16 @@ raise :: Int -> Int -> List Win %1 -> List Win
 raise i sf vs = case split i sf vs of
   Split b p -> b ++ p
 
+-- window (i, sf) moved to (x, y): the windows, and the rectangles it left and now covers
+moveWin :: Int -> Int -> Int -> Int -> List Win %1 -> Drawn
+moveWin i sf x y vs = case vs of
+  Nil -> Drawn Nil Nil False
+  Cons v rest ->
+    if wcid v == i && wsurf v == sf then case v of
+      Win _ _ ox oy w h m -> Drawn (Cons (Win i sf x y w h m) rest) [ox, oy, w, h, x, y, w, h] False
+    else case moveWin i sf x y rest of
+      Drawn ws rs n -> Drawn (Cons v ws) rs n
+
 -- whether client `i` (among `cs`) still shows toplevel `sf`
 alive :: List Client -> Int -> Int -> Bool
 alive cs i sf = any (\c -> cid c == i && isShownTop sf (cst c)) cs
@@ -421,7 +451,7 @@ dropWins vs = case vs of
 
 dropScene :: Scene %1 -> Int
 dropScene sc = case sc of
-  Scene m vs _ _ _ -> do
+  Scene m vs _ _ _ _ _ -> do
     _ <- dropWins vs
     _ <- mapUnmap m
     0
@@ -523,6 +553,14 @@ giveFocus i sf cs = case cs of
     if cid c == i then Cons (apply (\t -> focusSurface t sf) c) (giveFocus i sf rest)
     else Cons c (giveFocus i sf rest)
 
+-- client `i`'s toplevel `sf` asked to take size `w`x`h`
+resizeClient :: Int -> Int -> Int -> Int -> List Client %1 -> List Client
+resizeClient i sf w h cs = case cs of
+  Nil -> Nil
+  Cons c rest ->
+    if cid c == i then Cons (apply (\t -> resizeTop t sf w h) c) rest
+    else Cons c (resizeClient i sf w h rest)
+
 -- input step `xs` played to client `active`
 play :: Int -> List Act -> List Client %1 -> List Client
 play active xs cs = case cs of
@@ -573,30 +611,82 @@ clickAt :: Sock -> Int -> Int -> World %1 -> World
 clickAt host x y wd = case wd of
   World km kms sc hs cs active stop -> case hit x y (wins sc) of
     Cons i (Cons sf (Cons _ (Cons _ (Cons vx (Cons vy (Cons vw (Cons vh _))))))) -> case sc of
-      Scene m vs px py k -> do
-        let sc2 = Scene m (raise i sf vs) px py k
+      Scene m vs px py k md g -> do
+        let sc2 = Scene m (raise i sf vs) px py k md g
         _ <- redraw host sc2 hs [vx, vy, vw, vh]
         World km kms sc2 hs (unfocusOthers i (giveFocus i sf cs)) i stop
     _ -> World km kms sc hs cs active stop
 
+-- a press with the drag modifier held, on a window: raised and focused as by a click, and a move
+-- (left button) or a resize (any other) begins
+beginDrag :: Sock -> Int -> World %1 -> World
+beginDrag host b wd = case clickAt host (spx (wsc wd)) (spy (wsc wd)) wd of
+  World km kms sc hs cs active stop -> case sc of
+    Scene m vs px py k md _ -> case hit px py vs of
+      Cons i (Cons sf (Cons _ (Cons _ (Cons vx (Cons vy (Cons vw (Cons vh _))))))) ->
+        World km kms (Scene m vs px py k md (Grab (if b == 272 then 1 else 2) i sf px py vx vy vw vh vw vh))
+              hs cs active stop
+      _ -> World km kms (Scene m vs px py k md NoGrab) hs cs active stop
+
+-- the pointer at (x, y) during a drag: the window moved with it, or its client asked for the size
+-- the window would have (once per new size: the window takes it with the client's next buffer)
+dragTo :: Sock -> Int -> Int -> World %1 -> World
+dragTo host x y wd = case wd of
+  World km kms sc hs cs active stop -> case sc of
+    Scene m vs _ _ k md g -> case g of
+      Grab kind i sf px py gx gy gw gh lw lh ->
+        if kind == 1 then case moveWin i sf (gx + x - px) (gy + y - py) vs of
+          Drawn vs2 rs _ -> do
+            let sc2 = Scene m vs2 x y k md (Grab kind i sf px py gx gy gw gh lw lh)
+            _ <- redraw host sc2 hs rs
+            World km kms sc2 hs cs active stop
+        else do
+          let nw = max minW (gw + x - px)
+          let nh = max minH (gh + y - py)
+          if nw == lw && nh == lh then
+            World km kms (Scene m vs x y k md (Grab kind i sf px py gx gy gw gh lw lh)) hs cs active stop
+          else World km kms (Scene m vs x y k md (Grab kind i sf px py gx gy gw gh nw nh)) hs
+                     (resizeClient i sf nw nh cs) active stop
+      NoGrab -> World km kms (Scene m vs x y k md NoGrab) hs cs active stop
+
+-- whether a drag is going on
+dragging :: Scene -> Bool
+dragging sc = case sgrab sc of
+  NoGrab -> False
+  _ -> True
+
 -- input from the host: keys to the client with the keyboard focus, the pointer to the window
--- under it (a press raises that window and gives it the focus)
+-- under it (a press raises that window and gives it the focus). With the drag modifier held, a
+-- press on a window starts a drag instead (left button: move it; right: resize it); the clients
+-- see neither its press, its motion nor its release.
 hostInput :: Sock -> Act -> World %1 -> World
 hostInput host a wd = case a of
-  Move x y -> case wd of
-    World km kms sc hs cs active stop -> case sc of
-      Scene m vs _ _ k -> case hit x y vs of
-        Cons i (Cons sf (Cons lx (Cons ly _))) ->
-          World km kms (Scene m vs x y k) hs (pointTo i sf lx ly cs) active stop
-        _ -> World km kms (Scene m vs x y k) hs (pointTo 0 0 0 0 cs) active stop
+  Move x y ->
+    if dragging (wsc wd) then dragTo host x y wd
+    else case wd of
+      World km kms sc hs cs active stop -> case sc of
+        Scene m vs _ _ k md g -> case hit x y vs of
+          Cons i (Cons sf (Cons lx (Cons ly _))) ->
+            World km kms (Scene m vs x y k md g) hs (pointTo i sf lx ly cs) active stop
+          _ -> World km kms (Scene m vs x y k md g) hs (pointTo 0 0 0 0 cs) active stop
   Leave -> case wd of
     World km kms sc hs cs active stop -> World km kms sc hs (pointTo 0 0 0 0 cs) active stop
   Button b s ->
-    let wd2 = if s == 1 then clickAt host (spx (wsc wd)) (spy (wsc wd)) wd else wd in
-    case wd2 of
-      World km kms sc hs cs active stop -> World km kms sc hs (toAll a cs) active stop
+    if s == 1 && not (dragging (wsc wd)) && smods (wsc wd) .&. dragMod 0 /= 0 && (b == 272 || b == 273)
+       && hit (spx (wsc wd)) (spy (wsc wd)) (wins (wsc wd)) /= Nil
+      then beginDrag host b wd
+    else if s == 0 && dragging (wsc wd) then case wd of
+      World km kms sc hs cs active stop -> case sc of
+        Scene m vs px py k md _ -> World km kms (Scene m vs px py k md NoGrab) hs cs active stop
+    else
+      let wd2 = if s == 1 then clickAt host (spx (wsc wd)) (spy (wsc wd)) wd else wd in
+      case wd2 of
+        World km kms sc hs cs active stop -> World km kms sc hs (toAll a cs) active stop
   Axis _ _ -> case wd of
     World km kms sc hs cs active stop -> World km kms sc hs (toAll a cs) active stop
+  Mods d _ _ _ -> case wd of
+    World km kms sc hs cs active stop -> case sc of
+      Scene m vs px py k _ g -> World km kms (Scene m vs px py k d g) hs (play active [a] cs) active stop
   _ -> case wd of
     World km kms sc hs cs active stop -> World km kms sc hs (play active [a] cs) active stop
 
@@ -609,7 +699,7 @@ hostActs host xs wd = case xs of
   Cons x rest -> case x of
     HBuffer w h -> case wd of
       World km kms sc hs cs active stop -> case sc of
-        Scene old vs px py k -> do
+        Scene old vs px py k md g -> do
           _ <- mapUnmap old
           let f = fdMemfd (w * h * 4)
           let m = fdMap (fdDup f) (w * h * 4)
@@ -617,7 +707,7 @@ hostActs host xs wd = case xs of
           _ <- if mapLen m >= w * h * 4 then compose m hs2 vs [0, 0, w, h] else 0
           _ <- netSendFd host f
           _ <- sendWords host (bufferReqs hs w h)
-          hostActs host rest (World km kms (Scene m vs px py k) hs2 cs active stop)
+          hostActs host rest (World km kms (Scene m vs px py k md g) hs2 cs active stop)
     HKeymap n -> case wd of
       World km kms sc hs cs active stop -> do
         let hm = fdMap (netTakeFd host) n
@@ -683,9 +773,9 @@ afterHost l wd next2 idle steps host hp ready = case wd of
 -- client focused, the top window given the focus
 tidy :: Sock -> HostSt -> List Client -> Scene %1 -> Scene
 tidy host hs cs sc = case sc of
-  Scene m vs px py k -> case prune cs vs of
+  Scene m vs px py k md g -> case prune cs vs of
     Drawn vs2 rs _ -> do
-      let sc2 = Scene m vs2 px py k
+      let sc2 = Scene m vs2 px py k md g
       _ <- redraw host sc2 hs rs
       sc2
 
@@ -753,4 +843,4 @@ main = do
       let kmFile = getEnv "AXWL_KEYMAP"
       case keymapFd (if kmFile == "" then defaultKeymap else readFile kmFile) of
         (km, kms) -> loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) host
-                          (Scene (fdMap (fdMemfd 0) 0) Nil 0 0 0) hostFresh Nil
+                          (Scene (fdMap (fdMemfd 0) 0) Nil 0 0 0 0 NoGrab) hostFresh Nil

@@ -372,6 +372,15 @@ reconfigure s w h =
   let ev = concatMap (\x -> msg (top x) 0 (sizeArgs s2) ++ msg (xdg x) 0 [n]) tops in
   Out (s2 { serial = n + 1 }) ev Nil
 
+-- toplevel surface `o` alone told its new size `w`x`h` (its window resized by a drag); the size
+-- new toplevels get stays
+resizeTop :: St -> Int -> Int -> Int -> Out
+resizeTop s o w h =
+  let n = serial s in
+  let tops = filter (\x -> sid x == o && top x /= 0 && configured x) (surfs s) in
+  let ev = concatMap (\x -> msg (top x) 0 [w, h, 0] ++ msg (xdg x) 0 [n]) tops in
+  Out (s { serial = n + 1 }) ev Nil
+
 -- the damage of the frame the surface showing buffer `b` shows (x, y, w, h quads)
 damageShowing :: Int -> St -> List Int
 damageShowing b s = case find (\x -> current x == b) (surfs s) of

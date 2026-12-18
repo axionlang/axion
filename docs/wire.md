@@ -89,14 +89,17 @@ US layout; keys, modifiers, repeat info) and a pointer (enter, motion, buttons, 
 keyboard focus goes to a toplevel with its first buffer.
 
 - Headless (the default): `AXWL_INPUT` plays an input script (`type TEXT`, `key NAME`, `move X Y`,
-  `click`, `wait N`, one a line) to the focused window, and `AXWL_SHOT=FILE` writes each
+  `click`, `down`/`up` (a button held), `press`/`release MOD` (a modifier held), `wait N`, one a
+  line) to the focused window, and `AXWL_SHOT=FILE` writes each
   window-sized frame as an image.
 - Nested: `AXWL_HOST=wayland-1` (or a socket path) opens a window on that display, and the
   clients' toplevels become windows in it: placed in a cascade, two thirds of its size, stacked
   (a new one on top). Each keeps a copy of its last frame, so only the damaged rectangles are
   copied in (`mapCopy`) and any part of the window can be drawn again. The host's keyboard (its
   keymap included) goes to the focused window, the pointer to the window under it, and a click
-  raises that window and gives it the focus. Try it inside
+  raises that window and gives it the focus. Alt+drag moves a window (left button) or resizes
+  it (right button: its client is asked for the new size and the window takes it with the next
+  frame); `AXWL_MOD=super` uses Super instead, for a host that keeps Alt. Try it inside
   your session with `AXWL_HOST=$WAYLAND_DISPLAY axionc --release examples/axwl/axwl.axi -- /tmp/axwl.sock`,
   then `WAYLAND_DISPLAY=/tmp/axwl.sock foot`.
 

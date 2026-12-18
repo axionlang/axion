@@ -7,6 +7,9 @@
 --                  right, or an evdev code
 --   move X Y       the pointer to (X, Y) on the focused window
 --   click [right | middle]    press and release a button (left by default)
+--   down [right | middle], up [right | middle]    press, release a button (a drag between them)
+--   press MOD, release MOD    hold a modifier key down, let it go: alt, super, shift or ctrl
+--                  (the modifiers are then that one alone, then none)
 --   wait [N]       nothing, for one quiet moment (or N of them)
 --
 -- One step a line: "type echo hi\nkey enter\nmove 10 10\nclick".
@@ -101,10 +104,33 @@ step s =
     case fromMaybe "" (head ws) of
       "key" -> let k = keyCode arg in if k == 0 then Nil else [Key k 1, Key k 0]
       "move" -> [Move (num 1) (num 2)]
-      "click" ->
-        let b = if arg == "right" then 273 else if arg == "middle" then 274 else 272 in
-        [Button b 1, Button b 0]
+      "click" -> [Button (buttonCode arg) 1, Button (buttonCode arg) 0]
+      "down" -> [Button (buttonCode arg) 1]
+      "up" -> [Button (buttonCode arg) 0]
+      "press" -> let k = modKey arg in if k == 0 then Nil else [Key k 1, Mods (modMask arg) 0 0 0]
+      "release" -> let k = modKey arg in if k == 0 then Nil else [Key k 0, Mods 0 0 0 0]
       _ -> Nil
+
+-- a button's evdev code: right, middle, else left
+buttonCode :: String -> Int
+buttonCode n = if n == "right" then 273 else if n == "middle" then 274 else 272
+
+-- a modifier key's evdev code (0: not one) and its xkb mask in the US keymap
+modKey :: String -> Int
+modKey n = case n of
+  "alt" -> 56
+  "super" -> 125
+  "shift" -> 42
+  "ctrl" -> 29
+  _ -> 0
+
+modMask :: String -> Int
+modMask n = case n of
+  "alt" -> 8
+  "super" -> 64
+  "shift" -> 1
+  "ctrl" -> 4
+  _ -> 0
 
 -- a script as its steps (a `wait` or an unknown step is an empty one)
 script :: String -> List (List Act)
