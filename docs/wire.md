@@ -47,6 +47,9 @@ could close it; bind it (`let f = fdMemfd 16`), use it, then close it.
 | `fdMemfd` | `Int -> Fd` | a memfd of `n` zero bytes, not sealed: memory to write into and share |
 | `fdDup` | `Fd -> Fd` | a second descriptor for the same file (to map one and send the other) |
 | `fdMap` | `Fd -> Int -> Mapping` | map `n` bytes shared (read-write, else read-only); the fd is closed |
+| `fdOpen` | `String -> Fd` | a device opened read-write, non-blocking and close-on-exec (a DRM card, an evdev node); `fdNum` is `-errno` when it failed |
+| `fdMapAt` | `Fd -> Int -> Int -> Mapping` | `fdMapAt fd n off`: `n` bytes from byte `off`, shared read-write; the fd stays open (a DRM card maps each buffer at its own offset) |
+| `fdRead` | `Fd -> Int -> Buffer U8` | at most `n` bytes read from the fd; empty when none are ready (it is non-blocking), at its end or on an error |
 | `mapLen` | `Mapping -> Int` | its length, or `-errno` when the map failed |
 | `mapAddr` | `Mapping -> Int` | its address, for FFI (`0` when the map failed) |
 | `mapReadU8`, `mapReadU32` | `Mapping -> Int -> Int` | a byte / little-endian u32 at a byte offset; out of range stops the program |
@@ -108,6 +111,14 @@ keyboard focus goes to a toplevel with its first buffer.
   your session with `AXWL_HOST=$WAYLAND_DISPLAY axionc --release examples/axwl/axwl.axi -- /tmp/axwl.sock`,
   then `WAYLAND_DISPLAY=/tmp/axwl.sock foot`.
 
+- On a screen: `AXWL_DRM=/dev/dri/cardN` shows the clients on that card through KMS, with no
+  other compositor (`Drm.axi`: libdrm through the FFI). The first connected connector is used at
+  its preferred mode, with one CPU-mapped dumb buffer that axwl composes into as it does into a
+  host window's. The card must be free: a running compositor holds it (DRM master), and axwl says
+  so. Input there still comes only from `AXWL_INPUT` for now. The test uses the kernel's virtual
+  card (`modprobe vkms`), found by its `Virtual` connector; `DrmShow.axi` puts a test picture on a
+  card by itself.
+
 `scripts/axwl-test.sh` serves an Axión client that shares a memfd pool, `wayland-info` and `foot`
 (its window, typing into its shell, a click it reports), and runs every build nested in a headless
 one: several foots moved and resized, `PopupClient.axi` (a toplevel, a subsurface and a grabbing
@@ -120,6 +131,8 @@ decorations.
 - Sends block when the peer's buffer is full (there is no output buffering yet).
 - Mappings are read-only from Axión apart from FFI through `mapAddr`.
 - Linux only (`memfd_create`, `mremap`, `MSG_CMSG_CLOEXEC`).
+- axwl on a card: one buffer drawn while it shows (no page flips, so it may tear), no keyboard or
+  mouse of its own yet (evdev through seatd comes next), and no VT switching.
 - axwl's popups go where their positioner says, never moved or flipped to stay inside the
   window (no constraint adjustment); subsurfaces draw in the order they were made, on top of
   their parent (no place_above/place_below), and every commit shows (no synchronized mode).

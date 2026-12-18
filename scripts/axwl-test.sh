@@ -78,11 +78,20 @@ done
 # ─── 2 and 3. the server ────────────────────────────────────────────────────────────────────────
 "$AXIONC" --release -o "$W/client" "$D/ShmClient.axi" >/dev/null 2>&1 || bad "ShmClient does not build"
 "$AXIONC" --release -o "$W/popupclient" "$D/PopupClient.axi" >/dev/null 2>&1 || bad "PopupClient does not build"
+# libdrm (axwl's Drm.axi imports it; only AXWL_DRM calls it): on LIBRARY_PATH, else from nixpkgs.
+# The --release build bakes its path in; the JIT loads it at start, so it gets LD_LIBRARY_PATH.
+DRMLIB=""
+for d in ${LIBRARY_PATH:+${LIBRARY_PATH//:/ }}; do [ -e "$d/libdrm.so.2" ] && { DRMLIB=$d; break; }; done
+if [ -z "$DRMLIB" ] && command -v nix >/dev/null; then
+  DRMLIB="$(nix build --no-link --print-out-paths nixpkgs#libdrm.out 2>/dev/null)/lib"
+fi
+[ -e "$DRMLIB/libdrm.so.2" ] || { echo "FAIL: libdrm not found (LIBRARY_PATH, nixpkgs#libdrm)"; exit 1; }
+export LIBRARY_PATH="$DRMLIB${LIBRARY_PATH:+:${LIBRARY_PATH}}"
 "$AXIONC" --release -o "$W/axwl" "$D/axwl.axi" >/dev/null 2>&1 || bad "axwl does not build (--release)"
 asan=0
 if command -v clang >/dev/null 2>&1 && "$AXIONC" --emit llvm "$D/axwl.axi" >"$W/axwl.ll" 2>/dev/null \
   && clang -fsanitize=address,leak -g -O1 -w "$W/axwl.ll" axion-rt/target/release/libaxion_rt.a \
-       -ldl -lm -lpthread -o "$W/axwl-asan" 2>/dev/null; then
+       -L"$DRMLIB" -l:libdrm.so.2 -Wl,-rpath,"$DRMLIB" -ldl -lm -lpthread -o "$W/axwl-asan" 2>/dev/null; then
   asan=1
 fi
 
@@ -349,6 +358,59 @@ sys.exit(1 if bad else 0)
 PY
 }
 
+# the vkms card (a virtual screen: `modprobe vkms`), by its Virtual connector, never a real one
+VKMS=""
+for c in /sys/class/drm/card[0-9]*-Virtual-*; do
+  [ -e "$c" ] || continue
+  n=${c##*/}
+  VKMS=/dev/dri/${n%%-*}
+done
+DRM_SKIP=""
+
+# axwl on the vkms card's screen (AXWL_DRM): foot's window shown on it at its place (the screen
+# written half-size by AXWL_SHOT), the line typed reaching foot's shell. Skipped without vkms, or
+# when something else drives it (a compositor that took it as a monitor).
+drm() {
+  local name=$1; shift
+  [ -n "$VKMS" ] || { DRM_SKIP="no vkms card"; return; }
+  rm -f "$W/sock" "$W/screen.ppm" "$W/drm.snap" "$W/typed"
+  AXWL_DRM="$VKMS" AXWL_SHOT="$W/screen.ppm" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 \
+    AXWL_INPUT="wait 40
+type echo drm ok > $W/typed
+key enter
+wait 20
+type exit
+key enter" timeout 120 "$@" >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$! i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+  if ! grep -q "showing on" "$W/srv.err"; then
+    wait "$pid"
+    if grep -q "another program drives the card" "$W/srv.err"; then
+      DRM_SKIP="$VKMS is driven by another program"
+    else
+      cat "$W/srv.err" | head -5; bad "$name: axwl did not show on $VKMS"
+    fi
+    return
+  fi
+  ( i=0; while [ ! -s "$W/typed" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 1.5; cp "$W/screen.ppm" "$W/drm.snap" 2>/dev/null ) &
+  local snapper=$!
+  WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout -s KILL 100 "$FOOT" -c /dev/null \
+    -o colors-dark.background=123456 sh >"$W/cli.out" 2>&1
+  local cst=$?
+  wait "$snapper"
+  wait "$pid"
+  local sst=$?
+  [ $cst -eq 0 ] || bad "$name: foot exit $cst"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  [ "$(cat "$W/typed" 2>/dev/null)" = "drm ok" ] || bad "$name: the line typed into foot"
+  # (half size: foot's window from (16,16), two thirds of 1024x768; the background around it)
+  local px
+  px=$(pixels "$W/drm.snap" 150 150 123456 2 2 202020 500 370 202020 2>&1) \
+    || bad "$name: the screen does not show foot's window in place: $px"
+}
+
 # PopupClient in the nested server: a red toplevel (placed at 16,16), a blue subsurface at
 # (150,100) of it, a green popup with the grab its positioner puts at (35,35). The window shows
 # all three in place; the pointer enters the popup and then the toplevel at their own
@@ -454,7 +516,7 @@ else echo "(no clang: ASan run skipped)"; fi
 for s in "${servers[@]}"; do
   case $s in
     interp) run=("$AXIONC" "$D/axwl.axi" -- "$W/sock") ;;
-    cranelift) run=("$AXIONC" --backend cranelift "$D/axwl.axi" -- "$W/sock") ;;
+    cranelift) run=(env LD_LIBRARY_PATH="$DRMLIB" "$AXIONC" --backend cranelift "$D/axwl.axi" -- "$W/sock") ;;
     release) run=("$W/axwl" "$W/sock") ;;
     asan) run=("$W/axwl-asan" "$W/sock") ;;
   esac
@@ -465,11 +527,13 @@ for s in "${servers[@]}"; do
     else serve foot "$s foot" "${run[@]}"; fi
     AXWL_INPUT="$input_script" serve input "$s input" "${run[@]}"
     nested "$s nested" "${run[@]}"
-    case $s in release | asan) windows "$s windows" "${run[@]}"; decorations "$s decorations" "${run[@]}" ;; esac
+    case $s in release | asan) windows "$s windows" "${run[@]}"; decorations "$s decorations" "${run[@]}"
+                               drm "$s drm" "${run[@]}" ;; esac
   fi
   popups "$s popups" "${run[@]}"
 done
 
+[ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
   echo "OK: axwl — wire format, shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations) on ${#servers[@]} server builds"
 else
