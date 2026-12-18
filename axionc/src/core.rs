@@ -18589,7 +18589,8 @@ fn reclaim_cond_escape(
                         }) if r == v
                             && (recinfo.named_field_is_scalar(name)
                                 || alias_only_read_fresh(&x, &b, ba, br)
-                                || alias_only_scalar_scrutinee(&x, &b, recinfo, dty, name)) =>
+                                || alias_only_scalar_scrutinee(&x, &b, recinfo, dty, name)
+                                || alias_only_scalar_reads(&x, v, &b, recinfo)) =>
                         {
                             true
                         }
@@ -20309,6 +20310,7 @@ fn collect_update_skips(
     drp: &HashSet<String>,
 ) -> HashMap<String, (String, Vec<usize>)> {
     let mut out = HashMap::default();
+    SKIP_BASES.with(|b| b.borrow_mut().clear());
     fn walk(
         t: &Term,
         recinfo: &RecordInfo,
@@ -20349,7 +20351,13 @@ fn collect_update_skips(
                                 None
                             };
                             if let Some(owner) = owner {
-                                out.insert(owner, (ty.to_string(), non_updated));
+                                let as_base = !drp.contains(v);
+                                insert_update_skip(
+                                    out,
+                                    owner,
+                                    (ty.to_string(), non_updated),
+                                    as_base,
+                                );
                             }
                         }
                     }
@@ -20381,7 +20389,7 @@ fn collect_update_skips(
                                 .filter(|i| !fields.iter().any(|(n, _)| &all_fields[*i] == n))
                                 .collect();
                             non_updated.sort_unstable();
-                            out.insert(b.clone(), (ty.to_string(), non_updated));
+                            insert_update_skip(out, b.clone(), (ty.to_string(), non_updated), true);
                         }
                     }
                 }
@@ -20406,6 +20414,41 @@ fn collect_update_skips(
     }
     walk(t, recinfo, drp, &mut out);
     out
+}
+
+thread_local! {
+    /// The owners [`collect_update_skips`] has so far recorded as the BASE of an escaping update
+    /// (cleared for each function).
+    static SKIP_BASES: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::new(HashSet::default());
+}
+
+/// One skip for `owner` in [`collect_update_skips`]' function-wide map. A base updated by copy
+/// differently on two paths, both results escaping (`if c then s { sn = "a" } else s { sq = p }`:
+/// the first result shares `sq` with `s`, the second `sn`), has no single skip: the map kept the
+/// last one and the base's drop on the other path skipped the wrong fields (a use after free,
+/// refused natively). Such a base keeps its type with no skip: its drops are plain keyed ones, and
+/// `swap_update_skip_owner` gives each path the skip of the update on it. (A value that is both a
+/// result skipping what it shares with its own base and the base of a later update keeps the
+/// last skip, as before: the two are on one path.)
+fn insert_update_skip(
+    out: &mut HashMap<String, (String, Vec<usize>)>,
+    owner: String,
+    v: (String, Vec<usize>),
+    as_base: bool,
+) {
+    if std::env::var_os("AXION_NO_UPDATE_SKIP_CONFLICT").is_some() || !as_base {
+        out.insert(owner, v);
+        return;
+    }
+    let seen = SKIP_BASES.with(|b| !b.borrow_mut().insert(owner.clone()));
+    match out.get(&owner) {
+        Some(old) if seen && old != &v => {
+            out.insert(owner, (v.0, Vec::new()));
+        }
+        _ => {
+            out.insert(owner, v);
+        }
+    }
 }
 
 /// Regions/lifetimes (§move-out): make a projected heap field of a fresh OWNED local
@@ -21310,6 +21353,77 @@ fn alias_only_scalar_scrutinee(
             Term::Ret(..) => return false,
         }
     }
+}
+
+/// A field read `x = field f v` used only to read SCALAR fields of it (`let k = field pa x`) or to
+/// make a FRESH copy of it (`x { pa = 1 }` replacing every heap field: the copy shares nothing with
+/// it), and on every path never after `v` is mentioned again (`if pa (sq s) > 0 then s { sx = 7 }
+/// else s`; `let p = sq s; if pa p > 0 then s { sq = p { pa = 1 } } else s`): every use of `x` is
+/// done before anything that could free `v` (its drops go after its own mentions, or at the end of
+/// a path), so no pointer into the record outlives it and the record can still be freed — or
+/// updated by copy and freed — in the arms. Without it the read took the record out of the owned
+/// set, and an arm updating it by copy left it unfreed (AX0910 Unbalanced).
+fn alias_only_scalar_reads(x: &str, v: &str, t: &Term, recinfo: &RecordInfo) -> bool {
+    if std::env::var_os("AXION_NO_SCALAR_READ_ALIAS").is_some() {
+        return false;
+    }
+    let xs = HashSet::from_iter([x.to_string()]);
+    let vs = HashSet::from_iter([v.to_string()]);
+    // `op` a use of `x` that hands out no pointer into it
+    let use_ok = |op: &Op| match op {
+        Op::Field {
+            rec: Atom::Var(r),
+            name,
+        } => r == x && recinfo.named_field_is_scalar(name),
+        Op::UpdateRecord {
+            base: Atom::Var(b),
+            inplace: false,
+            fields,
+            ..
+        } => {
+            b == x
+                && recinfo.update_is_fresh(fields)
+                && !fields
+                    .iter()
+                    .any(|(_, a)| matches!(a, Atom::Var(n) if n == x))
+        }
+        _ => false,
+    };
+    fn walk(
+        t: &Term,
+        seen_v: bool,
+        xs: &HashSet<String>,
+        vs: &HashSet<String>,
+        use_ok: &dyn Fn(&Op) -> bool,
+    ) -> bool {
+        let rhs_ok = |r: &Rhs, seen_v: bool| match r {
+            Rhs::Op(op) => {
+                !op_mentions_any(op, xs) || (!seen_v && use_ok(op) && !op_mentions_any(op, vs))
+            }
+            Rhs::If(c, a, b) => {
+                !matches!(c, Atom::Var(n) if xs.contains(n))
+                    && walk(a, seen_v, xs, vs, use_ok)
+                    && walk(b, seen_v, xs, vs, use_ok)
+            }
+            Rhs::Case(sc, arms) => {
+                !matches!(sc, Atom::Var(n) if xs.contains(n))
+                    && arms.iter().all(|(_, a)| walk(a, seen_v, xs, vs, use_ok))
+            }
+        };
+        match t {
+            Term::Let(y, r, _, b) => {
+                !xs.contains(y)
+                    && !vs.contains(y)
+                    && rhs_ok(r, seen_v)
+                    && walk(b, seen_v || rhs_mentions_any(r, vs), xs, vs, use_ok)
+            }
+            Term::Drop(d, _, _, _, b) => {
+                !xs.contains(d) && walk(b, seen_v || vs.contains(d), xs, vs, use_ok)
+            }
+            Term::Ret(r, _) => rhs_ok(r, seen_v),
+        }
+    }
+    walk(t, false, &xs, &vs, &use_ok)
 }
 
 fn alias_only_read_fresh(

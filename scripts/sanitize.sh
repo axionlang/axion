@@ -176,6 +176,7 @@ NATIVE=(
   axionc/tests/fixtures/param_field_inst_drop.axi
   axionc/tests/fixtures/update_capture_shapes.axi
   axionc/tests/fixtures/arm_reclaim_shapes.axi
+  axionc/tests/fixtures/field_read_branch_shapes.axi
   axionc/tests/fixtures/wire_dev_fds.axi
   axionc/tests/fixtures/resource_lists.axi
   axionc/tests/fixtures/wire_map_write.axi

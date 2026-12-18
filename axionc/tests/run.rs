@@ -349,6 +349,18 @@ fn arm_reclaim_shapes_run_natively() {
     agree_across_backends("arm_reclaim_shapes.axi", "1\nnx!\n2\ne\n3\n1\n");
 }
 
+/// A record's field read in a condition or before a branch and the record updated by copy in an
+/// arm, or updated differently in two arms (`field_read_branch_shapes.axi`; ASan/LSan in
+/// sanitize.sh) — each refused natively before; native, same answer.
+#[test]
+fn field_read_branch_shapes_run_natively() {
+    agree_across_backends(
+        "field_read_branch_shapes.axi",
+        "7 2 p s | 0 0 p s\n7 2 p s | 0 0 z z\n2 1 c s | 0 0 p s\n5 | 0\n0 2 d e | 0 0 p s\n\
+         2 2 p new | 0 9 q s\n2 7 q a | 0 0 p c\n0 0 p s | 2 2 two s | 3 1 x s\n",
+    );
+}
+
 /// A `data` field built from the type parameters (`MkBag (List a)`, a `Set`'s map) is freed at
 /// its instance, elements and all (`param_field_inst_drop.axi`; LSan in sanitize.sh).
 #[test]

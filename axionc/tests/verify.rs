@@ -1418,6 +1418,46 @@ fn verifier_catches_each_update_capture_shape_without_its_fix() {
     }
 }
 
+/// `field_read_branch_shapes.axi` verifies clean; each of its two fixes turned off brings back
+/// what it fixed: the record left unfreed in the arm that updates it, and the base drop of one
+/// arm skipping the fields the other arm's result shares.
+#[test]
+fn verifier_catches_each_field_read_branch_shape_without_its_fix() {
+    let path = format!(
+        "{}/tests/fixtures/field_read_branch_shapes.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption findings (0 leak note(s))"),
+        "normal build must verify clean:\n{oks}"
+    );
+    for (knob, want) in [
+        (
+            "AXION_NO_SCALAR_READ_ALIAS",
+            "Unbalanced: `s` in `recopied`",
+        ),
+        ("AXION_NO_SCALAR_READ_ALIAS", "Unbalanced: `s` in `fresh`"),
+        (
+            "AXION_NO_UPDATE_SKIP_CONFLICT",
+            "UseAfterFree: `_d1000000` in `either2`",
+        ),
+        (
+            "AXION_NO_UPDATE_SKIP_CONFLICT",
+            "UseAfterFree: `_d1000000` in `chained`",
+        ),
+    ] {
+        let bad = axionc()
+            .args(["--emit", "verify", &path])
+            .env(knob, "1")
+            .output()
+            .unwrap();
+        let bads = String::from_utf8_lossy(&bad.stdout);
+        assert!(bads.contains(want), "{knob}: expected `{want}`:\n{bads}");
+    }
+}
+
 /// `arm_reclaim_shapes.axi` verifies clean; each fix turned off brings back what it fixed. And
 /// the verifier's scalar binder rule stays to scalars: a `Maybe String` binder still points into
 /// its record, read after the record was moved it is a use after free.
