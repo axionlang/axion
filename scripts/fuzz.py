@@ -3365,6 +3365,20 @@ def gen_wrappers(rng):
             body = f"go {ps}\n  where\n    go {ps} = {g} {ps}"
         funs.append(f"{n} :: {sig}\n{n} {ps} = {body}")
         callables.append((n, nl, ret))
+    # a `where` wrapper around a lambda wrapper (3 in 81k by chance overnight): the local saw the
+    # lambda call as a move, owned the list and freed its caller's (AX0910, fixed)
+    if rng.random() < 0.3:
+        g, nl, ret = rng.choice(borrowers)
+        sig = {"maybe": "List a -> Maybe a", "dflt": "a -> List a -> a",
+               "pair": "List a -> List b -> Maybe (a, b)", "assoc": "Int -> List (Int, a) -> Maybe a"}[ret]
+        ps = {"maybe": "xs", "dflt": "d xs", "pair": "xs ys", "assoc": "k ps"}[ret]
+        lam_ps = " ".join(f"z{j}" for j in range(len(ps.split())))
+        funs.append(f"lw :: {sig}\nlw {ps} = (\\{lam_ps} -> {g} {lam_ps}) {ps}")
+        funs.append(f"gw :: {sig}\ngw {ps} = go {ps}\n  where\n    go {ps} = lw {ps}")
+        callables.append(("gw", nl, ret))
+        force = ("gw", nl, ret)
+    else:
+        force = None
     ty = rng.choice(["String", "List Int"])
     def val(i):
         return f'("s{i}" ++ "")' if ty == "String" else f"[{i}, {i + 1}]"
@@ -3373,6 +3387,8 @@ def gen_wrappers(rng):
     lines = []
     for c in range(rng.randint(1, 3)):
         g, nl, ret = rng.choice(callables)
+        if c == 0 and force:
+            g, nl, ret = force      # the `where`-around-lambda pair is called at least once
         lines.append(f"  let l{c} = [{val(c)}, {val(c + 10)}]")
         if ret == "maybe":
             lines.append(f"  putStrLn (case {g} l{c} of\n    Nothing -> \"-\"\n    Just x -> {text('x')})")

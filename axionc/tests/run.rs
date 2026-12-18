@@ -321,6 +321,17 @@ fn a_field_read_given_away_twice_is_copied() {
     agree_across_backends("field_read_passed_twice.axi", "19\none one! one\n");
 }
 
+/// A `where`-local calling a function that applies a lambda to its parameter
+/// (`where_calls_lambda_wrapper.axi`; under ASan/LSan in sanitize.sh): the function borrows, so
+/// the caller's list is kept and used again — native (it was refused, AX0910), same answer.
+#[test]
+fn a_where_local_calling_a_lambda_wrapper_borrows() {
+    agree_across_backends(
+        "where_calls_lambda_wrapper.axi",
+        "13\n3\none\n2\n[1, 2]x\n21\n3\n3\n",
+    );
+}
+
 /// `map f ks ++ [m]` of heap elements, read by a borrowing callee, frees its elements
 /// (`concat_heap_elements.axi`; under ASan/LSan in sanitize.sh).
 #[test]

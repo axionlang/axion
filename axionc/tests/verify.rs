@@ -1377,3 +1377,31 @@ fn verifier_catches_a_field_read_given_away_then_read_again() {
         "the shared field must be refused without the copy:\n{bads}"
     );
 }
+
+/// A `where`-local calling a function whose lambda call gets a copy of the parameter
+/// (`go xs = viaLam xs`, `viaLam xs = (\z -> firstOf z) xs`) borrows it. Without the copy seen in
+/// the locals' analysis (`AXION_NO_WHERE_CALLEE_CLOCOPY`) the local owns and frees the caller's
+/// list, and the verifier refuses the build.
+#[test]
+fn verifier_catches_a_where_local_freeing_a_lambda_wrappers_argument() {
+    let path = format!(
+        "{}/tests/fixtures/where_calls_lambda_wrapper.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption"),
+        "normal build must verify clean:\n{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_WHERE_CALLEE_CLOCOPY", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    assert!(
+        bads.contains("UseAfterFree: `ws` in `main`"),
+        "the freed list must be refused without the copy:\n{bads}"
+    );
+}

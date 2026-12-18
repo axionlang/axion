@@ -8540,6 +8540,32 @@ pub fn lower_with(
                 f.body = copy_callclo_args(body, &kinds, &mut 0);
             }
         }
+        // the same holds for a function with a signature that a local calls: a parameter it does
+        // not own and hands to a closure call is passed as a copy (`copy_closure_call_params`,
+        // below, per clone at its concrete type), so it only borrows it. Seen as a move here, a
+        // local calling it (`go xs = w0 xs`, `w0 xs = (\z -> b0 z) xs`) owned its parameter and
+        // freed its caller's argument
+        if std::env::var_os("AXION_NO_WHERE_CALLEE_CLOCOPY").is_none() {
+            for f in tout
+                .iter_mut()
+                .filter(|f| !where_names.contains(&f.name) && param_mults.contains_key(&f.name))
+            {
+                let mut vars = HashSet::default();
+                callclo_arg_vars(&f.body, &mut vars);
+                let kinds: HashMap<String, CopyKind> = vars
+                    .into_iter()
+                    .filter(|v| f.params.contains(v) && !f.owned_params.contains(v))
+                    .map(|v| (v, CopyKind::Str))
+                    .collect();
+                if !kinds.is_empty() {
+                    let body = std::mem::replace(
+                        &mut f.body,
+                        Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
+                    );
+                    f.body = copy_callclo_args(body, &kinds, &mut 0);
+                }
+            }
+        }
         let ba0 = loop {
             let mut trial = param_mults.clone();
             for f in &tout {
