@@ -125,6 +125,10 @@ keyboard focus goes to a toplevel with its first buffer.
   axwl needs neither root nor the `input` group. `Evdev.axi` turns the kernel's input events
   into axwl's input: keys with the modifiers worked out from them, the mouse's relative motion
   moving a pointer kept on the screen (drawn by the card's cursor plane), buttons and wheels.
+  Touchpads move it by the finger's motion, scaled by the pad's resolution (asked of the kernel,
+  `EVIOCGABS`) with a little acceleration (`AXWL_TOUCHPAD_SPEED`, pixels per mm: 8); two
+  fingers scroll; a tap is the left button, two fingers the right, three the middle, and a
+  clickpad pressed with two fingers down is the right button.
   Ctrl+Alt+F1…F12 asks seatd for that session (a VT switch) and Ctrl+Alt+Backspace stops axwl:
   neither reaches a client. When seatd gives the seat to another session it revokes the input
   devices; axwl closes them, agrees, and on getting the seat back sets the screen's mode again,
@@ -149,9 +153,11 @@ seat to another session with Ctrl+Alt+F2 and back.
 - Mappings are read-only from Axión apart from FFI through `mapAddr`.
 - Linux only (`memfd_create`, `mremap`, `MSG_CMSG_CLOEXEC`).
 - axwl on a card: one buffer drawn while it shows (no page flips, so it may tear); a US keyboard
-  layout for the modifiers it works out (the keymap clients get is still `AXWL_KEYMAP`'s); relative
-  mice only (no touchpad gestures or tablets: absolute events are ignored); and input devices
-  plugged in after it starts are not seen (no udev).
+  layout for the modifiers it works out (the keymap clients get is still `AXWL_KEYMAP`'s);
+  touchpads read through the kernel's single-touch emulation (no palm rejection, no
+  disable-while-typing, no natural scrolling or pinch gestures), and every absolute device is taken
+  for a touchpad (a touchscreen or tablet moves the pointer relatively); and input devices plugged
+  in after it starts are not seen (no udev).
 - axwl's popups go where their positioner says, never moved or flipped to stay inside the
   window (no constraint adjustment); subsurfaces draw in the order they were made, on top of
   their parent (no place_above/place_below), and every commit shows (no synchronized mode).

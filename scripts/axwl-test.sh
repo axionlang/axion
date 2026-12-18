@@ -19,7 +19,8 @@
 #   8. popups and subsurfaces: PopupClient's toplevel, subsurface and grabbing popup composed in
 #      place, the pointer entering each, a click outside dismissing the popup; foot drawing its
 #      own decorations (AXWL_CSD) as subsurfaces, its title bar whole;
-#   9. evdev: kernel input events (from a FIFO, AXWL_EVDEV) type into foot and click; the seat
+#   9. evdev: kernel input events (from a FIFO, AXWL_EVDEV) type into foot and click, a touchpad
+#      moves the pointer, taps the left and right buttons and scrolls; the seat
 #      (AXWL_SEAT, the private seatd) handed to another session with Ctrl+Alt+F2 and back.
 # The server runs on a socket in a fresh temporary directory and stops when its client leaves.
 #
@@ -608,6 +609,32 @@ evdev() {
     || bad "$name: the mouse report ($(cat "$W/mouse" 2>&1))"
 }
 
+# touchpad: absolute single-touch events (a FIFO, whose resolution is unknown: 10 units per mm)
+# move the pointer into foot's window with one finger; a tap is the left button (press, release),
+# a two-finger tap the right one, two fingers moving down scroll down (xterm reports: 32, 35, 34,
+# 35, then 97)
+touchpad() {
+  local name=$1; shift
+  rm -f "$W/sock" "$W/ev" "$W/mouse"; mkfifo "$W/ev"
+  AXWL_EVDEV="$W/ev" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 timeout 60 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$! i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  local cmd="printf '\\033[?1000h'; stty raw -echo; dd bs=6 count=5 2>/dev/null | od -An -tu1 > $W/mouse; stty sane; exit"
+  WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout -s KILL 60 "$FOOT" -c /dev/null sh \
+    >"$W/cli.out" 2>&1 &
+  local f=$!
+  sleep 2
+  # (the generator may outlive foot's last read: its broken pipe is expected)
+  timeout 30 python3 -I scripts/lib/evgen.py "$W/ev" "type:$cmd" key:28 sleep:1 swipe:1,100,100,10,5,20 \
+    sleep:0.3 tap:1 sleep:0.3 tap:2 sleep:0.3 swipe:2,500,500,0,30,20 sleep:2 2>/dev/null
+  wait $f
+  wait $pid || { head -20 "$W/srv.err"; bad "$name: server exit"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  [ "$(awk '{for (i = 4; i <= NF; i += 6) printf "%s ", $i}' RS= "$W/mouse" 2>/dev/null)" = "32 35 34 35 97 " ] \
+    || bad "$name: the touchpad's reports ($(cat "$W/mouse" 2>&1))"
+}
+
 # seat-switch: axwl headless on the private seatd (AXWL_SEAT=1); Ctrl+Alt+F2 (from the FIFO) hands
 # the seat to a waiting SeatTest session, which leaves; axwl has the seat back and stops on
 # Ctrl+Alt+Backspace
@@ -662,6 +689,7 @@ for s in "${servers[@]}"; do
                                drm "$s drm" "${run[@]}" ;; esac
   fi
   [ -n "$FOOT" ] && evdev "$s evdev" "${run[@]}"
+  [ -n "$FOOT" ] && touchpad "$s touchpad" "${run[@]}"
   [ -x "$SEATD" ] && [ -x "$W/seattest" ] && seat_switch "$s seat switch" "${run[@]}"
   popups "$s popups" "${run[@]}"
 done
@@ -669,7 +697,7 @@ done
 [ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input and the seat handed over on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad) and the seat handed over on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

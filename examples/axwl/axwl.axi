@@ -984,31 +984,34 @@ loop l km kms cs next idle active steps host sc hs hp = do
 -- the input devices that are ready read, and what they ask done; one ready with nothing to read
 -- is gone (unplugged), and closed
 evdevIn :: Sock -> List Int -> World %1 -> World
-evdevIn host ready wd = do
-  let sc = wsc wd
-  let w = if hw (whs wd) > 0 then hw (whs wd) else 1920
-  let h = if hh (whs wd) > 0 then hh (whs wd) else 1080
-  let r = readInputs (sinput sc) ready (InSt (spx sc) (spy sc) (smods sc) 0 0 w h)
-  let wd2 = if length (rdead r) == 0 then wd else case wd of
-              World km kms sc0 hs cs active stop -> case sc0 of
-                Scene cd m ins vs px py k md g ->
-                  World km kms (Scene cd m (closeDead ins (rdead r)) vs px py k md g) hs cs active stop
-  inputActs host (iacts (rio r)) wd2
+evdevIn host ready wd = case wd of
+  World km kms sc hs cs active stop -> case sc of
+    Scene cd m ins vs px py k md g -> do
+      let w = if hw hs > 0 then hw hs else 1920
+      let h = if hh hs > 0 then hh hs else 1080
+      let r = readInputs ins ready (InSt px py md 0 0 w h noPad) (pads hs)
+      -- (a device closed: the pads forgotten, as its fd number may come back as another device)
+      let ps = if length (rdead r) == 0 then rpads r else Nil
+      inputActs host (iacts (rio r))
+                (World km kms (Scene cd m (closeDead ins (rdead r)) vs px py k md g) (hs { pads = ps })
+                       cs active stop)
 
--- what was read, and the fds that were ready with nothing to read
-data InRead = InRead { rio :: InOut, rdead :: List Int }
+-- what was read, the fds that were ready with nothing to read, and the touchpads' states
+data InRead = InRead { rio :: InOut, rdead :: List Int, rpads :: List Pad }
 
-readInputs :: List Fd -> List Int -> InSt -> InRead
-readInputs xs ready s = case xs of
-  Nil -> InRead (InOut Nil s) Nil
+readInputs :: List Fd -> List Int -> InSt -> List Pad -> InRead
+readInputs xs ready s ps = case xs of
+  Nil -> InRead (InOut Nil s) Nil ps
   Cons f rest ->
     if elem (fdNum f) ready then do
       let b = fdRead f 2400
       let n = bufLen b
-      case evdevActs s (evdevEvents b 0 n) of
-        InOut a s2 -> case readInputs rest ready s2 of
-          InRead o dead -> InRead (prefix a o) (if n == 0 then Cons (fdNum f) dead else dead)
-    else readInputs rest ready s
+      case evdevActs (s { ipad = padOf (fdNum f) ps }) (evdevEvents b 0 n) of
+        InOut a s2 -> do
+          let ps2 = padSet (ipad s2) ps
+          case readInputs rest ready s2 ps2 of
+            InRead o dead ps3 -> InRead (prefix a o) (if n == 0 then Cons (fdNum f) dead else dead) ps3
+    else readInputs rest ready s ps
 
 -- the devices among `dead` closed, the others kept
 closeDead :: List Fd %1 -> List Int -> List Fd
@@ -1070,7 +1073,7 @@ seatActs host evs wd = case evs of
           _ <- seatSend host ackDisableMsg
           _ <- ePutStrLn "axwl: the seat went to another session"
           seatActs host rest (World km kms (Scene cd m Nil vs px py k md g)
-                                    (hs { inIds = Nil, away = True }) cs active stop)
+                                    (hs { inIds = Nil, away = True, pads = Nil }) cs active stop)
     Enable -> case wd of
       World km kms sc hs cs active stop -> case sc of
         Scene cd m ins vs px py k md g -> do
