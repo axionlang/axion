@@ -1378,6 +1378,39 @@ fn verifier_catches_a_field_read_given_away_then_read_again() {
     );
 }
 
+/// `case_field_shapes.axi` verifies clean; each of its four fixes turned off brings back what it
+/// fixed: the scrutinee unfreed beside a returned scalar field (`AXION_NO_SCALAR_VIEW_BINDERS`),
+/// the list element taken for a heap value (`AXION_NO_SHARE_KEY_SCALAR`), the `_` field's owner
+/// leaked (`AXION_NO_WILD_FIELD_NAMES`), the arm's temp leaked — now seen by the verifier
+/// (`AXION_NO_LET_COND_ARMS`).
+#[test]
+fn verifier_catches_each_case_field_shape_without_its_fix() {
+    let path = format!(
+        "{}/tests/fixtures/case_field_shapes.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption findings (0 leak note(s))"),
+        "normal build must verify clean:\n{oks}"
+    );
+    for (knob, want) in [
+        ("AXION_NO_SCALAR_VIEW_BINDERS", "Unbalanced: `a` in `keep`"),
+        ("AXION_NO_SHARE_KEY_SCALAR", "Duplicated: `c` in `pick`"),
+        ("AXION_NO_WILD_FIELD_NAMES", "Leak: `sc` in `release`"),
+        ("AXION_NO_LET_COND_ARMS", "Leak: `_t"),
+    ] {
+        let bad = axionc()
+            .args(["--emit", "verify", &path])
+            .env(knob, "1")
+            .output()
+            .unwrap();
+        let bads = String::from_utf8_lossy(&bad.stdout);
+        assert!(bads.contains(want), "{knob}: expected `{want}`:\n{bads}");
+    }
+}
+
 /// A `where`-local calling a function whose lambda call gets a copy of the parameter
 /// (`go xs = viaLam xs`, `viaLam xs = (\z -> firstOf z) xs`) borrows it. Without the copy seen in
 /// the locals' analysis (`AXION_NO_WHERE_CALLEE_CLOCOPY`) the local owns and frees the caller's

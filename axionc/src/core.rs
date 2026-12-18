@@ -1206,6 +1206,8 @@ impl RecordInfo {
                 }
                 if !tmpl.is_empty() {
                     r.con_field_tmpl.insert(c.name.clone(), tmpl);
+                }
+                if !d.params.is_empty() {
                     r.type_params.insert(d.name.clone(), d.params.clone());
                 }
                 if !owned.is_empty() {
@@ -1433,6 +1435,13 @@ impl RecordInfo {
     /// The mono key of a tuple field built from type parameters (`con_field_tmpl`) under the
     /// scrutinee's instantiation: `Both`'s `(a, a)` of `Both$String` → `tuple2$String$String`.
     fn tmpl_field_key(&self, con: &str, fi: usize, scrut_key: &str) -> Option<String> {
+        let t = self.con_field_tmpl.get(con)?.get(&fi)?;
+        self.inst_field_key(con, t, scrut_key)
+    }
+
+    /// The mono key of field type `t` of `con` with the type parameters replaced by the
+    /// scrutinee's instantiation `scrut_key`'s arguments (`List a` of `List$Int` → `List$Int`).
+    fn inst_field_key(&self, con: &str, t: &Type, scrut_key: &str) -> Option<String> {
         fn key(t: &Type, params: &[String], args: &[String]) -> Option<String> {
             match t {
                 Type::Var(v) => args.get(params.iter().position(|p| p == v)?).cloned(),
@@ -1456,7 +1465,6 @@ impl RecordInfo {
                 Type::Arrow { .. } | Type::Unit => None,
             }
         }
-        let t = self.con_field_tmpl.get(con)?.get(&fi)?;
         let params = self.type_params.get(self.con_type.get(con)?)?;
         let (_, args) = self.split_mono_key(scrut_key)?;
         if args.len() != params.len() {
@@ -1470,6 +1478,21 @@ impl RecordInfo {
     pub fn field_full_key(&self, con: &str, fi: usize, scrut_key: &str) -> Option<String> {
         if let Some(k) = self.tmpl_field_key(con, fi, scrut_key) {
             return Some(k);
+        }
+        // a data-typed field built from the type parameters (`Cons`'s tail `List a` of a
+        // `List$Int` → `List$Int`): taken apart again, its own fields are known (an `Int` element
+        // is a value, not a resource)
+        if std::env::var_os("AXION_NO_SHARE_KEY_SCALAR").is_none() {
+            let off = self.field_offset(con, fi);
+            if let Some((_, t)) = self
+                .drop_slots(con)
+                .iter()
+                .find(|(o, t)| *o == off && ty_has_var(t) && matches!(t, Type::App(..)))
+            {
+                if let Some(k) = self.inst_field_key(con, t, scrut_key) {
+                    return Some(k);
+                }
+            }
         }
         let param_idx = *self.con_field_param.get(con)?.get(&fi)?;
         let (_, args) = self.split_mono_key(scrut_key)?;
@@ -1623,6 +1646,14 @@ impl RecordInfo {
 
     /// `true` if the named record field is declared with a plain scalar type: reading it
     /// yields an immediate, never a pointer into the record.
+    /// `true` if field `i` of `con` is declared with a plain scalar type (`Int`/`Float`/`Bool`/
+    /// `Char`): an immediate, never a pointer into the value.
+    pub fn field_is_scalar(&self, con: &str, i: usize) -> bool {
+        self.con_scalar_fields
+            .get(con)
+            .is_some_and(|s| s.contains(&i))
+    }
+
     pub fn named_field_is_scalar(&self, name: &str) -> bool {
         let Some(con) = self.field_owner.get(name) else {
             return false;
@@ -18225,9 +18256,13 @@ fn reclaim_cond_escape(
                         })
                         .cloned()
                         .collect();
-                    if split.is_empty() {
+                    if split.is_empty() && std::env::var_os("AXION_NO_LET_COND_ARMS").is_some() {
                         rhs
                     } else {
+                        // (with nothing to split, the arms are still walked: a heap temp made and
+                        // read inside one — `n ++ (case sc of Sc k _ -> " " ++ show k)` in an arm
+                        // of a let-bound `case` — is reclaimed there; unvisited it leaked, with
+                        // the verifier silent)
                         let arm =
                             |t: Term| reclaim_cond_escape(t, split.clone(), ba, br, recinfo, dty);
                         match rhs {
@@ -18584,13 +18619,37 @@ fn reclaim_cond_escape(
                 Some(s) if scrut_owned_here => {
                     // decided on every arm first, then applied (an arm is not copied for a
                     // change that may be dropped: in a chain of cases that copied the rest of it)
-                    let plans: Option<Vec<Option<ScrutFree>>> = arms
+                    let plans: Option<Vec<ArmPlan>> = arms
                         .iter()
                         .map(|(pat, arm)| {
                             match scrut_free_plan(s, pat, arm, scrut_key.as_deref(), recinfo) {
-                                Some(p) => Some(Some(p)),
+                                Some(p) => Some(Some((p, None))),
+                                // a heap field matched by `_` (`S k _`), and nothing in the arm
+                                // frees the scrutinee: named, the field is freed like a named one
+                                // (the arm takes it over below); unnamed, no plan covered the arm
+                                // and the scrutinee leaked (AX0911: axwl's drag release). Only
+                                // here — an arm already freeing it (a `loadraw` of the slot) would
+                                // free the field twice
+                                None if wild_named(pat, recinfo).is_some_and(|np| {
+                                    scrut_free_plan(s, &np, arm, scrut_key.as_deref(), recinfo)
+                                        .is_some()
+                                }) =>
+                                {
+                                    let np =
+                                        wild_named(pat, recinfo).unwrap_or_else(|| pat.clone());
+                                    scrut_free_plan(s, &np, arm, scrut_key.as_deref(), recinfo)
+                                        .map(|p| Some((p, Some(np))))
+                                }
                                 None => (scrut_key.is_some()
-                                    && view_arm_keeps(s, pat, arm, ba, br))
+                                    && view_arm_keeps(
+                                        s,
+                                        pat,
+                                        arm,
+                                        ba,
+                                        br,
+                                        recinfo,
+                                        scrut_key.as_deref(),
+                                    ))
                                 .then_some(None),
                             }
                         })
@@ -18600,15 +18659,15 @@ fn reclaim_cond_escape(
                             .into_iter()
                             .zip(plans)
                             .enumerate()
-                            .map(|(i, ((pat, arm), plan))| {
-                                let arm = match plan {
-                                    Some(p) => apply_scrut_free(s, p, arm),
-                                    None => {
-                                        view[i] = true;
-                                        bind_field_tails(&pat, arm)
-                                    }
-                                };
-                                (pat, arm)
+                            .map(|(i, ((pat, arm), plan))| match plan {
+                                Some((p, named)) => {
+                                    (named.unwrap_or(pat), apply_scrut_free(s, p, arm))
+                                }
+                                None => {
+                                    view[i] = true;
+                                    let arm = bind_field_tails(&pat, arm);
+                                    (pat, arm)
+                                }
                             })
                             .collect(),
                         None => arms,
@@ -19259,6 +19318,45 @@ fn scrut_free_plan(
     Some(ScrutFree::Drop(drop_key))
 }
 
+/// `pat` with each `_` over a heap-transferring field of its constructor replaced by a fresh
+/// binder (one the arm never mentions), so the field can be freed by name; `None` when it has no
+/// such `_` (or with `AXION_NO_WILD_FIELD_NAMES`).
+fn wild_named(pat: &CPat, recinfo: &RecordInfo) -> Option<CPat> {
+    if std::env::var_os("AXION_NO_WILD_FIELD_NAMES").is_some() {
+        return None;
+    }
+    let CPat::Con(con, subs) = pat else {
+        return None;
+    };
+    let wild = |fi: usize, sp: &CPat| {
+        matches!(sp, CPat::Wild)
+            && recinfo.field_transfers_heap(con, fi)
+            && !recinfo.field_is_owned(con, fi)
+    };
+    if !subs.iter().enumerate().any(|(fi, sp)| wild(fi, sp)) {
+        return None;
+    }
+    let subs = subs
+        .iter()
+        .enumerate()
+        .map(|(fi, sp)| {
+            if wild(fi, sp) {
+                CPat::Var(format!(
+                    "_rclw{}",
+                    RECL_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                ))
+            } else {
+                sp.clone()
+            }
+        })
+        .collect();
+    Some(CPat::Con(con.clone(), subs))
+}
+
+/// One arm's plan in `reclaim_cond_escape`: freed as [`scrut_free_plan`] decided (with the
+/// pattern its `_` fields were named in, when that was needed), or `None` (a view arm).
+type ArmPlan = Option<(ScrutFree, Option<CPat>)>;
+
 /// What [`scrut_free_plan`] decided for one arm: kept as is, or headed by a free of the scrutinee
 /// with this destructor key (`None`: the cell only).
 enum ScrutFree {
@@ -19289,6 +19387,8 @@ fn view_arm_keeps(
     arm: &Term,
     ba: &BorrowArgs,
     br: &HashMap<String, HashSet<usize>>,
+    recinfo: &RecordInfo,
+    scrut_key: Option<&str>,
 ) -> bool {
     // A tail that mentions a pattern binder is refused, except a tail op that only READS
     // binders into a fresh result without touching the scrutinee (`else length rest`):
@@ -19344,6 +19444,29 @@ fn view_arm_keeps(
     }
     let mut binders = Vec::new();
     cpat_binders(pat, &mut binders);
+    // a binder of a SCALAR field (`Key d _`, `d :: Int`) holds a number, not a pointer into the
+    // scrutinee: returning or storing it (`(d, Cons a l)`) leaves the scrutinee alone. Counted as
+    // a pointer, it refused the arm, so no arm freed the scrutinee and an arm that only read its
+    // fields leaked it (AX0910 Leak/Unbalanced: axwl's input handler)
+    if std::env::var_os("AXION_NO_SCALAR_VIEW_BINDERS").is_none() {
+        if let CPat::Con(con, subs) = pat {
+            let scalar: HashSet<&String> = subs
+                .iter()
+                .enumerate()
+                .filter_map(|(fi, sp)| match sp {
+                    CPat::Var(n)
+                        if recinfo.field_is_scalar(con, fi)
+                            || scrut_key
+                                .is_some_and(|k| recinfo.field_is_scalar_under(con, fi, k)) =>
+                    {
+                        Some(n)
+                    }
+                    _ => None,
+                })
+                .collect();
+            binders.retain(|b| !scalar.contains(b));
+        }
+    }
     let set: HashSet<String> = binders.iter().cloned().collect();
     !binders.iter().any(|b| body_moves_var(b, arm, ba)) && !tails_bad(arm, s, &set, br)
 }

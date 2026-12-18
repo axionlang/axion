@@ -2963,6 +2963,7 @@ impl Verifier<'_> {
         for (p, i) in added {
             self.add_slot(p, i);
         }
+        self.arm_local_leaks(&base, &exits, sp, tail);
         self.merge(&base, &exits, sp, st);
         self.mixed_exit(&rets, sp, tail);
         merge_vals(&rets)
@@ -3102,6 +3103,7 @@ impl Verifier<'_> {
         for (p, i) in added {
             self.add_slot(p, i);
         }
+        self.arm_local_leaks(&base, &exits, sp, tail);
         self.merge(&base, &exits, sp, st);
         self.mixed_exit(&rets, sp, tail);
         merge_vals(&rets)
@@ -3266,11 +3268,16 @@ impl Verifier<'_> {
                     }
                     // A polymorphic field that the scrutinee's key instantiates to a SCALAR (the
                     // `Int` element of a `List$Int` in a specialized clone) is a copied value, not a
-                    // resource: moving it (into a closure call) and using it again is fine.
-                    if scrut_key
-                        .as_deref()
-                        .is_some_and(|sk| self.recinfo.field_is_scalar_under(con, i, sk))
-                    {
+                    // resource: moving it (into a closure call) and using it again is fine. The
+                    // scrutinee's full type says it too when it has no reclaim key: the tail of an
+                    // owned `List$Int` taken apart again (`Cons a (Cons b _)` on a call's result;
+                    // `G b b` was refused as one value stored twice)
+                    let scalar_key = if std::env::var_os("AXION_NO_SHARE_KEY_SCALAR").is_some() {
+                        scrut_key.as_deref()
+                    } else {
+                        scrut_key.as_deref().or(scrut_share.as_deref())
+                    };
+                    if scalar_key.is_some_and(|sk| self.recinfo.field_is_scalar_under(con, i, sk)) {
                         continue;
                     }
                     // OWNED (consumed) scrutinee: the heap field transfers OUT as an owned resource.
@@ -3499,6 +3506,50 @@ impl Verifier<'_> {
             }
             if st.get(name) != Some(&merged) {
                 st.insert(name.to_string(), merged);
+            }
+        }
+    }
+
+    /// The values an arm of a NON-tail conditional (the value of a `let`-bound `if`/`case`) made
+    /// and still owns when it ends: they go out of scope at the join, so no later `ret` sees them —
+    /// each is a leak (`let t = case sc of …` inside such an arm, read and never freed: the
+    /// verifier passed it while LSan reported it). A tail conditional's arms end in `ret`s, which
+    /// `leak_check` already covers.
+    fn arm_local_leaks(&mut self, base: &State, exits: &[State], sp: Span, tail: bool) {
+        if tail || !self.collect || std::env::var_os("AXION_NO_ARM_LEAK_CHECK").is_some() {
+            return;
+        }
+        // a field a `case` bound out of a value still owned and live at the arm's end is freed
+        // with it (its deep drop after the join), not a leak
+        let parents: HashMap<&str, Vec<&str>> = {
+            let mut m: HashMap<&str, Vec<&str>> = HashMap::default();
+            for (p, cs) in &self.children {
+                for (c, _) in cs {
+                    m.entry(c.as_str()).or_default().push(p.as_str());
+                }
+            }
+            m
+        };
+        let mut seen: HashSet<String> = HashSet::default();
+        for e in exits {
+            for (name, ()) in e.owned_live.iter() {
+                let key: &str = name;
+                let with_parent = parents.get(key).is_some_and(|ps| {
+                    ps.iter()
+                        .any(|p| e.get(p).is_some_and(|v| v.owned && v.dead.is_none()))
+                });
+                if !base.contains_key(name)
+                    && !with_parent
+                    && !self.leak_exempt.contains(name)
+                    && seen.insert(name.to_string())
+                {
+                    self.out.push(Finding {
+                        cat: Cat::Leak,
+                        func: self.f.to_string(),
+                        var: name.to_string(),
+                        span: sp,
+                    });
+                }
             }
         }
     }

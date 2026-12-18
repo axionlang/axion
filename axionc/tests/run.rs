@@ -321,6 +321,17 @@ fn a_field_read_given_away_twice_is_copied() {
     agree_across_backends("field_read_passed_twice.axi", "19\none one! one\n");
 }
 
+/// Four `case` shapes from axwl's move/resize (`case_field_shapes.axi`; under ASan/LSan in
+/// sanitize.sh): a scalar field returned beside the stored scrutinee, an `Int` list element stored
+/// twice, a `_` over a heap field, a temp made in an arm of a let-bound `case` — native, same answer.
+#[test]
+fn case_field_shapes_run_natively() {
+    agree_across_backends(
+        "case_field_shapes.axi",
+        "5 7 8 mods,key\n20\nw1 4 free\nw2 held\n",
+    );
+}
+
 /// A `where`-local calling a function that applies a lambda to its parameter
 /// (`where_calls_lambda_wrapper.axi`; under ASan/LSan in sanitize.sh): the function borrows, so
 /// the caller's list is kept and used again — native (it was refused, AX0910), same answer.
