@@ -83,7 +83,9 @@ serve l n = do
 `examples/axwl/` is a Wayland server built on them: the wire format in `Wire.axi`, the replies in
 `Proto.axi`, input in `Input.axi`, the nested host window in `Host.axi`, the poll loop in
 `axwl.axi`. It serves the real `foot` terminal: surfaces, subsurfaces, shm buffers read from the
-client's pool, xdg toplevels and their configure, server-side decorations, frame callbacks, one
+client's pool, xdg toplevels and their configure, xdg popups (a positioner's anchor, gravity and
+offset; the grab) and window geometry, server-side decorations (or none: `AXWL_CSD=1` leaves
+them to the client, foot's as subsurfaces), frame callbacks, one
 output, a seat with a keyboard (an xkb keymap sent as a memfd: `AXWL_KEYMAP`, else the system's
 US layout; keys, modifiers, repeat info) and a pointer (enter, motion, buttons, scroll). The
 keyboard focus goes to a toplevel with its first buffer.
@@ -99,13 +101,18 @@ keyboard focus goes to a toplevel with its first buffer.
   keymap included) goes to the focused window, the pointer to the window under it, and a click
   raises that window and gives it the focus. Alt+drag moves a window (left button) or resizes
   it (right button: its client is asked for the new size and the window takes it with the next
-  frame); `AXWL_MOD=super` uses Super instead, for a host that keeps Alt. Try it inside
+  frame); `AXWL_MOD=super` uses Super instead, for a host that keeps Alt. Popups and
+  subsurfaces are windows tied to their toplevel: placed from it, moved, raised and gone with
+  it. A popup with the grab has the keyboard, and a click outside the client's popups dismisses
+  them (popup_done) without reaching any window. Try it inside
   your session with `AXWL_HOST=$WAYLAND_DISPLAY axionc --release examples/axwl/axwl.axi -- /tmp/axwl.sock`,
   then `WAYLAND_DISPLAY=/tmp/axwl.sock foot`.
 
 `scripts/axwl-test.sh` serves an Axión client that shares a memfd pool, `wayland-info` and `foot`
 (its window, typing into its shell, a click it reports), and runs every build nested in a headless
-one.
+one: several foots moved and resized, `PopupClient.axi` (a toplevel, a subsurface and a grabbing
+popup, composed in place and dismissed by a click outside), and foot drawing its own
+decorations.
 
 ## Limits
 
@@ -113,3 +120,6 @@ one.
 - Sends block when the peer's buffer is full (there is no output buffering yet).
 - Mappings are read-only from Axión apart from FFI through `mapAddr`.
 - Linux only (`memfd_create`, `mremap`, `MSG_CMSG_CLOEXEC`).
+- axwl's popups go where their positioner says, never moved or flipped to stay inside the
+  window (no constraint adjustment); subsurfaces draw in the order they were made, on top of
+  their parent (no place_above/place_below), and every commit shows (no synchronized mode).

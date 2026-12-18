@@ -14,6 +14,10 @@
 #      mouse reports and the server moves the pointer and clicks: foot reports a left press;
 #   6. nested: the server opens its window on another axwl (the --release build, headless) and
 #      shows foot in it; the outer server's keys reach foot's shell through it.
+#   7. windows: two foots nested, focused by clicks, moved and resized with Alt+drag;
+#   8. popups and subsurfaces: PopupClient's toplevel, subsurface and grabbing popup composed in
+#      place, the pointer entering each, a click outside dismissing the popup; foot drawing its
+#      own decorations (AXWL_CSD) as subsurfaces, its title bar whole.
 # The server runs on a socket in a fresh temporary directory and stops when its client leaves.
 #
 #   ./scripts/axwl-test.sh
@@ -73,6 +77,7 @@ done
 
 # ─── 2 and 3. the server ────────────────────────────────────────────────────────────────────────
 "$AXIONC" --release -o "$W/client" "$D/ShmClient.axi" >/dev/null 2>&1 || bad "ShmClient does not build"
+"$AXIONC" --release -o "$W/popupclient" "$D/PopupClient.axi" >/dev/null 2>&1 || bad "PopupClient does not build"
 "$AXIONC" --release -o "$W/axwl" "$D/axwl.axi" >/dev/null 2>&1 || bad "axwl does not build (--release)"
 asan=0
 if command -v clang >/dev/null 2>&1 && "$AXIONC" --emit llvm "$D/axwl.axi" >"$W/axwl.ll" 2>/dev/null \
@@ -326,6 +331,120 @@ key enter" timeout 120 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
     || bad "$name: the resize did not shrink B's terminal ($(cat "$W/sizeB0" 2>/dev/null) → $(cat "$W/sizeB1" 2>/dev/null))"
 }
 
+# pixels FILE X Y RRGGBB …: each pixel of the text PPM image is that colour
+pixels() {
+  python3 -I - "$@" <<'PY'
+import sys
+t = open(sys.argv[1]).read().split()
+w = int(t[1]); px = t[4:]
+bad = []
+for k in range(2, len(sys.argv), 3):
+    x, y, want = int(sys.argv[k]), int(sys.argv[k + 1]), sys.argv[k + 2]
+    i = 3 * (y * w + x)
+    got = "%02x%02x%02x" % tuple(int(v) for v in px[i:i + 3])
+    if got != want:
+        bad.append(f"({x},{y}) {got} not {want}")
+print("; ".join(bad))
+sys.exit(1 if bad else 0)
+PY
+}
+
+# PopupClient in the nested server: a red toplevel (placed at 16,16), a blue subsurface at
+# (150,100) of it, a green popup with the grab its positioner puts at (35,35). The window shows
+# all three in place; the pointer enters the popup and then the toplevel at their own
+# coordinates; a click outside the popup dismisses it (popup_done) and reaches the client
+# neither as a press nor as a release.
+popups() {
+  local name=$1; shift
+  rm -f "$W/outer" "$W/sock" "$W/outer.ppm" "$W/popup.snap" "$W/pop.out"
+  AXWL_SHOT=$W/outer.ppm AXWL_ONCE=1 AXWL_IDLE=30 AXWL_INPUT="wait 50
+move 80 80
+wait 5
+move 30 140
+wait 5
+click
+wait 30" timeout 120 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
+  local opid=$! i=0
+  while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 timeout 110 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  ( i=0; while ! grep -q mapped "$W/pop.out" 2>/dev/null && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 2; cp "$W/outer.ppm" "$W/popup.snap" 2>/dev/null ) &
+  local snapper=$!
+  timeout 100 "$W/popupclient" "$W/sock" >"$W/pop.out" 2>&1
+  local cst=$?
+  wait "$snapper"
+  wait "$pid"
+  local sst=$?
+  wait "$opid"
+  [ $cst -eq 0 ] || bad "$name: PopupClient exit $cst"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  local want_pop='popup at 35 35 80 60
+mapped
+enter 17 29 29
+enter 12 14 124
+popup done
+bye'
+  [ "$(cat "$W/pop.out")" = "$want_pop" ] || { cat "$W/pop.out"; bad "$name: PopupClient output"; }
+  local px
+  px=$(pixels "$W/popup.snap" 20 20 ff0000 60 60 00ff00 130 110 00ff00 132 112 ff0000 \
+         170 120 0000ff 205 145 0000ff 210 150 ff0000 300 300 202020 2>&1) \
+    || bad "$name: the window does not show the toplevel, popup and subsurface in place: $px"
+}
+
+# foot drawing its own decorations (AXWL_CSD: no decoration manager): its title bar and borders
+# are subsurfaces of its window, which is placed by its window geometry — the title bar whole
+# inside the host window, the terminal below it; foot still gets the keys
+decorations() {
+  local name=$1; shift
+  rm -f "$W/outer" "$W/sock" "$W/outer.ppm" "$W/csd.snap" "$W/typed"
+  AXWL_SHOT=$W/outer.ppm AXWL_ONCE=1 AXWL_IDLE=30 AXWL_INPUT="wait 40
+type echo csd ok > $W/typed
+key enter
+wait 20
+type exit
+key enter" timeout 120 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
+  local opid=$! i=0
+  while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  AXWL_CSD=1 AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 \
+    timeout 110 "$@" >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  ( i=0; while [ ! -s "$W/typed" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 1.5; cp "$W/outer.ppm" "$W/csd.snap" 2>/dev/null ) &
+  local snapper=$!
+  WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout -s KILL 100 "$FOOT" -c /dev/null \
+    -o colors-dark.background=123456 sh >"$W/cli.out" 2>&1
+  local cst=$?
+  wait "$snapper"
+  wait "$pid"
+  local sst=$?
+  wait "$opid"
+  [ $cst -eq 0 ] || bad "$name: foot exit $cst"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  [ "$(cat "$W/typed" 2>/dev/null)" = "csd ok" ] || bad "$name: the line typed into foot"
+  # the top left of the window geometry is the title bar's (not the background), the terminal
+  # (foot's 123456) starts lower down
+  python3 -I - "$W/csd.snap" <<'PY' || bad "$name: foot's title bar is not shown whole above its terminal"
+import sys
+t = open(sys.argv[1]).read().split()
+w = int(t[1]); px = t[4:]
+def at(x, y):
+    i = 3 * (y * w + x)
+    return "%02x%02x%02x" % tuple(int(v) for v in px[i:i + 3])
+col = [at(300, y) for y in range(0, 120)]
+first = next((y for y, c in enumerate(col) if c == "123456"), None)
+bar = {c for c in col[17:first or 17]} - {"202020", "123456"}
+sys.exit(0 if first and first > 30 and col[10] == "202020" and bar else 1)
+PY
+}
+
 servers=("interp" "cranelift" "release")
 if [ $asan -eq 1 ]; then servers+=("asan")
 elif command -v clang >/dev/null 2>&1; then bad "the ASan build of axwl failed (axion-rt/target/release/libaxion_rt.a stale?)"
@@ -346,12 +465,13 @@ for s in "${servers[@]}"; do
     else serve foot "$s foot" "${run[@]}"; fi
     AXWL_INPUT="$input_script" serve input "$s input" "${run[@]}"
     nested "$s nested" "${run[@]}"
-    case $s in release | asan) windows "$s windows" "${run[@]}" ;; esac
+    case $s in release | asan) windows "$s windows" "${run[@]}"; decorations "$s decorations" "${run[@]}" ;; esac
   fi
+  popups "$s popups" "${run[@]}"
 done
 
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized) on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations) on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

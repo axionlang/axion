@@ -62,6 +62,8 @@ ifDecoManager :: Int
 ifDecoManager = 24
 ifDecoration :: Int
 ifDecoration = 25
+ifPopup :: Int
+ifPopup = 26
 
 ifaceName :: Int -> String
 ifaceName i = case i of
@@ -90,6 +92,7 @@ ifaceName i = case i of
   23 -> "wl_keyboard"
   24 -> "zxdg_decoration_manager_v1"
   25 -> "zxdg_toplevel_decoration_v1"
+  26 -> "xdg_popup"
   _ -> "unknown"
 
 -- the interface a global is bound as
@@ -110,12 +113,14 @@ ifaceCode s = case s of
 global :: Int -> Int -> String -> Int -> List Int
 global r name iface v = msg r 0 (Cons name (strWords iface ++ [v]))
 
-globalsTo :: Int -> List Int
-globalsTo r =
+-- (without the decoration manager when `csd`: the clients then draw their own title bars and
+-- borders, foot as subsurfaces)
+globalsTo :: Bool -> Int -> List Int
+globalsTo csd r =
   global r 1 "wl_compositor" 4 ++ global r 2 "wl_shm" 1 ++ global r 3 "xdg_wm_base" 1
     ++ global r 4 "wl_seat" 5 ++ global r 5 "wl_subcompositor" 1
     ++ global r 6 "wl_data_device_manager" 3 ++ global r 7 "wl_output" 3
-    ++ global r 8 "zxdg_decoration_manager_v1" 1
+    ++ (if csd then Nil else global r 8 "zxdg_decoration_manager_v1" 1)
 
 -- the events a newly bound global sends (at the version the client asked for): wl_shm its formats
 -- (argb8888, xrgb8888), wl_seat its capabilities (pointer | keyboard) and, from version 2, its name
@@ -139,25 +144,44 @@ outputEvents id v =
 -- a wl_buffer: its pixels are `bh` rows of `bstride` bytes from `boff` in pool `bpool`
 data Buf = Buf { bid :: Int, bpool :: Int, boff :: Int, bw :: Int, bh :: Int, bstride :: Int }
 
--- a wl_surface: the buffer attached since the last commit (0: none), the frame callbacks to fire
--- at the next commit, its xdg_surface and xdg_toplevel (0: none yet), whether the toplevel was
--- sent its first configure, the buffer it shows (0: none yet), the damage since the last commit
--- and the damage of the frame it shows (rectangles as x, y, w, h quads; see `addDamage`)
+-- a wl_surface: the buffer attached since the last commit (-1: none; 0: a null buffer, which
+-- unmaps it), the frame callbacks to fire at the next commit, its xdg_surface and xdg_toplevel (0:
+-- none yet), whether the toplevel or popup was sent its first configure, the buffer it shows (0:
+-- none), the damage since the last commit and the damage of the frame it shows (rectangles as x, y,
+-- w, h quads; see `addDamage`). A popup (`pop`, its xdg_popup) or a subsurface (`sub`) has a parent
+-- surface `par` and a position `rx`, `ry`: a popup's from its positioner, relative to the parent's
+-- window geometry, with its size `popW`x`popH`; a subsurface's from set_position, relative to the
+-- parent surface. `geoX`, `geoY`: where its window geometry starts in it; `grabbed`: a popup with
+-- the grab (dismissed by a click outside the client's popups)
 data Surf = Surf { sid :: Int, attached :: Int, frames :: List Int, xdg :: Int, top :: Int,
-                   configured :: Bool, current :: Int, pdamage :: List Int, damage :: List Int }
+                   configured :: Bool, current :: Int, pdamage :: List Int, damage :: List Int,
+                   pop :: Int, sub :: Int, par :: Int, rx :: Int, ry :: Int, popW :: Int,
+                   popH :: Int, geoX :: Int, geoY :: Int, grabbed :: Bool }
+
+-- a new surface: no buffer, no role
+newSurf :: Int -> Surf
+newSurf o = Surf o (-1) Nil 0 0 False 0 Nil Nil 0 0 0 0 0 0 0 0 0 False
+
+-- an xdg_positioner: the popup's size, the anchor rectangle (in the parent's window geometry), the
+-- anchor (the point of that rectangle the popup goes from) and the gravity (the way it extends from
+-- there: none 0, top 1, bottom 2, left 3, right 4, top left 5, bottom left 6, top right 7, bottom
+-- right 8, for both), and an offset
+data Pos = Pos { posId :: Int, posW :: Int, posH :: Int, arX :: Int, arY :: Int, arW :: Int,
+                 arH :: Int, anchor :: Int, gravity :: Int, offX :: Int, offY :: Int }
 
 -- a client's state: its objects, buffers and surfaces, the next serial; its wl_keyboards and
 -- wl_pointers, the surface with its keyboard focus and the one under the pointer (0: none), the
 -- version its wl_seat was bound at, the size of the keymap its keyboards are sent (the fd that
--- goes with it is the server's part), and the size its toplevels are given (0x0: they choose;
--- else they are told they are maximized and active)
+-- goes with it is the server's part), the size its toplevels are given (0x0: they choose), its
+-- positioners, and whether it draws its own decorations (no decoration manager is offered)
 data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, serial :: Int,
                keyboards :: List Int, pointers :: List Int, focus :: Int, pfocus :: Int,
-               seatV :: Int, kmSize :: Int, cfgW :: Int, cfgH :: Int }
+               seatV :: Int, kmSize :: Int, cfgW :: Int, cfgH :: Int, poss :: List Pos,
+               csd :: Bool }
 
 -- a new client: only wl_display (object 1) exists
 fresh :: St
-fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0
+fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False
 
 ifaceOf :: Int -> List (Int, Int) -> Int
 ifaceOf o t = fromMaybe ifNone (lookup o t)
@@ -175,6 +199,12 @@ surfOf o ss = find (\s -> sid s == o) ss
 surfOfXdg :: Int -> List Surf -> Maybe Surf
 surfOfXdg x ss = find (\s -> xdg s == x) ss
 
+-- the surface whose xdg_surface is `x` (0: none)
+sidOfXdg :: Int -> List Surf -> Int
+sidOfXdg x ss = case surfOfXdg x ss of
+  Just p -> sid p
+  Nothing -> 0
+
 -- the surfaces with surface `o` replaced
 putSurf :: Surf -> List Surf -> List Surf
 putSurf n ss = map (\s -> if sid s == sid n then n else s) ss
@@ -190,15 +220,24 @@ data Out = Out { st :: St, events :: List Int, shown :: List Int }
 added :: Int -> Int -> St -> St
 added o i s = s { objs = Cons (o, i) (objs s) }
 
--- object `o` destroyed by the client
+-- object `o` destroyed by the client (a role object: its surface unmapped, without the role)
 destroyed :: Int -> St -> Out
 destroyed o s = Out (s { objs = without o (objs s), bufs = filter (\b -> bid b /= o) (bufs s),
-                         surfs = filter (\x -> sid x /= o) (surfs s),
+                         surfs = map (unrole o) (filter (\x -> sid x /= o) (surfs s)),
+                         poss = filter (\p -> posId p /= o) (poss s),
                          keyboards = filter (\k -> k /= o) (keyboards s),
                          pointers = filter (\k -> k /= o) (pointers s),
                          focus = if focus s == o then 0 else focus s,
                          pfocus = if pfocus s == o then 0 else pfocus s })
                     (deleted o) Nil
+
+-- surface `x` without role object `o` (its xdg_toplevel, xdg_popup or wl_subsurface), unmapped
+unrole :: Int -> Surf -> Surf
+unrole o x =
+  if top x == o then x { top = 0, configured = False, current = 0 }
+  else if pop x == o then x { pop = 0, par = 0, grabbed = False, configured = False, current = 0 }
+  else if sub x == o then x { sub = 0, par = 0, current = 0 }
+  else x
 
 quiet :: St -> Out
 quiet s = Out s Nil Nil
@@ -213,7 +252,7 @@ handle s m =
   if i == ifDisplay then
     -- sync(callback): done at once, then the callback is gone; get_registry(registry)
     if o == 0 then Out s (msg a0 0 [serial s] ++ deleted a0) Nil
-    else if o == 1 then Out (added a0 ifRegistry s) (globalsTo a0) Nil
+    else if o == 1 then Out (added a0 ifRegistry s) (globalsTo (csd s) a0) Nil
     else quiet s
   else if i == ifRegistry then
     -- bind(name, interface, version, id)
@@ -225,7 +264,7 @@ handle s m =
   else if i == ifCompositor then
     -- create_surface(id), create_region(id)
     if o == 0 then
-      Out ((added a0 ifSurface s) { surfs = Cons (Surf a0 0 Nil 0 0 False 0 Nil Nil) (surfs s) }) Nil Nil
+      Out ((added a0 ifSurface s) { surfs = Cons (newSurf a0) (surfs s) }) Nil Nil
     else if o == 1 then quiet (added a0 ifRegion s)
     else quiet s
   else if i == ifShm then
@@ -242,17 +281,29 @@ handle s m =
   else if i == ifWmBase then
     -- destroy, create_positioner(id), get_xdg_surface(id, surface), pong(serial)
     if o == 0 then destroyed (obj m) s
-    else if o == 1 then quiet (added a0 ifPositioner s)
+    else if o == 1 then
+      quiet ((added a0 ifPositioner s) { poss = Cons (Pos a0 0 0 0 0 0 0 0 0 0 0) (poss s) })
     else if o == 2 then case surfOf (argAt 1 a) (surfs s) of
       Just x -> quiet ((added a0 ifXdgSurface s) { surfs = putSurf (x { xdg = a0 }) (surfs s) })
       Nothing -> quiet (added a0 ifXdgSurface s)
     else quiet s
   else if i == ifXdgSurface then
-    -- destroy, get_toplevel(id), get_popup, set_window_geometry, ack_configure(serial)
+    -- destroy, get_toplevel(id), get_popup(id, parent, positioner), set_window_geometry(x, y, w,
+    -- h), ack_configure(serial)
     if o == 0 then destroyed (obj m) s
     else if o == 1 then case surfOfXdg (obj m) (surfs s) of
       Just x -> quiet ((added a0 ifToplevel s) { surfs = putSurf (x { top = a0 }) (surfs s) })
       Nothing -> quiet (added a0 ifToplevel s)
+    else if o == 2 then newPopup s (obj m) a0 (argAt 1 a) (argAt 2 a)
+    else if o == 3 then case surfOfXdg (obj m) (surfs s) of
+      Just x -> quiet (s { surfs = putSurf (x { geoX = signed a0, geoY = signed (argAt 1 a) }) (surfs s) })
+      Nothing -> quiet s
+    else quiet s
+  else if i == ifPositioner then positionerRequest s m
+  else if i == ifPopup then
+    -- destroy, grab(seat, serial)
+    if o == 0 then popupGone s (obj m)
+    else if o == 1 then popupGrab s (obj m)
     else quiet s
   else if i == ifSeat then
     -- get_pointer(id), get_keyboard(id), get_touch(id), release
@@ -269,7 +320,18 @@ handle s m =
   else if i == ifSubcompositor then
     -- destroy, get_subsurface(id, surface, parent)
     if o == 0 then destroyed (obj m) s
-    else if o == 1 then quiet (added a0 ifSubsurface s)
+    else if o == 1 then case surfOf (argAt 1 a) (surfs s) of
+      Just x -> quiet ((added a0 ifSubsurface s)
+                         { surfs = putSurf (x { sub = a0, par = argAt 2 a, rx = 0, ry = 0 }) (surfs s) })
+      Nothing -> quiet (added a0 ifSubsurface s)
+    else quiet s
+  else if i == ifSubsurface then
+    -- destroy, set_position(x, y), place_above, place_below, set_sync, set_desync: the position
+    -- is taken at once (not at the parent's next commit), the stacking order stays
+    if o == 0 then destroyed (obj m) s
+    else if o == 1 then case find (\x -> sub x == obj m) (surfs s) of
+      Just x -> quiet (s { surfs = putSurf (x { rx = signed a0, ry = signed (argAt 1 a) }) (surfs s) })
+      Nothing -> quiet s
     else quiet s
   else if i == ifDecoManager then
     -- destroy, get_toplevel_decoration(id, toplevel): always drawn by the server (mode 2)
@@ -293,8 +355,7 @@ handle s m =
   else if i == ifDataSource then
     -- offer, destroy (1), set_actions
     if o == 1 then destroyed (obj m) s else quiet s
-  else if i == ifRegion || i == ifBuffer || i == ifPositioner || i == ifSubsurface
-          || i == ifToplevel then
+  else if i == ifRegion || i == ifBuffer || i == ifToplevel then
     -- destroy is request 0 of each
     if o == 0 then destroyed (obj m) s else quiet s
   else quiet s
@@ -335,25 +396,29 @@ addDamage r ds =
   else if length ds >= 4 * maxDamage then wholeDamage
   else ds ++ r
 
--- a commit: the attached buffer is shown and released, the frame callbacks fire; the first commit
--- of a toplevel is answered with its first configure (size 0x0: the client chooses), and its first
--- buffer gives it the keyboard focus when the client has none
+-- a commit: the attached buffer is shown and released (a null one unmaps the surface), the frame
+-- callbacks fire; the first commit of a toplevel or a popup is answered with its first configure
+-- (a toplevel: size 0x0, the client chooses; a popup: where its positioner put it), and a
+-- toplevel's first buffer gives it the keyboard focus when the client has none
 commit :: St -> Surf -> Out
 commit s x =
   let b = attached x in
-  let shownNow = if b /= 0 then [b] else Nil in
-  let release = if b /= 0 then msg b 0 Nil else Nil in
+  let shownNow = if b > 0 then [b] else Nil in
+  let release = if b > 0 then msg b 0 Nil else Nil in
   let done = concatMap (\cb -> msg cb 0 [serial s] ++ deleted cb) (frames x) in
-  let first = top x /= 0 && not (configured x) in
-  let configure = if first then msg (top x) 0 (sizeArgs s) ++ msg (xdg x) 0 [serial s] else Nil in
+  let first = (top x /= 0 || pop x /= 0) && not (configured x) in
+  let configure =
+        if not first then Nil
+        else if top x /= 0 then msg (top x) 0 (sizeArgs s) ++ msg (xdg x) 0 [serial s]
+        else msg (pop x) 0 [rx x, ry x, popW x, popH x] ++ msg (xdg x) 0 [serial s] in
   -- the damage goes with the buffer it describes; a commit without one shows nothing new
-  let x2 = x { attached = 0, frames = Nil, configured = configured x || first,
-               current = if b /= 0 then b else current x,
-               damage = if b /= 0 then pdamage x else damage x, pdamage = Nil } in
+  let x2 = x { attached = -1, frames = Nil, configured = configured x || first,
+               current = if b > 0 then b else if b == 0 then 0 else current x,
+               damage = if b > 0 then pdamage x else damage x, pdamage = Nil } in
   let objs2 = filter (\p -> not (elem (fst p) (frames x))) (objs s) in
   let s2 = s { objs = objs2, surfs = putSurf x2 (surfs s), serial = serial s + 1 } in
   -- a toplevel's first buffer takes the keyboard focus when the client has none
-  if b /= 0 && top x /= 0 && configured x && current x == 0 && focus s == 0 then
+  if b > 0 && top x /= 0 && configured x && current x == 0 && focus s == 0 then
     case focusSurface s2 (sid x) of
       Out s3 ev _ -> Out s3 (configure ++ release ++ done ++ ev) shownNow
   else Out s2 (configure ++ release ++ done) shownNow
@@ -380,6 +445,127 @@ resizeTop s o w h =
   let tops = filter (\x -> sid x == o && top x /= 0 && configured x) (surfs s) in
   let ev = concatMap (\x -> msg (top x) 0 [w, h, 0] ++ msg (xdg x) 0 [n]) tops in
   Out (s { serial = n + 1 }) ev Nil
+
+-- ─── popups and subsurfaces ─────────────────────────────────────────────────────────────────────
+-- xdg_positioner: destroy, set_size(w, h), set_anchor_rect(x, y, w, h), set_anchor(a),
+-- set_gravity(g), set_constraint_adjustment (not done: a popup is not moved to stay on screen),
+-- set_offset(x, y)
+positionerRequest :: St -> Msg -> Out
+positionerRequest s m =
+  let o = op m in
+  let a = args m in
+  let v k = signed (argAt k a) in
+  case find (\p -> posId p == obj m) (poss s) of
+    Nothing -> if o == 0 then destroyed (obj m) s else quiet s
+    Just p ->
+      if o == 0 then destroyed (obj m) s
+      else
+        let p2 = if o == 1 then p { posW = v 0, posH = v 1 }
+                 else if o == 2 then p { arX = v 0, arY = v 1, arW = v 2, arH = v 3 }
+                 else if o == 3 then p { anchor = v 0 }
+                 else if o == 4 then p { gravity = v 0 }
+                 else if o == 6 then p { offX = v 0, offY = v 1 }
+                 else p in
+        quiet (s { poss = map (\q -> if posId q == obj m then p2 else q) (poss s) })
+
+-- which side of a rectangle an anchor or gravity is on, across (-1 left, 0 middle, 1 right) and
+-- down (-1 top, 0 middle, 1 bottom)
+across :: Int -> Int
+across k = if k == 3 || k == 5 || k == 6 then -1 else if k == 4 || k == 7 || k == 8 then 1 else 0
+
+down :: Int -> Int
+down k = if k == 1 || k == 5 || k == 7 then -1 else if k == 2 || k == 6 || k == 8 then 1 else 0
+
+-- where a popup goes, [x, y] in its parent's window geometry: from the anchor point of the anchor
+-- rectangle, extending the way of the gravity, moved by the offset
+placePopup :: Pos -> List Int
+placePopup p =
+  let ax = arX p + (across (anchor p) + 1) * arW p / 2 in
+  let ay = arY p + (down (anchor p) + 1) * arH p / 2 in
+  [ax + (across (gravity p) - 1) * posW p / 2 + offX p, ay + (down (gravity p) - 1) * posH p / 2 + offY p]
+
+-- xdg_surface `xs`'s get_popup(id `pid`, parent xdg_surface `pxs`, positioner `po`)
+newPopup :: St -> Int -> Int -> Int -> Int -> Out
+newPopup s xs pid pxs po =
+  let s2 = added pid ifPopup s in
+  let parent = sidOfXdg pxs (surfs s) in
+  case surfOfXdg xs (surfs s) of
+    Nothing -> quiet s2
+    Just x -> case find (\p -> posId p == po) (poss s) of
+      Nothing -> quiet s2
+      Just p -> case placePopup p of
+        Cons px (Cons py _) ->
+          quiet (s2 { surfs = putSurf (x { pop = pid, par = parent, rx = px, ry = py,
+                                             popW = posW p, popH = posH p }) (surfs s) })
+        _ -> quiet s2
+
+-- xdg_popup `o` destroyed: its surface unmapped; the keyboard focus it had goes back to its parent
+popupGone :: St -> Int -> Out
+popupGone s o = case find (\x -> pop x == o) (surfs s) of
+  Nothing -> destroyed o s
+  Just x -> case destroyed o s of
+    Out s2 ev sh ->
+      if focus s == sid x then case focusSurface s2 (par x) of
+        Out s3 ev2 _ -> Out s3 (ev ++ ev2) sh
+      else Out s2 ev sh
+
+-- xdg_popup `o` takes the grab: the keyboard focus, until it is dismissed
+popupGrab :: St -> Int -> Out
+popupGrab s o = case find (\x -> pop x == o) (surfs s) of
+  Nothing -> quiet s
+  Just x -> focusSurface (s { surfs = putSurf (x { grabbed = True }) (surfs s) }) (sid x)
+
+-- whether a popup of the client has the grab
+hasGrab :: St -> Bool
+hasGrab s = any (\x -> grabbed x) (surfs s)
+
+-- whether surface `o` is one of the client's popups
+isPopup :: Int -> St -> Bool
+isPopup o s = any (\x -> sid x == o && pop x /= 0) (surfs s)
+
+-- the popups with the grab dismissed (popup_done, the newest first); the client destroys them
+dismissPopups :: St -> Out
+dismissPopups s =
+  let ev = concatMap (\x -> if grabbed x then msg (pop x) 1 Nil else Nil) (surfs s) in
+  Out (s { surfs = map (\x -> x { grabbed = False }) (surfs s) }) ev Nil
+
+-- [root, x, y]: the toplevel surface `o` is drawn with (itself, or the one its chain of parents
+-- ends at) and where its origin is from the toplevel's; Nil: no role, or a parent without one
+-- (`fuel` stops a chain of subsurfaces a client made into a loop)
+placeOf :: St -> Int -> Int -> List Int
+placeOf s o fuel =
+  if fuel <= 0 then Nil
+  else case surfOf o (surfs s) of
+    Nothing -> Nil
+    Just x ->
+      if top x /= 0 then [o, 0, 0]
+      else if pop x == 0 && sub x == 0 then Nil
+      else case surfOf (par x) (surfs s) of
+        Nothing -> Nil
+        Just p -> case placeOf s (par x) (fuel - 1) of
+          Cons r (Cons ox (Cons oy _)) ->
+            if pop x /= 0 then [r, ox + geoX p + rx x - geoX x, oy + geoY p + ry x - geoY x]
+            else [r, ox + rx x, oy + ry x]
+          _ -> Nil
+
+-- [surface, root, x, y] of the surface showing buffer `b`, placed as `placeOf`; Nil: none
+placeShowing :: Int -> St -> List Int
+placeShowing b s = case find (\x -> current x == b) (surfs s) of
+  Just x -> case placeOf s (sid x) 16 of
+    Nil -> Nil
+    pl -> Cons (sid x) pl
+  Nothing -> Nil
+
+-- where surface `o`'s window geometry starts in it, [x, y] ([0, 0]: none set)
+geoOf :: Int -> St -> List Int
+geoOf o s = case surfOf o (surfs s) of
+  Just x -> [geoX x, geoY x]
+  Nothing -> [0, 0]
+
+-- [root, x, y] of surface `o` when it shows a buffer and has a place; Nil: it is not drawn
+drawnAt :: Int -> St -> List Int
+drawnAt o s =
+  if any (\x -> sid x == o && current x /= 0) (surfs s) then placeOf s o 16 else Nil
 
 -- the damage of the frame the surface showing buffer `b` shows (x, y, w, h quads)
 damageShowing :: Int -> St -> List Int

@@ -15,6 +15,8 @@
 --   AXWL_HOST=DISPLAY    nested: open a window on that Wayland display (a socket path, or a name
 --                        in $XDG_RUNTIME_DIR like wayland-1) and show the clients' toplevels in it
 --                        as windows, with the host's keyboard and pointer as their input (Host.axi)
+--   AXWL_CSD=1           offer no decoration manager: clients draw their own title bars and
+--                        borders (foot does, as subsurfaces)
 --
 -- Windows (nested): each toplevel is a window, placed in a cascade from the top left and given two
 -- thirds of the host window's size; a new one goes on top. A click raises the window under the
@@ -22,6 +24,11 @@
 -- Super+drag with AXWL_MOD=super, for a host that keeps Alt) with the left button moves a window,
 -- with the right button resizes it: its client is asked for the new size, and the window takes
 -- it with the client's next frame.
+--
+-- Popups (menus, tooltips) and subsurfaces are windows of their own, tied to their toplevel: placed
+-- where their positioner or set_position puts them from it, moved, raised and gone with it, on top
+-- of it. The pointer goes to the surface under it, popup or not. A popup with the grab has the
+-- keyboard; a click outside the client's popups dismisses them (popup_done) and goes nowhere else.
 --
 -- Keyboard focus: a toplevel takes it with its first buffer, and the client that had it is sent
 -- leave; when the focused window goes, the top window takes it. Keys and modifiers go to the
@@ -200,13 +207,48 @@ closeClient c = case c of
 -- Nested, the host window shows every client's toplevels as windows, stacked bottom to top. Each
 -- keeps a copy of its last frame (`back`, `ww`x`wh` xrgb words): any part of the host window can
 -- be drawn again from the copies, without the clients' buffers, which they reuse once released.
-data Win = Win { wcid :: Int, wsurf :: Int, wx :: Int, wy :: Int, ww :: Int, wh :: Int,
-                 back :: Mapping }
+-- A popup's or a subsurface's window has its toplevel's surface as `wroot` (a toplevel's is its
+-- own) and its offset from it, `wrx`, `wry`; it stays off screen while its toplevel has no window.
+data Win = Win { wcid :: Int, wsurf :: Int, wroot :: Int, wrx :: Int, wry :: Int, wx :: Int,
+                 wy :: Int, ww :: Int, wh :: Int, back :: Mapping }
+
+-- where a child window waits for its toplevel's
+offscreen :: Int
+offscreen = -1000000
+
+-- a window's place: its client, surface, x and y
+data WPos = WPos Int Int Int Int
+
+positions :: List Win -> List WPos
+positions vs = case vs of
+  Nil -> Nil
+  Cons v rest -> Cons (WPos (wcid v) (wsurf v) (wx v) (wy v)) (positions rest)
+
+-- [x, y] of client `i`'s window for surface `sf` (Nil: none)
+posOf :: Int -> Int -> List WPos -> List Int
+posOf i sf ps = case ps of
+  Nil -> Nil
+  Cons p rest -> case p of
+    WPos c s x y -> if c == i && s == sf then [x, y] else posOf i sf rest
+
+-- [x, y, w, h] of client `i`'s window for surface `sf` (Nil: none)
+geomOf :: Int -> Int -> List Win -> List Int
+geomOf i sf vs = case vs of
+  Nil -> Nil
+  Cons v rest -> if wcid v == i && wsurf v == sf then [wx v, wy v, ww v, wh v] else geomOf i sf rest
+
+-- the rectangles of client `i`'s windows of toplevel `root`
+groupRects :: Int -> Int -> List Win -> List Int
+groupRects i root vs = case vs of
+  Nil -> Nil
+  Cons v rest ->
+    if wcid v == i && wroot v == root then [wx v, wy v, ww v, wh v] ++ groupRects i root rest
+    else groupRects i root rest
 
 -- a drag going on: none, or Grab kind (1 move, 2 resize), the window's client and surface, where
 -- the pointer was and the window's x, y, width and height when it began, and the size its client
--- was last asked for
-data Grab = NoGrab | Grab Int Int Int Int Int Int Int Int Int Int Int
+-- was last asked for; or Eaten: a press that dismissed popups, whose release goes nowhere either
+data Grab = NoGrab | Grab Int Int Int Int Int Int Int Int Int Int Int | Eaten
 
 -- the host window's pixels, its windows bottom to top, where the pointer is in it, how many
 -- windows were placed so far (where the next goes), the modifiers held (xkb mask) and the drag
@@ -286,40 +328,76 @@ takeRects m f src rs = case rs of
 -- was placed
 data Drawn = Drawn { dwins :: List Win, drs :: List Int, dnew :: Bool }
 
--- client `i`'s toplevel `sf` showing buffer `f` (pool mapping `src`) with damage `ds`, its window
--- brought up to date: the damage copied, or all of it at a new size; a new window goes on top,
--- the `k`th placed
-frameIn :: Int -> Int -> Buf -> List Int -> Mapping -> Int -> List Win %1 -> Drawn
-frameIn i sf f ds src k vs = case vs of
+-- client `i`'s surface `sf` (of toplevel `root`, at `rx`, `ry` from it) showing buffer `f` (pool
+-- mapping `src`) with damage `ds`, its window brought up to date: the damage copied, or all of it at
+-- a new size. A new window goes on top: a toplevel the `k`th placed (its window geometry there:
+-- the surface at `rx`, `ry` from that point), a child off screen until `relayout` places it
+frameIn :: Int -> Int -> Int -> Int -> Int -> Buf -> List Int -> Mapping -> Int -> List Win %1 -> Drawn
+frameIn i sf root rx ry f ds src k vs = case vs of
   Nil -> do
     let m = newCopy (bw f) (bh f)
     _ <- takeRects m f src [0, 0, bw f, bh f]
-    let p = placeAt k
-    Drawn [Win i sf p p (bw f) (bh f) m] [p, p, bw f, bh f] True
+    if sf == root then do
+      let x = placeAt k + rx
+      let y = placeAt k + ry
+      Drawn [Win i sf root 0 0 x y (bw f) (bh f) m] [x, y, bw f, bh f] True
+    else Drawn [Win i sf root rx ry offscreen offscreen (bw f) (bh f) m] Nil True
   Cons v rest ->
     if wcid v == i && wsurf v == sf then case v of
-      Win _ _ x y w h m ->
+      Win _ _ _ _ _ x y w h m ->
         if w == bw f && h == bh f then do
           let rs = clipAll w h ds
           _ <- takeRects m f src rs
-          Drawn (Cons (Win i sf x y w h m) rest) (moved x y rs) False
+          Drawn (Cons (Win i sf root rx ry x y w h m) rest) (moved x y rs) False
         else do
           _ <- mapUnmap m
           let m2 = newCopy (bw f) (bh f)
           _ <- takeRects m2 f src [0, 0, bw f, bh f]
-          Drawn (Cons (Win i sf x y (bw f) (bh f) m2) rest) [x, y, max w (bw f), max h (bh f)] False
-    else case frameIn i sf f ds src k rest of
+          Drawn (Cons (Win i sf root rx ry x y (bw f) (bh f) m2) rest) [x, y, max w (bw f), max h (bh f)]
+                False
+    else case frameIn i sf root rx ry f ds src k rest of
       Drawn ws rs n -> Drawn (Cons v ws) rs n
 
 -- the same, with `f`'s pool found in the client's pools `ps` (unknown, or `f` not inside it:
 -- nothing changes)
-frameFrom :: Int -> Int -> Buf -> List Int -> List Pool -> Int -> List Win %1 -> Drawn
-frameFrom i sf f ds ps k vs = case ps of
+frameFrom :: Int -> Int -> Int -> Int -> Int -> Buf -> List Int -> List Pool -> Int -> List Win %1
+          -> Drawn
+frameFrom i sf root rx ry f ds ps k vs = case ps of
   Nil -> Drawn vs Nil False
   Cons p rest ->
     if poolId p == bpool f then
-      (if inPool f (mem p) then frameIn i sf f ds (mem p) k vs else Drawn vs Nil False)
-    else frameFrom i sf f ds rest k vs
+      (if inPool f (mem p) then frameIn i sf root rx ry f ds (mem p) k vs else Drawn vs Nil False)
+    else frameFrom i sf root rx ry f ds rest k vs
+
+-- x and y of a child at offset `ox`, `oy` from its toplevel's window at `p` ([x, y]; Nil: none)
+childX :: List Int -> Int -> Int
+childX p ox = case p of
+  Cons x _ -> x + ox
+  Nil -> offscreen
+
+childY :: List Int -> Int -> Int
+childY p oy = case p of
+  Cons _ (Cons y _) -> y + oy
+  _ -> offscreen
+
+-- client `i`'s child windows put where its state `t` places them now, from their toplevel's window
+-- (`ps`, every window's place): the windows, and the rectangles they left and now cover
+relayout :: Int -> St -> List WPos -> List Win %1 -> Drawn
+relayout i t ps vs = case vs of
+  Nil -> Drawn Nil Nil False
+  Cons v rest -> case relayout i t ps rest of
+    Drawn ws rs n ->
+      if wcid v /= i || wsurf v == wroot v then Drawn (Cons v ws) rs n
+      else case drawnAt (wsurf v) t of
+        Cons r (Cons ox (Cons oy _)) -> do
+          let p = posOf i r ps
+          let tx = childX p ox
+          let ty = childY p oy
+          if tx == wx v && ty == wy v && r == wroot v then Drawn (Cons v ws) rs n
+          else case v of
+            Win c sf _ _ _ x y w h m ->
+              Drawn (Cons (Win c sf r ox oy tx ty w h m) ws) ([x, y, w, h, tx, ty, w, h] ++ rs) n
+        _ -> Drawn (Cons v ws) rs n
 
 -- rows y … y1 - 1, columns x … x + w - 1 of the host window filled with the background
 fillRows :: Mapping -> HostSt -> Int -> Int -> Int -> Int -> Int
@@ -369,26 +447,37 @@ redraw host sc hs rs =
     _ <- compose (smem sc) hs (wins sc) cs
     sendWords host (presentRects (hbuf hs) cs)
 
--- buffer `b`, just shown by client `i` in state `t`: when a toplevel of the client shows it (and
--- axwl is nested), its window brought up to date and what changed drawn again
+-- buffer `b`, just shown by client `i` in state `t`: when a surface of the client with a place
+-- shows it (a toplevel, or a popup or subsurface of one) and axwl is nested, its window brought up
+-- to date (a new one raises its toplevel's windows), the client's child windows placed again, and
+-- what changed drawn again
 present :: Sock -> HostSt -> Int -> St -> List Pool -> Int -> Scene %1 -> Scene
-present host hs i t ps b sc =
-  let sf = topShowing b t in
-  if sf == 0 || sockFd host < 0 then sc
-  else case bufOf b (bufs t) of
-    Nothing -> sc
-    Just f -> case sc of
-      Scene m vs x y k md g -> case frameFrom i sf f (damageShowing b t) ps k vs of
-        Drawn vs2 rs n -> do
-          let sc2 = Scene m vs2 x y (if n then k + 1 else k) md g
-          _ <- redraw host sc2 hs rs
-          sc2
+present host hs i t ps b sc = case placeShowing b t of
+  Cons sf (Cons root (Cons ox (Cons oy _))) ->
+    if sockFd host < 0 then sc
+    else case bufOf b (bufs t) of
+      Nothing -> sc
+      Just f -> case sc of
+        Scene m vs x y k md g -> do
+          -- (a toplevel: the offset that puts its window geometry, not its surface, at its place)
+          let gx = if sf == root then 0 - argAt 0 (geoOf sf t) else ox
+          let gy = if sf == root then 0 - argAt 1 (geoOf sf t) else oy
+          case frameFrom i sf root gx gy f (damageShowing b t) ps k vs of
+            Drawn vs2 rs n -> do
+              let vs3 = if n then raiseGroup i root vs2 else vs2
+              case relayout i t (positions vs3) vs3 of
+                Drawn vs4 rs2 _ -> do
+                  let up = if n then groupRects i root vs4 else Nil
+                  let sc2 = Scene m vs4 x y (if n && sf == root then k + 1 else k) md g
+                  _ <- redraw host sc2 hs (rs ++ rs2 ++ up)
+                  sc2
+  _ -> sc
 
 presentAll :: Sock -> HostSt -> Int -> St -> List Pool -> List Int -> Scene %1 -> Scene
 presentAll host hs i t ps bs sc = foldl (\s b -> present host hs i t ps b s) sc bs
 
--- [client, surface, x, y in it, and its window's x, y, width, height] of the topmost window at
--- (x, y) of the host window; Nil: none there
+-- [client, surface, x, y in it, its window's x, y, width, height, and its toplevel's surface] of
+-- the topmost window at (x, y) of the host window; Nil: none there
 hit :: Int -> Int -> List Win -> List Int
 hit x y vs = case vs of
   Nil -> Nil
@@ -396,8 +485,12 @@ hit x y vs = case vs of
     let above = hit x y rest in
     if above /= Nil then above
     else if x >= wx v && x < wx v + ww v && y >= wy v && y < wy v + wh v then
-      [wcid v, wsurf v, x - wx v, y - wy v, wx v, wy v, ww v, wh v]
+      [wcid v, wsurf v, x - wx v, y - wy v, wx v, wy v, ww v, wh v, wroot v]
     else Nil
+
+-- the toplevel surface in a `hit` (0: none)
+hitRoot :: List Int -> Int
+hitRoot h = argAt 8 h
 
 -- the windows split: the others, and window (i, sf)
 data Split = Split { below :: List Win, picked :: List Win }
@@ -409,24 +502,42 @@ split i sf vs = case vs of
     Split b p ->
       if wcid v == i && wsurf v == sf then Split b (Cons v p) else Split (Cons v b) p
 
--- window (i, sf) on top of the others
-raise :: Int -> Int -> List Win %1 -> List Win
-raise i sf vs = case split i sf vs of
-  Split b p -> b ++ p
+-- the windows split: the others, and those of client `i`'s toplevel `root`
+splitGroup :: Int -> Int -> List Win %1 -> Split
+splitGroup i root vs = case vs of
+  Nil -> Split Nil Nil
+  Cons v rest -> case splitGroup i root rest of
+    Split b p ->
+      if wcid v == i && wroot v == root then Split b (Cons v p) else Split (Cons v b) p
 
--- window (i, sf) moved to (x, y): the windows, and the rectangles it left and now covers
-moveWin :: Int -> Int -> Int -> Int -> List Win %1 -> Drawn
-moveWin i sf x y vs = case vs of
+-- client `i`'s toplevel `root` on top of the others, its popups and subsurfaces on top of it
+raiseGroup :: Int -> Int -> List Win %1 -> List Win
+raiseGroup i root vs = case splitGroup i root vs of
+  Split b g -> case split i root g of
+    Split kids top -> b ++ top ++ kids
+
+-- client `i`'s windows of toplevel `root` moved by (dx, dy): the windows, and the rectangles
+-- they left and now cover
+shiftGroup :: Int -> Int -> Int -> Int -> List Win %1 -> Drawn
+shiftGroup i root dx dy vs = case vs of
   Nil -> Drawn Nil Nil False
-  Cons v rest ->
-    if wcid v == i && wsurf v == sf then case v of
-      Win _ _ ox oy w h m -> Drawn (Cons (Win i sf x y w h m) rest) [ox, oy, w, h, x, y, w, h] False
-    else case moveWin i sf x y rest of
-      Drawn ws rs n -> Drawn (Cons v ws) rs n
+  Cons v rest -> case shiftGroup i root dx dy rest of
+    Drawn ws rs n ->
+      if wcid v == i && wroot v == root then case v of
+        Win c sf r ox oy x y w h m ->
+          Drawn (Cons (Win c sf r ox oy (x + dx) (y + dy) w h m) ws)
+                ([x, y, w, h, x + dx, y + dy, w, h] ++ rs) n
+      else Drawn (Cons v ws) rs n
 
--- whether client `i` (among `cs`) still shows toplevel `sf`
+-- client `i`'s toplevel `root` moved to (x, y), its popups and subsurfaces with it
+moveWin :: Int -> Int -> Int -> Int -> List Win %1 -> Drawn
+moveWin i root x y vs = case posOf i root (positions vs) of
+  Cons ox (Cons oy _) -> shiftGroup i root (x - ox) (y - oy) vs
+  _ -> Drawn vs Nil False
+
+-- whether client `i` (among `cs`) still shows surface `sf` where it has a place
 alive :: List Client -> Int -> Int -> Bool
-alive cs i sf = any (\c -> cid c == i && isShownTop sf (cst c)) cs
+alive cs i sf = any (\c -> cid c == i && drawnAt sf (cst c) /= Nil) cs
 
 -- the windows whose toplevel is still shown; the copies of the others dropped, and the
 -- rectangles they covered
@@ -437,7 +548,7 @@ prune cs vs = case vs of
     Drawn ws rs n ->
       if alive cs (wcid v) (wsurf v) then Drawn (Cons v ws) rs n
       else case v of
-        Win _ _ x y w h m -> do
+        Win _ _ _ _ _ x y w h m -> do
           _ <- mapUnmap m
           Drawn ws ([x, y, w, h] ++ rs) n
 
@@ -445,7 +556,7 @@ dropWins :: List Win %1 -> Int
 dropWins vs = case vs of
   Nil -> 0
   Cons v rest -> case v of
-    Win _ _ _ _ _ _ m -> do
+    Win _ _ _ _ _ _ _ _ _ m -> do
       _ <- mapUnmap m
       dropWins rest
 
@@ -545,6 +656,35 @@ unfocusOthers active cs = case cs of
       Cons (apply (\t -> focusSurface t 0) c) (unfocusOthers active rest)
     else Cons c (unfocusOthers active rest)
 
+-- client `i` given the keyboard focus for a click on its surface `sf` of toplevel `root`: the popup
+-- clicked, else the toplevel (the others lose it)
+giveFocusAt :: Int -> Int -> Int -> List Client %1 -> List Client
+giveFocusAt i sf root cs = case cs of
+  Nil -> Nil
+  Cons c rest ->
+    if cid c == i then
+      Cons (apply (\t -> focusSurface t (if isPopup sf t then sf else root)) c) (giveFocusAt i sf root rest)
+    else Cons c (giveFocusAt i sf root rest)
+
+-- the popups with the grab dismissed in every client but the one whose popup `h` (a `hit`) is on;
+-- whether any was
+dismissOutside :: List Int -> List Client %1 -> List Client
+dismissOutside h cs = case cs of
+  Nil -> Nil
+  Cons c rest ->
+    if hasGrab (cst c) && not (onPopupOf c h) then Cons (apply dismissPopups c) (dismissOutside h rest)
+    else Cons c (dismissOutside h rest)
+
+-- whether `hit` `h` is on one of client `c`'s popups
+onPopupOf :: Client -> List Int -> Bool
+onPopupOf c h = case h of
+  Cons i (Cons sf _) -> i == cid c && isPopup sf (cst c)
+  _ -> False
+
+-- whether a click with `hit` `h` dismisses some client's popups
+dismisses :: List Int -> List Client -> Bool
+dismisses h cs = any (\c -> hasGrab (cst c) && not (onPopupOf c h)) cs
+
 -- client `i`'s surface `sf` given the keyboard focus (the others lose it)
 giveFocus :: Int -> Int -> List Client %1 -> List Client
 giveFocus i sf cs = case cs of
@@ -606,15 +746,19 @@ rekey km n cs = case cs of
       _ <- sendKeymaps s km n (keyboards t)
       Cons (Client s i (t { kmSize = n }) p ps) (rekey km n rest)
 
--- a pointer button pressed at (x, y): the window there raised and given the keyboard focus
+-- a pointer button pressed at (x, y): the window there raised (with its toplevel's others) and
+-- given the keyboard focus
 clickAt :: Sock -> Int -> Int -> World %1 -> World
 clickAt host x y wd = case wd of
   World km kms sc hs cs active stop -> case hit x y (wins sc) of
-    Cons i (Cons sf (Cons _ (Cons _ (Cons vx (Cons vy (Cons vw (Cons vh _))))))) -> case sc of
+    Cons i (Cons sf _) -> case sc of
       Scene m vs px py k md g -> do
-        let sc2 = Scene m (raise i sf vs) px py k md g
-        _ <- redraw host sc2 hs [vx, vy, vw, vh]
-        World km kms sc2 hs (unfocusOthers i (giveFocus i sf cs)) i stop
+        let root = hitRoot (hit x y vs)
+        let vs2 = raiseGroup i root vs
+        let rs = groupRects i root vs2
+        let sc2 = Scene m vs2 px py k md g
+        _ <- redraw host sc2 hs rs
+        World km kms sc2 hs (unfocusOthers i (giveFocusAt i sf root cs)) i stop
     _ -> World km kms sc hs cs active stop
 
 -- a press with the drag modifier held, on a window: raised and focused as by a click, and a move
@@ -622,11 +766,15 @@ clickAt host x y wd = case wd of
 beginDrag :: Sock -> Int -> World %1 -> World
 beginDrag host b wd = case clickAt host (spx (wsc wd)) (spy (wsc wd)) wd of
   World km kms sc hs cs active stop -> case sc of
-    Scene m vs px py k md _ -> case hit px py vs of
-      Cons i (Cons sf (Cons _ (Cons _ (Cons vx (Cons vy (Cons vw (Cons vh _))))))) ->
-        World km kms (Scene m vs px py k md (Grab (if b == 272 then 1 else 2) i sf px py vx vy vw vh vw vh))
-              hs cs active stop
-      _ -> World km kms (Scene m vs px py k md NoGrab) hs cs active stop
+    Scene m vs px py k md _ -> do
+      let h = hit px py vs
+      let i = argAt 0 h
+      let root = hitRoot h
+      case geomOf i root vs of
+        Cons vx (Cons vy (Cons vw (Cons vh _))) ->
+          World km kms (Scene m vs px py k md (Grab (if b == 272 then 1 else 2) i root px py vx vy vw vh vw vh))
+                hs cs active stop
+        _ -> World km kms (Scene m vs px py k md NoGrab) hs cs active stop
 
 -- the pointer at (x, y) during a drag: the window moved with it, or its client asked for the size
 -- the window would have (once per new size: the window takes it with the client's next buffer)
@@ -648,17 +796,25 @@ dragTo host x y wd = case wd of
           else World km kms (Scene m vs x y k md (Grab kind i sf px py gx gy gw gh nw nh)) hs
                      (resizeClient i sf nw nh cs) active stop
       NoGrab -> World km kms (Scene m vs x y k md NoGrab) hs cs active stop
+      Eaten -> World km kms (Scene m vs x y k md Eaten) hs cs active stop
 
 -- whether a drag is going on
 dragging :: Scene -> Bool
 dragging sc = case sgrab sc of
-  NoGrab -> False
-  _ -> True
+  Grab _ _ _ _ _ _ _ _ _ _ _ -> True
+  _ -> False
+
+-- whether the press now held dismissed popups
+eaten :: Scene -> Bool
+eaten sc = case sgrab sc of
+  Eaten -> True
+  _ -> False
 
 -- input from the host: keys to the client with the keyboard focus, the pointer to the window
 -- under it (a press raises that window and gives it the focus). With the drag modifier held, a
 -- press on a window starts a drag instead (left button: move it; right: resize it); the clients
--- see neither its press, its motion nor its release.
+-- see neither its press, its motion nor its release. A press outside a client's grabbing popups
+-- dismisses them and goes no further.
 hostInput :: Sock -> Act -> World %1 -> World
 hostInput host a wd = case a of
   Move x y ->
@@ -675,9 +831,16 @@ hostInput host a wd = case a of
     if s == 1 && not (dragging (wsc wd)) && smods (wsc wd) .&. dragMod 0 /= 0 && (b == 272 || b == 273)
        && hit (spx (wsc wd)) (spy (wsc wd)) (wins (wsc wd)) /= Nil
       then beginDrag host b wd
-    else if s == 0 && dragging (wsc wd) then case wd of
+    else if s == 0 && (dragging (wsc wd) || eaten (wsc wd)) then case wd of
       World km kms sc hs cs active stop -> case sc of
         Scene m vs px py k md _ -> World km kms (Scene m vs px py k md NoGrab) hs cs active stop
+    else if s == 1 && dismisses (hit (spx (wsc wd)) (spy (wsc wd)) (wins (wsc wd))) (wcs wd) then
+      case wd of
+        World km kms sc hs cs active stop -> do
+          let h = hit (spx sc) (spy sc) (wins sc)
+          case sc of
+            Scene m vs px py k md _ ->
+              World km kms (Scene m vs px py k md Eaten) hs (dismissOutside h cs) active stop
     else
       let wd2 = if s == 1 then clickAt host (spx (wsc wd)) (spy (wsc wd)) wd else wd in
       case wd2 of
@@ -746,7 +909,8 @@ loop l km kms cs next idle active steps host sc hs hp = do
   let cs2 = if elem (listenerFd l) ready then do
               _ <- if debug 0 then ePutStrLn ("client " ++ showInt next ++ " connected") else putStr ""
               cs ++ [Client (netAccept l) next
-                            (fresh { kmSize = kms, cfgW = newSize (hw hs), cfgH = newSize (hh hs) })
+                            (fresh { kmSize = kms, cfgW = newSize (hw hs), cfgH = newSize (hh hs),
+                                     csd = getEnv "AXWL_CSD" /= "" })
                             Nil Nil]
             else cs
   let next2 = next + (if elem (listenerFd l) ready then 1 else 0)
@@ -779,12 +943,12 @@ tidy host hs cs sc = case sc of
       _ <- redraw host sc2 hs rs
       sc2
 
--- [client, surface] of the top window (Nil: none)
+-- [client, toplevel surface] of the top window (Nil: none)
 topWin :: List Win -> List Int
 topWin vs = case vs of
   Nil -> Nil
   Cons v rest -> case rest of
-    Nil -> [wcid v, wsurf v]
+    Nil -> [wcid v, wroot v]
     _ -> topWin rest
 
 turn :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> List (List Act)
