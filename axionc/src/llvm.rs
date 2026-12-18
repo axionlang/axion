@@ -1431,7 +1431,11 @@ impl Emit<'_> {
                     if skip.is_empty() {
                         t.to_string()
                     } else {
-                        let sn: Vec<String> = skip.iter().map(|i| i.to_string()).collect();
+                        // (numerically sorted and deduplicated, as `gen_skip_destructors` names them)
+                        let mut sorted = skip.clone();
+                        sorted.sort_unstable();
+                        sorted.dedup();
+                        let sn: Vec<String> = sorted.iter().map(|i| i.to_string()).collect();
                         format!("{t}_skip_{}", sn.join("_"))
                     }
                 });

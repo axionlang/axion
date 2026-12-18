@@ -1093,7 +1093,11 @@ impl Fx<'_, '_> {
         let deep = if skip.is_empty() {
             ty.map(|t| format!("axion_drop_{t}"))
         } else {
-            let skip_name: Vec<String> = skip.iter().map(|i| i.to_string()).collect();
+            // (numerically sorted and deduplicated, as `gen_skip_destructors` names them)
+            let mut sorted = skip.to_vec();
+            sorted.sort_unstable();
+            sorted.dedup();
+            let skip_name: Vec<String> = sorted.iter().map(|i| i.to_string()).collect();
             ty.map(|t| format!("axion_drop_{t}_skip_{}", skip_name.join("_")))
         };
         let id = match deep.and_then(|n| self.ids.get(&n).copied()) {

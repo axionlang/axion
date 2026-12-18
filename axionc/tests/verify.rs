@@ -1378,6 +1378,46 @@ fn verifier_catches_a_field_read_given_away_then_read_again() {
     );
 }
 
+/// `update_capture_shapes.axi` verifies clean; each fix turned off brings back what it fixed.
+#[test]
+fn verifier_catches_each_update_capture_shape_without_its_fix() {
+    let path = format!(
+        "{}/tests/fixtures/update_capture_shapes.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption findings (0 leak note(s))"),
+        "normal build must verify clean:\n{oks}"
+    );
+    for (knob, want) in [
+        (
+            "AXION_NO_UPDATE_CAPTURE_TYPE",
+            "DropOfAlias: `p2` in `lam$0`",
+        ),
+        ("AXION_NO_COND_CAPTURE_TYPE", "DropOfAlias: `p2` in `lam$1`"),
+        ("AXION_NO_CLOSURE_DIES_FREE", "Leak: `p2` in `pickS`"),
+        (
+            "AXION_NO_UPDATE_MOVED_FIELDS",
+            "UseAfterFree: `_t3` in `addAll`",
+        ),
+        ("AXION_NO_PATH_SHARES", "UseAfterFree: `_t6` in `step`"),
+        (
+            "AXION_NO_MOVEOUT_THROUGH_DO",
+            "DropOfAlias: `_t3` in `leftover`",
+        ),
+    ] {
+        let bad = axionc()
+            .args(["--emit", "verify", &path])
+            .env(knob, "1")
+            .output()
+            .unwrap();
+        let bads = String::from_utf8_lossy(&bad.stdout);
+        assert!(bads.contains(want), "{knob}: expected `{want}`:\n{bads}");
+    }
+}
+
 /// The verifier knows a parametric field's instance: freed at the bare head (the old lowering,
 /// `AXION_NO_FIELD_INST_DROP`) it is a TypeMismatch — the elements would leak, as every String of
 /// a `Set String` did through `setToList`.

@@ -1612,13 +1612,28 @@ impl Verifier<'_> {
         if !v.owned || v.dead.is_some() || x == src {
             return None;
         }
-        if self
-            .shares
-            .iter()
-            .any(|(r, (b, idxs))| (b == src || r == src) && idxs.contains(&slot))
-        {
+        let path_only = std::env::var_os("AXION_NO_PATH_SHARES").is_none();
+        if self.shares.iter().any(|(r, (b, idxs))| {
+            (b == src || r == src)
+                && idxs.contains(&slot)
+                && (!path_only || st.contains_key(r.as_str()))
+        }) {
             return None;
         }
+        self.moveout_walk(x, name, src, slot, body)
+    }
+
+    /// [`Self::early_moveout_slot`]'s walk from the read on: `Some(slot)` when every path of `t`
+    /// reaches a skip-drop of `src` leaving `slot`, mentioning `src` before it only to read other
+    /// fields of it, and `x` nowhere in a branch.
+    fn moveout_walk(
+        &self,
+        x: &str,
+        name: &str,
+        src: &str,
+        slot: usize,
+        body: &Term,
+    ) -> Option<usize> {
         let only = HashSet::from_iter([src.to_string()]);
         let mut t = body;
         loop {
@@ -1659,10 +1674,23 @@ impl Verifier<'_> {
                         // of it: nothing of them moves in it
                         _ => {
                             let ours = HashSet::from_iter([x.to_string()]);
-                            if crate::core::rhs_mentions_any(r, &ours)
-                                || !crate::core::only_scalar_reads(r, src, self.recinfo)
-                            {
+                            if crate::core::rhs_mentions_any(r, &ours) {
                                 return None;
+                            }
+                            if !crate::core::only_scalar_reads(r, src, self.recinfo) {
+                                // …or one each of whose branches reaches the skip-drop itself
+                                // (`case fo g4 of Just _ -> drop g4 skip{1}; …`)
+                                let arms: Vec<&Term> = match r {
+                                    Rhs::If(_, a, b) => vec![a.as_ref(), b.as_ref()],
+                                    Rhs::Case(_, arms) => arms.iter().map(|(_, a)| a).collect(),
+                                    Rhs::Op(_) => Vec::new(),
+                                };
+                                let all = !arms.is_empty()
+                                    && std::env::var_os("AXION_NO_MOVEOUT_THROUGH_DO").is_none()
+                                    && arms.iter().all(|a| {
+                                        self.moveout_walk(x, name, src, slot, a) == Some(slot)
+                                    });
+                                return all.then_some(slot);
                             }
                         }
                     }
@@ -1673,6 +1701,30 @@ impl Verifier<'_> {
                         return (key.is_some() && skip.contains(&slot)).then_some(slot);
                     }
                     t = rest;
+                }
+                // a tail `if`/`case` — the sequencing of a `do` block (`ret case io of _ -> rest`)
+                // among them — on neither the record nor the read: each branch reaches the
+                // skip-drop (the record's skip-drop after a print was not reached: `g2 = w (lf g)
+                // 0` with `g` read again later was refused, a false DropOfAlias)
+                Term::Ret(r @ (Rhs::If(Atom::Var(sc), _, _) | Rhs::Case(Atom::Var(sc), _)), _)
+                    if sc != src
+                        && sc != x
+                        && std::env::var_os("AXION_NO_MOVEOUT_THROUGH_DO").is_none() =>
+                {
+                    let arms: Vec<&Term> = match r {
+                        Rhs::If(_, a, b) => vec![a.as_ref(), b.as_ref()],
+                        Rhs::Case(_, arms) => arms.iter().map(|(_, a)| a).collect(),
+                        Rhs::Op(_) => Vec::new(),
+                    };
+                    if let [one] = arms[..] {
+                        t = one;
+                        continue;
+                    }
+                    let all = !arms.is_empty()
+                        && arms
+                            .iter()
+                            .all(|a| self.moveout_walk(x, name, src, slot, a) == Some(slot));
+                    return all.then_some(slot);
                 }
                 Term::Ret(..) => return None,
             }
@@ -2832,10 +2884,17 @@ impl Verifier<'_> {
                     // (a slot skipped because it is SHARED with a by-copy update's base stays
                     // with that base — it is not moved out to a projection)
                     // (as an update's result, or as the base of one)
+                    // (only an update made on THIS path: the table is the function's, and an
+                    // update of `s` in a sibling branch kept a projection of `s` here from taking
+                    // its skipped slot — a false use after free)
+                    let path_only = std::env::var_os("AXION_NO_PATH_SHARES").is_none();
                     let shared_slots: Vec<usize> = self
                         .shares
                         .iter()
-                        .filter(|(r, (b, _))| r.as_str() == x || b == x)
+                        .filter(|(r, (b, _))| {
+                            (r.as_str() == x || b == x)
+                                && (!path_only || st.contains_key(r.as_str()))
+                        })
                         .flat_map(|(_, (_, idxs))| idxs.iter().copied())
                         .collect();
                     let promote: Vec<String> = self

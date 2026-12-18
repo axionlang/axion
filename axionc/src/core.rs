@@ -10772,7 +10772,75 @@ fn capture_type(
         let off = f.params.len().saturating_sub(tys.len());
         return tys.get(i.checked_sub(off)?).cloned();
     }
-    let op = lets.get(v)?;
+    let Some(op) = lets.get(v) else {
+        // a let-bound `if`/`case`: the type a branch's value has (`p2 = if c then P 1 7 else p`,
+        // captured and returned by a lambda, went uncopied: DropOfAlias)
+        if std::env::var_os("AXION_NO_COND_CAPTURE_TYPE").is_some() {
+            return None;
+        }
+        let mut tails = Vec::new();
+        cond_let_tails(&f.body, v, &mut tails);
+        return tails.iter().find_map(|op| match op {
+            Op::Atom(Atom::Var(w)) if w != v => capture_type(w, f, lets, cx),
+            Op::Atom(Atom::Str(_)) => Some(Type::Con("String".into())),
+            Op::Atom(_) => None,
+            other => op_capture_type(other, f, lets, cx),
+        });
+    };
+    op_capture_type(op, f, lets, cx)
+}
+
+/// The values the branches of the `if`/`case` bound to `v` in `t` end with.
+fn cond_let_tails(t: &Term, v: &str, out: &mut Vec<Op>) {
+    fn tails(t: &Term, out: &mut Vec<Op>) {
+        match t {
+            Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => tails(b, out),
+            Term::Ret(Rhs::Op(op), _) => out.push(op.clone()),
+            Term::Ret(Rhs::If(_, a, b), _) => {
+                tails(a, out);
+                tails(b, out);
+            }
+            Term::Ret(Rhs::Case(_, arms), _) => arms.iter().for_each(|(_, a)| tails(a, out)),
+        }
+    }
+    fn inner(r: &Rhs, v: &str, out: &mut Vec<Op>) {
+        match r {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                cond_let_tails(a, v, out);
+                cond_let_tails(b, v, out);
+            }
+            Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| cond_let_tails(a, v, out)),
+        }
+    }
+    match t {
+        Term::Let(x, r, _, b) => {
+            if x == v && matches!(r, Rhs::If(..) | Rhs::Case(..)) {
+                match r {
+                    Rhs::If(_, a, e) => {
+                        tails(a, out);
+                        tails(e, out);
+                    }
+                    Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| tails(a, out)),
+                    Rhs::Op(_) => {}
+                }
+                return;
+            }
+            inner(r, v, out);
+            cond_let_tails(b, v, out);
+        }
+        Term::Drop(_, _, _, _, b) => cond_let_tails(b, v, out),
+        Term::Ret(r, _) => inner(r, v, out),
+    }
+}
+
+/// The type of the value `op` makes, as [`capture_type`] reads it.
+fn op_capture_type(
+    op: &Op,
+    f: &CoreFn,
+    lets: &HashMap<String, Op>,
+    cx: &ClosureOwnCx,
+) -> Option<Type> {
     if let Op::MakeTuple(xs) = op {
         let parts = xs
             .iter()
@@ -10784,6 +10852,23 @@ fn capture_type(
             })
             .collect::<Option<Vec<_>>>()?;
         return Some(Type::Tuple(parts));
+    }
+    // a record update has its record's type (its result is keyed only `heap`): captured and
+    // returned by the lambda, it was handed on uncopied (`\q -> if … then p2 else q` with
+    // `p2 = p { pb = 7 }`: DropOfAlias)
+    if let Op::UpdateRecord { base, ty, .. } = op {
+        if std::env::var_os("AXION_NO_UPDATE_CAPTURE_TYPE").is_none() {
+            if let Some(t) = ty
+                .as_ref()
+                .map(|k| Type::Con(k.clone()))
+                .or_else(|| match base {
+                    Atom::Var(src) => capture_type(src, f, lets, cx),
+                    _ => None,
+                })
+            {
+                return Some(t);
+            }
+        }
     }
     let e = crate::delta::op_delta_effect(op, cx.ba);
     let k = e.produces.as_ref()?.key.clone()?;
@@ -18090,8 +18175,12 @@ fn closure_dies_before(c: &str, v: &str, t: &Term, ba: &BorrowArgs) -> bool {
                 }
                 t = rest;
             }
+            // (v unmentioned after it, too: it then dies with the closure and is freed at the
+            // end of the path — a let-bound conditional captured by a lambda handed to `map` was
+            // freed by nothing)
             Term::Drop(d, _, _, _, rest) if d == c => {
-                return term_mentions_any(rest, &HashSet::from_iter([v.to_string()]));
+                return std::env::var_os("AXION_NO_CLOSURE_DIES_FREE").is_none()
+                    || term_mentions_any(rest, &HashSet::from_iter([v.to_string()]));
             }
             Term::Drop(_, _, _, _, rest) => t = rest,
             Term::Ret(..) => return false,
@@ -18356,9 +18445,27 @@ fn reclaim_cond_escape(
             // with `v`, so `v` frees the rest before the `ret` (`update_moved_chunk`). It was left
             // unfreed on this path while moved on another: refused natively (AX0910 Unbalanced).
             if let Some((v, key, skip)) = update_moved_chunk(&x, &rhs, &b, &owned, ba, recinfo) {
+                // (nor the values the update moves into its new fields: they are the result's
+                // now — left owned, one handed on by `ret quiet t` was freed after it as a dead
+                // temp, the result keeping it: a use after free)
+                let moved_in: HashSet<String> =
+                    if std::env::var_os("AXION_NO_UPDATE_MOVED_FIELDS").is_none() {
+                        match &rhs {
+                            Rhs::Op(Op::UpdateRecord { fields, .. }) => fields
+                                .iter()
+                                .filter_map(|(_, a)| match a {
+                                    Atom::Var(n) => Some(n.clone()),
+                                    _ => None,
+                                })
+                                .collect(),
+                            _ => HashSet::default(),
+                        }
+                    } else {
+                        HashSet::default()
+                    };
                 let rest_owned: Vec<_> = owned
                     .into_iter()
-                    .filter(|(n, _)| n != &v && n != &x)
+                    .filter(|(n, _)| n != &v && n != &x && !moved_in.contains(n))
                     .collect();
                 let b = drop_after_last_use(*b, &v, &key, &skip, sp);
                 return Term::Let(

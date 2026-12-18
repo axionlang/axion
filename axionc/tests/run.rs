@@ -321,6 +321,18 @@ fn a_field_read_given_away_twice_is_copied() {
     agree_across_backends("field_read_passed_twice.axi", "19\none one! one\n");
 }
 
+/// Record-update and capture shapes from axwl's popups (`update_capture_shapes.axi`; LSan in
+/// sanitize.sh): a captured update or conditional returned from a lambda, an update handed to a
+/// function that stores it, an update and a field read in sibling branches, a heap field handed
+/// on out of a record read again later — native, same answer.
+#[test]
+fn update_capture_shapes_run_natively() {
+    agree_across_backends(
+        "update_capture_shapes.axi",
+        "[7, 3, 7]\n[70, 3]\n[2, 9]\nxy,bc,xy\nzz,bc\n26\n10\n16\n26\n6\n1\ngot\n2\nnone\n",
+    );
+}
+
 /// A `data` field built from the type parameters (`MkBag (List a)`, a `Set`'s map) is freed at
 /// its instance, elements and all (`param_field_inst_drop.axi`; LSan in sanitize.sh).
 #[test]
