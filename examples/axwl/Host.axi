@@ -23,7 +23,8 @@ data Glob = Glob { gname :: Int, giface :: String, gver :: Int }
 -- the host has a seat (else 7 is not the seat)
 data HostSt = HostSt { globs :: List Glob, started :: Bool, hw :: Int, hh :: Int, pw :: Int,
                        ph :: Int, hpool :: Int, hbuf :: Int, nextId :: Int, kbd :: Int, ptr :: Int,
-                       seat :: Bool, dcard :: Int }
+                       seat :: Bool, dcard :: Int, seated :: Bool, hcrtc :: Int, hconn :: Int,
+                       away :: Bool, inIds :: List Int }
 
 -- what the server must do for an event
 data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
@@ -31,7 +32,7 @@ data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
 data HOut = HOut { hst :: HostSt, reqs :: List Int, hacts :: List HAct }
 
 hostFresh :: HostSt
-hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1)
+hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1) False 0 0 False Nil
 
 -- the first requests: wl_display.get_registry(2) and sync(3)
 hostHello :: List Int

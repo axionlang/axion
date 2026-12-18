@@ -2,7 +2,8 @@
 # Behavioral test for axwl, the Wayland server in Axión (examples/axwl/). On every backend (the
 # interpreter, --dev, --release, and a --release build under ASan + LSan):
 #   1. WireTest (the pure wire format, replies, input and the nested host) prints the same lines,
-#      with allocs = frees;
+#      with allocs = frees; SeatTest speaks seatd's protocol with a private seatd (a device's fd
+#      received, an evdev node refused, the seat handed to another session and back);
 #   2. the server answers ShmClient, an Axión client that lists the globals, binds wl_shm and shares
 #      a memfd pool (the server maps it and logs its first word), resizes and destroys it;
 #   3. the real wayland-info (wayland-utils; skipped when it is not installed) lists the globals;
@@ -17,7 +18,9 @@
 #   7. windows: two foots nested, focused by clicks, moved and resized with Alt+drag;
 #   8. popups and subsurfaces: PopupClient's toplevel, subsurface and grabbing popup composed in
 #      place, the pointer entering each, a click outside dismissing the popup; foot drawing its
-#      own decorations (AXWL_CSD) as subsurfaces, its title bar whole.
+#      own decorations (AXWL_CSD) as subsurfaces, its title bar whole;
+#   9. evdev: kernel input events (from a FIFO, AXWL_EVDEV) type into foot and click; the seat
+#      (AXWL_SEAT, the private seatd) handed to another session with Ctrl+Alt+F2 and back.
 # The server runs on a socket in a fresh temporary directory and stops when its client leaves.
 #
 #   ./scripts/axwl-test.sh
@@ -74,6 +77,67 @@ for b in "" "--backend cranelift" "--release"; do
   h=$(echo "$out" | sed -n 's/^heap: \([0-9]*\) allocs, \([0-9]*\) frees/\1 \2/p')
   [ -z "$h" ] || [ "${h% *}" = "${h#* }" ] || bad "WireTest (${b:-interp}) heap: $h"
 done
+
+# ─── 1b. the seat ───────────────────────────────────────────────────────────────────────────────
+# Seat.axi against a private seatd: one built with a relative socket path, started in its own
+# directory and not bound to a VT, so the system's /run/seatd.sock is never touched. It opens a
+# render node (a GPU's unprivileged node: seatd's drm-master step fails there, harmlessly) and
+# gets its fd, is refused an evdev node, and hands the seat to a second session and gets it back.
+SEATD="${SEATD:-}"
+if [ -z "$SEATD" ] && command -v nix >/dev/null; then
+  SEATD="$(nix build --no-link --print-out-paths --impure --expr 'let p = (builtins.getFlake "nixpkgs").legacyPackages.${builtins.currentSystem}; in p.seatd.overrideAttrs (o: { mesonFlags = (o.mesonFlags or []) ++ [ "-Ddefaultpath=seatd.sock" ]; })' 2>/dev/null | grep -- '-bin$')/bin/seatd"
+fi
+RENDER=$(ls /dev/dri/renderD* 2>/dev/null | head -1)
+EVDEV=$(ls /dev/input/event* 2>/dev/null | head -1)
+SEAT_SKIP=""
+want_seat_open="seat seat0
+enabled
+device 1 with its fd
+device closed
+error 13
+seat closed"
+want_seat_first='seat seat0
+first enabled
+disable
+session switched
+seat disabled
+enable
+seat closed'
+want_seat_second='seat seat0
+second enabled
+seat closed'
+seat() {
+  local name=$1; shift
+  local sd; sd=$(mktemp -d "$W/seatd.XXXX")
+  (cd "$sd" && SEATD_VTBOUND=0 exec "$SEATD" -l info >"$sd/log" 2>&1) &
+  local pid=$! i=0
+  while [ ! -S "$sd/seatd.sock" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  local out
+  out=$(SEATD_SOCK="$sd/seatd.sock" timeout 20 "$@" open "$RENDER" "$EVDEV" 2>&1)
+  [ "$out" = "$want_seat_open" ] || { echo "$out" | head; bad "$name open"; }
+  SEATD_SOCK="$sd/seatd.sock" timeout 30 "$@" first 1500 >"$sd/first" 2>&1 &
+  local f=$!
+  sleep 0.4
+  out=$(SEATD_SOCK="$sd/seatd.sock" timeout 30 "$@" second 2>&1)
+  wait $f
+  [ "$out" = "$want_seat_second" ] || { echo "$out" | head; bad "$name second session"; }
+  [ "$(cat "$sd/first")" = "$want_seat_first" ] || { head "$sd/first"; bad "$name first session"; }
+  kill $pid 2>/dev/null; wait $pid 2>/dev/null
+}
+if [ ! -x "$SEATD" ]; then SEAT_SKIP="no seatd built with a relative socket (nix)"
+elif [ -z "$RENDER" ] || [ -z "$EVDEV" ]; then SEAT_SKIP="no render node or no evdev node"
+elif [ -r "$EVDEV" ]; then SEAT_SKIP="$EVDEV is readable here (the refusal check needs it not to be)"
+else
+  seat "SeatTest (interp)" "$AXIONC" "$D/SeatTest.axi" --
+  seat "SeatTest (cranelift)" "$AXIONC" --backend cranelift "$D/SeatTest.axi" --
+  "$AXIONC" --release -o "$W/seattest" "$D/SeatTest.axi" >/dev/null 2>&1 || bad "SeatTest does not build"
+  seat "SeatTest (release)" "$W/seattest"
+  if command -v clang >/dev/null 2>&1 && "$AXIONC" --emit llvm "$D/SeatTest.axi" >"$W/seattest.ll" 2>/dev/null \
+    && clang -fsanitize=address,leak -g -O1 -w "$W/seattest.ll" axion-rt/target/release/libaxion_rt.a \
+         -ldl -lm -lpthread -o "$W/seattest-asan" 2>/dev/null; then
+    seat "SeatTest (asan)" "$W/seattest-asan"
+  fi
+fi
 
 # ─── 2 and 3. the server ────────────────────────────────────────────────────────────────────────
 "$AXIONC" --release -o "$W/client" "$D/ShmClient.axi" >/dev/null 2>&1 || bad "ShmClient does not build"
@@ -374,7 +438,17 @@ drm() {
   local name=$1; shift
   [ -n "$VKMS" ] || { DRM_SKIP="no vkms card"; return; }
   rm -f "$W/sock" "$W/screen.ppm" "$W/drm.snap" "$W/typed"
-  AXWL_DRM="$VKMS" AXWL_SHOT="$W/screen.ppm" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 \
+  # the card through the private seatd when there is one, else opened directly: never the
+  # system's seatd (/run/seatd.sock)
+  local seatenv=(AXWL_SEAT=0) spid=""
+  if [ -x "$SEATD" ]; then
+    local sd; sd=$(mktemp -d "$W/seatd.XXXX")
+    (cd "$sd" && SEATD_VTBOUND=0 exec "$SEATD" -l info >"$sd/log" 2>&1) &
+    spid=$!
+    i=0; while [ ! -S "$sd/seatd.sock" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    seatenv=(SEATD_SOCK="$sd/seatd.sock")
+  fi
+  env "${seatenv[@]}" AXWL_DRM="$VKMS" AXWL_SHOT="$W/screen.ppm" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 \
     AXWL_INPUT="wait 40
 type echo drm ok > $W/typed
 key enter
@@ -390,6 +464,7 @@ key enter" timeout 120 "$@" >"$W/srv.out" 2>"$W/srv.err" &
     else
       cat "$W/srv.err" | head -5; bad "$name: axwl did not show on $VKMS"
     fi
+    [ -n "$spid" ] && { kill "$spid" 2>/dev/null; wait "$spid" 2>/dev/null; }
     return
   fi
   ( i=0; while [ ! -s "$W/typed" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
@@ -409,6 +484,8 @@ key enter" timeout 120 "$@" >"$W/srv.out" 2>"$W/srv.err" &
   local px
   px=$(pixels "$W/drm.snap" 150 150 123456 2 2 202020 500 370 202020 2>&1) \
     || bad "$name: the screen does not show foot's window in place: $px"
+  [ -n "$spid" ] && { kill "$spid" 2>/dev/null; wait "$spid" 2>/dev/null; }
+  return 0
 }
 
 # PopupClient in the nested server: a red toplevel (placed at 16,16), a blue subsurface at
@@ -507,6 +584,60 @@ sys.exit(0 if first and first > 30 and col[10] == "202020" and bar else 1)
 PY
 }
 
+# evdev: foot driven by kernel-format input events (scripts/lib/evgen.py writing them into a FIFO
+# axwl reads as an input device, AXWL_EVDEV): a line typed, xterm mouse reports turned on, the
+# mouse moved by relative motion and clicked
+evdev() {
+  local name=$1; shift
+  rm -f "$W/sock" "$W/ev" "$W/typed" "$W/mouse"; mkfifo "$W/ev"
+  AXWL_EVDEV="$W/ev" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 timeout 60 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$! i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout -s KILL 60 "$FOOT" -c /dev/null sh \
+    >"$W/cli.out" 2>&1 &
+  local f=$!
+  sleep 2
+  timeout 20 python3 -I scripts/lib/evgen.py "$W/ev" "type:echo 'evdev OK ~|' > $W/typed" key:28 \
+    "type:$mouse_cmd" key:28 sleep:1 rel:100,50 btn:272
+  wait $f
+  wait $pid || { head -20 "$W/srv.err"; bad "$name: server exit"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  [ "$(cat "$W/typed" 2>/dev/null)" = "evdev OK ~|" ] || bad "$name: the typed line ($(cat "$W/typed" 2>&1))"
+  [ "$(awk '{print $1, $2, $3, $4}' "$W/mouse" 2>/dev/null)" = "27 91 77 32" ] \
+    || bad "$name: the mouse report ($(cat "$W/mouse" 2>&1))"
+}
+
+# seat-switch: axwl headless on the private seatd (AXWL_SEAT=1); Ctrl+Alt+F2 (from the FIFO) hands
+# the seat to a waiting SeatTest session, which leaves; axwl has the seat back and stops on
+# Ctrl+Alt+Backspace
+seat_switch() {
+  local name=$1; shift
+  local sd; sd=$(mktemp -d "$W/seatd.XXXX")
+  (cd "$sd" && SEATD_VTBOUND=0 exec "$SEATD" -l info >"$sd/log" 2>&1) &
+  local spid=$! i=0
+  while [ ! -S "$sd/seatd.sock" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  rm -f "$W/sock" "$W/ev"; mkfifo "$W/ev"
+  SEATD_SOCK="$sd/seatd.sock" AXWL_SEAT=1 AXWL_EVDEV="$W/ev" AXWL_IDLE=40 ASAN_OPTIONS=detect_leaks=1 \
+    timeout 60 "$@" >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0; while ! grep -q "on seat0" "$W/srv.err" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  SEATD_SOCK="$sd/seatd.sock" timeout 30 "$W/seattest" second >"$sd/second" 2>&1 &
+  local t=$!
+  sleep 0.5
+  timeout 10 python3 -I scripts/lib/evgen.py "$W/ev" chord:29,56,60
+  wait $t
+  [ "$(cat "$sd/second")" = "$want_seat_second" ] || { head "$sd/second"; bad "$name: the other session"; }
+  i=0; while ! grep -q "the seat is back" "$W/srv.err" && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  timeout 10 python3 -I scripts/lib/evgen.py "$W/ev" chord:29,56,14
+  wait $pid || { head -20 "$W/srv.err"; bad "$name: server exit"; }
+  for l in "the seat went to another session" "the seat is back" "stopped (Ctrl+Alt+Backspace)"; do
+    grep -qF "axwl: $l" "$W/srv.err" || { head -20 "$W/srv.err"; bad "$name: no \"$l\""; }
+  done
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  kill $spid 2>/dev/null; wait $spid 2>/dev/null
+}
+
 servers=("interp" "cranelift" "release")
 if [ $asan -eq 1 ]; then servers+=("asan")
 elif command -v clang >/dev/null 2>&1; then bad "the ASan build of axwl failed (axion-rt/target/release/libaxion_rt.a stale?)"
@@ -530,12 +661,15 @@ for s in "${servers[@]}"; do
     case $s in release | asan) windows "$s windows" "${run[@]}"; decorations "$s decorations" "${run[@]}"
                                drm "$s drm" "${run[@]}" ;; esac
   fi
+  [ -n "$FOOT" ] && evdev "$s evdev" "${run[@]}"
+  [ -x "$SEATD" ] && [ -x "$W/seattest" ] && seat_switch "$s seat switch" "${run[@]}"
   popups "$s popups" "${run[@]}"
 done
 
+[ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations) on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input and the seat handed over on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

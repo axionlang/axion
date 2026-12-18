@@ -16,7 +16,12 @@
 --                        in $XDG_RUNTIME_DIR like wayland-1) and show the clients' toplevels in it
 --                        as windows, with the host's keyboard and pointer as their input (Host.axi)
 --   AXWL_DRM=/dev/dri/cardN  show the clients on that card's screen through KMS (Drm.axi), with no
---                        other compositor: the card must be free (not driven by a running one)
+--                        other compositor: the card must be free (not driven by a running one).
+--                        The card and the keyboards and mice come from seatd (Seat.axi, Evdev.axi;
+--                        $SEATD_SOCK, else /run/seatd.sock); without seatd the card is opened here
+--                        and there is no input. Ctrl+Alt+F1…F12 switches VT, Ctrl+Alt+Backspace stops
+--   AXWL_SEAT=1|0        the seat taken headless too (1), or not even on a card (0)
+--   AXWL_EVDEV=PATH,…    input devices opened here (evdev nodes, or a FIFO of input events)
 --   AXWL_CSD=1           offer no decoration manager: clients draw their own title bars and
 --                        borders (foot does, as subsurfaces)
 --
@@ -40,6 +45,8 @@ import Proto
 import Input
 import Host
 import Drm
+import Seat
+import Evdev
 
 data Pool = Pool { poolId :: Int, mem :: Mapping }
 
@@ -198,6 +205,17 @@ clientFd c = sockFd (sock c)
 clientFds :: List Client -> List Int
 clientFds cs = map clientFd cs
 
+-- the input devices' fds (for the poll), and all of them closed
+inputFds :: List Fd -> List Int
+inputFds xs = map fdNum xs
+
+closeFds :: List Fd %1 -> Int
+closeFds xs = case xs of
+  Nil -> 0
+  Cons f rest -> do
+    _ <- fdClose f
+    closeFds rest
+
 closeClient :: Client %1 -> Int
 closeClient c = case c of
   Client s i t p ps -> do
@@ -256,7 +274,7 @@ data Grab = NoGrab | Grab Int Int Int Int Int Int Int Int Int Int Int | Eaten
 -- the host window's pixels, its windows bottom to top, where the pointer is in it, how many
 -- windows were placed so far (where the next goes), the modifiers held (xkb mask) and the drag
 -- going on
-data Scene = Scene { scard :: Fd, smem :: Mapping, wins :: List Win, spx :: Int, spy :: Int, placed :: Int,
+data Scene = Scene { scard :: Fd, smem :: Mapping, sinput :: List Fd, wins :: List Win, spx :: Int, spy :: Int, placed :: Int,
                      smods :: Int, sgrab :: Grab }
 
 -- the modifier that makes a press a drag: Alt (8), or Super (64) with AXWL_MOD=super
@@ -474,17 +492,18 @@ screenRow m base n i acc =
   else screenRow m base n (i + 1) (Cons (rgb (mapReadU32 m (4 * (base + 2 * (n - 1 - i))))) acc)
 
 -- buffer `b`, just shown by client `i` in state `t`: when a surface of the client with a place
--- shows it (a toplevel, or a popup or subsurface of one) and axwl is nested, its window brought up
+-- shows it (a toplevel, or a popup or subsurface of one) and axwl is nested, on a card or has
+-- input devices of its own (something can point at the windows), its window brought up
 -- to date (a new one raises its toplevel's windows), the client's child windows placed again, and
 -- what changed drawn again
 present :: Sock -> HostSt -> Int -> St -> List Pool -> Int -> Scene %1 -> Scene
 present host hs i t ps b sc = case placeShowing b t of
   Cons sf (Cons root (Cons ox (Cons oy _))) ->
-    if sockFd host < 0 && dcard hs < 0 then sc
+    if sockFd host < 0 && dcard hs < 0 && length (sinput sc) == 0 then sc
     else case bufOf b (bufs t) of
       Nothing -> sc
       Just f -> case sc of
-        Scene cd m vs x y k md g -> do
+        Scene cd m ins vs x y k md g -> do
           -- (a toplevel: the offset that puts its window geometry, not its surface, at its place)
           let gx = if sf == root then 0 - argAt 0 (geoOf sf t) else ox
           let gy = if sf == root then 0 - argAt 1 (geoOf sf t) else oy
@@ -494,7 +513,7 @@ present host hs i t ps b sc = case placeShowing b t of
               case relayout i t (positions vs3) vs3 of
                 Drawn vs4 rs2 _ -> do
                   let up = if n then groupRects i root vs4 else Nil
-                  let sc2 = Scene cd m vs4 x y (if n && sf == root then k + 1 else k) md g
+                  let sc2 = Scene cd m ins vs4 x y (if n && sf == root then k + 1 else k) md g
                   _ <- redraw host sc2 hs (rs ++ rs2 ++ up)
                   sc2
   _ -> sc
@@ -588,11 +607,11 @@ dropWins vs = case vs of
 
 dropScene :: Scene %1 -> Int
 dropScene sc = case sc of
-  Scene cd m vs _ _ _ _ _ -> do
+  Scene cd m ins vs _ _ _ _ _ -> do
     _ <- dropWins vs
     _ <- mapUnmap m
     _ <- fdClose cd
-    0
+    closeFds ins
 
 -- answer the messages in order; `km` is the keymap memfd (a copy goes with each wl_keyboard);
 -- `host` and `hs`: the host window, when nested, whose windows `sc` a frame shown updates (before
@@ -779,11 +798,11 @@ clickAt :: Sock -> Int -> Int -> World %1 -> World
 clickAt host x y wd = case wd of
   World km kms sc hs cs active stop -> case hit x y (wins sc) of
     Cons i (Cons sf _) -> case sc of
-      Scene cd m vs px py k md g -> do
+      Scene cd m ins vs px py k md g -> do
         let root = hitRoot (hit x y vs)
         let vs2 = raiseGroup i root vs
         let rs = groupRects i root vs2
-        let sc2 = Scene cd m vs2 px py k md g
+        let sc2 = Scene cd m ins vs2 px py k md g
         _ <- redraw host sc2 hs rs
         World km kms sc2 hs (unfocusOthers i (giveFocusAt i sf root cs)) i stop
     _ -> World km kms sc hs cs active stop
@@ -793,37 +812,37 @@ clickAt host x y wd = case wd of
 beginDrag :: Sock -> Int -> World %1 -> World
 beginDrag host b wd = case clickAt host (spx (wsc wd)) (spy (wsc wd)) wd of
   World km kms sc hs cs active stop -> case sc of
-    Scene cd m vs px py k md _ -> do
+    Scene cd m ins vs px py k md _ -> do
       let h = hit px py vs
       let i = argAt 0 h
       let root = hitRoot h
       case geomOf i root vs of
         Cons vx (Cons vy (Cons vw (Cons vh _))) ->
-          World km kms (Scene cd m vs px py k md (Grab (if b == 272 then 1 else 2) i root px py vx vy vw vh vw vh))
+          World km kms (Scene cd m ins vs px py k md (Grab (if b == 272 then 1 else 2) i root px py vx vy vw vh vw vh))
                 hs cs active stop
-        _ -> World km kms (Scene cd m vs px py k md NoGrab) hs cs active stop
+        _ -> World km kms (Scene cd m ins vs px py k md NoGrab) hs cs active stop
 
 -- the pointer at (x, y) during a drag: the window moved with it, or its client asked for the size
 -- the window would have (once per new size: the window takes it with the client's next buffer)
 dragTo :: Sock -> Int -> Int -> World %1 -> World
 dragTo host x y wd = case wd of
   World km kms sc hs cs active stop -> case sc of
-    Scene cd m vs _ _ k md g -> case g of
+    Scene cd m ins vs _ _ k md g -> case g of
       Grab kind i sf px py gx gy gw gh lw lh ->
         if kind == 1 then case moveWin i sf (gx + x - px) (gy + y - py) vs of
           Drawn vs2 rs _ -> do
-            let sc2 = Scene cd m vs2 x y k md (Grab kind i sf px py gx gy gw gh lw lh)
+            let sc2 = Scene cd m ins vs2 x y k md (Grab kind i sf px py gx gy gw gh lw lh)
             _ <- redraw host sc2 hs rs
             World km kms sc2 hs cs active stop
         else do
           let nw = max minW (gw + x - px)
           let nh = max minH (gh + y - py)
           if nw == lw && nh == lh then
-            World km kms (Scene cd m vs x y k md (Grab kind i sf px py gx gy gw gh lw lh)) hs cs active stop
-          else World km kms (Scene cd m vs x y k md (Grab kind i sf px py gx gy gw gh nw nh)) hs
+            World km kms (Scene cd m ins vs x y k md (Grab kind i sf px py gx gy gw gh lw lh)) hs cs active stop
+          else World km kms (Scene cd m ins vs x y k md (Grab kind i sf px py gx gy gw gh nw nh)) hs
                      (resizeClient i sf nw nh cs) active stop
-      NoGrab -> World km kms (Scene cd m vs x y k md NoGrab) hs cs active stop
-      Eaten -> World km kms (Scene cd m vs x y k md Eaten) hs cs active stop
+      NoGrab -> World km kms (Scene cd m ins vs x y k md NoGrab) hs cs active stop
+      Eaten -> World km kms (Scene cd m ins vs x y k md Eaten) hs cs active stop
 
 -- whether a drag is going on
 dragging :: Scene -> Bool
@@ -848,10 +867,10 @@ hostInput host a wd = case a of
     if dragging (wsc wd) then dragTo host x y wd
     else case wd of
       World km kms sc hs cs active stop -> case sc of
-        Scene cd m vs _ _ k md g -> case hit x y vs of
+        Scene cd m ins vs _ _ k md g -> case hit x y vs of
           Cons i (Cons sf (Cons lx (Cons ly _))) ->
-            World km kms (Scene cd m vs x y k md g) hs (pointTo i sf lx ly cs) active stop
-          _ -> World km kms (Scene cd m vs x y k md g) hs (pointTo 0 0 0 0 cs) active stop
+            World km kms (Scene cd m ins vs x y k md g) hs (pointTo i sf lx ly cs) active stop
+          _ -> World km kms (Scene cd m ins vs x y k md g) hs (pointTo 0 0 0 0 cs) active stop
   Leave -> case wd of
     World km kms sc hs cs active stop -> World km kms sc hs (pointTo 0 0 0 0 cs) active stop
   Button b s ->
@@ -860,14 +879,14 @@ hostInput host a wd = case a of
       then beginDrag host b wd
     else if s == 0 && (dragging (wsc wd) || eaten (wsc wd)) then case wd of
       World km kms sc hs cs active stop -> case sc of
-        Scene cd m vs px py k md _ -> World km kms (Scene cd m vs px py k md NoGrab) hs cs active stop
+        Scene cd m ins vs px py k md _ -> World km kms (Scene cd m ins vs px py k md NoGrab) hs cs active stop
     else if s == 1 && dismisses (hit (spx (wsc wd)) (spy (wsc wd)) (wins (wsc wd))) (wcs wd) then
       case wd of
         World km kms sc hs cs active stop -> do
           let h = hit (spx sc) (spy sc) (wins sc)
           case sc of
-            Scene cd m vs px py k md _ ->
-              World km kms (Scene cd m vs px py k md Eaten) hs (dismissOutside h cs) active stop
+            Scene cd m ins vs px py k md _ ->
+              World km kms (Scene cd m ins vs px py k md Eaten) hs (dismissOutside h cs) active stop
     else
       let wd2 = if s == 1 then clickAt host (spx (wsc wd)) (spy (wsc wd)) wd else wd in
       case wd2 of
@@ -876,7 +895,7 @@ hostInput host a wd = case a of
     World km kms sc hs cs active stop -> World km kms sc hs (toAll a cs) active stop
   Mods d _ _ _ -> case wd of
     World km kms sc hs cs active stop -> case sc of
-      Scene cd m vs px py k _ g -> World km kms (Scene cd m vs px py k d g) hs (play active [a] cs) active stop
+      Scene cd m ins vs px py k _ g -> World km kms (Scene cd m ins vs px py k d g) hs (play active [a] cs) active stop
   _ -> case wd of
     World km kms sc hs cs active stop -> World km kms sc hs (play active [a] cs) active stop
 
@@ -889,7 +908,7 @@ hostActs host xs wd = case xs of
   Cons x rest -> case x of
     HBuffer w h -> case wd of
       World km kms sc hs cs active stop -> case sc of
-        Scene cd old vs px py k md g -> do
+        Scene cd old ins vs px py k md g -> do
           _ <- mapUnmap old
           let f = fdMemfd (w * h * 4)
           let m = fdMap (fdDup f) (w * h * 4)
@@ -897,7 +916,7 @@ hostActs host xs wd = case xs of
           _ <- if mapLen m >= w * h * 4 then compose m hs2 vs [0, 0, w, h] else 0
           _ <- netSendFd host f
           _ <- sendWords host (bufferReqs hs w h)
-          hostActs host rest (World km kms (Scene cd m vs px py k md g) hs2 cs active stop)
+          hostActs host rest (World km kms (Scene cd m ins vs px py k md g) hs2 cs active stop)
     HKeymap n -> case wd of
       World km kms sc hs cs active stop -> do
         let hm = fdMap (netTakeFd host) n
@@ -932,6 +951,7 @@ loop l km kms cs next idle active steps host sc hs hp = do
   let playing = length steps > 0 && active /= 0
   let hfd = sockFd host
   let fds = Cons (listenerFd l) (clientFds cs) ++ (if hfd >= 0 then [hfd] else Nil)
+            ++ inputFds (sinput sc)
   let ready = netPoll fds (if playing then 100 else 1000)
   let cs2 = if elem (listenerFd l) ready then do
               _ <- if debug 0 then ePutStrLn ("client " ++ showInt next ++ " connected") else putStr ""
@@ -946,12 +966,126 @@ loop l km kms cs next idle active steps host sc hs hp = do
       let hready = hfd >= 0 && elem hfd ready
       let hb = hostRecv host hready
       let hn = bufLen hb
-      let parsed = parse (hp ++ words32 hb 0 hn)
-      let ho = hostEvents hs (fst parsed)
-      _ <- sendWords host (reqs ho)
-      let gone = if hready && hn == 0 then "the host went away" else ""
-      let wd = hostActs host (hacts ho) (World km kms sc2 (hst ho) cs2b active gone)
-      afterHost l wd next2 idle steps host (snd parsed) ready
+      if seated hs then case seatParse (hp ++ bufBytes hb 0 hn) of
+        (evs, rest) -> do
+          let gone = if hready && hn == 0 then "seatd went away" else ""
+          let wd = seatActs host evs (World km kms sc2 hs cs2b active gone)
+          afterHost l (evdevIn host ready wd) next2 idle steps host rest ready
+      else do
+        let parsed = parse (hp ++ words32 hb 0 hn)
+        let ho = hostEvents hs (fst parsed)
+        _ <- sendWords host (reqs ho)
+        let gone = if hready && hn == 0 then "the host went away" else ""
+        let wd = hostActs host (hacts ho) (World km kms sc2 (hst ho) cs2b active gone)
+        afterHost l (evdevIn host ready wd) next2 idle steps host (snd parsed) ready
+
+-- ─── on a seat of its own: input from evdev, the seat from seatd ────────────────────────────────
+
+-- the input devices that are ready read, and what they ask done; one ready with nothing to read
+-- is gone (unplugged), and closed
+evdevIn :: Sock -> List Int -> World %1 -> World
+evdevIn host ready wd = do
+  let sc = wsc wd
+  let w = if hw (whs wd) > 0 then hw (whs wd) else 1920
+  let h = if hh (whs wd) > 0 then hh (whs wd) else 1080
+  let r = readInputs (sinput sc) ready (InSt (spx sc) (spy sc) (smods sc) 0 0 w h)
+  let wd2 = if length (rdead r) == 0 then wd else case wd of
+              World km kms sc0 hs cs active stop -> case sc0 of
+                Scene cd m ins vs px py k md g ->
+                  World km kms (Scene cd m (closeDead ins (rdead r)) vs px py k md g) hs cs active stop
+  inputActs host (iacts (rio r)) wd2
+
+-- what was read, and the fds that were ready with nothing to read
+data InRead = InRead { rio :: InOut, rdead :: List Int }
+
+readInputs :: List Fd -> List Int -> InSt -> InRead
+readInputs xs ready s = case xs of
+  Nil -> InRead (InOut Nil s) Nil
+  Cons f rest ->
+    if elem (fdNum f) ready then do
+      let b = fdRead f 2400
+      let n = bufLen b
+      case evdevActs s (evdevEvents b 0 n) of
+        InOut a s2 -> case readInputs rest ready s2 of
+          InRead o dead -> InRead (prefix a o) (if n == 0 then Cons (fdNum f) dead else dead)
+    else readInputs rest ready s
+
+-- the devices among `dead` closed, the others kept
+closeDead :: List Fd %1 -> List Int -> List Fd
+closeDead xs dead = case xs of
+  Nil -> Nil
+  Cons f rest ->
+    if elem (fdNum f) dead then do
+      _ <- fdClose f
+      closeDead rest dead
+    else Cons f (closeDead rest dead)
+
+-- input done: for the clients (the card's pointer following), a session asked of the seat, a stop
+inputActs :: Sock -> List InAct -> World %1 -> World
+inputActs host xs wd = case xs of
+  Nil -> wd
+  Cons x rest -> case x of
+    Do a -> do
+      _ <- case a of
+             Move px py -> drmMoveCursor (dcard (whs wd)) (hcrtc (whs wd)) px py
+             _ -> 0
+      inputActs host rest (hostInput host a wd)
+    Session n -> do
+      _ <- if seated (whs wd) then seatSend host (switchSessionMsg n) else 0
+      inputActs host rest wd
+    Quit -> case wd of
+      World km kms sc hs cs active _ ->
+        inputActs host rest (World km kms sc hs cs active "stopped (Ctrl+Alt+Backspace)")
+
+-- the evdev nodes to open through the seat
+inputPaths :: List String
+inputPaths = map (\n -> "/dev/input/" ++ n) (filter (\n -> hasPrefix "event" n) (lines (readDir "/dev/input")))
+
+-- input devices asked of the seat (each answers with a device and its fd, or an error)
+askInputs :: Sock -> Int
+askInputs host = sum (map (\p -> seatSend host (openDeviceMsg p)) inputPaths)
+
+-- AXWL_EVDEV's nodes (comma-separated) opened here, not through the seat
+extraInputs :: List Fd
+extraInputs = map fdOpen (filter (\p -> p /= "") (splitOn ',' (getEnv "AXWL_EVDEV")))
+
+-- what seatd said done: a device opened (its fd taken, an input device); the seat taken away for
+-- another session (the input devices, revoked by now, closed; agreed to) or given back (the screen
+-- set and drawn again, the input devices opened again); the seat closed (a stop)
+seatActs :: Sock -> List SeatEv -> World %1 -> World
+seatActs host evs wd = case evs of
+  Nil -> wd
+  Cons e rest -> case e of
+    DeviceOpened d -> case wd of
+      World km kms sc hs cs active stop -> case sc of
+        Scene cd m ins vs px py k md g -> do
+          let f = netTakeFd host
+          seatActs host rest (World km kms (Scene cd m (Cons f ins) vs px py k md g)
+                                    (hs { inIds = Cons d (inIds hs) }) cs active stop)
+    Disable -> case wd of
+      World km kms sc hs cs active stop -> case sc of
+        Scene cd m ins vs px py k md g -> do
+          _ <- closeFds ins
+          _ <- sum (map (\d -> seatSend host (closeDeviceMsg d)) (inIds hs))
+          _ <- seatSend host ackDisableMsg
+          _ <- ePutStrLn "axwl: the seat went to another session"
+          seatActs host rest (World km kms (Scene cd m Nil vs px py k md g)
+                                    (hs { inIds = Nil, away = True }) cs active stop)
+    Enable -> case wd of
+      World km kms sc hs cs active stop -> case sc of
+        Scene cd m ins vs px py k md g -> do
+          let r = if dcard hs >= 0 then drmRestore (dcard hs) (hcrtc hs) (hconn hs) (hbuf hs) else 0
+          _ <- ePutStrLn ("axwl: the seat is back" ++ (if r /= 0 then " (the screen not set: " ++ showInt r ++ ")" else ""))
+          let sc2 = Scene cd m (ins ++ extraInputs) vs px py k md g
+          _ <- redraw host sc2 hs [0, 0, hw hs, hh hs]
+          _ <- askInputs host
+          seatActs host rest (World km kms sc2 (hs { away = False }) cs active stop)
+    SeatClosed -> case wd of
+      World km kms sc hs cs active _ -> seatActs host rest (World km kms sc hs cs active "the seat was closed")
+    SeatError c -> do
+      _ <- if debug 0 then ePutStrLn ("axwl: seatd: error " ++ showInt c) else putStr ""
+      seatActs host rest wd
+    _ -> seatActs host rest wd
 
 -- the rest of a turn of the loop: focus, input, whether to stop
 afterHost :: Listener %1 -> World %1 -> Int -> Int -> List (List Act) -> Sock %1 -> List Int
@@ -964,9 +1098,9 @@ afterHost l wd next2 idle steps host hp ready = case wd of
 -- client focused, the top window given the focus
 tidy :: Sock -> HostSt -> List Client -> Scene %1 -> Scene
 tidy host hs cs sc = case sc of
-  Scene cd m vs px py k md g -> case prune cs vs of
+  Scene cd m ins vs px py k md g -> case prune cs vs of
     Drawn vs2 rs _ -> do
-      let sc2 = Scene cd m vs2 px py k md g
+      let sc2 = Scene cd m ins vs2 px py k md g
       _ <- redraw host sc2 hs rs
       sc2
 
@@ -1036,25 +1170,78 @@ main = do
         (km, kms) -> start l km kms host (getEnv "AXWL_DRM")
 
 -- the loop started: on the screen of card `card` when one is named (AXWL_DRM), else headless or
--- in the host window
+-- in the host window. On a card, or headless with AXWL_SEAT=1, the seat is asked of seatd (it
+-- opens the card, makes axwl its master and opens the input devices); without seatd the card is
+-- opened here, with no input but AXWL_EVDEV's.
 start :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> IO ()
 start l km kms host card =
-  let steps = script (getEnv "AXWL_INPUT") in
-  if card == "" then
-    loop l km kms Nil 1 0 0 steps host
-         (Scene (fdOpen "") (fdMap (fdMemfd 0) 0) Nil 0 0 0 0 NoGrab) hostFresh Nil
-  else do
-    let d = drmOpen card
-    let why = "axwl: " ++ derr d
-    if derr d /= "" then do
-      _ <- drmClose d
-      _ <- netCloseL l
-      _ <- fdClose km
+  if (card /= "" && getEnv "AXWL_SEAT" /= "0") || getEnv "AXWL_SEAT" == "1" then do
+    let s = unixConnect seatPath
+    if sockFd s >= 0 then do
       _ <- netClose host
-      die why
-    else case d of
-      DrmOut cd m w h _ fb _ _ _ -> do
-        let cfd = fdNum cd
-        _ <- ePutStrLn ("axwl: showing on " ++ card ++ ", " ++ showInt w ++ "x" ++ showInt h)
-        loop l km kms Nil 1 0 0 steps host (Scene cd m Nil 0 0 0 0 NoGrab)
-             (hostFresh { hw = w, hh = h, hbuf = fb, dcard = cfd }) Nil
+      onSeat l km kms s card
+    else do
+      _ <- netClose s
+      _ <- if getEnv "AXWL_SEAT" == "1" then ePutStrLn ("axwl: no seatd at " ++ seatPath) else putStr ""
+      unseated l km kms host card
+  else unseated l km kms host card
+
+unseated :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> IO ()
+unseated l km kms host card =
+  if card == "" then
+    loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) host
+         (Scene (fdOpen "") (fdMap (fdMemfd 0) 0) extraInputs Nil 0 0 0 0 NoGrab) hostFresh Nil
+  else onCard l km kms host card (fdOpen card) hostFresh
+
+-- stopped before the loop: everything closed, `why` said
+giveUp :: Listener %1 -> Fd %1 -> Sock %1 -> String -> IO ()
+giveUp l km host why = do
+  _ <- netCloseL l
+  _ <- fdClose km
+  _ <- netClose host
+  die why
+
+-- the seat taken (waited for while another session has it), then the card through it
+onSeat :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> IO ()
+onSeat l km kms s card = do
+  _ <- seatSend s openSeatMsg
+  let opened = seatWait s seatQ0 isOpened 5000
+  let name = openedName (sevs opened)
+  if name == "" then
+    giveUp l km s ("axwl: seatd gave no seat (" ++ showInt (errorIn (sevs opened)) ++ ")")
+  else do
+    _ <- ePutStrLn ("axwl: on " ++ name ++ " (seatd)")
+    let en = seatWait s (sleft opened) isEnable 60000
+    if not (sfound en) || errorIn (sevs en) /= 0 then giveUp l km s "axwl: the seat was not given"
+    else if card == "" then do
+      _ <- askInputs s
+      loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) s
+           (Scene (fdOpen "") (fdMap (fdMemfd 0) 0) extraInputs Nil 0 0 0 0 NoGrab)
+           (hostFresh { seated = True }) (qbytes (sleft en))
+    else do
+      _ <- seatSend s (openDeviceMsg card)
+      let dev = seatWait s (sleft en) isDevice 5000
+      if deviceIn (sevs dev) < 0 then
+        giveUp l km s ("axwl: seatd would not open " ++ card ++ " (" ++ showInt (errorIn (sevs dev)) ++ ")")
+      else do
+        _ <- askInputs s
+        onCard l km kms s card (netTakeFd s) (hostFresh { seated = True })
+
+-- the clients shown on the card (open as `cd0`)
+onCard :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> Fd %1 -> HostSt -> IO ()
+onCard l km kms host card cd0 hs0 = do
+  let d = drmOpenFd cd0 card
+  let why = "axwl: " ++ derr d
+  if derr d /= "" then do
+    _ <- drmClose d
+    giveUp l km host why
+  else case d of
+    DrmOut cd m w h _ fb crtc conn _ -> do
+      let cfd = fdNum cd
+      let cur = drmCursor cd crtc
+      _ <- ePutStrLn ("axwl: showing on " ++ card ++ ", " ++ showInt w ++ "x" ++ showInt h
+                      ++ (if cur /= 0 then " (no cursor plane: " ++ showInt cur ++ ")" else ""))
+      _ <- drmMoveCursor cfd crtc (w / 2) (h / 2)
+      loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) host
+           (Scene cd m extraInputs Nil (w / 2) (h / 2) 0 0 NoGrab)
+           (hs0 { hw = w, hh = h, hbuf = fb, dcard = cfd, hcrtc = crtc, hconn = conn }) Nil

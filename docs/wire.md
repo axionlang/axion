@@ -115,15 +115,32 @@ keyboard focus goes to a toplevel with its first buffer.
   other compositor (`Drm.axi`: libdrm through the FFI). The first connected connector is used at
   its preferred mode, with one CPU-mapped dumb buffer that axwl composes into as it does into a
   host window's. The card must be free: a running compositor holds it (DRM master), and axwl says
-  so. Input there still comes only from `AXWL_INPUT` for now. The test uses the kernel's virtual
-  card (`modprobe vkms`), found by its `Virtual` connector; `DrmShow.axi` puts a test picture on a
-  card by itself.
+  so. The test uses the kernel's virtual card (`modprobe vkms`), found by its `Virtual`
+  connector; `DrmShow.axi` puts a test picture on a card by itself.
 
-`scripts/axwl-test.sh` serves an Axión client that shares a memfd pool, `wayland-info` and `foot`
+- The seat: on a card (or headless with `AXWL_SEAT=1`) axwl asks seatd for the seat over its
+  socket (`$SEATD_SOCK`, else `/run/seatd.sock`) in `Seat.axi`, its protocol written out in
+  Axión rather than libseat, whose events come as C callbacks. seatd opens the card (and makes
+  axwl its master) and every `/dev/input/event*` node, and hands their fds over the socket, so
+  axwl needs neither root nor the `input` group. `Evdev.axi` turns the kernel's input events
+  into axwl's input: keys with the modifiers worked out from them, the mouse's relative motion
+  moving a pointer kept on the screen (drawn by the card's cursor plane), buttons and wheels.
+  Ctrl+Alt+F1…F12 asks seatd for that session (a VT switch) and Ctrl+Alt+Backspace stops axwl:
+  neither reaches a client. When seatd gives the seat to another session it revokes the input
+  devices; axwl closes them, agrees, and on getting the seat back sets the screen's mode again,
+  draws it whole and opens the input devices anew. Without seatd the card is opened directly,
+  and `AXWL_SEAT=0` asks for that. `AXWL_EVDEV=PATH,…` adds input devices opened directly (the
+  test feeds one through a FIFO); headless axwl with input devices keeps its windows, so the
+  pointer has something to point at.
+
+`scripts/axwl-test.sh` speaks seatd's protocol with a private seatd (one built with a relative
+socket path, never the system's: a device's fd received, an evdev node refused, the seat handed to
+another session and back), serves an Axión client that shares a memfd pool, `wayland-info` and `foot`
 (its window, typing into its shell, a click it reports), and runs every build nested in a headless
 one: several foots moved and resized, `PopupClient.axi` (a toplevel, a subsurface and a grabbing
 popup, composed in place and dismissed by a click outside), and foot drawing its own
-decorations.
+decorations. It types into foot and clicks through kernel-format input events, and hands axwl's
+seat to another session with Ctrl+Alt+F2 and back.
 
 ## Limits
 
@@ -131,8 +148,10 @@ decorations.
 - Sends block when the peer's buffer is full (there is no output buffering yet).
 - Mappings are read-only from Axión apart from FFI through `mapAddr`.
 - Linux only (`memfd_create`, `mremap`, `MSG_CMSG_CLOEXEC`).
-- axwl on a card: one buffer drawn while it shows (no page flips, so it may tear), no keyboard or
-  mouse of its own yet (evdev through seatd comes next), and no VT switching.
+- axwl on a card: one buffer drawn while it shows (no page flips, so it may tear); a US keyboard
+  layout for the modifiers it works out (the keymap clients get is still `AXWL_KEYMAP`'s); relative
+  mice only (no touchpad gestures or tablets: absolute events are ignored); and input devices
+  plugged in after it starts are not seen (no udev).
 - axwl's popups go where their positioner says, never moved or flipped to stay inside the
   window (no constraint adjustment); subsurfaces draw in the order they were made, on top of
   their parent (no place_above/place_below), and every commit shows (no synchronized mode).

@@ -22,6 +22,8 @@ foreign "libdrm.so.2" drmAddFB = "drmModeAddFB"
 foreign "libdrm.so.2" drmSetCrtc = "drmModeSetCrtc"
   :: I32 -> U32 -> U32 -> U32 -> U32 -> Int -> I32 -> Int -> I32
 foreign "libdrm.so.2" drmDirtyFB = "drmModeDirtyFB" :: I32 -> U32 -> Int -> U32 -> I32
+foreign "libdrm.so.2" drmSetCursor = "drmModeSetCursor" :: I32 -> U32 -> U32 -> U32 -> U32 -> I32
+foreign "libdrm.so.2" drmMoveCursorC = "drmModeMoveCursor" :: I32 -> U32 -> I32 -> I32 -> I32
 foreign "libc.so.6" memcpy = "memcpy" :: Int -> Int -> Int -> Int
 
 -- the screen: its card (kept open: closing it takes the picture away), the mapping of the buffer
@@ -100,8 +102,11 @@ failed card why = DrmOut card (fdMap (fdMemfd 0) 0) 0 0 0 0 0 0 why
 
 -- the card at `path` showing a black dumb buffer at its connector's preferred mode
 drmOpen :: String -> DrmOut
-drmOpen path = do
-  let card = fdOpen path
+drmOpen path = drmOpenFd (fdOpen path) path
+
+-- the same with the card already open (by the seat), `path` naming it in messages
+drmOpenFd :: Fd %1 -> String -> DrmOut
+drmOpenFd card path = do
   let fd = fdNum card
   if fd < 0 then failed card ("cannot open " ++ path ++ " (" ++ showInt fd ++ ")")
   else do
@@ -164,6 +169,71 @@ showOn card fd crtc conn mode w h = do
         failed card ("cannot show the buffer (" ++ showInt r4
                      ++ (if r4 == -13 then ": another program drives the card" else "") ++ ")")
       else DrmOut card m w h pitch fb crtc conn ""
+
+-- framebuffer `fb` set on `crtc` again for connector `conn` at its preferred mode (after another
+-- session had the card); 0 when it shows
+drmRestore :: Int -> Int -> Int -> Int -> Int
+drmRestore fd crtc conn fb = do
+  let c = drmGetConnector fd conn
+  if c == 0 then -1
+  else do
+    let mode = newBuffer 68
+    let mi = preferred (peekAddrU64 c 40) (peekAddrI32 c 32) 0
+    _ <- memcpy (bufPtrN mode 68) (peekAddrU64 c 40 + 68 * mi) 68
+    _ <- drmFreeConnector c
+    let conns = newBuffer 4
+    _ <- pokeU32 conns 0 conn
+    let r = drmSetCrtc fd crtc fb 0 0 (bufPtrN conns 4) 1 (bufPtrN mode 68)
+    if peekU32 conns 0 + peekU16 mode 4 < 0 then -1 else r
+
+-- the pointer drawn by the card (its cursor plane) on `crtc`: an arrow, 64x64 ARGB; 0 when it is
+cursorRows :: List String
+cursorRows = ["X", "XX", "X.X", "X..X", "X...X", "X....X", "X.....X", "X......X", "X.......X",
+              "X........X", "X.....XXXXX", "X..X..X", "X.X X..X", "XX  X..X", "X    X..X", "     X..X",
+              "      XX"]
+
+drmCursor :: Fd -> Int -> Int
+drmCursor card crtc = do
+  let fd = fdNum card
+  let out = newBuffer 32
+  let p = bufPtrN out 32
+  let r1 = drmCreateDumb fd 64 64 32 0 p (p + 4) (p + 8)
+  let handle = peekU32 out 0
+  let size = peekU64 out 8
+  let r2 = if r1 == 0 then drmMapDumb fd handle (p + 16) else r1
+  let offset = peekU64 out 16
+  if r2 /= 0 then r2
+  else do
+    let m = fdMapAt card size offset
+    if mapLen m < 64 * 64 * 4 then do
+      _ <- mapUnmap m
+      -1
+    else do
+      _ <- mapFill32 m 0 (64 * 64) 0
+      _ <- drawRows m cursorRows 0
+      _ <- mapUnmap m
+      drmSetCursor fd crtc handle 64 64
+
+drawRows :: Mapping -> List String -> Int -> Int
+drawRows m rows y = case rows of
+  Nil -> 0
+  Cons r rest -> do
+    _ <- drawRow m r y 0
+    drawRows m rest (y + 1)
+
+drawRow :: Mapping -> String -> Int -> Int -> Int
+drawRow m r y x =
+  if x >= strLen r then 0
+  else do
+    let c = charAt x r
+    _ <- if c == 'X' then mapWriteU32 m (4 * (64 * y + x)) 4278190080
+         else if c == '.' then mapWriteU32 m (4 * (64 * y + x)) 4294967295
+         else 0
+    drawRow m r y (x + 1)
+
+-- the card's pointer moved to `x`, `y`
+drmMoveCursor :: Int -> Int -> Int -> Int -> Int
+drmMoveCursor fd crtc x y = if fd < 0 || crtc == 0 then 0 else drmMoveCursorC fd crtc x y
 
 -- what was drawn in framebuffer `fb` shown (for a driver that needs telling)
 drmDirty :: Int -> Int -> Int
