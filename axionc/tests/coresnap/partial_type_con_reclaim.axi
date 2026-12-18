@@ -22,7 +22,7 @@
       drop b
       drop b : Maybe$Either$String$Int
       drop c
-      drop rest : List
+      drop rest : List$Int
       drop s : String
       drop s$2 : String
       let _d1000001 = rtcall axion_str_len s  ; Δ{b c s}

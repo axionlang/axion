@@ -321,6 +321,13 @@ fn a_field_read_given_away_twice_is_copied() {
     agree_across_backends("field_read_passed_twice.axi", "19\none one! one\n");
 }
 
+/// A `data` field built from the type parameters (`MkBag (List a)`, a `Set`'s map) is freed at
+/// its instance, elements and all (`param_field_inst_drop.axi`; LSan in sanitize.sh).
+#[test]
+fn a_parametric_field_is_freed_at_its_instance() {
+    agree_across_backends("param_field_inst_drop.axi", "2\n1\n0\nk1,k2\n3\nx,y\n");
+}
+
 /// Four `case` shapes from axwl's move/resize (`case_field_shapes.axi`; under ASan/LSan in
 /// sanitize.sh): a scalar field returned beside the stored scrutinee, an `Int` list element stored
 /// twice, a `_` over a heap field, a temp made in an arm of a let-bound `case` — native, same answer.

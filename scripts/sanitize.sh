@@ -173,6 +173,7 @@ NATIVE=(
   axionc/tests/fixtures/field_read_passed_twice.axi
   axionc/tests/fixtures/where_calls_lambda_wrapper.axi
   axionc/tests/fixtures/case_field_shapes.axi
+  axionc/tests/fixtures/param_field_inst_drop.axi
   axionc/tests/fixtures/resource_lists.axi
   axionc/tests/fixtures/wire_map_write.axi
   axionc/tests/fixtures/user_ord.axi

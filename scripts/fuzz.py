@@ -45,7 +45,8 @@ Native LEAKS while interp is clean are REPORTED (info) but not failed for the ot
 AX0912 (heap-alias guard) and AX0910 (drop-verifier) rejections are counted separately — native
 soundly refusing a value it cannot reclaim is correct-by-design. Every generated shape compiles
 natively today, though, so `--max-refusals 0` (the nightly job) fails a run with any AX0910 refusal,
-and `--save-refusals DIR` keeps each refused program with the verifier's message for triage; a verifier FALSE POSITIVE (rejecting safe code) is caught by the dedicated
+and `--save-refusals DIR` keeps each refused program with the verifier's message for triage
+(`--save-leaks DIR` each LSan leak with the verifier's view of it); a verifier FALSE POSITIVE (rejecting safe code) is caught by the dedicated
 0-FP corpus sweep in tests/verify.rs, not here. The `gen_tuple_consume` generator stresses the
 consume-of-borrowed-interior-tuple-field class: OWNED variants must RUN + agree + be ASan-clean,
 while BORROWED variants must be AX0910-rejected — and any variant the verifier MISSES compiles
@@ -2252,7 +2253,7 @@ def gen_map(rng):
         return f'("v" ++ "{n}")', f"v{n}"
 
     model = {}
-    lines = ["-- fuzz:exact", "-- fuzz:asan", "",
+    lines = ["-- fuzz:exact", "-- fuzz:asan", "-- fuzz:mapset", "",
              "getOr :: Ord k => k -> v -> Map k v -> v",
              "getOr k d m = case mapLookup k m of",
              "  Just v -> v",
@@ -4726,14 +4727,16 @@ def _safe_by_construction(prog):
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
     `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`,
     `gen_field_embed`, `gen_field_consume`, `gen_wm`, `gen_capture_consume`, `gen_local_lambdas`,
-    `gen_local_fn_values`, `gen_bytes`, `gen_fieldupd`."""
+    `gen_local_fn_values`, `gen_bytes`, `gen_fieldupd`, `gen_map` (its 309 `leak`s a night were all
+    one silent gap: a `Set String`'s keys never freed by `setToList`)."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
             or "fuzz:clauses" in prog or "fuzz:getters" in prog or "fuzz:scrutinee" in prog
             or "fuzz:reuse" in prog or "fuzz:gendup" in prog or "fuzz:hofborrow" in prog
             or "fuzz:userborrow" in prog or "fuzz:embed" in prog or "fuzz:consume" in prog
             or "fuzz:wm" in prog or "fuzz:capcons" in prog or "fuzz:capval" in prog or "fuzz:loclam" in prog
-            or "fuzz:locfn" in prog or "fuzz:bytes" in prog or "fuzz:fieldupd" in prog)
+            or "fuzz:locfn" in prog or "fuzz:bytes" in prog or "fuzz:fieldupd" in prog
+            or "fuzz:mapset" in prog)
 
 # ─── scheduler stress: session programs with an exact expected result ─────────────────────────
 # `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than
@@ -5168,6 +5171,9 @@ def main():
     ap.add_argument("--keep-going", action="store_true", help="don't stop on first hard failure")
     ap.add_argument("--only", metavar="NAME",
                     help="use only the generator gen_NAME (e.g. closure_values, heap_array)")
+    ap.add_argument("--save-leaks", metavar="DIR",
+                    help="keep each program LSan found leaking (verdict `leak`) with what the "
+                         "verifier said about it (`.verify`): a leak it was silent on is a blind spot")
     ap.add_argument("--save-refusals", metavar="DIR",
                     help="also save each sound AX0910 refusal (program + error) to DIR, for triage")
     ap.add_argument("--max-refusals", type=int, metavar="N",
@@ -5214,6 +5220,12 @@ def main():
                     _shrink_to_file(prog, f.with_suffix(".min.axi"), a.shrink_budget)
                 if not a.keep_going:
                     break
+            elif verdict == "leak" and a.save_leaks:
+                d = pathlib.Path(a.save_leaks)
+                d.mkdir(parents=True, exist_ok=True)
+                (d / f"seed{a.seed}_i{i}.axi").write_text(prog)
+                _, vo, ve = run([AXIONC, "--emit", "verify", str(d / f"seed{a.seed}_i{i}.axi")])
+                (d / f"seed{a.seed}_i{i}.verify").write_text(vo + ve)
             elif verdict == "ax0910" and a.save_refusals:
                 d = pathlib.Path(a.save_refusals)
                 d.mkdir(parents=True, exist_ok=True)

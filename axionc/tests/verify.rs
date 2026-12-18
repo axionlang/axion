@@ -1378,6 +1378,35 @@ fn verifier_catches_a_field_read_given_away_then_read_again() {
     );
 }
 
+/// The verifier knows a parametric field's instance: freed at the bare head (the old lowering,
+/// `AXION_NO_FIELD_INST_DROP`) it is a TypeMismatch — the elements would leak, as every String of
+/// a `Set String` did through `setToList`.
+#[test]
+fn verifier_catches_a_parametric_field_freed_at_its_bare_head() {
+    let path = format!(
+        "{}/tests/fixtures/param_field_inst_drop.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption findings (0 leak note(s))"),
+        "normal build must verify clean:\n{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_FIELD_INST_DROP", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    for want in [
+        "TypeMismatch: `m` in `bagLen$String`",
+        "TypeMismatch: `m` in `tallyKeys$String`",
+    ] {
+        assert!(bads.contains(want), "expected `{want}`:\n{bads}");
+    }
+}
+
 /// `case_field_shapes.axi` verifies clean; each of its four fixes turned off brings back what it
 /// fixed: the scrutinee unfreed beside a returned scalar field (`AXION_NO_SCALAR_VIEW_BINDERS`),
 /// the list element taken for a heap value (`AXION_NO_SHARE_KEY_SCALAR`), the `_` field's owner
@@ -1395,17 +1424,30 @@ fn verifier_catches_each_case_field_shape_without_its_fix() {
         oks.contains("no corruption findings (0 leak note(s))"),
         "normal build must verify clean:\n{oks}"
     );
-    for (knob, want) in [
-        ("AXION_NO_SCALAR_VIEW_BINDERS", "Unbalanced: `a` in `keep`"),
-        ("AXION_NO_SHARE_KEY_SCALAR", "Duplicated: `c` in `pick`"),
-        ("AXION_NO_WILD_FIELD_NAMES", "Leak: `sc` in `release`"),
-        ("AXION_NO_LET_COND_ARMS", "Leak: `_t"),
+    // (the list tail of (2) is keyed both by its share key and, as a parametric field, by its
+    // instance (`AXION_NO_FIELD_INST_KEY`): either one alone tells its `Int` is a value)
+    for (knobs, want) in [
+        (
+            &["AXION_NO_SCALAR_VIEW_BINDERS"][..],
+            "Unbalanced: `a` in `keep`",
+        ),
+        (
+            &["AXION_NO_SHARE_KEY_SCALAR", "AXION_NO_FIELD_INST_KEY"][..],
+            "Duplicated: `c` in `pick`",
+        ),
+        (
+            &["AXION_NO_WILD_FIELD_NAMES"][..],
+            "Leak: `sc` in `release`",
+        ),
+        (&["AXION_NO_LET_COND_ARMS"][..], "Leak: `_t"),
     ] {
-        let bad = axionc()
-            .args(["--emit", "verify", &path])
-            .env(knob, "1")
-            .output()
-            .unwrap();
+        let knob = knobs.join("+");
+        let mut cmd = axionc();
+        cmd.args(["--emit", "verify", &path]);
+        for k in knobs {
+            cmd.env(k, "1");
+        }
+        let bad = cmd.output().unwrap();
         let bads = String::from_utf8_lossy(&bad.stdout);
         assert!(bads.contains(want), "{knob}: expected `{want}`:\n{bads}");
     }

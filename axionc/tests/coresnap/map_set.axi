@@ -498,12 +498,12 @@
       drop m
       drop m
       drop m
-      drop m : Map
-      drop m : Map
+      drop m : Map$Int$Int
       drop m : Map$Int$Int
       drop m : Map$Int$String
       drop m : Map$Int$String
       drop m : Map$Int$String
+      drop m : Map$String$Int
       drop m : Map$String$Int
       drop m : Map$String$Int
       drop m : Map$String$String

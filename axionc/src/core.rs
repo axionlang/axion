@@ -1705,6 +1705,47 @@ impl RecordInfo {
     /// The drop key of field `i` of `con`, if it is a `data`-typed heap field —
     /// the MONO key its deep-drop destructor uses (`List String` →
     /// `List$String`, so extracting/dropping it reclaims the heap elements too).
+    /// The instance key of a `data` field built from the type parameters (`MkBag`'s `List a` of a
+    /// `Bag$String` → `List$String`), `None` for any other field.
+    pub fn field_inst_drop_key(&self, con: &str, i: usize, sk: &str) -> Option<String> {
+        let off = self.field_offset(con, i);
+        let (_, t) = self
+            .drop_slots(con)
+            .iter()
+            .find(|(o, t)| *o == off && ty_has_var(t))?;
+        self.inst_field_key(con, t, sk)
+    }
+
+    /// The drop key of `data`-typed field `i` of `con` under the scrutinee's instantiation `sk`:
+    /// a field built from the type parameters takes the instance (`MkBag`'s `List a` of a
+    /// `Bag$String` → `List$String`, `Cons`'s tail of a `List$Box` → `List$Box`), so its elements
+    /// are freed too; the bare head (`List`) freed only the cells — every String in a `Set String`
+    /// leaked through `setToList`'s owning clone, with the verifier silent. Otherwise as
+    /// [`Self::field_drop_slot`]. (`AXION_NO_FIELD_INST_DROP`: only the recursive spine, as before.)
+    pub fn field_drop_key_under(&self, con: &str, i: usize, sk: Option<&str>) -> Option<String> {
+        let k = self.field_drop_slot(con, i)?;
+        let Some(sk) = sk else { return Some(k) };
+        if std::env::var_os("AXION_NO_FIELD_INST_DROP").is_none() {
+            let off = self.field_offset(con, i);
+            if let Some((_, t)) = self
+                .drop_slots(con)
+                .iter()
+                .find(|(o, t)| *o == off && ty_has_var(t))
+            {
+                if let Some(full) = self.inst_field_key(con, t, sk) {
+                    return Some(full);
+                }
+            }
+        }
+        Some(
+            if sk.contains('$') && sk.split('$').next() == Some(k.as_str()) {
+                sk.to_string()
+            } else {
+                k
+            },
+        )
+    }
+
     pub fn field_drop_slot(&self, con: &str, i: usize) -> Option<String> {
         let off = self.field_offset(con, i);
         self.drop_slots(con)
@@ -11388,16 +11429,8 @@ pub fn interior_binder_keys(t: &Term, recinfo: &RecordInfo, keys: &mut HashMap<S
                             CPat::Con(con, subs) => {
                                 for (fi, sp) in subs.iter().enumerate() {
                                     let CPat::Var(n) = sp else { continue };
-                                    let k = match recinfo.field_drop_slot(con, fi) {
-                                        Some(k) => Some(
-                                            if sk.contains('$')
-                                                && sk.split('$').next() == Some(k.as_str())
-                                            {
-                                                sk.clone()
-                                            } else {
-                                                k
-                                            },
-                                        ),
+                                    let k = match recinfo.field_drop_key_under(con, fi, Some(sk)) {
+                                        Some(k) => Some(k),
                                         None => recinfo.poly_field_elem_key(con, fi, sk).flatten(),
                                     };
                                     if let Some(k) = k {
@@ -22114,13 +22147,11 @@ impl Elab<'_> {
     fn consumed_elem_key(&self, con: &str, fi: usize, scrut: &str) -> Option<Option<String>> {
         // a concrete `data`-typed field carries its own destructor key; for the
         // recursive SPINE of a parametric container resolve to the scrutinee's mono key.
-        if let Some(k) = self.recinfo.field_drop_slot(con, fi) {
-            return Some(match self.dty(scrut) {
-                Some(sk) if sk.contains('$') && sk.split('$').next() == Some(k.as_str()) => {
-                    Some(sk)
-                }
-                _ => Some(k),
-            });
+        if let Some(k) = self
+            .recinfo
+            .field_drop_key_under(con, fi, self.dty(scrut).as_deref())
+        {
+            return Some(Some(k));
         }
         // polymorphic field: resolve the field's own type PARAMETER to the matching argument of
         // the scrutinee's instantiation (multi-param-correct: `Left`'s field of
@@ -22213,18 +22244,14 @@ impl Elab<'_> {
             if !elab.recinfo.field_transfers_heap(con, fi) || skip.contains(&fi) {
                 continue;
             }
-            let key = if let Some(k) = elab.recinfo.field_drop_slot(con, fi) {
-                // concrete `data`-typed field → its own destructor. For the RECURSIVE
-                // SPINE of a parametric container (`Lst a` inside a `Lst Box` value,
-                // same head as the scrutinee), resolve to the scrutinee's monomorphic
-                // key (`Lst$Box`) so the ELEMENTS are reclaimed, not the leaky generic
-                // head (`Lst`). An absent mono destructor routes to a flat free (safe).
-                match elab.dty(s) {
-                    Some(sk) if sk.contains('$') && sk.split('$').next() == Some(k.as_str()) => {
-                        Some(sk)
-                    }
-                    _ => Some(k),
-                }
+            let key = if let Some(k) =
+                elab.recinfo
+                    .field_drop_key_under(con, fi, elab.dty(s).as_deref())
+            {
+                // concrete `data`-typed field → its own destructor, at the scrutinee's
+                // instance when built from its type parameters (`Lst a` inside a `Lst Box`
+                // value → `Lst$Box`), so the ELEMENTS are reclaimed, not just the cells
+                Some(k)
             } else {
                 // polymorphic field (`a`): resolve the field's own type PARAMETER to the matching
                 // argument of the scrutinee's instantiation and classify it. Multi-param-correct

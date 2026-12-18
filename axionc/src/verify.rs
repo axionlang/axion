@@ -3281,9 +3281,16 @@ impl Verifier<'_> {
                         continue;
                     }
                     // OWNED (consumed) scrutinee: the heap field transfers OUT as an owned resource.
-                    let fkey = scrut_key
-                        .as_deref()
-                        .and_then(|sk| self.recinfo.field_tagged_key(con, i, sk));
+                    // A `data` field built from the type parameters is keyed at the instance
+                    // (`MkBag`'s `List a` of a `Bag$String` → `List$String`): a drop at the bare
+                    // head frees the cells and leaks the elements (setToList's clone, unseen).
+                    let fkey = scrut_key.as_deref().and_then(|sk| {
+                        self.recinfo.field_tagged_key(con, i, sk).or_else(|| {
+                            (std::env::var_os("AXION_NO_FIELD_INST_KEY").is_none())
+                                .then(|| self.recinfo.field_inst_drop_key(con, i, sk))
+                                .flatten()
+                        })
+                    });
                     let share_key = scrut_share
                         .as_deref()
                         .and_then(|sk| self.recinfo.field_full_key(con, i, sk));
@@ -3798,9 +3805,30 @@ impl TyCx<'_> {
                 self.term(e, &mut env.clone(), out);
                 None
             }
-            Rhs::Case(_, arms) => {
-                for (_, t) in arms {
-                    self.term(t, &mut env.clone(), out);
+            Rhs::Case(sc, arms) => {
+                let sk = match Self::atom_key(env, sc) {
+                    Some((k, false)) if k.contains('$') => Some(k),
+                    _ => None,
+                };
+                for (p, t) in arms {
+                    let mut e = env.clone();
+                    // a `data` field built from the type parameters has the scrutinee's instance
+                    // (`MkBag m` of a `Bag$String` → `m : List$String`): a drop of it at the bare
+                    // head (`List`) frees none of its elements
+                    if let (Some(sk), CPat::Con(con, subs)) = (&sk, p) {
+                        for (fi, sp) in subs.iter().enumerate() {
+                            if let CPat::Var(n) = sp {
+                                match (std::env::var_os("AXION_NO_FIELD_INST_KEY").is_none())
+                                    .then(|| self.lowered.recinfo.field_inst_drop_key(con, fi, sk))
+                                    .flatten()
+                                {
+                                    Some(k) => e.insert(n.clone(), (k, false)),
+                                    None => e.remove(n),
+                                };
+                            }
+                        }
+                    }
+                    self.term(t, &mut e, out);
                 }
                 None
             }
