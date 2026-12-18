@@ -1,4 +1,4 @@
--- axmpv — an mpv-like video player in Axión (flagship). The pure player logic (state, actions, key
+-- axmpv — an mpv-like video and audio player in Axión (flagship). The pure player logic (state, actions, key
 -- tokens, subtitles, layout) lives in Core.axi, shared with CoreTest.axi; this file is the effectful
 -- shell: SDL2 for the window/renderer/input, FFmpeg's libraries for decoding (Av.axi).
 --
@@ -38,6 +38,11 @@
 -- sample by the volume in Axión (`Core.scaleSample`). Pause pauses the device; a seek or a speed change
 -- clears the queue, seeks the audio decoder and rebuilds its graph. The clock stays the wall clock (× speed) — the queue is
 -- short, so audio and video stay within it of each other.
+--
+-- AUDIO FILES (a wav, an mp3): with no video stream the picture is black and the OSD stays on; an
+-- mp3's cover (FFmpeg's one-frame "attached picture" stream) is shown and held. A video whose
+-- frames end before its audio holds its last frame the same way. Either way the file ends when its
+-- audio has been played (`Vid.vaudio`).
 --
 -- SUBTITLES: the `.srt` beside the file (same name) or `--sub FILE`, parsed in Axión (`Core.parseSrt`)
 -- into an `Array Cue` searched by time on every redraw; drawn centred above the progress bar in the
@@ -124,7 +129,18 @@ pixelFormat = 372645892
 data Vid = Vid
   { vk :: Int, vbase :: Int, vlast :: Int, vt0 :: Int, vshown :: Int, vdropped :: Int
   , vsync :: Int, vw :: Int, vh :: Int, vaeof :: Int, vosd :: Int, vdirty :: Int
-  , vshots :: Int }
+  , vshots :: Int, vaudio :: Int }
+
+-- `vaudio`: what is on screen. 0 a video; 1 its last frame (the cover of an mp3, or a video that
+-- ended before its audio), held while the audio plays on; 2 no picture at all (a wav, an mp3
+-- without a cover), black. Held frames are timed by `heldMs`, not the stream's frame rate (a
+-- cover's says nothing), are not decoded, and are not counted as frames shown.
+heldMs :: Int
+heldMs = 100
+
+-- the time of frame `k` of the current run of frames (held ones every `heldMs`)
+frameAt :: Probe -> Vid -> Int -> Int
+frameAt pr v k = if vaudio v > 0 then k * heldMs else frameMs pr k
 
 frameBytes :: Vid -> Int
 frameBytes v = vw v * vh v * 4
@@ -219,30 +235,36 @@ main = do
       openFile win ren aud fs p steps (sdlGetTicks 0) 0 0 0
 
 -- Open playlist entry `idx p`: open its video decoder (which says the size, rate and duration),
--- create its texture and frame buffer, open its audio decoder. A file without a video stream that
--- FFmpeg can decode is skipped.
+-- create its texture and frame buffer, open its audio decoder. A file with no video stream FFmpeg
+-- can decode plays its audio over a black picture (`vaudio` 2); one with neither is skipped.
 openFile :: Handle Win %1 -> Handle Ren %1 -> Handle Aud %1 -> Array String -> Player -> List Step -> Int -> Int -> Int -> Int -> IO ()
 openFile win ren aud fs p steps t0 shown dropped shots = do
   let f = getArray fs (idx p)
   let vd = openDec f 0
-  let pr = probeOf vd
-  if pw pr <= 0 || ph pr <= 0
+  let vp = probeOf vd
+  let ad = openDec f 1
+  let g = audioGraph ad (speed p)
+  let still = pw vp <= 0 || ph vp <= 0
+  if still && g /= 1
     then do
       closeDec vd
+      closeDec ad
       ePutStrLn ("axmpv: cannot play " ++ f)
       nextOrQuit win ren aud fs p steps t0 shown dropped shots
     else do
       sdlSetTitle win (baseName f ++ (if lenArray fs > 1 then "  (" ++ showInt (idx p + 1) ++ "/" ++ showInt (lenArray fs) ++ ")" else "") ++ " — axmpv")
+      -- no picture: a black 640x360 frame (a new Buffer is zeroed), uploaded once
+      let pr = if still then Probe { pw = 640, ph = 360, fpsN = 10, fpsD = 1, durMs = durMs (probeOf ad) } else vp
       let tex = sdlCreateTexture ren pixelFormat 1 (pw pr) (ph pr)
-      let ad = openDec f 1
-      let g = audioGraph ad (speed p)
       let sub = optArg "--sub" 0 (argCount 0)
       let subs = cueArray (parseSrt (readFile (if strLen sub > 0 then sub else srtPathFor f)))
       let now = sdlGetTicks 0
       let v = Vid { vk = 0, vbase = 0, vlast = now, vt0 = t0, vshown = shown, vdropped = dropped
                   , vsync = 0, vw = pw pr, vh = ph pr, vaeof = (if g == 1 then 0 else 1)
-                  , vosd = 0, vdirty = 0, vshots = shots }
-      loop win ren aud tex vd ad (newBuffer (frameBytes v)) fs subs pr (p { pos = 0, dur = durMs pr }) v steps
+                  , vosd = 0, vdirty = 0, vshots = shots, vaudio = (if still then 2 else 0) }
+      let buf = newBuffer (frameBytes v)
+      let up = if still then sdlUpdateTexture tex 0 (bufPtrN buf (frameBytes v)) (pw pr * 4) else 0
+      loop win ren aud tex vd ad buf fs subs pr (p { pos = 0, dur = durMs pr + up * 0 }) v steps
 
 -- The next playlist entry, or quit after the last one (mpv's default).
 nextOrQuit :: Handle Win %1 -> Handle Ren %1 -> Handle Aud %1 -> Array String -> Player -> List Step -> Int -> Int -> Int -> Int -> IO ()
@@ -297,7 +319,7 @@ step win ren aud tex vd ad buf fs subs pr p1 v1 steps now =
 -- wait for input until it is.
 tick :: Handle Win %1 -> Handle Ren %1 -> Handle Aud %1 -> Handle Tex %1 -> Handle Dec %1 -> Handle Dec %1 -> Buffer Int -> Array String -> Array Cue -> Probe -> Player -> Vid -> List Step -> IO ()
 tick win ren aud tex vd ad buf fs subs pr p v steps =
-  let due = vbase v + frameMs pr (vk v) in
+  let due = vbase v + frameAt pr v (vk v) in
   let expired = vosd v > 0 && vlast v >= vosd v in
   if paused p && vk v > 0 && (vdirty v == 1 || expired)
     then do
@@ -311,12 +333,16 @@ tick win ren aud tex vd ad buf fs subs pr p v steps =
 -- End of stream → the next file. The FIRST frame after an open sets the position; after a seek
 -- it is the frame on screen at the time asked for (`Av.decodeTo`), and the audio follows there.
 -- The time it took to arrive is not playback time: the clock restarts then, so it is never late.
+-- A held picture (`vaudio` > 0) has a "frame" every `heldMs` until the audio has all been played;
+-- a video whose frames run out while its audio goes on holds its last one.
 frameStep :: Handle Win %1 -> Handle Ren %1 -> Handle Aud %1 -> Handle Tex %1 -> Handle Dec %1 -> Handle Dec %1 -> Buffer Int -> Array String -> Array Cue -> Probe -> Player -> Vid -> List Step -> IO ()
 frameStep win ren aud tex vd ad buf fs subs pr p0 v0 steps = do
   let n = frameBytes v0
   let first = vk v0 == 0
-  let got = if first && vsync v0 == 1 then decodeTo vd (vbase v0) (frameMs pr 1) else nextFrame vd
-  let at = if first && got == 1 then imax 0 (framePtsMs vd) else vbase v0
+  let held = vaudio v0 > 0
+  let got = if held then (if (first && vsync v0 == 1) || vaeof v0 == 0 || sdlQueuedSize aud > 0 then 1 else 0)
+            else if first && vsync v0 == 1 then decodeTo vd (vbase v0) (frameMs pr 1) else nextFrame vd
+  let at = if first && got == 1 && not held then imax 0 (framePtsMs vd) else vbase v0
   -- after a seek the clock is the time asked for (the frame shown started at or before it)
   let to = if first && vsync v0 == 1 then imax at (vbase v0) else at
   let synced = if first && got == 1 && vsync v0 == 1 then (do sdlClearQueued aud ; seekAudio ad to (speed p0)) else 0
@@ -325,12 +351,17 @@ frameStep win ren aud tex vd ad buf fs subs pr p0 v0 steps = do
                            , vaeof = (if vsync v0 == 1 then (if synced == 1 then 0 else 1) else vaeof v0) } else v0
   -- end of the file with `L` (loop-file) on: back to the start through the seek path; a file
   -- that ended without a single frame does not loop (no endless spin)
-  if got == 0 && loopFile p && vk v > 0
+  if got == 0 && not held && (vaeof v == 0 || vsync v0 == 1)
+    then loop win ren aud tex vd ad buf fs subs pr p (v { vaudio = 1, vk = 0, vbase = pos p }) steps
+  else if got == 0 && loopFile p && (vk v > 0 || held)
     then act win ren aud tex vd ad buf fs subs pr (p { effect = effSeek, seekTo = 0 }) v steps
     else if got == 0
     then do
       closeFile aud tex vd ad
       nextOrQuit win ren aud fs (settled p) steps (vt0 v) (vshown v) (vdropped v) (vshots v)
+    else if held then do
+      present ren tex fs subs pr p v
+      loop win ren aud tex vd ad buf fs subs pr p (v { vk = vk v + 1 }) steps
     else if not (paused p) && pos p >= vbase v + frameMs pr (vk v + 1)
       then loop win ren aud tex vd ad buf fs subs pr p (v { vk = vk v + 1, vdropped = vdropped v + 1 }) steps
       else do
@@ -353,7 +384,7 @@ present ren tex fs subs pr p v = do
   borrow dst as d in sdlRenderCopyEx ren tex 0 d (toFloat (rot p)) 0 0
   let text = subtitleNow subs p
   if strLen text > 0 then drawOsd ren (subLayout text ow oh) else 0
-  if osdOn p || vlast v < vosd v || infoOn p
+  if osdOn p || vaudio v == 2 || vlast v < vosd v || infoOn p
     then drawOsd ren (osdLayout p (infoText fs pr p v) ow oh) else 0
   sdlRenderPresent ren
 
@@ -362,8 +393,9 @@ infoText :: Array String -> Probe -> Player -> Vid -> String
 infoText fs pr p v =
   let fps = fpsN pr * 100 / fpsD pr in
   baseName (getArray fs (idx p)) ++ "  (" ++ showInt (idx p + 1) ++ "/" ++ showInt (nfiles p) ++ ")\n"
-  ++ showInt (vw v) ++ "x" ++ showInt (vh v) ++ "  " ++ showInt (fps / 100) ++ "." ++ pad2 (mod fps 100)
-  ++ " fps  " ++ (if vaeof v == 1 then "no audio" else "audio") ++ "\n"
+  ++ (if vaudio v == 2 then "no picture  "
+      else showInt (vw v) ++ "x" ++ showInt (vh v) ++ "  " ++ showInt (fps / 100) ++ "." ++ pad2 (mod fps 100) ++ " fps  ")
+  ++ (if vaeof v == 1 then "no audio" else "audio") ++ "\n"
   ++ "frames " ++ showInt (vshown v) ++ "  dropped " ++ showInt (vdropped v)
 
 -- The OSD layers: a translucent backdrop, the progress bar's fill, the text.
@@ -487,7 +519,7 @@ perform win ren aud tex vd ad buf fs subs pr p v steps e f =
     seekDec vd (seekTo p)
     sdlClearQueued aud
     loop win ren aud tex vd ad buf fs subs pr (settled (p { pos = seekTo p }))
-      (v { vk = 0, vbase = seekTo p, vsync = 1 }) steps
+      (v { vk = 0, vbase = seekTo p, vsync = 1, vaudio = (if vaudio v == 2 then 2 else 0) }) steps
   else if e == effRespawn then do
     let ok = seekAudio ad (pos p) (speed p)                     -- the graph rebuilt at the new speed
     sdlClearQueued aud

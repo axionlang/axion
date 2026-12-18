@@ -272,6 +272,48 @@ print(max((abs(x) for x in struct.unpack("<%dh" % (len(d)//2), d)), default=0))'
     echo "✗ player: exact seek: unexpected status '$out8' (a keyframe seek lands at 10000)"
     head -5 "$WORK/s8.err"; fail=1
   fi
+
+  # audio only: a wav (no video stream: a black picture) and an mp3 whose cover is its only "video"
+  # frame — both used to be refused ("cannot play") or to end after the cover. The wav is sought
+  # 5 s forward and must play to its end (pos near 8 s) by itself, sound coming out of the device
+  # (SDL's disk driver); the mp3 must play its whole 3 s on the held cover (one frame shown), and a
+  # playlist must go on from the wav to the next file.
+  $ff ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=frequency=440:duration=8 -c:a pcm_s16le "$WORK/d.wav" \
+    && $ff ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=red:size=64x64 -frames:v 1 "$WORK/cover.png" \
+    && $ff ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=frequency=330:duration=3 -i "$WORK/cover.png" \
+         -map 0:a -map 1:v -c:a libmp3lame -c:v mjpeg -disposition:v attached_pic "$WORK/e.mp3" \
+    || { echo "✗ could not generate audio test media"; fail=1; return; }
+  printf '300 seek_forward\n' > "$WORK/s9"
+  printf '' > "$WORK/s10"
+  local out9 out10 out11 peak9 t9
+  t9=$(date +%s%N)
+  out9=$(cd "$WORK" && env -u LD_LIBRARY_PATH LD_LIBRARY_PATH="$libs" HOME="$WORK/home" SDL_VIDEODRIVER=dummy \
+    SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=s9.raw timeout 60 ./axmpv --script s9 d.wav 2> s9.err | tail -1)
+  t9=$(( ($(date +%s%N) - t9) / 1000000 ))
+  peak9=$(python3 -c 'import struct,sys
+d=open(sys.argv[1],"rb").read(); d=d[:len(d)//2*2]
+print(max((abs(x) for x in struct.unpack("<%dh" % (len(d)//2), d)), default=0))' "$WORK/s9.raw" 2>/dev/null || echo 0)
+  out10=$(cd "$WORK" && env -u LD_LIBRARY_PATH LD_LIBRARY_PATH="$libs" HOME="$WORK/home" SDL_VIDEODRIVER=dummy \
+    SDL_AUDIODRIVER=dummy timeout 60 ./axmpv --script s10 e.mp3 2> s10.err | tail -1)
+  out11=$(cd "$WORK" && env -u LD_LIBRARY_PATH LD_LIBRARY_PATH="$libs" HOME="$WORK/home" SDL_VIDEODRIVER=dummy \
+    SDL_AUDIODRIVER=dummy timeout 60 ./axmpv --script s10 d.wav b.mkv 2> s11.err | tail -1)
+  local p9 p10 f10 f11
+  p9=$(echo "$out9" | sed -n 's/.* pos=\([0-9]*\).*/\1/p')
+  p10=$(echo "$out10" | sed -n 's/.* pos=\([0-9]*\).*/\1/p')
+  f10=$(echo "$out10" | sed -n 's/^frames=\([0-9]*\).*/\1/p')
+  f11=$(echo "$out11" | sed -n 's/^frames=\([0-9]*\).*/\1/p')
+  if grep -qE "ERROR: (Address|Leak)Sanitizer" "$WORK/s9.err" "$WORK/s10.err" "$WORK/s11.err"; then
+    echo "✗ player: audio only: sanitizer report:"; grep -hE "ERROR|SUMMARY" "$WORK"/s9.err "$WORK"/s10.err "$WORK"/s11.err | head -5; fail=1
+  elif grep -q "cannot play" "$WORK/s9.err" "$WORK/s10.err" "$WORK/s11.err"; then
+    echo "✗ player: audio only: refused:"; cat "$WORK"/s9.err "$WORK"/s10.err "$WORK"/s11.err | head -5; fail=1
+  elif [ -n "$p9" ] && [ "$p9" -ge 7000 ] && [ "$t9" -ge 2000 ] && [ "$t9" -le 15000 ] && [ "${peak9:-0}" -gt 500 ] \
+       && [ -n "$p10" ] && [ "$p10" -ge 2500 ] && [ "$f10" = 1 ] \
+       && echo "$out11" | grep -q " idx=1 " && [ -n "$f11" ] && [ "$f11" -ge 15 ]; then
+    echo "✓ player: audio only: wav $out9 (${t9} ms, peak $peak9); mp3+cover $out10; playlist $out11"
+  else
+    echo "✗ player: audio only: wav '$out9' (${t9} ms, peak ${peak9:-?}); mp3 '$out10'; playlist '$out11'"
+    head -3 "$WORK/s9.err" "$WORK/s10.err" "$WORK/s11.err"; fail=1
+  fi
 }
 run_player
 
