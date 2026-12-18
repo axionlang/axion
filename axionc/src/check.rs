@@ -211,6 +211,9 @@ pub fn is_effectful(name: &str) -> bool {
             | "mapUnmap"
             | "fdMemfd"
             | "fdDup"
+            | "fdOpen"
+            | "fdMapAt"
+            | "fdRead"
             | "mapWriteU32"
             | "mapFill32"
             | "mapCopy"
@@ -2207,6 +2210,8 @@ const BUILTIN_MUST_USE_RESULTS: &[(&str, &str)] = &[
     ("fdFromBuffer", "Fd"),
     ("fdMemfd", "Fd"),
     ("fdDup", "Fd"),
+    ("fdOpen", "Fd"),
+    ("fdMapAt", "Mapping"),
     ("fdMap", "Mapping"),
     ("mapResize", "Mapping"),
 ];
@@ -2342,6 +2347,9 @@ pub fn builtins() -> HashSet<String> {
         "mapUnmap",
         "fdMemfd",
         "fdDup",
+        "fdOpen",
+        "fdMapAt",
+        "fdRead",
         "mapWriteU32",
         "mapFill32",
         "mapCopy",
@@ -3937,6 +3945,9 @@ fn build_ctx(module: &Module) -> Ctx {
         ("mapUnmap", vec![Mult::One]),
         ("fdMemfd", vec![Mult::Many]),
         ("fdDup", vec![Mult::Many]),
+        ("fdOpen", vec![Mult::Many]),
+        ("fdMapAt", vec![Mult::Many, Mult::Many, Mult::Many]),
+        ("fdRead", vec![Mult::Many, Mult::Many]),
         ("mapWriteU32", vec![Mult::Many; 3]),
         ("mapFill32", vec![Mult::Many; 4]),
         ("mapCopy", vec![Mult::Many; 5]),

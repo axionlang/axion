@@ -1418,6 +1418,68 @@ fn verifier_catches_each_update_capture_shape_without_its_fix() {
     }
 }
 
+/// `arm_reclaim_shapes.axi` verifies clean; each fix turned off brings back what it fixed. And
+/// the verifier's scalar binder rule stays to scalars: a `Maybe String` binder still points into
+/// its record, read after the record was moved it is a use after free.
+#[test]
+fn verifier_catches_each_arm_reclaim_shape_without_its_fix() {
+    let path = format!(
+        "{}/tests/fixtures/arm_reclaim_shapes.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption findings (0 leak note(s))"),
+        "normal build must verify clean:\n{oks}"
+    );
+    for (knob, want) in [
+        ("AXION_NO_PATH_PROJ_SKIPS", "Leak: `_t9` in `tagged`"),
+        ("AXION_NO_FIELD_SCRUT_CASE", "Leak: `g` in `handed`"),
+        (
+            "AXION_NO_BORROWED_SCALAR_FIELD",
+            "UseAfterFree: `k` in `counted`",
+        ),
+    ] {
+        let bad = axionc()
+            .args(["--emit", "verify", &path])
+            .env(knob, "1")
+            .output()
+            .unwrap();
+        let bads = String::from_utf8_lossy(&bad.stdout);
+        assert!(bads.contains(want), "{knob}: expected `{want}`:\n{bads}");
+    }
+    let src = "data G = G { found :: Maybe Int, left :: List Int, note :: Maybe String }
+
+keep :: G -> Int
+keep g = length (left g)
+
+sink :: G -> G
+sink g = g
+
+noted :: Int -> String
+noted n = do
+  let g = G (Just n) [n] (Just (\"t\" ++ \"o\"))
+  case note g of
+    Just s -> if n > 2 then s ++ show (keep (sink g)) else s
+    Nothing -> \"e\"
+
+main :: IO ()
+main = putStrLn (noted 3)
+";
+    let path = std::env::temp_dir().join("axion_verify_heap_binder_after_move.axi");
+    std::fs::write(&path, src).unwrap();
+    let out = axionc()
+        .args(["--emit", "verify", path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let outs = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        outs.contains("UseAfterFree: `s` in `noted`"),
+        "a heap binder read after its record moved must be refused:\n{outs}"
+    );
+}
+
 /// The verifier knows a parametric field's instance: freed at the bare head (the old lowering,
 /// `AXION_NO_FIELD_INST_DROP`) it is a TypeMismatch — the elements would leak, as every String of
 /// a `Set String` did through `setToList`.

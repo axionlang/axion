@@ -3637,6 +3637,12 @@ impl<'a> Infer<'a> {
             ("mapUnmap", fun(mapping(), io_u())),
             ("fdMemfd", fun(int(), fd())),
             ("fdDup", fun(fd(), fd())),
+            ("fdOpen", fun(string(), fd())),
+            (
+                "fdRead",
+                fun(fd(), fun(int(), Ty::Con("Buffer".into(), vec![int()]))),
+            ),
+            ("fdMapAt", fun(fd(), fun(int(), fun(int(), mapping())))),
             ("mapWriteU32", fun(mapping(), fun(int(), fun(int(), int())))),
             (
                 "mapFill32",

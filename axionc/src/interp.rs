@@ -277,7 +277,7 @@ pub fn run_capture(module: &Module) -> Result<String, RunError> {
     // FFI (§18): loads the user's libraries into the global symbol space, so
     // `call_foreign`'s `dlsym(RTLD_DEFAULT)` finds them. No FFI in a wasm build.
     #[cfg(feature = "native")]
-    crate::ffi::load_libs(&module.foreign_libs_interp())?;
+    crate::ffi::load_libs_lenient(&module.foreign_libs_interp());
     let prog = build_program(module);
     let main = prog
         .funcs
@@ -314,7 +314,7 @@ fn render_main(v: Value) -> Result<String, RunError> {
 /// default `None` sink writes each `putStr` immediately), then prints a non-IO result.
 pub fn run(module: &Module) -> Result<(), RunError> {
     #[cfg(feature = "native")]
-    crate::ffi::load_libs(&module.foreign_libs_interp())?;
+    crate::ffi::load_libs_lenient(&module.foreign_libs_interp());
     let prog = build_program(module);
     let main = prog
         .funcs
@@ -377,8 +377,8 @@ fn builtin_arity(name: &str) -> usize {
         "pokeAddrU8" | "pokeAddrU16" | "pokeAddrU32" | "pokeAddrU64" => 3,
         "netSendBuf" => 4,
         "netPoll" | "netRecvBuf" | "netSendFd" | "fdMap" | "mapReadU8" | "mapReadU32"
-        | "mapResize" => 2,
-        "mapWriteU32" => 3,
+        | "mapResize" | "fdRead" => 2,
+        "mapWriteU32" | "fdMapAt" => 3,
         "mapFill32" => 4,
         "mapCopy" => 5,
         _ => 1,
@@ -1736,6 +1736,9 @@ const WIRE_BUILTINS: &[&str] = &[
     "mapUnmap",
     "fdMemfd",
     "fdDup",
+    "fdOpen",
+    "fdMapAt",
+    "fdRead",
     "mapWriteU32",
     "mapFill32",
     "mapCopy",
@@ -1887,6 +1890,15 @@ fn wire_builtin(name: &str, args: &[Value]) -> Result<Value, RunError> {
         }
         ("fdMemfd", [Value::Int(n)]) => Value::Int(wire::memfd_rw(*n)),
         ("fdDup", [Value::Int(f)]) => Value::Int(wire::dup(*f)),
+        ("fdOpen", [Value::Str(p)]) => Value::Int(wire::open_dev(p)),
+        ("fdMapAt", [Value::Int(f), Value::Int(n), Value::Int(o)]) => {
+            Value::Int(rt3(axion_rt::ax_map_fd_at, *f, *n, *o))
+        }
+        ("fdRead", [Value::Int(f), Value::Int(n)]) => {
+            let mut v = Vec::new();
+            wire::read(*f, *n, &mut v);
+            buffer(v)
+        }
         ("mapWriteU32", [Value::Int(m), Value::Int(off), Value::Int(v)]) => {
             map_range(name, *m, *off, 4, true)?;
             Value::Int(rt3(axion_rt::ax_map_write_u32, *m, *off, *v))
@@ -2081,7 +2093,12 @@ fn call_foreign(name: &str, args: &[Value], sig: &ForeignSig) -> Result<Value, R
         if let Some(val) = net_call_foreign(name, args) {
             return Ok(val);
         }
-        return Err(format!("FFI symbol not found: '{name}'"));
+        let why = crate::ffi::load_errors();
+        return Err(if why.is_empty() {
+            format!("FFI symbol not found: '{name}'")
+        } else {
+            format!("FFI symbol not found: '{name}' ({why})")
+        });
     }
     let mut a = [0i64; 3];
     let mut _strings: Vec<std::ffi::CString> = Vec::new();

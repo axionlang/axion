@@ -3082,6 +3082,79 @@ pub mod wire {
         }
     }
 
+    /// `path` opened read-write, non-blocking and close-on-exec (a device: a DRM card, an evdev
+    /// node) → the fd, or -errno.
+    pub fn open_dev(path: &[u8]) -> i64 {
+        let Ok(c) = std::ffi::CString::new(path) else {
+            return -i64::from(libc::EINVAL);
+        };
+        // SAFETY: open of a NUL-terminated path; the result is checked
+        let r = unsafe {
+            libc::open(
+                c.as_ptr(),
+                libc::O_RDWR | libc::O_NONBLOCK | libc::O_CLOEXEC,
+            )
+        };
+        if r < 0 {
+            -errno()
+        } else {
+            i64::from(r)
+        }
+    }
+
+    /// `len` bytes of `fd` from byte `off`, mapped shared read-write → (address, len, true), or
+    /// (0, -errno, false). `fd` stays open (a DRM card maps each buffer at its own offset).
+    pub fn map_at(fd: i64, len: i64, off: i64) -> (i64, i64, bool) {
+        if fd < 0 {
+            return (
+                0,
+                if fd == -1 {
+                    -i64::from(libc::EBADF)
+                } else {
+                    fd
+                },
+                false,
+            );
+        }
+        if len <= 0 || off < 0 {
+            return (0, -i64::from(libc::EINVAL), false);
+        }
+        // SAFETY: mmap of a caller-owned fd; the result is checked
+        let a = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                len as usize,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED,
+                fd as i32,
+                off as libc::off_t,
+            )
+        };
+        if a == libc::MAP_FAILED {
+            (0, -errno(), false)
+        } else {
+            (a as i64, len, true)
+        }
+    }
+
+    /// At most `n` bytes read from `fd` (non-blocking: none when nothing is ready, at its end, or
+    /// on an error) into `out`.
+    pub fn read(fd: i64, n: i64, out: &mut Vec<u8>) {
+        out.clear();
+        if fd < 0 || n <= 0 {
+            return;
+        }
+        out.resize(n as usize, 0);
+        let got = loop {
+            // SAFETY: `out` holds `n` writable bytes
+            let r = unsafe { libc::read(fd as i32, out.as_mut_ptr().cast(), out.len()) };
+            if r >= 0 || errno() != i64::from(libc::EINTR) {
+                break r;
+            }
+        };
+        out.truncate(got.max(0) as usize);
+    }
+
     /// A second descriptor for what `fd` refers to → it, or `fd` itself when that is no fd (-1 or
     /// -errno), or -errno.
     pub fn dup(fd: i64) -> i64 {
@@ -3301,6 +3374,33 @@ unsafe fn mapping(addr: i64, len: i64, writable: bool) -> i64 {
     *((m + 8) as *mut i64) = len;
     *((m + 16) as *mut i64) = i64::from(writable);
     m
+}
+
+/// `fdOpen path` → the device at `path` opened read-write and non-blocking, or -errno.
+#[no_mangle]
+pub unsafe extern "C" fn ax_fd_open(path: i64) -> i64 {
+    wire::open_dev(str_bytes(path))
+}
+
+/// `fdMapAt fd len off` → a Mapping of `len` bytes of `fd` from `off` (`fd` stays open).
+#[no_mangle]
+pub unsafe extern "C" fn ax_map_fd_at(fd: i64, len: i64, off: i64) -> i64 {
+    let (a, l, w) = wire::map_at(fd, len, off);
+    mapping(a, l, w)
+}
+
+/// `fdRead fd n` → a Buffer of at most `n` bytes read from `fd` (empty when none are ready).
+#[no_mangle]
+pub unsafe extern "C" fn ax_fd_read(fd: i64, n: i64) -> i64 {
+    let mut v = Vec::new();
+    wire::read(fd, n, &mut v);
+    let buf = libc::malloc(8 + v.len()) as i64;
+    if buf == 0 {
+        oom();
+    }
+    *(buf as *mut i64) = v.len() as i64;
+    std::ptr::copy_nonoverlapping(v.as_ptr(), (buf as *mut u8).add(8), v.len());
+    buf
 }
 
 /// `fdMap fd len` → a Mapping of `len` bytes of `fd` (which it closes).
@@ -5006,6 +5106,9 @@ pub fn runtime_symbols() -> Vec<(&'static str, *const u8)> {
         ("ax_map_copy", ax_map_copy as *const u8),
         ("ax_fd_memfd", ax_fd_memfd as *const u8),
         ("ax_fd_dup", ax_fd_dup as *const u8),
+        ("ax_fd_open", ax_fd_open as *const u8),
+        ("ax_map_fd_at", ax_map_fd_at as *const u8),
+        ("ax_fd_read", ax_fd_read as *const u8),
         ("ax_map_resize", ax_map_resize as *const u8),
         ("ax_map_unmap", ax_map_unmap as *const u8),
         ("axion_file_open", axion_file_open as *const u8),

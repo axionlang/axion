@@ -1254,6 +1254,7 @@ fn run_fn(
         // a runtime call the built-in table says borrows — as moves; it now agrees with Auto-Drop.)
         leak_exempt: HashSet::default(),
         projections: HashMap::default(),
+        field_decl_keys: HashMap::default(),
         proj_seq: HashMap::default(),
         moved_slots: HashSet::default(),
         heap_inside: HashMap::default(),
@@ -1415,6 +1416,9 @@ struct Verifier<'a> {
     /// the source's shell free, rather than dangling it. Populated by `bind_op`, consumed by
     /// `do_drop`'s skip handling.
     projections: HashMap<String, (String, usize)>,
+    /// a field read's declared type key (`found :: Maybe Int` → `Maybe$Int`), for a `case` on
+    /// it to tell its scalar binders
+    field_decl_keys: HashMap<String, String>,
     /// the order the projections were made in (several may read the same slot: the latest
     /// inherits it on a skip-drop, see `do_drop`)
     proj_seq: HashMap<String, usize>,
@@ -2189,6 +2193,15 @@ impl Verifier<'_> {
                         self.moved_slots.insert(p);
                     }
                 }
+            }
+        }
+        if let Op::Field { name, .. } = op {
+            if let Some(k) = self
+                .recinfo
+                .named_field_slot(name)
+                .and_then(|(con, slot)| self.recinfo.field_drop_slot(&con, slot))
+            {
+                self.field_decl_keys.insert(x.to_string(), k);
             }
         }
         if val.owned || !val.borrows.is_empty() {
@@ -3282,6 +3295,18 @@ impl Verifier<'_> {
                         continue;
                     }
                     if !scrut_owned {
+                        // a field the scrutinee's type makes a scalar (the `Int` of a borrowed
+                        // `Maybe$Int` read out of a record) is a copied value, no alias of it:
+                        // the record may be freed while it is still read
+                        if std::env::var_os("AXION_NO_BORROWED_SCALAR_FIELD").is_none()
+                            && scrut_key
+                                .as_deref()
+                                .or(scrut_share.as_deref())
+                                .or(self.field_decl_keys.get(scrut).map(String::as_str))
+                                .is_some_and(|sk| self.recinfo.field_is_scalar_under(con, i, sk))
+                        {
+                            continue;
+                        }
                         // BORROWED scrutinee: a CONCRETE heap field is an INTERIOR ALIAS of it —
                         // the owner keeps the whole structure. Reading it is fine; `consume`
                         // flags moving it into a callee that frees it (a double-free of the

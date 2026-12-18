@@ -795,7 +795,8 @@ fn fresh_let_producer_key(op: &Op) -> Option<String> {
         Op::RtCall { func, .. }
             if func == "axion_buf_new"
                 || func == "axion_file_read"
-                || func == "ax_net_recv_buf" =>
+                || func == "ax_net_recv_buf"
+                || func == "ax_fd_read" =>
         {
             Some("Buffer".into())
         }
@@ -832,6 +833,7 @@ fn op_is_fresh_wrt_args(op: &Op) -> bool {
                 // a fresh Buffer read from a file or a socket, the ready fds of a poll
                 || func == "axion_file_read"
                 || func == "ax_net_recv_buf"
+                || func == "ax_fd_read"
                 || func == "ax_net_poll"
         }
         // a generated deep copier (`axion_copy_T`) reads its argument and returns a fresh copy
@@ -888,6 +890,8 @@ pub fn is_scalar_reader(func: &str) -> bool {
             | "ax_map_unmap"
             | "ax_fd_memfd"
             | "ax_fd_dup"
+            | "ax_fd_open"
+            | "ax_map_fd_at"
             | "ax_map_write_u32"
             | "ax_map_fill32"
             | "ax_map_copy"
@@ -2486,6 +2490,9 @@ fn global_names(module: &ast::Module) -> HashSet<String> {
         "mapUnmap",
         "fdMemfd",
         "fdDup",
+        "fdOpen",
+        "fdMapAt",
+        "fdRead",
         "mapWriteU32",
         "mapFill32",
         "mapCopy",
@@ -3248,6 +3255,9 @@ impl Lower<'_> {
                 ("mapUnmap", 1) => return self.rtcall("ax_map_unmap", &args, true, buf),
                 ("fdMemfd", 1) => return self.rtcall("ax_fd_memfd", &args, true, buf),
                 ("fdDup", 1) => return self.rtcall("ax_fd_dup", &args, true, buf),
+                ("fdOpen", 1) => return self.rtcall("ax_fd_open", &args, true, buf),
+                ("fdMapAt", 3) => return self.rtcall("ax_map_fd_at", &args, true, buf),
+                ("fdRead", 2) => return self.rtcall("ax_fd_read", &args, true, buf),
                 ("mapWriteU32", 3) => return self.rtcall("ax_map_write_u32", &args, true, buf),
                 ("mapFill32", 4) => return self.rtcall("ax_map_fill32", &args, true, buf),
                 ("mapCopy", 5) => return self.rtcall("ax_map_copy", &args, true, buf),
@@ -13099,6 +13109,7 @@ impl Op {
                 if func == "axion_buf_new"
                     || func == "axion_file_read"
                     || func == "ax_net_recv_buf"
+                    || func == "ax_fd_read"
                     || func == "axion_buf_iota"
                     || func == "axion_buf_xor" =>
             {
@@ -18577,7 +18588,8 @@ fn reclaim_cond_escape(
                             name,
                         }) if r == v
                             && (recinfo.named_field_is_scalar(name)
-                                || alias_only_read_fresh(&x, &b, ba, br)) =>
+                                || alias_only_read_fresh(&x, &b, ba, br)
+                                || alias_only_scalar_scrutinee(&x, &b, recinfo, dty, name)) =>
                         {
                             true
                         }
@@ -20684,6 +20696,11 @@ fn insert_drops(
         .filter(|b| update_skip.contains_key(b))
         .collect();
     let projection_skips = collect_projection_skips(&f.body, recinfo, &drp, ba);
+    // the slots a variable skips for its updates alone, before the projections are folded in
+    let update_only: HashMap<String, Vec<usize>> = update_skip
+        .iter()
+        .map(|(k, (_, sl))| (k.clone(), sl.clone()))
+        .collect();
     // §move-out: fold in projected-heap-field escapes (a fresh local's field moved out
     // while the local is deep-dropped → the local's destructor skips that slot). Union
     // slots when a var already carries update skips.
@@ -20731,6 +20748,18 @@ fn insert_drops(
         bd.walk(&mut body, &mut HashSet::default(), &mut HashSet::default());
         e.skip_seeds.extend(bd.seeds);
     }
+    if std::env::var_os("AXION_NO_PATH_PROJ_SKIPS").is_none() {
+        let mut pp = PathProjSkips {
+            projection: &projection_skips,
+            update_only: &update_only,
+            base_skips: &base_skips,
+            recinfo,
+            ba,
+            seeds: Vec::new(),
+        };
+        pp.walk(&mut body, &mut HashSet::default());
+        e.skip_seeds.extend(pp.seeds);
+    }
     // A NEVER-USED owned (`%1`) param is missed by the use-driven insertion above
     // (it drops at a value's last use, and an unused param has none — `consume xs =
     // 0` left `xs` un-dropped → total leak). It is in `drp` (so it does not escape)
@@ -20745,6 +20774,131 @@ fn insert_drops(
     }
     f.body = body;
     (f, e.skip_seeds, e.tuple_skip_seeds)
+}
+
+/// A heap field moved out of a record on SOME path makes every drop of the record skip it
+/// ([`collect_projection_skips`] is function-wide): on a path where the field only was read
+/// (`case found g of Just _ -> name g ++ "!"; Nothing -> name g`) it leaked. Walking each path,
+/// a drop gives the slot back to the destructor when that slot was skipped for a projection
+/// alone and nothing on the path moved it out. A move inside a `let`-bound `if`/`case` leaves
+/// the path unknown: such a slot keeps its skip (as before; the verifier reports the leak).
+struct PathProjSkips<'a> {
+    projection: &'a HashMap<String, (String, Vec<usize>)>,
+    update_only: &'a HashMap<String, Vec<usize>>,
+    base_skips: &'a HashSet<String>,
+    recinfo: &'a RecordInfo,
+    ba: &'a BorrowArgs,
+    seeds: Vec<SkipSeed>,
+}
+
+impl PathProjSkips<'_> {
+    /// the (record, slot) a field read `x = field name src` names, when `src` skips it for a
+    /// projection
+    fn read_slot(&self, rhs: &Rhs) -> Option<(String, usize)> {
+        let Rhs::Op(Op::Field {
+            name,
+            rec: Atom::Var(src),
+        }) = rhs
+        else {
+            return None;
+        };
+        let (_, slots) = self.projection.get(src)?;
+        let (_, slot) = self.recinfo.named_field_slot(name)?;
+        slots.contains(&slot).then(|| (src.clone(), slot))
+    }
+
+    /// every (record, slot) some field read inside `t` names (moved or not)
+    fn reads_in(&self, t: &Term, out: &mut HashSet<(String, usize)>) {
+        match t {
+            Term::Let(_, rhs, _, body) => {
+                if let Some(rs) = self.read_slot(rhs) {
+                    out.insert(rs);
+                }
+                self.reads_in_rhs(rhs, out);
+                self.reads_in(body, out);
+            }
+            Term::Drop(_, _, _, _, body) => self.reads_in(body, out),
+            Term::Ret(rhs, _) => {
+                if let Some(rs) = self.read_slot(rhs) {
+                    out.insert(rs);
+                }
+                self.reads_in_rhs(rhs, out);
+            }
+        }
+    }
+
+    fn reads_in_rhs(&self, rhs: &Rhs, out: &mut HashSet<(String, usize)>) {
+        match rhs {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                self.reads_in(a, out);
+                self.reads_in(b, out);
+            }
+            Rhs::Case(_, arms) => arms.iter().for_each(|(_, b)| self.reads_in(b, out)),
+        }
+    }
+
+    /// `moved`: the (record, slot)s moved out on the path so far, or left unknown
+    fn walk(&mut self, t: &mut Term, moved: &mut HashSet<(String, usize)>) {
+        match t {
+            Term::Let(x, rhs, _, body) => {
+                if let Some(rs) = self.read_slot(rhs) {
+                    if body_moves(x, body, self.ba) {
+                        moved.insert(rs);
+                    }
+                }
+                match rhs {
+                    Rhs::Op(_) => {}
+                    // a let-bound branch: what moves in it is not known after the join
+                    _ => {
+                        let mut inner = HashSet::default();
+                        self.reads_in_rhs(rhs, &mut inner);
+                        moved.extend(inner);
+                        self.walk_rhs(rhs, moved);
+                    }
+                }
+                self.walk(body, moved);
+            }
+            Term::Drop(v, key, skip, _, body) => {
+                if let Some((ty, pslots)) = self.projection.get(v.as_str()) {
+                    if !self.base_skips.contains(v.as_str()) && key.as_deref() == Some(ty) {
+                        let upd = self.update_only.get(v.as_str());
+                        let before = skip.len();
+                        skip.retain(|sl| {
+                            !pslots.contains(sl)
+                                || upd.is_some_and(|u| u.contains(sl))
+                                || moved.contains(&(v.clone(), *sl))
+                        });
+                        if skip.len() != before && !skip.is_empty() {
+                            self.seeds.push((ty.clone(), skip.clone()));
+                        }
+                    }
+                }
+                self.walk(body, moved);
+            }
+            Term::Ret(rhs, _) => {
+                if let Some(rs) = self.read_slot(rhs) {
+                    moved.insert(rs);
+                }
+                self.walk_rhs(rhs, moved);
+            }
+        }
+    }
+
+    fn walk_rhs(&mut self, rhs: &mut Rhs, moved: &HashSet<(String, usize)>) {
+        match rhs {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                self.walk(a, &mut moved.clone());
+                self.walk(b, &mut moved.clone());
+            }
+            Rhs::Case(_, arms) => {
+                for (_, b) in arms.iter_mut() {
+                    self.walk(b, &mut moved.clone());
+                }
+            }
+        }
+    }
 }
 
 struct Elab<'a> {
@@ -21094,6 +21248,67 @@ fn borrow_read_then_dead(x: &str, v: &str, t: &Term) -> bool {
         }
         Term::Drop(y, _, _, _, b) => y != x && y != v && borrow_read_then_dead(x, v, b),
         _ => false,
+    }
+}
+
+/// A field read `x` whose only use is as the scrutinee of the `case` its path ends in, binding
+/// nothing but scalars (`case found g of Just k -> …; Nothing -> …` on a `Maybe Int`): no pointer
+/// into the record outlives the match, so the record can still be freed — or moved — in the arms
+/// (`Just k -> if k > 2 then keep (sink g) else k` left `g` unfreed on the paths not moving it).
+fn alias_only_scalar_scrutinee(
+    x: &str,
+    t: &Term,
+    recinfo: &RecordInfo,
+    dty: &HashMap<String, Option<String>>,
+    field: &str,
+) -> bool {
+    if std::env::var_os("AXION_NO_FIELD_SCRUT_CASE").is_some() {
+        return false;
+    }
+    let set = HashSet::from_iter([x.to_string()]);
+    // the type arguments of the scrutinee's instance (`Maybe$Int` → [Int]: its own key, else the
+    // field's declared type) all scalar: a field of a type parameter is then a scalar too
+    let key = dty.get(x).cloned().flatten().or_else(|| {
+        let (con, slot) = recinfo.named_field_slot(field)?;
+        recinfo.field_drop_slot(&con, slot)
+    });
+    let args_scalar = key.as_deref().is_some_and(|k| {
+        k.split('$')
+            .skip(1)
+            .all(|a| matches!(a, "Int" | "Float" | "Bool" | "Char"))
+    });
+    let mut t = t;
+    loop {
+        match t {
+            Term::Let(_, rhs, _, b) => {
+                if rhs_mentions_any(rhs, &set) {
+                    return false;
+                }
+                t = b;
+            }
+            Term::Drop(d, _, _, _, b) => {
+                if d == x {
+                    return false;
+                }
+                t = b;
+            }
+            Term::Ret(Rhs::Case(Atom::Var(s), arms), _) if s == x => {
+                return arms.iter().all(|(p, a)| {
+                    !term_mentions_any(a, &set)
+                        && match p {
+                            CPat::Wild => true,
+                            CPat::Con(con, subs) => subs.iter().enumerate().all(|(i, sp)| {
+                                matches!(sp, CPat::Wild)
+                                    || matches!(sp, CPat::Var(_))
+                                        && !recinfo.field_is_heap(con, i)
+                                        && (!recinfo.field_is_poly(con, i) || args_scalar)
+                            }),
+                            _ => false,
+                        }
+                });
+            }
+            Term::Ret(..) => return false,
+        }
     }
 }
 

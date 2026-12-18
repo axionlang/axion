@@ -44,6 +44,28 @@ fn dlopen_name(lib: &str) -> Option<&str> {
     (is_libm && !cfg!(any(target_os = "macos", target_os = "ios"))).then_some("libm.so")
 }
 
+/// The libraries [`load_libs_lenient`] could not load, with why.
+static LOAD_ERRORS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// [`load_libs`] for the interpreter, which resolves each C symbol when it is called: a library
+/// that does not load is noted, not an error, so a program whose imports from it are never
+/// called still runs (axwl imports libdrm, used only on a card). A call into it then fails with
+/// [`load_errors`] in its message.
+pub fn load_libs_lenient(libs: &[String]) {
+    for lib in libs {
+        if let Err(e) = load_libs(std::slice::from_ref(lib)) {
+            if let Ok(mut errs) = LOAD_ERRORS.lock() {
+                errs.push(e);
+            }
+        }
+    }
+}
+
+/// Why libraries did not load (`; `-separated), or "" when they all did.
+pub fn load_errors() -> String {
+    LOAD_ERRORS.lock().map(|e| e.join("; ")).unwrap_or_default()
+}
+
 /// Loads each library into the **global** symbol space. `RTLD_GLOBAL` makes them
 /// appear in the subsequent `dlsym(RTLD_DEFAULT)` resolutions (interp and `--dev`);
 /// idempotent per path (`dlopen` reuses the handle). The handles stay

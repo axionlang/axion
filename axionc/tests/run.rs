@@ -333,6 +333,22 @@ fn update_capture_shapes_run_natively() {
     );
 }
 
+/// `fdOpen`/`fdMapAt`/`fdRead` (`wire_dev_fds.axi`; LSan in sanitize.sh): a missing device, an
+/// empty read, a mapping at an offset that keeps its fd open, a read back — same answer on every
+/// backend.
+#[test]
+fn device_fds_open_map_at_and_read() {
+    agree_across_backends("wire_dev_fds.axi", "-2\n0\n4096\n305419896\n4\n");
+}
+
+/// Records freed per path (`arm_reclaim_shapes.axi`; LSan in sanitize.sh): a field moved out on
+/// one path and only read on another, a record moved in one arm of a `case` on one of its scalar
+/// fields — native, same answer.
+#[test]
+fn arm_reclaim_shapes_run_natively() {
+    agree_across_backends("arm_reclaim_shapes.axi", "1\nnx!\n2\ne\n3\n1\n");
+}
+
 /// A `data` field built from the type parameters (`MkBag (List a)`, a `Set`'s map) is freed at
 /// its instance, elements and all (`param_field_inst_drop.axi`; LSan in sanitize.sh).
 #[test]
