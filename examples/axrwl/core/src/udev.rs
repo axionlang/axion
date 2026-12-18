@@ -100,7 +100,11 @@ pub fn init(event_loop: &mut EventLoop<'static, Core>, core: &mut Core) -> Optio
     let udev = UdevBackend::new(&seat)
         .map_err(|e| eprintln!("axrwl: udev: {e}"))
         .ok()?;
-    let pending = udev.device_list().map(|(id, p)| (id, p.to_owned())).collect();
+    let pending = udev
+        .device_list()
+        .filter(|(_, p)| !left_alone(p))
+        .map(|(id, p)| (id, p.to_owned()))
+        .collect();
     let mut li = libinput::Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
     if li.udev_assign_seat(&seat).is_err() {
         eprintln!("axrwl: libinput could not take seat {seat}");
@@ -277,6 +281,9 @@ fn reapply_gamma(core: &Core) {
 }
 
 fn open_or_defer(core: &mut Core, id: libc::dev_t, path: PathBuf) {
+    if left_alone(&path) {
+        return;
+    }
     if let Err(e) = open(core, id, &path) {
         // (not an error while the session is inactive: opened when it is)
         if core.udev.as_ref().is_some_and(|u| u.session.is_active()) {
@@ -286,6 +293,27 @@ fn open_or_defer(core: &mut Core, id: libc::dev_t, path: PathBuf) {
             u.pending.push((id, path));
         }
     }
+}
+
+/// A virtual KMS card (vkms) is no screen: it is left alone, free for a program to drive (axwl's
+/// DRM tests), unless `AXRWL_VKMS` is set. Taken, it became a monitor nobody sees, beside the
+/// real one, and the tests could not show anything on it.
+fn left_alone(path: &Path) -> bool {
+    if std::env::var_os("AXRWL_VKMS").is_some_and(|v| !v.is_empty()) {
+        return false;
+    }
+    let Some(name) = path.file_name() else {
+        return false;
+    };
+    let virt = std::fs::canonicalize(Path::new("/sys/class/drm").join(name))
+        .is_ok_and(|p| p.components().any(|c| c.as_os_str() == "vkms"));
+    if virt {
+        eprintln!(
+            "axrwl: {} is a virtual card (vkms): left alone (AXRWL_VKMS=1 drives it)",
+            path.display()
+        );
+    }
+    virt
 }
 
 /// Opens a GPU: its DRM node through the session, GBM, an EGL context and a GLES renderer, the
