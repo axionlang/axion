@@ -43,6 +43,19 @@ bad() { echo "FAIL: $*"; fail=1; }
 WI=$(command -v wayland-info || true)
 FOOT=$(command -v foot || true)
 
+# libxkbcommon (axwl's Xkb.axi, imported through Evdev.axi by everything that reads input: the
+# keymap and the modifiers of evdev's keys): on LIBRARY_PATH, else from nixpkgs. The --release
+# build bakes its path in; the interpreter and the JIT load it, so they get LD_LIBRARY_PATH.
+XKBLIB=""
+for d in ${LIBRARY_PATH:+${LIBRARY_PATH//:/ }}; do [ -e "$d/libxkbcommon.so.0" ] && { XKBLIB=$d; break; }; done
+if [ -z "$XKBLIB" ] && command -v nix >/dev/null; then
+  XKBLIB="$(nix build --no-link --print-out-paths nixpkgs#libxkbcommon.out 2>/dev/null)/lib"
+fi
+[ -e "$XKBLIB/libxkbcommon.so.0" ] || { echo "FAIL: libxkbcommon not found (LIBRARY_PATH, nixpkgs#libxkbcommon)"; exit 1; }
+export LIBRARY_PATH="$XKBLIB${LIBRARY_PATH:+:${LIBRARY_PATH}}"
+# (the keymap the tests type with is the US one, whatever the user's XKB_DEFAULT_* say)
+unset XKB_DEFAULT_RULES XKB_DEFAULT_MODEL XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT XKB_DEFAULT_OPTIONS
+
 # ─── 1. the pure layer ──────────────────────────────────────────────────────────────────────────
 want_wire='7 1935633527 28008
 4 6513249
@@ -73,7 +86,7 @@ no wm_base: fail: the host has no wl_compositor, wl_shm or xdg_wm_base
 -1 5'
 for b in "" "--backend cranelift" "--release"; do
   # shellcheck disable=SC2086
-  out=$(AXION_HEAP_STATS=1 "$AXIONC" $b "$D/WireTest.axi" 2>&1)
+  out=$(AXION_HEAP_STATS=1 LD_LIBRARY_PATH="$XKBLIB" "$AXIONC" $b "$D/WireTest.axi" 2>&1)
   [ "$(echo "$out" | grep -v '^heap:')" = "$want_wire" ] || { echo "$out" | head -20; bad "WireTest (${b:-interp})"; }
   h=$(echo "$out" | sed -n 's/^heap: \([0-9]*\) allocs, \([0-9]*\) frees/\1 \2/p')
   [ -z "$h" ] || [ "${h% *}" = "${h#* }" ] || bad "WireTest (${b:-interp}) heap: $h"
@@ -156,7 +169,8 @@ export LIBRARY_PATH="$DRMLIB${LIBRARY_PATH:+:${LIBRARY_PATH}}"
 asan=0
 if command -v clang >/dev/null 2>&1 && "$AXIONC" --emit llvm "$D/axwl.axi" >"$W/axwl.ll" 2>/dev/null \
   && clang -fsanitize=address,leak -g -O1 -w "$W/axwl.ll" axion-rt/target/release/libaxion_rt.a \
-       -L"$DRMLIB" -l:libdrm.so.2 -Wl,-rpath,"$DRMLIB" -ldl -lm -lpthread -o "$W/axwl-asan" 2>/dev/null; then
+       -L"$DRMLIB" -l:libdrm.so.2 -Wl,-rpath,"$DRMLIB" -L"$XKBLIB" -l:libxkbcommon.so.0 -Wl,-rpath,"$XKBLIB" \
+       -ldl -lm -lpthread -o "$W/axwl-asan" 2>/dev/null; then
   asan=1
 fi
 
@@ -500,6 +514,27 @@ key enter" timeout 120 "$@" >"$W/srv.out" 2>"$W/srv.err" &
   return 0
 }
 
+# the keymap from libxkbcommon (Xkb.axi): with XKB_DEFAULT_LAYOUT=pt, AltGr+2 is `@` (AltGr is
+# Mod5 there, not Alt) and Caps Lock locks the capitals — "a", AltGr+2, "b", Caps Lock, "a" read by
+# foot's shell as `a@bA`. (The US table took AltGr for Alt and left Caps Lock alone.)
+keymap() {
+  local name=$1; shift
+  rm -f "$W/sock" "$W/ev" "$W/typed"; mkfifo "$W/ev"
+  XKB_DEFAULT_LAYOUT=pt AXWL_EVDEV="$W/ev" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 \
+    timeout 60 "$@" >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$! i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout -s KILL 60 "$FOOT" -c /dev/null \
+    sh -c "read l; printf '%s' \"\$l\" > $W/typed" >"$W/cli.out" 2>&1 &
+  local f=$!
+  sleep 2
+  timeout 20 python3 -I scripts/lib/evgen.py "$W/ev" key:30 chord:100,3 key:48 key:58 key:30 key:58 key:28
+  wait $f
+  wait $pid || { head -20 "$W/srv.err"; bad "$name: server exit"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  [ "$(cat "$W/typed" 2>/dev/null)" = "a@bA" ] || bad "$name: the line typed in the pt layout ($(od -c "$W/typed" 2>&1 | head -2 | tr '\n' ' '))"
+}
+
 # input devices plugged in (Hotplug.axi): uevents written to a FIFO in the kernel's format (the
 # netlink socket is the kernel's alone to write) — an input event node added is asked of the
 # seat (the private seatd, run as us, refuses it: its error answers the request), a USB device
@@ -719,8 +754,8 @@ else echo "(no clang: ASan run skipped)"; fi
 [ -n "$FOOT" ] || echo "(no foot: that check is skipped)"
 for s in "${servers[@]}"; do
   case $s in
-    interp) run=("$AXIONC" "$D/axwl.axi" -- "$W/sock") ;;
-    cranelift) run=(env LD_LIBRARY_PATH="$DRMLIB" "$AXIONC" --backend cranelift "$D/axwl.axi" -- "$W/sock") ;;
+    interp) run=(env LD_LIBRARY_PATH="$DRMLIB:$XKBLIB" "$AXIONC" "$D/axwl.axi" -- "$W/sock") ;;
+    cranelift) run=(env LD_LIBRARY_PATH="$DRMLIB:$XKBLIB" "$AXIONC" --backend cranelift "$D/axwl.axi" -- "$W/sock") ;;
     release) run=("$W/axwl" "$W/sock") ;;
     asan) run=("$W/axwl-asan" "$W/sock") ;;
   esac
@@ -736,6 +771,7 @@ for s in "${servers[@]}"; do
   fi
   [ -n "$FOOT" ] && evdev "$s evdev" "${run[@]}"
   [ -n "$FOOT" ] && touchpad "$s touchpad" "${run[@]}"
+  [ -n "$FOOT" ] && keymap "$s keymap" "${run[@]}"
   [ -x "$SEATD" ] && [ -x "$W/seattest" ] && seat_switch "$s seat switch" "${run[@]}"
   [ -x "$SEATD" ] && [ "$s" != interp ] && hotplug "$s hotplug" "${run[@]}"
   popups "$s popups" "${run[@]}"
@@ -744,7 +780,7 @@ done
 [ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad), devices plugged in and the seat handed over on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in and the seat handed over on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

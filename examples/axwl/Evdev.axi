@@ -13,6 +13,7 @@
 -- A few key chords are axwl's own and reach no client: Ctrl+Alt+F1 … F12 asks for that session
 -- (a VT switch, through the seat), Ctrl+Alt+Backspace stops axwl.
 import Input
+import Xkb
 
 foreign "libc.so.6" ioctlC = "ioctl" :: Int -> Int -> Int -> Int
 
@@ -145,9 +146,9 @@ fnSession code =
   else 0
 
 -- where the reading is: the pointer, the modifiers held, the motion not yet reported (the screen
--- is `w` x `h`), and the device's touchpad state
+-- is `w` x `h`), the device's touchpad state, and the keymap's state (Xkb.axi; 0: the US table)
 data InSt = InSt { ipx :: Int, ipy :: Int, imods :: Int, idx :: Int, idy :: Int, iw :: Int, ih :: Int,
-                   ipad :: Pad }
+                   ipad :: Pad, ixkb :: Int }
 
 clampTo :: Int -> Int -> Int
 clampTo hi v = if v < 0 then 0 else if v > hi then hi else v
@@ -188,9 +189,30 @@ padButton s p code v rest =
            (evdevActs (s { ipad = p { tpClick = True } }) rest)
   else prefix [Do (Button code v)] (evdevActs s rest)
 
--- a key pressed (v 1) or released (0)
+-- a key pressed (v 1) or released (0): through the keymap's state when there is one
 keyActs :: InSt -> Int -> Int -> List Ev -> InOut
-keyActs s code v rest = do
+keyActs s code v rest = if ixkb s /= 0 then xkbActs s code v rest else usActs s code v rest
+
+-- (Ctrl+Alt+F1…F12 and Ctrl+Alt+Backspace are axwl's, with Control and Mod1 held, as the keymap
+-- says: they never reach the keymap's state nor a client)
+xkbActs :: InSt -> Int -> Int -> List Ev -> InOut
+xkbActs s code v rest = do
+  let st = ixkb s
+  let held = xkbSerializeMods st 1 .&. 12 == 12
+  if held && v == 1 && fnSession code /= 0 then
+    prefix [Session (fnSession code)] (evdevActs s rest)
+  else if held && v == 1 && code == 14 then prefix [Quit] (evdevActs s rest)
+  else if held && (fnSession code /= 0 || code == 14) then evdevActs s rest
+  else do
+    let before = xkbNow st
+    let after = xkbKey st code v
+    let mods = if after == before then Nil
+               else [Do (Mods (argAt 0 after) (argAt 1 after) (argAt 2 after) (argAt 3 after))]
+    prefix (Cons (Do (Key code v)) mods) (evdevActs (s { imods = argAt 0 after }) rest)
+
+-- the modifiers by the US table (no keymap state)
+usActs :: InSt -> Int -> Int -> List Ev -> InOut
+usActs s code v rest = do
   let bit = modBit code
   let held = imods s .&. 12 == 12
   if bit /= 0 then do

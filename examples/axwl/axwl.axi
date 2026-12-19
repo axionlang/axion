@@ -9,7 +9,10 @@
 --   AXWL_ONCE=1          stop when the first clients have all gone
 --   AXWL_IDLE=N          stop after N seconds without a client (default: never)
 --   AXWL_SHOT=FILE       write each window-sized frame shown to FILE (a text PPM image)
---   AXWL_KEYMAP=FILE     the xkb keymap sent to keyboards (default: the system's US layout)
+--   AXWL_KEYMAP=FILE     the xkb keymap sent to keyboards (default: libxkbcommon's, from the
+--                        XKB_DEFAULT_LAYOUT/VARIANT/OPTIONS/MODEL/RULES variables, which also
+--                        works out the modifiers of evdev's keys: Xkb.axi; with a FILE they come
+--                        from a US table)
 --   AXWL_INPUT=SCRIPT    input to play to the focused window (see Input.axi), a step each time
 --                        the clients have gone quiet
 --   AXWL_HOST=DISPLAY    nested: open a window on that Wayland display (a socket path, or a name
@@ -50,6 +53,7 @@ import Drm
 import Seat
 import Evdev
 import Hotplug
+import Xkb
 
 data Pool = Pool { poolId :: Int, mem :: Mapping }
 
@@ -1063,7 +1067,7 @@ evdevIn host ready wd = case wd of
     Scene cd m dm ins vs px py k md g -> do
       let w = if hw hs > 0 then hw hs else 1920
       let h = if hh hs > 0 then hh hs else 1080
-      let r = readInputs ins ready (InSt px py md 0 0 w h noPad) (pads hs)
+      let r = readInputs ins ready (InSt px py md 0 0 w h noPad (xst hs)) (pads hs)
       -- (a device closed: the pads forgotten, as its fd number may come back as another device;
       -- seatd told, when it opened it)
       let nd = length (rdead r)
@@ -1188,10 +1192,11 @@ seatActs host evs wd = case evs of
           let r = if dcard hs >= 0 then drmRestore (dcard hs) (hcrtc hs) (hconn hs) (shownFb hs) else 0
           _ <- ePutStrLn ("axwl: the seat is back" ++ (if r /= 0 then " (the screen not set: " ++ showInt r ++ ")" else ""))
           -- (a flip asked for before the seat went may never have been answered)
-          let hs2 = hs { away = False, flipping = False }
+          -- (and the keys held then released in the other session: none held now)
+          let hs2 = hs { away = False, flipping = False, xst = xkbFresh (xkm hs) (xst hs) }
           let sc2 = redraw host (Scene cd m dm (ins ++ extraInputs) vs px py k md g) hs2 [0, 0, hw hs, hh hs]
           _ <- askInputs host
-          seatActs host rest (World km kms sc2 hs2 cs active stop)
+          seatActs host rest (hostInput host (Mods 0 0 0 0) (World km kms sc2 hs2 cs active stop))
     SeatClosed -> case wd of
       World km kms sc hs cs active _ -> seatActs host rest (World km kms sc hs cs active "the seat was closed")
     SeatError c -> do
@@ -1261,6 +1266,7 @@ finish l km kms cs5 next2 idle active4 steps2 host sc2 hs hp quietNow stop = do
     _ <- netClose host
     _ <- dropScene sc2
     _ <- hotClose (hotFd hs)
+    _ <- xkbClose (xkm hs) (xst hs)
     putStrLn ("axwl: served " ++ showInt (next2 - 1) ++ " clients")
   else loop l km kms cs5 next2 idle2 active4 steps2 host sc2 hs hp
 
@@ -1288,32 +1294,42 @@ main = do
                  ++ (if hostName /= "" then ", a window on " ++ hostPath else ""))
       _ <- if sockFd host >= 0 then sendWords host hostHello else 0
       let kmFile = getEnv "AXWL_KEYMAP"
-      case keymapFd (if kmFile == "" then defaultKeymap else readFile kmFile) of
-        (km, kms) -> start l km kms host (getEnv "AXWL_DRM")
+      -- (libxkbcommon's keymap, unless a file is named or it cannot compile one)
+      let xk = if kmFile == "" then xkbOpen else noXkb
+      if xkeymap xk /= 0 then case xkbKeymapFd (xkeymap xk) of
+        (km, kms) ->
+          if kms > 0 then start l km kms host (getEnv "AXWL_DRM")
+                                (hostFresh { xkm = xkeymap xk, xst = xstate xk })
+          else do
+            _ <- fdClose km
+            case keymapFd defaultKeymap of
+              (km2, kms2) -> start l km2 kms2 host (getEnv "AXWL_DRM") hostFresh
+      else case keymapFd (if kmFile == "" then defaultKeymap else readFile kmFile) of
+        (km, kms) -> start l km kms host (getEnv "AXWL_DRM") hostFresh
 
 -- the loop started: on the screen of card `card` when one is named (AXWL_DRM), else headless or
 -- in the host window. On a card, or headless with AXWL_SEAT=1, the seat is asked of seatd (it
 -- opens the card, makes axwl its master and opens the input devices); without seatd the card is
 -- opened here, with no input but AXWL_EVDEV's.
-start :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> IO ()
-start l km kms host card =
+start :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> HostSt -> IO ()
+start l km kms host card hs0 =
   if (card /= "" && getEnv "AXWL_SEAT" /= "0") || getEnv "AXWL_SEAT" == "1" then do
     let s = unixConnect seatPath
     if sockFd s >= 0 then do
       _ <- netClose host
-      onSeat l km kms s card
+      onSeat l km kms s card hs0
     else do
       _ <- netClose s
       _ <- if getEnv "AXWL_SEAT" == "1" then ePutStrLn ("axwl: no seatd at " ++ seatPath) else putStr ""
-      unseated l km kms host card
-  else unseated l km kms host card
+      unseated l km kms host card hs0
+  else unseated l km kms host card hs0
 
-unseated :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> IO ()
-unseated l km kms host card =
+unseated :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> HostSt -> IO ()
+unseated l km kms host card hs0 =
   if card == "" then
     loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) host
-         (Scene (fdOpen "") (fdMap (fdMemfd 0) 0) Nil extraInputs Nil 0 0 0 0 NoGrab) hostFresh Nil
-  else onCard l km kms host card (fdOpen card) hostFresh
+         (Scene (fdOpen "") (fdMap (fdMemfd 0) 0) Nil extraInputs Nil 0 0 0 0 NoGrab) hs0 Nil
+  else onCard l km kms host card (fdOpen card) hs0
 
 -- stopped before the loop: everything closed, `why` said
 giveUp :: Listener %1 -> Fd %1 -> Sock %1 -> String -> IO ()
@@ -1324,8 +1340,8 @@ giveUp l km host why = do
   die why
 
 -- the seat taken (waited for while another session has it), then the card through it
-onSeat :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> IO ()
-onSeat l km kms s card = do
+onSeat :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> HostSt -> IO ()
+onSeat l km kms s card hs0 = do
   _ <- seatSend s openSeatMsg
   let opened = seatWait s seatQ0 isOpened 5000
   let name = openedName (sevs opened)
@@ -1339,7 +1355,7 @@ onSeat l km kms s card = do
       _ <- askInputs s
       loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) s
            (Scene (fdOpen "") (fdMap (fdMemfd 0) 0) Nil extraInputs Nil 0 0 0 0 NoGrab)
-           (hostFresh { seated = True, hotFd = hotOpen }) (qbytes (sleft en))
+           (hs0 { seated = True, hotFd = hotOpen }) (qbytes (sleft en))
     else do
       _ <- seatSend s (openDeviceMsg card)
       let dev = seatWait s (sleft en) isDevice 5000
@@ -1347,7 +1363,7 @@ onSeat l km kms s card = do
         giveUp l km s ("axwl: seatd would not open " ++ card ++ " (" ++ showInt (errorIn (sevs dev)) ++ ")")
       else do
         _ <- askInputs s
-        onCard l km kms s card (netTakeFd s) (hostFresh { seated = True, hotFd = hotOpen })
+        onCard l km kms s card (netTakeFd s) (hs0 { seated = True, hotFd = hotOpen })
 
 -- the clients shown on the card (open as `cd0`)
 onCard :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> Fd %1 -> HostSt -> IO ()

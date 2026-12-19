@@ -35,13 +35,13 @@
               pkgs.clippy
               pkgs.rustfmt
             ];
-            # SDL, FFmpeg and libdrm (axwl on a card) for media and graphics FFI: added to buildInputs so their
+            # SDL, FFmpeg, libdrm (axwl on a card) and libxkbcommon (axwl's keymap) for media and graphics FFI: added to buildInputs so their
             # lib dirs reach NIX_LDFLAGS, and shellHook configures LIBRARY_PATH/LD_LIBRARY_PATH
             # so axionc links and bakes the rpath successfully.
-            buildInputs = [ pkgs.SDL2 pkgs.SDL2_image pkgs.ffmpeg pkgs.libdrm ];
+            buildInputs = [ pkgs.SDL2 pkgs.SDL2_image pkgs.ffmpeg pkgs.libdrm pkgs.libxkbcommon ];
             shellHook = ''
-              export LIBRARY_PATH="${pkgs.SDL2}/lib:${pkgs.SDL2_image}/lib:${pkgs.ffmpeg}/lib:${pkgs.libdrm}/lib''${LIBRARY_PATH:+:$LIBRARY_PATH}"
-              export LD_LIBRARY_PATH="${pkgs.SDL2}/lib:${pkgs.SDL2_image}/lib:${pkgs.ffmpeg}/lib:${pkgs.libdrm}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+              export LIBRARY_PATH="${pkgs.SDL2}/lib:${pkgs.SDL2_image}/lib:${pkgs.ffmpeg}/lib:${pkgs.libdrm}/lib:${pkgs.libxkbcommon}/lib''${LIBRARY_PATH:+:$LIBRARY_PATH}"
+              export LD_LIBRARY_PATH="${pkgs.SDL2}/lib:${pkgs.SDL2_image}/lib:${pkgs.ffmpeg}/lib:${pkgs.libdrm}/lib:${pkgs.libxkbcommon}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
               echo "Axion · Phase 0 — dev shell (GHC $(ghc --numeric-version), LinearTypes + linear-base)"
               echo "  cabal build   ·   cabal test   ·   ./scripts/check-negative.sh"
               echo "  build aximv:  axionc -o aximv examples/aximv.axi"

@@ -130,7 +130,10 @@ keyboard focus goes to a toplevel with its first buffer.
   Axión rather than libseat, whose events come as C callbacks. seatd opens the card (and makes
   axwl its master) and every `/dev/input/event*` node, and hands their fds over the socket, so
   axwl needs neither root nor the `input` group. `Evdev.axi` turns the kernel's input events
-  into axwl's input: keys with the modifiers worked out from them, the mouse's relative motion
+  into axwl's input: keys with the modifiers worked out by libxkbcommon (`Xkb.axi`: the keymap
+  compiled from `XKB_DEFAULT_LAYOUT`, `_VARIANT`, `_OPTIONS`, `_MODEL` and `_RULES` and sent to
+  the clients, each key run through its state, so AltGr, Caps Lock, Num Lock and a second layout
+  behave as the layout says), the mouse's relative motion
   moving a pointer kept on the screen (drawn by the card's cursor plane), buttons and wheels.
   Touchpads move it by the finger's motion, scaled by the pad's resolution (asked of the kernel,
   `EVIOCGABS`) with a little acceleration (`AXWL_TOUCHPAD_SPEED`, pixels per mm: 8); two
@@ -165,8 +168,9 @@ uevents.
 - Mappings are read-only from Axión apart from FFI through `mapAddr`.
 - Linux only (`memfd_create`, `mremap`, `MSG_CMSG_CLOEXEC`).
 - axwl on a card: drawn by the CPU into dumb buffers (no GPU composition, no direct scan-out of a
-  client's buffer); one screen, the first connected (others stay dark); a US keyboard
-  layout for the modifiers it works out (the keymap clients get is still `AXWL_KEYMAP`'s);
+  client's buffer); one screen, the first connected (others stay dark); with `AXWL_KEYMAP`, the
+  modifiers of evdev's keys from a US table (the keymap clients get is the file's); no key repeat
+  from axwl (clients repeat keys themselves);
   touchpads read through the kernel's single-touch emulation (no palm rejection, no
   disable-while-typing, no natural scrolling or pinch gestures), and every absolute device is taken
   for a touchpad (a touchscreen or tablet moves the pointer relatively); devices plugged in are
