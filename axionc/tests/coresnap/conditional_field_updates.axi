@@ -35,6 +35,10 @@
 
 
 
+
+
+
+
               drop _t48 : Surf
               drop _t51 : String
               drop o : Box skip{0}
@@ -71,16 +75,28 @@
         let $borrowcopy0 = call axion_copy_Surf y  ; Δ{} · makes Surf
         let $embedfield2 = field dm x  ; Δ{}
         let $embedfield2 = field dm x  ; Δ{}
+        let $embedfield2 = field dm x  ; Δ{}
+        let $embedfield2 = field dm x  ; Δ{}
+        let $embedfield3 = field pd x  ; Δ{}
+        let $embedfield3 = field pd x  ; Δ{}
         let $embedfield3 = field pd x  ; Δ{}
         let $embedfield3 = field pd x  ; Δ{}
         ret call axion_copy_List$Int $embedfield2  ; Δ{} · makes List$Int
         ret call axion_copy_List$Int $embedfield2  ; Δ{} · makes List$Int
+        ret call axion_copy_List$Int $embedfield2  ; Δ{} · makes List$Int
+        ret call axion_copy_List$Int $embedfield2  ; Δ{} · makes List$Int
+        ret call axion_copy_List$Int $embedfield3  ; Δ{} · makes List$Int
+        ret call axion_copy_List$Int $embedfield3  ; Δ{} · makes List$Int
         ret call axion_copy_List$Int $embedfield3  ; Δ{} · makes List$Int
         ret call axion_copy_List$Int $embedfield3  ; Δ{} · makes List$Int
         ret call find$$hoflamcap1 _cap0 ys  ; Δ{} · makes Maybe$Surf
         ret con Just $borrowcopy0  ; Δ{$borrowcopy0} · moves{$borrowcopy0} · makes Maybe$Surf
       0 ->
       0 ->
+      0 ->
+      0 ->
+      _ ->
+      _ ->
       _ ->
       _ ->
       drop _t1
@@ -88,10 +104,6 @@
       drop _t1
       drop _t1
       drop _t28 : String
-      drop s : St
-      drop s : St
-      drop x : Surf
-      drop x : Surf
       drop xs
       drop xs
       drop xs : List$Int
@@ -99,10 +111,12 @@
       else
       let $embedfield0 = field dm x  ; Δ{}
       let $embedfield0 = field dm x  ; Δ{}
+      let $embedfield0 = field dm x  ; Δ{}
+      let $embedfield0 = field dm x  ; Δ{}
       let $embedfield1 = field pd x  ; Δ{}
       let $embedfield1 = field pd x  ; Δ{}
-      let _d1000000 = call commit s x b  ; Δ{x} · makes St
-      let _d1000000 = call pick s x b  ; Δ{x} · makes St
+      let $embedfield1 = field pd x  ; Δ{}
+      let $embedfield1 = field pd x  ; Δ{}
       let _t0 = call hoflam10 y  ; Δ{}
       let _t0 = call hoflamcap1 _cap0 y  ; Δ{}
       let _t0 = call sum ys  ; Δ{}
@@ -120,12 +134,16 @@
       ret + y _t0  ; Δ{}
       ret 0  ; Δ{}
       ret 0  ; Δ{}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
-      ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+      ret call axion_copy_List$Int $embedfield0  ; Δ{} · makes List$Int
+      ret call axion_copy_List$Int $embedfield0  ; Δ{} · makes List$Int
       ret call axion_copy_List$Int $embedfield0  ; Δ{} · makes List$Int
       ret call axion_copy_List$Int $embedfield0  ; Δ{} · makes List$Int
       ret call axion_copy_List$Int $embedfield1  ; Δ{} · makes List$Int
       ret call axion_copy_List$Int $embedfield1  ; Δ{} · makes List$Int
+      ret call axion_copy_List$Int $embedfield1  ; Δ{} · makes List$Int
+      ret call axion_copy_List$Int $embedfield1  ; Δ{} · makes List$Int
+      ret call commit$own0_1 s x b  ; Δ{x} · moves{x} · makes St
+      ret call pick$own0_1 s x b  ; Δ{x} · moves{x} · makes St
       ret case _t29 of
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1}
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
@@ -154,10 +172,16 @@
     drop s : Surf
     else
     else
+    else
+    else
     let $embedfield0 = field pd _t2  ; Δ{}
     let $embedfield0 = field pd x  ; Δ{}
     let $embedfield0 = field pd x  ; Δ{}
+    let $embedfield0 = field pd x  ; Δ{}
+    let $embedfield0 = field pd x  ; Δ{}
     let $embedfield1 = field dm _t3  ; Δ{}
+    let $embedfield1 = field dm x  ; Δ{}
+    let $embedfield1 = field dm x  ; Δ{}
     let $embedfield1 = field dm x  ; Δ{}
     let $embedfield1 = field dm x  ; Δ{}
     let _dd0 = loadraw _p+0  ; Δ{}
@@ -172,6 +196,8 @@
     let _dfree = rtcall axion_free _p  ; Δ{}
     let _t1 = > b 4  ; Δ{}
     let _t1 = > b 4  ; Δ{}
+    let _t1 = > b 4  ; Δ{}
+    let _t1 = > b 4  ; Δ{}
     let _t2 = field cur o  ; Δ{}
     let _t3 = field cur o  ; Δ{}
     ret 0  ; Δ{}
@@ -183,6 +209,10 @@
     ret call axion_copy_List$Int $embedfield0  ; Δ{} · makes List$Int
     ret call axion_copy_List$Int $embedfield0  ; Δ{} · makes List$Int
     ret call axion_copy_List$Int $embedfield0  ; Δ{} · makes List$Int
+    ret call axion_copy_List$Int $embedfield0  ; Δ{} · makes List$Int
+    ret call axion_copy_List$Int $embedfield0  ; Δ{} · makes List$Int
+    ret call axion_copy_List$Int $embedfield1  ; Δ{} · makes List$Int
+    ret call axion_copy_List$Int $embedfield1  ; Δ{} · makes List$Int
     ret call axion_copy_List$Int $embedfield1  ; Δ{} · makes List$Int
     ret call axion_copy_List$Int $embedfield1  ; Δ{} · makes List$Int
     ret call axion_copy_List$Int $embedfield1  ; Δ{} · makes List$Int
@@ -192,6 +222,10 @@
     ret call axion_drop_Surf _dd0  ; Δ{}
     ret case b of
     ret case b of
+    ret case b of
+    ret case b of
+    ret if _t1 then
+    ret if _t1 then
     ret if _t1 then
     ret if _t1 then
     ret n  ; Δ{}
@@ -222,16 +256,38 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   drop _t0
   drop _t23 : String
   drop s : St
   drop s : St skip{1}
   drop s : St skip{1}
+  drop s : St skip{1}
+  drop s : St skip{1}
+  drop x : Surf
+  drop x : Surf
+  drop x : Surf
+  drop x : Surf
   drop x : Surf
   drop x2 : Surf skip{0}
   drop x2 : Surf skip{0}
   drop x2 : Surf skip{0}
   drop x2 : Surf skip{0}
+  drop x2 : Surf skip{0}
+  drop x2 : Surf skip{0}
+  drop x2 : Surf skip{0}
+  drop x2 : Surf skip{0}
+  else
+  else
+  else
+  else
   else
   else
   else
@@ -247,7 +303,11 @@
   let $capcopy0 = call axion_copy_Surf n  ; Δ{} · makes Surf
   let $updfield1 = field dm x  ; Δ{}
   let $updfield1 = field dm x  ; Δ{}
+  let $updfield1 = field dm x  ; Δ{}
+  let $updfield1 = field dm x  ; Δ{}
   let $updfield1 = field pd _t0  ; Δ{}
+  let $updfield1c0 = call axion_copy_List$Int $updfield1  ; Δ{} · makes List$Int
+  let $updfield1c0 = call axion_copy_List$Int $updfield1  ; Δ{} · makes List$Int
   let $updfield1c0 = call axion_copy_List$Int $updfield1  ; Δ{} · makes List$Int
   let $updfield1c0 = call axion_copy_List$Int $updfield1  ; Δ{} · makes List$Int
   let $updfield1c0 = call axion_copy_List$Int $updfield1  ; Δ{} · makes List$Int
@@ -256,6 +316,8 @@
   let $updfield3002 = field dm q  ; Δ{$updfield3001c0}
   let $updfield3002c1 = call axion_copy_List$Int $updfield3002  ; Δ{$updfield3001c0} · makes List$Int
   let _d1000000 = call map$Surf _t0 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Surf
+  let _d1000000 = update s { surfs = _t4}  ; Δ{_t4 x2} · moves{_t4} · makes heap
+  let _d1000000 = update s { surfs = _t4}  ; Δ{_t4 x2} · moves{_t4} · makes heap
   let _d1000000 = update s { surfs = _t4}  ; Δ{_t4 x2} · moves{_t4} · makes heap
   let _d1000000 = update s { surfs = _t4}  ; Δ{_t4 x2} · moves{_t4} · makes heap
   let _dd0 = loadraw _p+0  ; Δ{}
@@ -278,6 +340,10 @@
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _t0 = > b 2  ; Δ{}
   let _t0 = > b 2  ; Δ{}
+  let _t0 = > b 2  ; Δ{}
+  let _t0 = > b 2  ; Δ{}
+  let _t0 = call /=$Int b 0  ; Δ{}
+  let _t0 = call /=$Int b 0  ; Δ{}
   let _t0 = call /=$Int b 0  ; Δ{}
   let _t0 = call /=$Int b 0  ; Δ{}
   let _t0 = call eq$Int x y  ; Δ{}
@@ -307,6 +373,8 @@
   let _t1 = field sid n  ; Δ{}
   let _t1 = if _t0 then
   let _t1 = if _t0 then
+  let _t1 = if _t0 then
+  let _t1 = if _t0 then
   let _t10 = con Cons 5 _t9  ; Δ{_t5 _t7 _t9} · moves{_t9} · makes List$Int
   let _t11 = con Surf 2 _t7 _t10  ; Δ{_t10 _t5 _t7} · moves{_t10 _t7} · makes Surf
   let _t12 = con Nil  ; Δ{_t11 _t5} · makes List$Int
@@ -324,6 +392,10 @@
   let _t2 = con Cons 1 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
   let _t2 = con Nil  ; Δ{} · makes List$Int
   let _t2 = con Nil  ; Δ{} · makes List$Int
+  let _t2 = con Nil  ; Δ{} · makes List$Int
+  let _t2 = con Nil  ; Δ{} · makes List$Int
+  let _t2 = if _t0 then
+  let _t2 = if _t0 then
   let _t2 = if _t0 then
   let _t2 = if _t0 then
   let _t20 = con Cons _t5 _t19  ; Δ{_t19 _t5} · moves{_t19 _t5} · makes List$Surf
@@ -339,6 +411,14 @@
   let _t3 = field surfs s  ; Δ{x2}
   let _t3 = field surfs s  ; Δ{x2}
   let _t3 = field surfs s  ; Δ{x2}
+  let _t3 = field surfs s  ; Δ{x2}
+  let _t3 = field surfs s  ; Δ{x2}
+  let _t3 = field surfs s  ; Δ{x2}
+  let _t3 = field surfs s  ; Δ{x2}
+  let _t4 = call putSurf x2 _t3  ; Δ{x2} · makes List$Surf
+  let _t4 = call putSurf x2 _t3  ; Δ{x2} · makes List$Surf
+  let _t4 = call putSurf x2 _t3  ; Δ{x2} · makes List$Surf
+  let _t4 = call putSurf x2 _t3  ; Δ{x2} · makes List$Surf
   let _t4 = call putSurf x2 _t3  ; Δ{x2} · makes List$Surf
   let _t4 = call putSurf x2 _t3  ; Δ{x2} · makes List$Surf
   let _t4 = call putSurf x2 _t3  ; Δ{x2} · makes List$Surf
@@ -361,6 +441,10 @@
   let s1 = call req$$commit _t21 2 0  ; Δ{_t21} · moves{_t21} · makes St
   let x2 = update x { dm = _t1 pd = _t2}  ; Δ{_t2} · moves{_t2} · makes heap
   let x2 = update x { dm = _t1 pd = _t2}  ; Δ{_t2} · moves{_t2} · makes heap
+  let x2 = update x { dm = _t1 pd = _t2}  ; Δ{_t2} · moves{_t2} · makes heap
+  let x2 = update x { dm = _t1 pd = _t2}  ; Δ{_t2} · moves{_t2} · makes heap
+  let x2 = update x { pd = _t2 dm = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
+  let x2 = update x { pd = _t2 dm = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
   let x2 = update x { pd = _t2 dm = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
   let x2 = update x { pd = _t2 dm = $updfield1c0}  ; Δ{$updfield1c0} · moves{$updfield1c0} · makes heap
   ret $aliascopy0  ; Δ{$aliascopy0} · moves{$aliascopy0}
@@ -369,6 +453,8 @@
   ret + _t5 _t6  ; Δ{}
   ret == _t0 i  ; Δ{}
   ret == x y  ; Δ{}
+  ret _d1000000  ; Δ{_d1000000 s x2} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000 s x2} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000 s x2} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000 s x2} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
@@ -400,6 +486,8 @@
   ret update q { sid = b dm = $updfield3002c1 pd = $updfield3001c0}  ; Δ{$updfield3001c0 $updfield3002c1} · moves{$updfield3001c0 $updfield3002c1} · makes heap
   ret update s { surfs = _t4}  ; Δ{_t4 x2} · moves{_t4} · makes heap
   ret update s { surfs = _t4}  ; Δ{_t4 x2} · moves{_t4} · makes heap
+  ret update s { surfs = _t4}  ; Δ{_t4 x2} · moves{_t4} · makes heap
+  ret update s { surfs = _t4}  ; Δ{_t4 x2} · moves{_t4} · makes heap
 /=$Int x y  =
 axion_drop_Array _p  =
 axion_drop_Box _p  =
@@ -413,6 +501,8 @@ axion_drop_Surf _p  =
 axion_drop_Surf_skip_0 _p  =
 commit s x b  =
 commit$own0 s x b  =
+commit$own0_1 s x b  =
+commit$own1 s x b  =
 copy~$List$Surf x  =
 deep o b  =
 eq$Int x y  =
@@ -428,6 +518,8 @@ measure x  =
 measure$own0 x  =
 pick s x b  =
 pick$own0 s x b  =
+pick$own0_1 s x b  =
+pick$own1 s x b  =
 putSurf n ss  =
 req$$commit s i b  =
 req$$pick s i b  =

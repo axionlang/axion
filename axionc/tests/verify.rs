@@ -1452,7 +1452,8 @@ fn verifier_catches_each_tail_update_arm_shape_without_its_fix() {
 
 /// `mixed_borrow_tails.axi` verifies clean; without the copies of its borrowed arms, the value they
 /// make (owned on one path, the caller's element on another) is caught where it is freed: by a
-/// callee, inside a list a callee frees; and where it is only read, its fresh path leaks.
+/// callee, inside a list a callee frees; and where it is only read, its fresh path leaks; a field
+/// of an owned value read after its owner is used up; a getter's result beside a fresh value.
 #[test]
 fn verifier_catches_mixed_borrow_tails_without_their_copies() {
     let path = format!(
@@ -1475,6 +1476,9 @@ fn verifier_catches_mixed_borrow_tails_without_their_copies() {
         "DoubleFree: `a` in `go`",
         "DoubleFree: `b` in `go2`",
         "Leak: `a` in `peek`",
+        "UseAfterFree: `v` in `fieldOrFresh`",
+        "Leak: `v` in `getterOrFresh`",
+        "Unbalanced: `a0` in `paramOrFresh`",
     ] {
         assert!(bads.contains(want), "expected `{want}`:\n{bads}");
     }

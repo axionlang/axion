@@ -9126,6 +9126,52 @@ pub fn lower_with(
         }
     }
 
+    // A value some paths of which hand back a heap field read or a borrowed parameter, and
+    // others a fresh value or a literal (`let v = if c then rs p else "s2"`): each borrowed path
+    // returns a copy, each literal a heap string, so the value is owned on every path. Done
+    // before the borrow-return summary below, which must see what the function really returns
+    // (it saw `rs p`/"s2" as a borrow on every path: callers kept the copies unfreed).
+    if std::env::var_os("AXION_NO_MIXED_TAIL_COPY").is_none()
+        && std::env::var_os("AXION_NO_ALIAS_COPY").is_none()
+    {
+        let mut field_copy: HashMap<String, CopyKind> = HashMap::default();
+        for d in module.datas.iter().filter(|d| d.params.is_empty()) {
+            for c in &d.cons {
+                for fld in c.fields.iter().filter(|f| !f.name.is_empty()) {
+                    if let Some(k) = copy_kind_of(&fld.ty, &module.datas) {
+                        field_copy.insert(fld.name.clone(), k);
+                    }
+                }
+            }
+        }
+        FIELD_COPY.with(|m| *m.borrow_mut() = field_copy);
+        let none: HashMap<String, CopyKind> = HashMap::default();
+        let mut changed = false;
+        for f in out.iter_mut() {
+            let mix: HashMap<String, CopyKind> = match fn_param_types.get(&f.name) {
+                Some(ptys) if ptys.len() == f.params.len() => {
+                    let mut rebound = HashSet::default();
+                    all_bound_names(&f.body, &mut rebound);
+                    f.params
+                        .iter()
+                        .zip(ptys)
+                        .filter(|(p, _)| !f.owned_params.contains(*p) && !rebound.contains(*p))
+                        .filter_map(|(p, t)| copy_kind_of(t, &module.datas).map(|k| (p.clone(), k)))
+                        .collect()
+                }
+                _ => HashMap::default(),
+            };
+            MIX_PARAMS.with(|m| *m.borrow_mut() = mix);
+            let mut ctr = 0usize;
+            copy_mixed_tails(&mut f.body, &none, &none, true, &mut ctr);
+            changed |= ctr > 0;
+        }
+        MIX_PARAMS.with(|m| m.borrow_mut().clear());
+        if changed {
+            alias_sums = None;
+        }
+    }
+
     // Regions/lifetimes (§): a function whose return is, on EVERY path, a pure interior heap
     // alias of a (borrowed) parameter (`grab w = inner w`) hands back a BORROW, not a fresh
     // allocation. Null the ownership annotation on every call to one so Auto-Drop does not
@@ -9194,6 +9240,17 @@ pub fn lower_with(
     // `AXION_NO_ALIAS_COPY` turns both off (the verifier's tests see the uncopied shape).
     let no_alias_copy = std::env::var_os("AXION_NO_ALIAS_COPY").is_some();
     let mut copied_interior = false;
+    let mut field_copy: HashMap<String, CopyKind> = HashMap::default();
+    for d in module.datas.iter().filter(|d| d.params.is_empty()) {
+        for c in &d.cons {
+            for fld in c.fields.iter().filter(|f| !f.name.is_empty()) {
+                if let Some(k) = copy_kind_of(&fld.ty, &module.datas) {
+                    field_copy.insert(fld.name.clone(), k);
+                }
+            }
+        }
+    }
+    FIELD_COPY.with(|m| *m.borrow_mut() = field_copy);
     for f in &mut out {
         // per function: the generated names must not depend on the order functions come in
         let mut ctr = 0usize;
@@ -9212,6 +9269,7 @@ pub fn lower_with(
                 )
             })
             .flatten();
+        MIX_PARAMS.with(|m| m.borrow_mut().clear());
         if let Some(ptys) = fn_param_types
             .get(&f.name)
             .or(wtys.as_ref())
@@ -9225,6 +9283,16 @@ pub fn lower_with(
                 .map(|(p, t)| (p.clone(), t.clone()))
                 .collect();
             let borrowed: HashSet<String> = tys.keys().cloned().collect();
+            // borrowed heap params the body never rebinds: a mixed `if`/`case` value handing one
+            // back on some paths copies it there (`copy_borrow_tails`)
+            let mut rebound = HashSet::default();
+            all_bound_names(&f.body, &mut rebound);
+            let mix: HashMap<String, CopyKind> = tys
+                .iter()
+                .filter(|(n, _)| !rebound.contains(*n))
+                .filter_map(|(n, t)| copy_kind_of(t, &module.datas).map(|k| (n.clone(), k)))
+                .collect();
+            MIX_PARAMS.with(|m| *m.borrow_mut() = mix);
             interior_binder_types(&f.body, &module.datas, &mut tys);
             for (n, t) in tys {
                 if borrowed.contains(&n) {
@@ -9243,7 +9311,10 @@ pub fn lower_with(
         } else {
             borrow_kinds.clone()
         };
-        if !kinds_here.is_empty() || !bv.is_empty() {
+        if !kinds_here.is_empty()
+            || !bv.is_empty()
+            || (!no_alias_copy && FIELD_COPY.with(|m| !m.borrow().is_empty()))
+        {
             copy_moved_borrows(&mut f.body, &kinds_here, &borrow_args, &mut bv, &mut ctr);
             copied_interior |= ctr > 0;
         }
@@ -17082,29 +17153,254 @@ fn tail_borrow_kind(t: &Term, bv: &HashMap<String, CopyKind>) -> Option<CopyKind
     }
 }
 
-/// Each tail `ret v` of `t` with `v` a known borrow (`bv`) made to return a copy of it.
-fn copy_borrow_tails(t: &mut Term, bv: &HashMap<String, CopyKind>, ctr: &mut usize) {
+thread_local! {
+    /// Heap fields of non-parametric `data` types → how to copy one (`copy_moved_borrows`'s mixed
+    /// tails: a field read handed back beside fresh values is copied there).
+    static FIELD_COPY: std::cell::RefCell<HashMap<String, CopyKind>> =
+        std::cell::RefCell::new(HashMap::default());
+}
+
+fn field_copy_kind(name: &str) -> Option<CopyKind> {
+    FIELD_COPY.with(|m| m.borrow().get(name).cloned())
+}
+
+thread_local! {
+    /// The current function's borrowed heap params (never rebound) → how to copy one: handed
+    /// back by a mixed `if`/`case` value, it is copied there like any other borrow.
+    static MIX_PARAMS: std::cell::RefCell<HashMap<String, CopyKind>> =
+        std::cell::RefCell::new(HashMap::default());
+}
+
+fn mix_param_kind(v: &str) -> Option<CopyKind> {
+    MIX_PARAMS.with(|m| m.borrow().get(v).cloned())
+}
+
+/// Every name a `let` (or a case pattern) binds in `t`.
+fn all_bound_names(t: &Term, out: &mut HashSet<String>) {
     match t {
-        Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => copy_borrow_tails(b, bv, ctr),
+        Term::Let(x, rhs, _, b) => {
+            out.insert(x.clone());
+            rhs_all_bound_names(rhs, out);
+            all_bound_names(b, out);
+        }
+        Term::Drop(_, _, _, _, b) => all_bound_names(b, out),
+        Term::Ret(rhs, _) => rhs_all_bound_names(rhs, out),
+    }
+}
+
+fn rhs_all_bound_names(rhs: &Rhs, out: &mut HashSet<String>) {
+    match rhs {
+        Rhs::Op(_) => {}
+        Rhs::If(_, a, b) => {
+            all_bound_names(a, out);
+            all_bound_names(b, out);
+        }
+        Rhs::Case(_, arms) => {
+            for (pat, b) in arms {
+                pattern_binders(pat, out);
+                all_bound_names(b, out);
+            }
+        }
+    }
+}
+
+/// The tails of `t` as borrows (a known borrow `bv`, a heap field read, or a local bound to one)
+/// or not: (some tail is a borrow, some tail is not).
+fn tail_borrow_mix(
+    t: &Term,
+    bv: &HashMap<String, CopyKind>,
+    kinds: &HashMap<String, CopyKind>,
+    lits: bool,
+    fl: &mut HashSet<String>,
+    out: &mut (bool, bool),
+) {
+    match t {
+        Term::Let(x, Rhs::Op(Op::Field { name, .. }), _, b) => {
+            let fresh = !fl.contains(x);
+            if field_copy_kind(name).is_some() {
+                fl.insert(x.clone());
+            }
+            tail_borrow_mix(b, bv, kinds, lits, fl, out);
+            if fresh {
+                fl.remove(x);
+            }
+        }
+        Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => {
+            tail_borrow_mix(b, bv, kinds, lits, fl, out)
+        }
         Term::Ret(Rhs::If(_, a, b), _) => {
-            copy_borrow_tails(a, bv, ctr);
-            copy_borrow_tails(b, bv, ctr);
+            tail_borrow_mix(a, bv, kinds, lits, fl, out);
+            tail_borrow_mix(b, bv, kinds, lits, fl, out);
         }
         Term::Ret(Rhs::Case(_, arms), _) => {
             for (_, b) in arms {
-                copy_borrow_tails(b, bv, ctr);
+                tail_borrow_mix(b, bv, kinds, lits, fl, out);
+            }
+        }
+        Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v))), _)
+            if bv.contains_key(v) || fl.contains(v) || mix_param_kind(v).is_some() =>
+        {
+            out.0 = true
+        }
+        Term::Ret(Rhs::Op(Op::Field { name, .. }), _) if field_copy_kind(name).is_some() => {
+            out.0 = true
+        }
+        Term::Ret(Rhs::Op(Op::CallDirect(g, _, _)), _) if kinds.contains_key(g) => out.0 = true,
+        // a literal is static: fresh only where it is made a heap string (the early pass)
+        Term::Ret(Rhs::Op(Op::Atom(Atom::Str(_))), _) if !lits => {}
+        Term::Ret(..) => out.1 = true,
+    }
+}
+
+/// Every `let x = if/case …` in `t` whose tails mix borrows and fresh values (or literals, with
+/// `lits`): its borrowed tails return copies (`copy_borrow_tails`).
+fn copy_mixed_tails(
+    t: &mut Term,
+    bv: &HashMap<String, CopyKind>,
+    kinds: &HashMap<String, CopyKind>,
+    lits: bool,
+    ctr: &mut usize,
+) {
+    fn arms(rhs: &mut Rhs) -> Vec<&mut Term> {
+        match rhs {
+            Rhs::If(_, a, b) => vec![&mut **a, &mut **b],
+            Rhs::Case(_, arms) => arms.iter_mut().map(|(_, b)| b).collect(),
+            Rhs::Op(_) => Vec::new(),
+        }
+    }
+    match t {
+        Term::Let(_, rhs, _, body) => {
+            if matches!(rhs, Rhs::If(..) | Rhs::Case(..)) {
+                let mut mix = (false, false);
+                let mut fl = HashSet::default();
+                for a in arms(rhs) {
+                    tail_borrow_mix(a, bv, kinds, lits, &mut fl, &mut mix);
+                }
+                if mix.0 && mix.1 {
+                    let mut fl = HashMap::default();
+                    for a in arms(rhs) {
+                        copy_borrow_tails(a, bv, kinds, lits, &mut fl, ctr);
+                    }
+                }
+            }
+            for a in arms(rhs) {
+                copy_mixed_tails(a, bv, kinds, lits, ctr);
+            }
+            copy_mixed_tails(body, bv, kinds, lits, ctr);
+        }
+        Term::Drop(_, _, _, _, body) => copy_mixed_tails(body, bv, kinds, lits, ctr),
+        Term::Ret(rhs, _) => {
+            for a in arms(rhs) {
+                copy_mixed_tails(a, bv, kinds, lits, ctr);
+            }
+        }
+    }
+}
+
+/// Each tail of `t` that hands back a borrow — `ret v` with `v` a known borrow (`bv`) or a local
+/// bound to a heap field read (`fl`), or `ret field f r` of a heap field — made to return a copy.
+fn copy_borrow_tails(
+    t: &mut Term,
+    bv: &HashMap<String, CopyKind>,
+    kinds: &HashMap<String, CopyKind>,
+    lits: bool,
+    fl: &mut HashMap<String, CopyKind>,
+    ctr: &mut usize,
+) {
+    match t {
+        Term::Let(x, Rhs::Op(Op::Field { name, .. }), _, b) => {
+            let fresh = !fl.contains_key(x.as_str());
+            if let Some(k) = field_copy_kind(name) {
+                fl.insert(x.clone(), k);
+            }
+            copy_borrow_tails(b, bv, kinds, lits, fl, ctr);
+            if fresh {
+                fl.remove(x.as_str());
+            }
+        }
+        Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => {
+            copy_borrow_tails(b, bv, kinds, lits, fl, ctr)
+        }
+        Term::Ret(Rhs::If(_, a, b), _) => {
+            copy_borrow_tails(a, bv, kinds, lits, fl, ctr);
+            copy_borrow_tails(b, bv, kinds, lits, fl, ctr);
+        }
+        Term::Ret(Rhs::Case(_, arms), _) => {
+            for (_, b) in arms {
+                copy_borrow_tails(b, bv, kinds, lits, fl, ctr);
             }
         }
         Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v))), sp) => {
-            if let Some(k) = bv.get(v.as_str()) {
+            if let Some(k) = bv
+                .get(v.as_str())
+                .or_else(|| fl.get(v.as_str()))
+                .cloned()
+                .or_else(|| mix_param_kind(v))
+            {
                 let c = format!("$borrowcopy{ctr}");
                 *ctr += 1;
                 let sp0 = *sp;
                 *t = Term::Let(
                     c.clone(),
-                    Rhs::Op(alias_copy_op(v, k)),
+                    Rhs::Op(alias_copy_op(v, &k)),
                     sp0,
                     Box::new(Term::Ret(Rhs::Op(Op::Atom(Atom::Var(c))), sp0)),
+                );
+            }
+        }
+        // a borrow-returning call's result (a getter's: `name p`)
+        Term::Ret(Rhs::Op(Op::CallDirect(g, args, flag)), sp) if kinds.contains_key(g) => {
+            let k = kinds[g].clone();
+            let r = format!("$callread{ctr}");
+            let c = format!("$borrowcopy{ctr}");
+            *ctr += 1;
+            let sp0 = *sp;
+            let call = Op::CallDirect(g.clone(), args.clone(), flag.clone());
+            *t = Term::Let(
+                r.clone(),
+                Rhs::Op(call),
+                sp0,
+                Box::new(Term::Let(
+                    c.clone(),
+                    Rhs::Op(alias_copy_op(&r, &k)),
+                    sp0,
+                    Box::new(Term::Ret(Rhs::Op(Op::Atom(Atom::Var(c))), sp0)),
+                )),
+            );
+        }
+        // a String literal beside the copies: made a heap string too, so every path hands back
+        // one the value's owner frees (as when an arm is fresh before this pass)
+        Term::Ret(Rhs::Op(Op::Atom(Atom::Str(lit))), sp) if lits => {
+            let sp0 = *sp;
+            *t = Term::Ret(
+                Rhs::Op(Op::RtCall {
+                    func: "axion_strcat".into(),
+                    args: vec![Atom::Str(lit.clone()), Atom::Str(String::new())],
+                    returns: true,
+                }),
+                sp0,
+            );
+        }
+        Term::Ret(Rhs::Op(Op::Field { name, rec }), sp) => {
+            if let Some(k) = field_copy_kind(name) {
+                let r = format!("$fieldread{ctr}");
+                let c = format!("$borrowcopy{ctr}");
+                *ctr += 1;
+                let sp0 = *sp;
+                let read = Op::Field {
+                    name: name.clone(),
+                    rec: rec.clone(),
+                };
+                *t = Term::Let(
+                    r.clone(),
+                    Rhs::Op(read),
+                    sp0,
+                    Box::new(Term::Let(
+                        c.clone(),
+                        Rhs::Op(alias_copy_op(&r, &k)),
+                        sp0,
+                        Box::new(Term::Ret(Rhs::Op(Op::Atom(Atom::Var(c))), sp0)),
+                    )),
                 );
             }
         }
@@ -17198,19 +17494,37 @@ fn copy_moved_borrows(
                     if let Some(Some(k)) = tails.first() {
                         bv.insert(x.clone(), k.clone());
                     }
-                } else if std::env::var_os("AXION_NO_MIXED_TAIL_COPY").is_none() {
-                    // some paths hand back a borrow and others a fresh value (`let a = case a0 of
-                    // Move x y -> Move x 0; _ -> a0`): the value is owned, so each borrow it may
-                    // be is copied where it is handed back — else whoever frees the value frees
-                    // the borrow's owner's memory on those paths
-                    match rhs {
+                } else if std::env::var_os("AXION_NO_MIXED_TAIL_COPY").is_none() && {
+                    let mut mix = (false, false);
+                    let mut fl = HashSet::default();
+                    match &*rhs {
                         Rhs::If(_, a, b) => {
-                            copy_borrow_tails(a, bv, ctr);
-                            copy_borrow_tails(b, bv, ctr);
+                            tail_borrow_mix(a, bv, kinds, false, &mut fl, &mut mix);
+                            tail_borrow_mix(b, bv, kinds, false, &mut fl, &mut mix);
                         }
                         Rhs::Case(_, arms) => {
                             for (_, b) in arms {
-                                copy_borrow_tails(b, bv, ctr);
+                                tail_borrow_mix(b, bv, kinds, false, &mut fl, &mut mix);
+                            }
+                        }
+                        Rhs::Op(_) => {}
+                    }
+                    mix.0 && mix.1
+                } {
+                    // some paths hand back a borrow (a piece of a borrowed value, a field read)
+                    // and others a fresh value (`let a = case a0 of Move x y -> Move x 0; _ ->
+                    // a0`): the value is owned, so each borrow it may be is copied where it is
+                    // handed back — else whoever frees the value frees the borrow's owner's
+                    // memory on those paths, or reads it after its owner is freed
+                    let mut fl = HashMap::default();
+                    match rhs {
+                        Rhs::If(_, a, b) => {
+                            copy_borrow_tails(a, bv, kinds, false, &mut fl, ctr);
+                            copy_borrow_tails(b, bv, kinds, false, &mut fl, ctr);
+                        }
+                        Rhs::Case(_, arms) => {
+                            for (_, b) in arms {
+                                copy_borrow_tails(b, bv, kinds, false, &mut fl, ctr);
                             }
                         }
                         Rhs::Op(_) => {}

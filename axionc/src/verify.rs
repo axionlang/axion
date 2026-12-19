@@ -56,6 +56,32 @@ fn merge_vals(rets: &[Val]) -> Val {
     }
 }
 
+/// The value an arm yields with what it borrows from values made in the arm (gone after it:
+/// `let t = field hr h in ret field rs t`) followed back to values alive before it (`h`): an
+/// alias of an arm-local alias dies with the outer value it points into, not with a name the
+/// join forgets.
+fn resolve_arm_borrows(mut v: Val, exit: &State, base: &State) -> Val {
+    let mut out: HashSet<String> = HashSet::default();
+    let mut todo: Vec<String> = v.borrows.iter().cloned().collect();
+    let mut seen: HashSet<String> = HashSet::default();
+    while let Some(b) = todo.pop() {
+        if !seen.insert(b.clone()) {
+            continue;
+        }
+        let local = !base.contains_key(&b);
+        match exit.get(&b) {
+            Some(bv) if local && !bv.owned && !bv.borrows.is_empty() => {
+                todo.extend(bv.borrows.iter().cloned());
+            }
+            _ => {
+                out.insert(b);
+            }
+        }
+    }
+    v.borrows = out;
+    v
+}
+
 /// Arms some of which yield an owned value and others an interior alias (not owned, borrowing):
 /// the (least) resource such an alias points into. `None` when the arms agree.
 fn mixed_root(rets: &[Val]) -> Option<String> {
@@ -3120,7 +3146,8 @@ impl Verifier<'_> {
         for a in arms {
             let mut s = st.clone();
             self.moved_slots = moved_before.clone();
-            rets.push(self.term(a, &mut s, tail));
+            let r = self.term(a, &mut s, tail);
+            rets.push(resolve_arm_borrows(r, &s, &base));
             exits.push(s);
             added.extend(self.take_arm_slots(mark));
             moved_after.extend(self.moved_slots.drain());
@@ -3248,7 +3275,7 @@ impl Verifier<'_> {
         for (pat, body) in arms {
             let mut s = st.clone();
             self.moved_slots = moved_before.clone();
-            rets.push(self.arm(
+            let r = self.arm(
                 scrut,
                 pat,
                 body,
@@ -3256,7 +3283,8 @@ impl Verifier<'_> {
                 scrut_owned,
                 &mut s,
                 tail,
-            ));
+            );
+            rets.push(resolve_arm_borrows(r, &s, &base));
             added.extend(self.take_arm_slots(mark));
             exits.push(s);
             moved_after.extend(self.moved_slots.drain());

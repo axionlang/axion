@@ -2799,6 +2799,9 @@ def gen(rng):
         return gen_fieldupd(rng)        # axwl's shape: updates of a record read out of another
     r = (r - 0.03) / 0.97
     if r < 0.03:
+        return gen_mixed_tails(rng)     # a let-bound if/case of borrowed and fresh arms, then used
+    r = (r - 0.03) / 0.97
+    if r < 0.03:
         return gen_intedge(rng)         # Int arithmetic at the edges vs a model of spec §9
     r = (r - 0.03) / 0.97
     if r < 0.04:
@@ -4666,6 +4669,158 @@ def gen_fieldupd(rng):
             else:
                 lines.append(f"  putStrLn (showInt (f{i} {arg} {rng.randint(0, 9)}))")
     return FIELDUPD_PRE + "\n".join(funs) + "\nmain :: IO ()\nmain = do\n" + "\n".join(lines) + "\n"
+
+# `gen_mixed_tails` (`--only mixed_tails`): a `let` bound to an `if`/`case` some arms of which
+# hand back a piece of a value the function does not own (a borrowed parameter, an element a
+# `case` brought out of one, a field of one, a getter's result) and others a fresh value — then
+# that value read, renamed, handed to a callee that frees it, built into a list or a record,
+# returned, captured by a lambda, or lent and handed to one call at once. axwl's pointer clamp
+# (`let a = case a0 of Move .. -> Move ..; _ -> a0`, then given away) was a double free the
+# verifier missed; its `apply (\t -> … cid c …) c` a use after free. The arms must be copied, or
+# the program refused — never a native build that frees the caller's piece.
+MIXED_PRE = """-- fuzz:mixed_tails
+data R = R { rs :: String, rn :: Int, rl :: List Int }
+data A = Mv Int Int | Tx String | Lv
+data H = H { hr :: R, hn :: Int }
+
+mkR :: Int -> R
+mkR k = R ("r" ++ showInt k) k [k, k + 1]
+
+name :: R -> String
+name r = rs r
+
+wR :: R -> Int
+wR r = strLen (rs r) + rn r + sumL (rl r)
+
+wA :: A -> Int
+wA a = case a of
+  Mv x y -> x * 3 + y
+  Tx t -> 7 * strLen t
+  Lv -> 1
+
+sumL :: List Int -> Int
+sumL xs = foldl (\\a x -> a + x) 0 xs
+
+-- use up what they are given
+eatR :: List R %1 -> Int
+eatR xs = case xs of
+  Nil -> 0
+  Cons r rest -> wR r + eatR rest
+
+eatA :: List A %1 -> Int
+eatA xs = case xs of
+  Nil -> 0
+  Cons a rest -> wA a + eatA rest
+
+eatS :: List String %1 -> Int
+eatS xs = case xs of
+  Nil -> 0
+  Cons t rest -> strLen t + eatS rest
+
+-- keep what they are given inside the result
+holdR :: R -> Int -> H
+holdR r k = H r k
+
+wH :: H -> Int
+wH h = wR (hr h) + hn h
+
+-- a lambda over a state, the client handed to it too (axwl's `apply`)
+applyH :: (Int -> Int) -> H %1 -> H
+applyH f h = case h of
+  H r k -> H r (f k)
+
+"""
+
+def gen_mixed_tails(rng):
+    funs = []
+    calls = []
+    def cond(c):
+        return rng.choice([f"x > {c}", f"mod x 3 == {c % 3}", f"x == {c}"])
+    for i in range(rng.randint(3, 6)):
+        c = rng.randint(0, 6)
+        k = rng.randint(0, 9)
+        ty = rng.choice(["R", "A", "S"])
+        # the borrowed piece and a fresh value of the type
+        if ty == "R":
+            src = rng.choice(["p", "q", "hr h"])
+            fresh = rng.choice([f"mkR {k}", f"R \"f{k}\" {k} [{k}]", f"p {{ rn = {k} }}"])
+            use_read = "wR v"
+            eat = "eatR [v]"
+            embed = rng.choice(["wH (holdR v x)", "eatR [v, mkR 1]"])
+        elif ty == "A":
+            src = rng.choice(["a0", "a1"])
+            fresh = rng.choice([f"Mv {k} x", f"Tx \"t{k}\"", "Lv"])
+            use_read = "wA v"
+            eat = "eatA [v]"
+            embed = "eatA (Cons v (Cons Lv Nil))"
+        else:
+            src = rng.choice(["rs p", "name p", "s0", "rs (hr h)"])
+            fresh = rng.choice([f"\"s{k}\"", f"showInt (x + {k})", f"rs p ++ \"!\""])
+            use_read = "strLen v"
+            eat = "eatS [v]"
+            embed = rng.choice(["eatS [v, \"z\"]", "strLen (v ++ \"y\")"])
+        # the join: borrowed on some paths, fresh on others (nested sometimes)
+        shape = rng.randint(0, 4)
+        if shape == 0:
+            join = f"if {cond(c)} then {src} else {fresh}"
+        elif shape == 1:
+            join = f"if {cond(c)} then {fresh} else {src}"
+        elif shape == 2:
+            join = f"case mod x 3 of\n              0 -> {src}\n              1 -> {fresh}\n              _ -> {src}"
+        elif shape == 3:
+            join = f"if {cond(c)} then (if x > {k} then {src} else {fresh}) else {src}"
+        else:
+            join = f"case mod x 2 of\n              0 -> if x > {c} then {fresh} else {src}\n              _ -> {fresh}"
+        # the use of the value
+        u = rng.randint(0, 9)
+        rename = "let w = v\n  " if rng.random() < 0.3 else ""
+        vv = "w" if rename else "v"
+        if u == 0:
+            use, ret = f"{rename}{use_read.replace('v', vv, 1)}", "Int"
+        elif u == 1:
+            use, ret = f"{rename}{eat.replace('[v]', '[' + vv + ']')}", "Int"
+        elif u == 2:
+            use, ret = f"{rename}{embed.replace('v', vv, 1)}", "Int"
+        elif u == 3:
+            use, ret = f"{use_read} + {eat}", "Int"
+        elif u == 4:   # returned: the caller frees it
+            use, ret = f"{rename}{vv}", {"R": "R", "A": "A", "S": "String"}[ty]
+        elif u == 5:   # captured by a lambda, read through it
+            use, ret = f"sumL (map (\\z -> z + {use_read}) [1, 2])", "Int"
+        elif u == 6 and ty == "R":   # captured, and the state it reads handed over beside it
+            use, ret = "wH (applyH (\\n -> n + wR v) (holdR (mkR x) 1))", "Int"
+        elif u == 7 and ty == "R":   # what the closure needs read out first, then the value given
+            # (a closure reading `h` itself beside `h` given is refused by design: AX0910)
+            use, ret = "let k = rn (hr h)\n  wH (applyH (\\n -> n + k) h)", "Int"
+        elif u == 8:   # read, then built into a new value
+            use, ret = f"{use_read} + {embed}", "Int"
+        else:
+            use, ret = f"{use_read} * 2", "Int"
+        params = "p :: R, q :: R, h :: H, a0 :: A, a1 :: A, s0 :: String"
+        sig = f"f{i} :: R -> R -> H %1 -> A -> A -> String -> Int -> {ret}"
+        if u == 7 and ty == "R":
+            body = f"do\n  let v = {join}\n  {use}"
+        else:
+            body = f"do\n  let v = {join}\n  _ <- wH h\n  {use}"
+        # an element out of a list when the piece is a list element
+        funs.append(f"{sig}\nf{i} p q h a0 a1 s0 x = {body}\n")
+        for _ in range(rng.randint(1, 2)):
+            x = rng.randint(0, 7)
+            args = (f"(mkR {rng.randint(0, 9)}) (mkR {rng.randint(0, 9)}) (H (mkR {rng.randint(0, 9)}) 2) "
+                    f"({rng.choice(['Mv 1 2', 'Tx \"aa\"', 'Lv'])}) ({rng.choice(['Mv 3 4', 'Tx \"b\"', 'Lv'])}) "
+                    f"\"s{rng.randint(0, 9)}\" {x}")
+            show = {"Int": "showInt", "R": "showInt (wR", "A": "showInt (wA", "String": "showInt (strLen"}[ret]
+            if ret == "Int":
+                calls.append(f"  putStrLn (showInt (f{i} {args}))")
+            else:
+                calls.append(f"  putStrLn ({show} (f{i} {args})))")
+    # one over a list of elements, borrowed: the element itself on some paths
+    m = rng.randint(0, 5)
+    funs.append(f"g :: List A -> Int -> Int\ng xs n = case xs of\n  Nil -> n\n  Cons e rest -> do\n"
+                f"    let v = case e of\n              Mv a b -> if a > {m} then e else Mv a (min b {m})\n"
+                f"              _ -> e\n    g rest (n + {rng.choice(['eatA [v]', 'wA v'])})\n")
+    calls.append(f"  let l = [Mv 3 9, Tx \"q\", Lv, Mv 1 2]\n  putStrLn (showInt (g l 0 + length l))")
+    return MIXED_PRE + "\n".join(funs) + "\nmain :: IO ()\nmain = do\n" + "\n".join(calls) + "\n"
 
 # `gen_bytes` (`--only bytes`): a String is bytes on every backend, not necessarily UTF-8. Strings
 # built from non-ASCII literals (`ç`, `€`, an emoji, `\xNN` escapes), `chr` of any byte 1..255,

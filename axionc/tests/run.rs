@@ -377,12 +377,14 @@ fn tail_update_arm_shapes_run_natively() {
 
 /// A `let`-bound `if`/`case` some arms of which hand back a piece of a borrowed value and others a
 /// fresh one (`mixed_borrow_tails.axi`; ASan/LSan in sanitize.sh): the borrowed arms return a copy,
-/// so a callee freeing the value, a list built of it or a value only read is native and leak-free.
+/// so a callee freeing the value, a list built of it or a value only read is native and leak-free —
+/// as is a field of a value the function owns (read after the owner is used up), a getter's result,
+/// a borrowed parameter itself, and such a value handed back to the caller (who frees it).
 #[test]
 fn mixed_borrow_tails_run_natively() {
     agree_across_backends(
         "mixed_borrow_tails.axi",
-        "218 2 5\n252 416 4\n127 98\ncy! anon!\nann,1 ann,bo\n",
+        "218 2 5\n252 416 4\n127 98\ncy! anon!\nann,1 ann,bo\n3 2\n2 3\n2 abcd s2 abcd\n",
     );
 }
 

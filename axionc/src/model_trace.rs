@@ -482,6 +482,13 @@ impl Tr<'_> {
                     let mut ops = vec![MOp::Use(root)];
                     let cid = match known {
                         Some(c) => c,
+                        // first read inside an arm of a `let`-bound branch: the cell would exist on
+                        // that arm only, and the owned-sets at the join disagree on a cell the
+                        // record (not the arm) owns — the fragment has no lazily-made child that
+                        // outlives its arm
+                        None if self.result.is_some() => {
+                            return Err("field of an owned record first read in a branch value")
+                        }
                         None => {
                             let c = self.fresh();
                             self.children.entry(r).or_default().push((slot, c));
