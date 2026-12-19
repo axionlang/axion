@@ -177,6 +177,7 @@ NATIVE=(
   axionc/tests/fixtures/update_capture_shapes.axi
   axionc/tests/fixtures/arm_reclaim_shapes.axi
   axionc/tests/fixtures/field_read_branch_shapes.axi
+  axionc/tests/fixtures/tail_update_arm_shapes.axi
   axionc/tests/fixtures/wire_dev_fds.axi
   axionc/tests/fixtures/resource_lists.axi
   axionc/tests/fixtures/wire_map_write.axi

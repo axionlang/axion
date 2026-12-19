@@ -1066,7 +1066,11 @@ evdevIn host ready wd = case wd of
       let r = readInputs ins ready (InSt px py md 0 0 w h noPad) (pads hs)
       -- (a device closed: the pads forgotten, as its fd number may come back as another device;
       -- seatd told, when it opened it)
-      let ps = if length (rdead r) == 0 then rpads r else Nil
+      let nd = length (rdead r)
+      let ps = if nd == 0 then rpads r else Nil
+      _ <- if nd > 0 then ePutStrLn ("axwl: " ++ showInt nd ++ " input device"
+                                     ++ (if nd == 1 then "" else "s") ++ " gone")
+           else putStr ""
       let kept = forgetDevices host (rdead r) (inIds hs)
       inputActs host (iacts (rio r))
                 (World km kms (Scene cd m dm (closeDead ins (rdead r)) vs px py k md g)
@@ -1122,7 +1126,6 @@ closeDead xs dead = case xs of
   Nil -> Nil
   Cons f rest ->
     if elem (fdNum f) dead then do
-      _ <- ePutStrLn ("axwl: input device " ++ showInt (fdNum f) ++ " gone")
       _ <- fdClose f
       closeDead rest dead
     else Cons f (closeDead rest dead)

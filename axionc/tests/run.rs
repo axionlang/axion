@@ -361,6 +361,20 @@ fn field_read_branch_shapes_run_natively() {
     );
 }
 
+/// A record's heap field moved out and the record updated by copy at the end of each arm of a
+/// tail conditional (one a `_ <- …` statement makes, nested ones, an arm where it is dead), or a
+/// read of it used after its update (`tail_update_arm_shapes.axi`; ASan/LSan in sanitize.sh) —
+/// each refused natively before; native, same answer.
+#[test]
+fn tail_update_arm_shapes_run_natively() {
+    agree_across_backends(
+        "tail_update_arm_shapes.axi",
+        "3/1/s/0/w 2/1/s/0/w\n3/1/s/0/w 3/0/fresh/0/w\n3/1/big/0/w 3/1/s/0/w\n\
+         3/1/s/1/w 2/1/zero/0/w 3/1/s/0/w!\n3/1/s/0/w1 3/1/s/0/w\n3/1/x/0/s 3/1/s/0/w\n\
+         3/1/s/0/w1\n3/1/s/0/w 3/0/s/0/w\n2/1/zero/0/w 3/2/one/1/w1 3/1/s/0/w\nw3 d3\n",
+    );
+}
+
 /// A `data` field built from the type parameters (`MkBag (List a)`, a `Set`'s map) is freed at
 /// its instance, elements and all (`param_field_inst_drop.axi`; LSan in sanitize.sh).
 #[test]

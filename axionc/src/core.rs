@@ -9497,6 +9497,7 @@ pub fn lower_with(
                 &mut f.body,
                 Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
             );
+            READ_ALIASES.with(|a| a.borrow_mut().clear());
             f.body = reclaim_cond_escape(body, owned, ba, br, &recinfo, dty);
         }
         // the skip drops it emitted (a field move-out) need their skip destructors too
@@ -18592,6 +18593,13 @@ fn reclaim_cond_escape(
                                 || alias_only_scalar_scrutinee(&x, &b, recinfo, dty, name)
                                 || alias_only_scalar_reads(&x, v, &b, recinfo)) =>
                         {
+                            // (a heap field's alias, still read later: a drop of v placed after a
+                            // later update of it must wait for those reads — `tail_update_chunk`)
+                            if !recinfo.named_field_is_scalar(name) {
+                                READ_ALIASES.with(|a| {
+                                    a.borrow_mut().push((v.clone(), x.clone(), name.clone()))
+                                });
+                            }
                             true
                         }
                         // a by-copy update of v whose result is freed later on this path with a
@@ -19015,6 +19023,12 @@ fn reclaim_cond_escape(
 /// the result shares, and every field read out here and MOVED into a value (the new value owns it;
 /// a field only read is freed with `v`). `None` (the old conservative path) when a field would be
 /// both shared with the result and moved elsewhere, or the shape does not match.
+///
+/// The run may end in a tail `if`/`case` (one a `_ <- …` statement makes, or a choice of updates)
+/// each of whose arms is such a run in turn, ending in its own update of `v`: each arm then frees
+/// `v` after its update, with that update's skip ([`TailPlan::Arms`]). Without it a field moved out
+/// of a `case`-bound record (`let r = readAll (pads hs)`) before a statement and the update left
+/// the record freed nowhere: refused natively (AX0910 DropOfAlias).
 fn tail_update_chunk(
     v: &str,
     x: &str,
@@ -19023,7 +19037,7 @@ fn tail_update_chunk(
     owned: &[(String, Option<String>)],
     ba: &BorrowArgs,
     recinfo: &RecordInfo,
-) -> Option<(String, Vec<usize>)> {
+) -> Option<(String, TailPlan)> {
     let key = owned.iter().find(|(n, _)| n == v)?.1.clone()?;
     // the reads of `v` in the run: (binder, field name), the first one included
     let field_of = |r: &Rhs| match r {
@@ -19033,10 +19047,112 @@ fn tail_update_chunk(
         }) if r == v => Some(name.clone()),
         _ => None,
     };
-    let mut reads: Vec<(String, String)> = vec![(x.to_string(), field_of(first)?)];
-    let mut moved: HashSet<String> = HashSet::default();
+    let first_field = field_of(first)?;
+    // (the heap fields of `v` read before and kept only for reads: no drop of `v` before those)
+    let mut reads: Vec<(String, String)> =
+        if std::env::var_os("AXION_NO_TAIL_UPDATE_ARMS").is_none() {
+            READ_ALIASES.with(|a| {
+                a.borrow()
+                    .iter()
+                    .filter(|(o, y, _)| o == v && y != x)
+                    .map(|(_, y, f)| (y.clone(), f.clone()))
+                    .collect()
+            })
+        } else {
+            Vec::new()
+        };
+    reads.push((x.to_string(), first_field));
+    let moved: HashSet<String> = HashSet::default();
+    let plan = tail_run(v, b, reads, moved, &key, ba, recinfo)?;
+    Some((key, plan))
+}
+
+/// The slots of `v` (keyed `key`, a single-constructor record) moved out by the reads `reads`: what its
+/// drop skips in an arm where it is dead ([`TailPlan::Dead`]).
+fn dead_skip(
+    reads: &[(String, String)],
+    moved: &HashSet<String>,
+    key: &str,
+    recinfo: &RecordInfo,
+) -> Option<Vec<usize>> {
+    let (con, _) = recinfo.named_field_slot(&reads.first()?.1)?;
+    if !recinfo.is_single_con(&con) || recinfo.con_type_name(&con) != Some(key) {
+        return None;
+    }
+    let mut skip = Vec::new();
+    for (y, f) in reads {
+        if recinfo.named_field_is_heap(f) && moved.contains(y) {
+            let (_, slot) = recinfo.named_field_slot(f)?;
+            if !skip.contains(&slot) {
+                skip.push(slot);
+            }
+        }
+    }
+    skip.sort_unstable();
+    Some(skip)
+}
+
+/// Where the update(s) ending a run of [`tail_update_chunk`] are, and what `v`'s drop after each
+/// skips: one update ending the run (`v` freed right after it, or at the end of the run when a read
+/// of it is still used after it), or a tail conditional with a plan for each arm (in order).
+enum TailPlan {
+    Leaf(Vec<usize>, bool),
+    Arms(Vec<TailPlan>),
+    /// an arm where `v` is dead: freed at its head, skipping the fields moved out before
+    Dead(Vec<usize>),
+}
+
+thread_local! {
+    /// The heap fields read out of an owned record and kept only for reads, as `reclaim_cond_escape`
+    /// lets them (record, alias, field): [`tail_update_chunk`] places no drop of the record before
+    /// their last use. Per function; a read noted on one path is noted for all (more cautious only).
+    static READ_ALIASES: std::cell::RefCell<Vec<(String, String, String)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Whether `t`, a straight run after the update ending a run of [`tail_update_chunk`], only reads
+/// the record's aliases `later` (none moved, rebound or freed, and none in the final `ret`): its
+/// drop can then go just before that `ret`.
+fn reads_until_end(t: &Term, later: &HashSet<String>, ba: &BorrowArgs) -> bool {
+    match t {
+        Term::Let(y, Rhs::Op(op), _, rest) => {
+            !later.contains(y)
+                && !crate::delta::op_delta_effect(op, ba)
+                    .moves
+                    .iter()
+                    .any(|a| matches!(a, Atom::Var(m) if later.contains(m)))
+                && reads_until_end(rest, later, ba)
+        }
+        Term::Let(..) => false,
+        Term::Drop(d, _, _, _, rest) => !later.contains(d) && reads_until_end(rest, later, ba),
+        Term::Ret(Rhs::Op(op), _) => !op_mentions_any(op, later),
+        Term::Ret(..) => false,
+    }
+}
+
+/// The run from `b` for [`tail_update_chunk`]: `reads` the reads of `v` so far (binder, field),
+/// `moved` the values moved so far.
+fn tail_run(
+    v: &str,
+    b: &Term,
+    reads: Vec<(String, String)>,
+    moved: HashSet<String>,
+    key: &str,
+    ba: &BorrowArgs,
+    recinfo: &RecordInfo,
+) -> Option<TailPlan> {
+    let field_of = |r: &Rhs| match r {
+        Rhs::Op(Op::Field {
+            name,
+            rec: Atom::Var(r),
+        }) if r == v => Some(name.clone()),
+        _ => None,
+    };
     let only_v = HashSet::from_iter([v.to_string()]);
     let mut t = b;
+    let mut reads = reads;
+    let mut moved = moved;
+    let mut at_end = false;
     let update = loop {
         match t {
             Term::Let(y, r, _, rest) => {
@@ -19062,12 +19178,19 @@ fn tail_update_chunk(
                         .map(|(y, _)| y.clone())
                         .chain([v.to_string()])
                         .collect();
-                    if bv == v && !term_mentions_any(rest, &later) {
+                    let tail_ok = bv == v && !term_mentions_any(rest, &later);
+                    let end_ok = bv == v
+                        && !tail_ok
+                        && std::env::var_os("AXION_NO_TAIL_UPDATE_ARMS").is_none()
+                        && !term_mentions_any(rest, &only_v)
+                        && reads_until_end(rest, &later, ba);
+                    if tail_ok || end_ok {
                         for (_, a) in fields {
                             if let Atom::Var(m) = a {
                                 moved.insert(m.clone());
                             }
                         }
+                        at_end = end_ok;
                         break op;
                     }
                     if op_mentions_any(op, &only_v) {
@@ -19124,6 +19247,70 @@ fn tail_update_chunk(
                 }
                 break op;
             }
+            // a tail conditional whose every arm is a run ending in an update of `v` (its test
+            // neither `v` nor a read of it, its patterns binding neither)
+            Term::Ret(r @ (Rhs::If(..) | Rhs::Case(..)), _)
+                if std::env::var_os("AXION_NO_TAIL_UPDATE_ARMS").is_none() =>
+            {
+                let names: HashSet<String> = reads
+                    .iter()
+                    .map(|(y, _)| y.clone())
+                    .chain([v.to_string()])
+                    .collect();
+                let arms: Vec<&Term> = match r {
+                    Rhs::If(c, a, e) => {
+                        if matches!(c, Atom::Var(n) if names.contains(n)) {
+                            return None;
+                        }
+                        vec![a.as_ref(), e.as_ref()]
+                    }
+                    Rhs::Case(sc, arms) => {
+                        if matches!(sc, Atom::Var(n) if names.contains(n)) {
+                            return None;
+                        }
+                        let mut out = Vec::new();
+                        for (p, a) in arms {
+                            let mut bs = Vec::new();
+                            cpat_binders(p, &mut bs);
+                            if bs.iter().any(|n| names.contains(n)) {
+                                return None;
+                            }
+                            out.push(a);
+                        }
+                        out
+                    }
+                    Rhs::Op(_) => return None,
+                };
+                // (an arm mentioning neither `v` nor a read of it still borrowed: `v` is dead
+                // there — freed at its head, the fields moved out before skipped)
+                let borrowed: HashSet<String> = reads
+                    .iter()
+                    .filter(|(y, _)| !moved.contains(y))
+                    .map(|(y, _)| y.clone())
+                    .chain([v.to_string()])
+                    .collect();
+                let mut plans = Vec::new();
+                for a in arms {
+                    if !term_mentions_any(a, &borrowed) {
+                        plans.push(TailPlan::Dead(dead_skip(&reads, &moved, key, recinfo)?));
+                    } else {
+                        plans.push(tail_run(
+                            v,
+                            a,
+                            reads.clone(),
+                            moved.clone(),
+                            key,
+                            ba,
+                            recinfo,
+                        )?);
+                    }
+                }
+                // (at least one arm updates `v`: with none, the general rules apply)
+                if plans.iter().all(|p| matches!(p, TailPlan::Dead(_))) {
+                    return None;
+                }
+                return Some(TailPlan::Arms(plans));
+            }
             Term::Ret(..) => return None,
         }
     };
@@ -19132,7 +19319,7 @@ fn tail_update_chunk(
     };
     let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
     let (con, _) = recinfo.named_field_slot(names.first()?)?;
-    if !recinfo.is_single_con(&con) || recinfo.con_type_name(&con) != Some(key.as_str()) {
+    if !recinfo.is_single_con(&con) || recinfo.con_type_name(&con) != Some(key) {
         return None;
     }
     let shared = recinfo.update_shared_fields(&names);
@@ -19151,7 +19338,7 @@ fn tail_update_chunk(
     }
     // (no slot to skip: every heap field is set anew, and `v` is freed whole after the update)
     skip.sort_unstable();
-    Some((key, skip))
+    Some(TailPlan::Leaf(skip, at_end))
 }
 
 /// For `let x = v { … }` in [`reclaim_cond_escape`] (`v` owned, a single-constructor record, the
@@ -19317,8 +19504,59 @@ pub fn only_scalar_reads(r: &Rhs, v: &str, recinfo: &RecordInfo) -> bool {
 }
 
 /// The run `b` of [`tail_update_chunk`] with `drop v : key skip{…}` after its final `ret v { … }`:
-/// `let t = v { … }; drop v : key skip{…}; ret t`.
-fn drop_after_tail_update(b: Term, v: &str, key: &str, skip: &[usize]) -> Term {
+/// `let t = v { … }; drop v : key skip{…}; ret t` — in each arm of a tail conditional, by the arm's
+/// plan, when the run ends in one.
+fn drop_after_tail_update(b: Term, v: &str, key: &str, plan: &TailPlan) -> Term {
+    let skip: &[usize] = match plan {
+        TailPlan::Leaf(s, false) => s,
+        TailPlan::Leaf(s, true) => return drop_at_run_end(b, v, key, s),
+        TailPlan::Dead(s) => {
+            let sp = term_span(&b);
+            return Term::Drop(
+                v.to_string(),
+                Some(key.to_string()),
+                s.clone(),
+                sp,
+                Box::new(b),
+            );
+        }
+        TailPlan::Arms(plans) => {
+            return match b {
+                Term::Let(y, r, sp, rest) => Term::Let(
+                    y,
+                    r,
+                    sp,
+                    Box::new(drop_after_tail_update(*rest, v, key, plan)),
+                ),
+                Term::Drop(d, k, sk, sp, rest) => Term::Drop(
+                    d,
+                    k,
+                    sk,
+                    sp,
+                    Box::new(drop_after_tail_update(*rest, v, key, plan)),
+                ),
+                Term::Ret(Rhs::If(c, a, e), sp) if plans.len() == 2 => Term::Ret(
+                    Rhs::If(
+                        c,
+                        Box::new(drop_after_tail_update(*a, v, key, &plans[0])),
+                        Box::new(drop_after_tail_update(*e, v, key, &plans[1])),
+                    ),
+                    sp,
+                ),
+                Term::Ret(Rhs::Case(sc, arms), sp) if plans.len() == arms.len() => Term::Ret(
+                    Rhs::Case(
+                        sc,
+                        arms.into_iter()
+                            .zip(plans)
+                            .map(|((p, a), pl)| (p, drop_after_tail_update(a, v, key, pl)))
+                            .collect(),
+                    ),
+                    sp,
+                ),
+                other => other,
+            };
+        }
+    };
     match b {
         // the update ending the run `tail_update_chunk` found, bound by `let`: `v` goes after it
         Term::Let(y, r, sp, rest)
@@ -19343,15 +19581,47 @@ fn drop_after_tail_update(b: Term, v: &str, key: &str, skip: &[usize]) -> Term {
             y,
             r,
             sp,
-            Box::new(drop_after_tail_update(*rest, v, key, skip)),
+            Box::new(drop_after_tail_update(*rest, v, key, plan)),
         ),
         Term::Drop(d, k, sk, sp, rest) => Term::Drop(
             d,
             k,
             sk,
             sp,
-            Box::new(drop_after_tail_update(*rest, v, key, skip)),
+            Box::new(drop_after_tail_update(*rest, v, key, plan)),
         ),
+        Term::Ret(Rhs::Op(op), sp) => {
+            let tmp = format!(
+                "_rcl{}",
+                RECL_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            );
+            Term::Let(
+                tmp.clone(),
+                Rhs::Op(op),
+                sp,
+                Box::new(Term::Drop(
+                    v.to_string(),
+                    Some(key.to_string()),
+                    skip.to_vec(),
+                    sp,
+                    Box::new(Term::Ret(Rhs::Op(Op::Atom(Atom::Var(tmp))), sp)),
+                )),
+            )
+        }
+        other => other,
+    }
+}
+
+/// The run `b` with `drop v : key skip{…}` just before its final `ret` (`let t = …; drop v …; ret
+/// t`): a read of `v` was still used after its update.
+fn drop_at_run_end(b: Term, v: &str, key: &str, skip: &[usize]) -> Term {
+    match b {
+        Term::Let(y, r, sp, rest) => {
+            Term::Let(y, r, sp, Box::new(drop_at_run_end(*rest, v, key, skip)))
+        }
+        Term::Drop(d, k, sk, sp, rest) => {
+            Term::Drop(d, k, sk, sp, Box::new(drop_at_run_end(*rest, v, key, skip)))
+        }
         Term::Ret(Rhs::Op(op), sp) => {
             let tmp = format!(
                 "_rcl{}",

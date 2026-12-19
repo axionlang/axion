@@ -1418,6 +1418,38 @@ fn verifier_catches_each_update_capture_shape_without_its_fix() {
     }
 }
 
+/// `tail_update_arm_shapes.axi` verifies clean; with the tail-update arms turned off, the record
+/// whose field was moved out is left unfreed in the arms that update it (its field freed with it
+/// elsewhere), and a read of it used after its update is freed before that use.
+#[test]
+fn verifier_catches_each_tail_update_arm_shape_without_its_fix() {
+    let path = format!(
+        "{}/tests/fixtures/tail_update_arm_shapes.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption findings (0 leak note(s))"),
+        "normal build must verify clean:\n{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_TAIL_UPDATE_ARMS", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    for want in [
+        "DropOfAlias: `_t0` in `a1`",
+        "Leak: `h` in `a2`",
+        "Leak: `h` in `a4`",
+        "DropOfAlias: `_t0` in `a6`",
+        "UseAfterFree: `q` in `st`",
+    ] {
+        assert!(bads.contains(want), "expected `{want}`:\n{bads}");
+    }
+}
+
 /// `field_read_branch_shapes.axi` verifies clean; each of its two fixes turned off brings back
 /// what it fixed: the record left unfreed in the arm that updates it, and the base drop of one
 /// arm skipping the fields the other arm's result shares.
