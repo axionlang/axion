@@ -500,6 +500,41 @@ key enter" timeout 120 "$@" >"$W/srv.out" 2>"$W/srv.err" &
   return 0
 }
 
+# input devices plugged in (Hotplug.axi): uevents written to a FIFO in the kernel's format (the
+# netlink socket is the kernel's alone to write) — an input event node added is asked of the
+# seat (the private seatd, run as us, refuses it: its error answers the request), a USB device
+# added and an input node removed are not; Ctrl+Alt+Backspace then stops axwl. Native builds:
+# the interpreter's FFI cannot bind the socket, and leaves hotplug off.
+hotplug() {
+  local name=$1; shift
+  local sd; sd=$(mktemp -d "$W/seatd.XXXX")
+  (cd "$sd" && SEATD_VTBOUND=0 exec "$SEATD" -l info >"$sd/log" 2>&1) &
+  local spid=$! i=0
+  while [ ! -S "$sd/seatd.sock" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  rm -f "$W/sock" "$W/ev" "$W/uev"; mkfifo "$W/ev" "$W/uev"
+  SEATD_SOCK="$sd/seatd.sock" AXWL_SEAT=1 AXWL_EVDEV="$W/ev" AXWL_UEVENTS="$W/uev" AXWL_DEBUG=1 \
+    AXWL_IDLE=40 ASAN_OPTIONS=detect_leaks=1 timeout 60 "$@" >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0; while ! grep -q "on seat0" "$W/srv.err" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  sleep 0.5
+  local before; before=$(grep -c "seatd: error" "$W/srv.err")
+  # (one write, so axwl reads the three messages together; held open until axwl has read them)
+  { printf '%s\0' add@/devices/virtual/input/input99/event0 ACTION=add DEVPATH=/devices/virtual/input/input99/event0 \
+      SUBSYSTEM=input DEVNAME=input/event0 MAJOR=13 MINOR=64 SEQNUM=1 \
+      add@/devices/pci0000:00/usb1/1-1 ACTION=add SUBSYSTEM=usb DEVNAME=bus/usb/001/009 SEQNUM=2 \
+      remove@/devices/virtual/input/input98/event1 ACTION=remove SUBSYSTEM=input DEVNAME=input/event1 SEQNUM=3
+    sleep 1; } >"$W/uev"
+  i=0; while [ "$(grep -c "seatd: error" "$W/srv.err")" -le "$before" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  timeout 10 python3 -I scripts/lib/evgen.py "$W/ev" chord:29,56,14
+  wait $pid || { head -20 "$W/srv.err"; bad "$name: server exit"; }
+  [ "$(grep -c "plugged in" "$W/srv.err")" = 1 ] && grep -qF "axwl: /dev/input/event0 plugged in" "$W/srv.err" \
+    || { grep "plugged in" "$W/srv.err"; bad "$name: the devices plugged in"; }
+  [ "$(grep -c "seatd: error" "$W/srv.err")" -gt "$before" ] || bad "$name: seatd was not asked for the device"
+  grep -qF "stopped (Ctrl+Alt+Backspace)" "$W/srv.err" || bad "$name: no stop"
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  kill $spid 2>/dev/null; wait $spid 2>/dev/null
+}
+
 # PopupClient in the nested server: a red toplevel (placed at 16,16), a blue subsurface at
 # (150,100) of it, a green popup with the grab its positioner puts at (35,35). The window shows
 # all three in place; the pointer enters the popup and then the toplevel at their own
@@ -702,13 +737,14 @@ for s in "${servers[@]}"; do
   [ -n "$FOOT" ] && evdev "$s evdev" "${run[@]}"
   [ -n "$FOOT" ] && touchpad "$s touchpad" "${run[@]}"
   [ -x "$SEATD" ] && [ -x "$W/seattest" ] && seat_switch "$s seat switch" "${run[@]}"
+  [ -x "$SEATD" ] && [ "$s" != interp ] && hotplug "$s hotplug" "${run[@]}"
   popups "$s popups" "${run[@]}"
 done
 
 [ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad) and the seat handed over on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad), devices plugged in and the seat handed over on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

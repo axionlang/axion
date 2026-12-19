@@ -142,7 +142,11 @@ keyboard focus goes to a toplevel with its first buffer.
   draws it whole and opens the input devices anew. Without seatd the card is opened directly,
   and `AXWL_SEAT=0` asks for that. `AXWL_EVDEV=PATH,…` adds input devices opened directly (the
   test feeds one through a FIFO); headless axwl with input devices keeps its windows, so the
-  pointer has something to point at.
+  pointer has something to point at. Devices plugged in later are seen through the kernel's
+  uevents (`Hotplug.axi`: a `NETLINK_KOBJECT_UEVENT` socket, which needs no privilege and no
+  udev): an input event node added is asked of seatd like the first ones. A device unplugged
+  stops reading; axwl closes it and tells seatd. `AXWL_UEVENTS=PATH` reads uevents from a FIFO
+  instead (the test's).
 
 `scripts/axwl-test.sh` speaks seatd's protocol with a private seatd (one built with a relative
 socket path, never the system's: a device's fd received, an evdev node refused, the seat handed to
@@ -150,8 +154,9 @@ another session and back), serves an Axión client that shares a memfd pool, `wa
 (its window, typing into its shell, a click it reports), and runs every build nested in a headless
 one: several foots moved and resized, `PopupClient.axi` (a toplevel, a subsurface and a grabbing
 popup, composed in place and dismissed by a click outside), and foot drawing its own
-decorations. It types into foot and clicks through kernel-format input events, and hands axwl's
-seat to another session with Ctrl+Alt+F2 and back.
+decorations. It types into foot and clicks through kernel-format input events, hands axwl's
+seat to another session with Ctrl+Alt+F2 and back, and plugs a device in through kernel-format
+uevents.
 
 ## Limits
 
@@ -164,8 +169,9 @@ seat to another session with Ctrl+Alt+F2 and back.
   layout for the modifiers it works out (the keymap clients get is still `AXWL_KEYMAP`'s);
   touchpads read through the kernel's single-touch emulation (no palm rejection, no
   disable-while-typing, no natural scrolling or pinch gestures), and every absolute device is taken
-  for a touchpad (a touchscreen or tablet moves the pointer relatively); and input devices plugged
-  in after it starts are not seen (no udev).
+  for a touchpad (a touchscreen or tablet moves the pointer relatively); devices plugged in are
+  seen only by native builds and only with seatd (the interpreter's FFI cannot bind the netlink
+  socket).
 - axwl's popups go where their positioner says, never moved or flipped to stay inside the
   window (no constraint adjustment); subsurfaces draw in the order they were made, on top of
   their parent (no place_above/place_below), and every commit shows (no synchronized mode).

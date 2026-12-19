@@ -22,6 +22,8 @@
 --                        and there is no input. Ctrl+Alt+F1…F12 switches VT, Ctrl+Alt+Backspace stops
 --   AXWL_SEAT=1|0        the seat taken headless too (1), or not even on a card (0)
 --   AXWL_EVDEV=PATH,…    input devices opened here (evdev nodes, or a FIFO of input events)
+--   AXWL_UEVENTS=PATH    read the kernel's device announcements from a FIFO, not its netlink
+--                        socket (seated, input devices plugged in are asked of seatd: Hotplug.axi)
 --   AXWL_CSD=1           offer no decoration manager: clients draw their own title bars and
 --                        borders (foot does, as subsurfaces)
 --
@@ -47,6 +49,7 @@ import Host
 import Drm
 import Seat
 import Evdev
+import Hotplug
 
 data Pool = Pool { poolId :: Int, mem :: Mapping }
 
@@ -1022,6 +1025,7 @@ loop l km kms cs next idle active steps host sc hs hp = do
   let hfd = sockFd host
   let fds = Cons (listenerFd l) (clientFds cs) ++ (if hfd >= 0 then [hfd] else Nil)
             ++ inputFds (sinput sc) ++ (if dcard hs >= 0 then [dcard hs] else Nil)
+            ++ (if hotFd hs >= 0 then [hotFd hs] else Nil)
   let ready = netPoll fds (if playing then 100 else 1000)
   let cs2 = if elem (listenerFd l) ready then do
               _ <- if debug 0 then ePutStrLn ("client " ++ showInt next ++ " connected") else putStr ""
@@ -1040,7 +1044,7 @@ loop l km kms cs next idle active steps host sc hs hp = do
         (evs, rest) -> do
           let gone = if hready && hn == 0 then "seatd went away" else ""
           let wd = seatActs host evs (World km kms sc2 hs cs2b active gone)
-          afterHost l (evdevIn host ready wd) next2 idle steps host rest ready
+          afterHost l (hotplugIn host ready (evdevIn host ready wd)) next2 idle steps host rest ready
       else do
         let parsed = parse (hp ++ words32 hb 0 hn)
         let ho = hostEvents hs (fst parsed)
@@ -1060,11 +1064,40 @@ evdevIn host ready wd = case wd of
       let w = if hw hs > 0 then hw hs else 1920
       let h = if hh hs > 0 then hh hs else 1080
       let r = readInputs ins ready (InSt px py md 0 0 w h noPad) (pads hs)
-      -- (a device closed: the pads forgotten, as its fd number may come back as another device)
+      -- (a device closed: the pads forgotten, as its fd number may come back as another device;
+      -- seatd told, when it opened it)
       let ps = if length (rdead r) == 0 then rpads r else Nil
+      let kept = forgetDevices host (rdead r) (inIds hs)
       inputActs host (iacts (rio r))
-                (World km kms (Scene cd m dm (closeDead ins (rdead r)) vs px py k md g) (hs { pads = ps })
-                       cs active stop)
+                (World km kms (Scene cd m dm (closeDead ins (rdead r)) vs px py k md g)
+                       (withIds (hs { pads = ps }) kept) cs active stop)
+
+withIds :: HostSt -> List (Int, Int) -> HostSt
+withIds hs ids = hs { inIds = ids }
+
+-- the devices (seatd id, fd number) whose fd is among `dead` closed with seatd too; the others
+forgetDevices :: Sock -> List Int -> List (Int, Int) -> List (Int, Int)
+forgetDevices host dead ds = case ds of
+  Nil -> Nil
+  Cons d rest -> case d of
+    (i, n) ->
+      if elem n dead then do
+        _ <- seatSend host (closeDeviceMsg i)
+        forgetDevices host dead rest
+      else Cons (i, n) (forgetDevices host dead rest)
+
+-- input devices the kernel says were plugged in (the uevent source is ready) asked of the seat,
+-- while axwl has it (when it comes back, every device is asked for anyway)
+hotplugIn :: Sock -> List Int -> World %1 -> World
+hotplugIn host ready wd =
+  if hotFd (whs wd) < 0 || not (elem (hotFd (whs wd)) ready) then wd
+  else do
+    let paths = hotRead (hotFd (whs wd))
+    _ <- if away (whs wd) then 0
+         else sum (map (\p -> do
+                          _ <- ePutStrLn ("axwl: " ++ p ++ " plugged in")
+                          seatSend host (openDeviceMsg p)) paths)
+    wd
 
 -- what was read, the fds that were ready with nothing to read, and the touchpads' states
 data InRead = InRead { rio :: InOut, rdead :: List Int, rpads :: List Pad }
@@ -1089,6 +1122,7 @@ closeDead xs dead = case xs of
   Nil -> Nil
   Cons f rest ->
     if elem (fdNum f) dead then do
+      _ <- ePutStrLn ("axwl: input device " ++ showInt (fdNum f) ++ " gone")
       _ <- fdClose f
       closeDead rest dead
     else Cons f (closeDead rest dead)
@@ -1133,13 +1167,14 @@ seatActs host evs wd = case evs of
       World km kms sc hs cs active stop -> case sc of
         Scene cd m dm ins vs px py k md g -> do
           let f = netTakeFd host
+          let n = fdNum f
           seatActs host rest (World km kms (Scene cd m dm (Cons f ins) vs px py k md g)
-                                    (hs { inIds = Cons d (inIds hs) }) cs active stop)
+                                    (hs { inIds = Cons (d, n) (inIds hs) }) cs active stop)
     Disable -> case wd of
       World km kms sc hs cs active stop -> case sc of
         Scene cd m dm ins vs px py k md g -> do
           _ <- closeFds ins
-          _ <- sum (map (\d -> seatSend host (closeDeviceMsg d)) (inIds hs))
+          _ <- sum (map (\d -> seatSend host (closeDeviceMsg (fst d))) (inIds hs))
           _ <- seatSend host ackDisableMsg
           _ <- ePutStrLn "axwl: the seat went to another session"
           seatActs host rest (World km kms (Scene cd m dm Nil vs px py k md g)
@@ -1222,6 +1257,7 @@ finish l km kms cs5 next2 idle active4 steps2 host sc2 hs hp quietNow stop = do
     _ <- fdClose km
     _ <- netClose host
     _ <- dropScene sc2
+    _ <- hotClose (hotFd hs)
     putStrLn ("axwl: served " ++ showInt (next2 - 1) ++ " clients")
   else loop l km kms cs5 next2 idle2 active4 steps2 host sc2 hs hp
 
@@ -1300,7 +1336,7 @@ onSeat l km kms s card = do
       _ <- askInputs s
       loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) s
            (Scene (fdOpen "") (fdMap (fdMemfd 0) 0) Nil extraInputs Nil 0 0 0 0 NoGrab)
-           (hostFresh { seated = True }) (qbytes (sleft en))
+           (hostFresh { seated = True, hotFd = hotOpen }) (qbytes (sleft en))
     else do
       _ <- seatSend s (openDeviceMsg card)
       let dev = seatWait s (sleft en) isDevice 5000
@@ -1308,7 +1344,7 @@ onSeat l km kms s card = do
         giveUp l km s ("axwl: seatd would not open " ++ card ++ " (" ++ showInt (errorIn (sevs dev)) ++ ")")
       else do
         _ <- askInputs s
-        onCard l km kms s card (netTakeFd s) (hostFresh { seated = True })
+        onCard l km kms s card (netTakeFd s) (hostFresh { seated = True, hotFd = hotOpen })
 
 -- the clients shown on the card (open as `cd0`)
 onCard :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> Fd %1 -> HostSt -> IO ()
