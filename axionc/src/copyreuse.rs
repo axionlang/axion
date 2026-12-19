@@ -100,6 +100,9 @@ struct Cand {
     /// when the variable is read again later, never on a parameter's last use (a function storing
     /// its parameter owns it, as written)
     con: bool,
+    /// a side of a list `++` (also `con`): copied when read again later even when the variable is
+    /// handed to several (`first ++ a` … `b ++ first`)
+    concat: bool,
 }
 
 /// A copy given to a parameter on its last use, so the function only reads its parameter
@@ -257,6 +260,7 @@ impl Walk<'_> {
                     deferred,
                     in_self_call: self.self_calls > 0,
                     con: true,
+                    concat: false,
                 });
             }
         } else {
@@ -313,6 +317,7 @@ impl Walk<'_> {
                                     deferred,
                                     in_self_call,
                                     con: is_con,
+                                    concat: false,
                                 });
                             }
                         }
@@ -320,6 +325,37 @@ impl Walk<'_> {
                     }
                 }
                 self.self_calls -= usize::from(self_call);
+            }
+            // a list `++` takes both its lists (the left one's cells are reused, the right one
+            // becomes the tail): a side used again after it gets a copy, as a prelude consumer's
+            // argument does (`let evs = first ++ more` and then `any p first`). String `++` copies
+            // both sides, so it is left alone.
+            Expr::BinOp(op, l, r, _)
+                if op == "++"
+                    && !self.string_side(l)
+                    && !self.string_side(r)
+                    && std::env::var_os("AXION_NO_CONCAT_COPY").is_none() =>
+            {
+                for a in [l, r] {
+                    match &**a {
+                        Expr::Var(n, sp) => {
+                            if let Some(o) = self.occ(n, *sp) {
+                                let deferred = self.occs[o].deferred;
+                                let in_self_call = self.self_calls > 0;
+                                self.cands.push(Cand {
+                                    occ: o,
+                                    deferred,
+                                    in_self_call,
+                                    // (copied only when read again later, as a field is: a
+                                    // parameter's last use still moves it, as written)
+                                    con: true,
+                                    concat: true,
+                                });
+                            }
+                        }
+                        _ => self.expr(a),
+                    }
+                }
             }
             Expr::BinOp(_, l, r, _) => {
                 self.expr(l);
@@ -599,7 +635,11 @@ fn to_copy(
                 copied_scalar_heap.get(i).copied().unwrap_or(false)
                     || (f.sig.is_none() && w.list_strings.contains(&me.binder))
             });
-            if linear || (dup && !w.string_lets.contains(&me.binder) && !string_param) {
+            // (a String parameter's `++` copies it anyway)
+            if linear
+                || (c.concat && (string_param || w.string_lets.contains(&me.binder)))
+                || (dup && !c.concat && !w.string_lets.contains(&me.binder) && !string_param)
+            {
                 continue;
             }
         }

@@ -388,6 +388,16 @@ fn mixed_borrow_tails_run_natively() {
     );
 }
 
+/// A list read after `++` took it (`concat_then_read.axi`; ASan/LSan in sanitize.sh): the side used
+/// again gets a copy, so it is native (was refused, a use after free) and leak-free.
+#[test]
+fn a_list_read_after_concat_runs_natively() {
+    agree_across_backends(
+        "concat_then_read.axi",
+        "left read\n5 5 9\n511 4\n5 2\nhi! hi\n",
+    );
+}
+
 /// A by-copy update of an owned parameter never named again, lent to a function
 /// (`update_base_dies.axi`; ASan/LSan in sanitize.sh): the parameter is freed first and the
 /// result frees the fields they share.
