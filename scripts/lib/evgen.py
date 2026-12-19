@@ -1,5 +1,6 @@
 # evgen.py FIFO STEPS…: writes struct input_event records to FIFO. Steps: "type:TEXT", "key:CODE",
-# "chord:CODE,CODE,…" (held in order, released in reverse), "rel:DX,DY", "btn:CODE", "sleep:S";
+# "chord:CODE,CODE,…" (held in order, released in reverse), "rel:DX,DY", "btn:CODE" (pressed and
+# released; "down:CODE", "up:CODE" one of them), "sleep:S";
 # touchpad (absolute, single-touch): "swipe:FINGERS,X,Y,DX,DY,STEPS" (the fingers down at X,Y,
 # moved by DX,DY a step at a time, ~10 ms apart, then lifted), "tap:FINGERS"
 import struct, sys, time
@@ -36,6 +37,8 @@ for step in sys.argv[2:]:
     elif kind == "rel":
         dx, dy = (int(x) for x in arg.split(",")); ev(2, 0, dx); ev(2, 1, dy); syn()
     elif kind == "btn": key(int(arg), 1); key(int(arg), 0)
+    elif kind == "down": key(int(arg), 1)
+    elif kind == "up": key(int(arg), 0)
     elif kind == "sleep": time.sleep(float(arg))
     elif kind == "swipe":
         n, x, y, dx, dy, steps = (int(v) for v in arg.split(","))

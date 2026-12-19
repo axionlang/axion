@@ -21,7 +21,10 @@
 #      own decorations (AXWL_CSD) as subsurfaces, its title bar whole;
 #   9. evdev: kernel input events (from a FIFO, AXWL_EVDEV) type into foot and click, a touchpad
 #      moves the pointer, taps the left and right buttons and scrolls; the seat
-#      (AXWL_SEAT, the private seatd) handed to another session with Ctrl+Alt+F2 and back.
+#      (AXWL_SEAT, the private seatd) handed to another session with Ctrl+Alt+F2 and back;
+#  10. the clipboard and the primary selection (wl-copy, wl-paste; only the focused client's), and
+#      drag and drop: DragClient dragging text onto another DragClient with the evdev pointer,
+#      dropped there, or cancelled when let go over nothing.
 # The server runs on a socket in a fresh temporary directory and stops when its client leaves.
 #
 #   ./scripts/axwl-test.sh
@@ -160,6 +163,7 @@ fi
 "$AXIONC" --release -o "$W/client" "$D/ShmClient.axi" >/dev/null 2>&1 || bad "ShmClient does not build"
 "$AXIONC" --release -o "$W/popupclient" "$D/PopupClient.axi" >/dev/null 2>&1 || bad "PopupClient does not build"
 "$AXIONC" --release -o "$W/clipclient" "$D/ClipClient.axi" >/dev/null 2>&1 || bad "ClipClient does not build"
+"$AXIONC" --release -o "$W/dragclient" "$D/DragClient.axi" >/dev/null 2>&1 || bad "DragClient does not build"
 # libdrm (axwl's Drm.axi imports it; only AXWL_DRM calls it): on LIBRARY_PATH, else from nixpkgs.
 # The --release build bakes its path in; the JIT loads it at start, so it gets LD_LIBRARY_PATH.
 DRMLIB=""
@@ -812,6 +816,43 @@ clipboard() {
   grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
 }
 
+# drag and drop: DragClient's source window at (16, 16), its target's at (48, 48) on top; the evdev
+# pointer pressed on the source only (20, 20), carried to the target only (240, 190) and let go
+# there ($2 "drop": the text dropped, the drag finished), or carried on over nothing ("cancel":
+# the target left, the source told none is taken and cancelled)
+dnd() {
+  local name=$1 how=$2; shift 2
+  rm -f "$W/sock" "$W/ev"; mkfifo "$W/ev"
+  AXWL_EVDEV="$W/ev" AXWL_IDLE=8 ASAN_OPTIONS=detect_leaks=1 timeout 120 "$@" >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$! i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  timeout 60 "$W/dragclient" "$W/sock" source "dragged words" >"$W/src.out" 2>&1 &
+  local sp=$!
+  sleep 1
+  timeout 60 "$W/dragclient" "$W/sock" target 6 >"$W/tgt.out" 2>&1 &
+  local tp=$!
+  sleep 1
+  local more=()
+  [ "$how" = cancel ] && more=(sleep:0.2 rel:300,300)
+  timeout 20 python3 -I scripts/lib/evgen.py "$W/ev" rel:-5000,-5000 rel:20,20 sleep:0.3 down:272 sleep:0.3 \
+    rel:100,80 sleep:0.2 rel:120,90 "${more[@]}" sleep:0.3 up:272 sleep:0.5
+  wait $sp; wait $tp
+  wait "$pid"
+  local sst=$?
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  local want_src want_tgt
+  if [ "$how" = drop ]; then
+    want_src=$(printf 'mapped\npressed\ntarget text/plain;charset=utf-8\naction 1\ndrop performed\nsent text/plain;charset=utf-8\nfinished\nbye')
+    want_tgt=$(printf 'mapped\noffer text/plain;charset=utf-8\nenter\naction 1\ndropped: dragged words\nbye')
+  else
+    want_src=$(printf 'mapped\npressed\ntarget text/plain;charset=utf-8\naction 1\ntarget none\ncancelled\nbye')
+    want_tgt=$(printf 'mapped\noffer text/plain;charset=utf-8\nenter\naction 1\nleave\ntimed out\nnothing happened')
+  fi
+  [ "$(cat "$W/src.out")" = "$want_src" ] || { cat "$W/src.out"; bad "$name: the drag's source"; }
+  [ "$(cat "$W/tgt.out")" = "$want_tgt" ] || { cat "$W/tgt.out"; bad "$name: the drag's target"; }
+}
+
 servers=("interp" "cranelift" "release")
 if [ $asan -eq 1 ]; then servers+=("asan")
 elif command -v clang >/dev/null 2>&1; then bad "the ASan build of axwl failed (axion-rt/target/release/libaxion_rt.a stale?)"
@@ -843,12 +884,14 @@ for s in "${servers[@]}"; do
   [ -x "$SEATD" ] && [ "$s" != interp ] && hotplug "$s hotplug" "${run[@]}"
   popups "$s popups" "${run[@]}"
   [ -n "$WLCOPY" ] && [ -n "$WLPASTE" ] && clipboard "$s clipboard" "${run[@]}"
+  dnd "$s drag and drop" drop "${run[@]}"
+  dnd "$s cancelled drag" cancel "${run[@]}"
 done
 
 [ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard and the primary selection (wl-copy, wl-paste, only with the focus) on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard and the primary selection (wl-copy, wl-paste, only with the focus), drag and drop (dropped, cancelled) on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

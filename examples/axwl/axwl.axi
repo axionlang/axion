@@ -50,7 +50,16 @@
 -- serial given since it got the focus; a source refused is cancelled), is offered it (again when
 -- the focus comes to it) and reads it; the data goes from the source's client straight to the
 -- reader through the pipe it sent. The primary selection (zwp_primary_selection: text selected,
--- pasted with the middle button) is a second one, kept and offered the same way. No drag and drop.
+-- pasted with the middle button) is a second one, kept and offered the same way.
+--
+-- Drag and drop (wl_data_device.start_drag, from a client the pointer is on): while the button is
+-- held the pointer carries the drag, entering the surfaces under it with an offer of the source's
+-- types (a drag without a source only enters its own client's); the target accepting a type and
+-- choosing an action tells the source (target, action). Let go over a target that accepted a type
+-- (and an action, when the source offers any), it is dropped: the target reads the data through a
+-- pipe as for the clipboard and says it is finished, and the source is told; else it is
+-- cancelled. The drag's icon surface is not drawn, and each client's first data device is the one
+-- told.
 import Wire
 import Proto
 import Input
@@ -733,8 +742,11 @@ serveMsgs km host hs ms c sc xs = case ms of
       _ <- if debug 0 then ePutStrLn ("client " ++ showInt i ++ ": " ++ describe t m) else putStr ""
       let iface = ifaceOf (obj m) (objs t)
       _ <- if iface == ifSeat && op m == 1 then netSendFd s (fdDup km) else 0
+      -- (a drag's offer is read by the client it was dropped on, focused or not)
+      let ofDrag = obj m == dndOffer t && obj m /= 0
       let xs2 = if iface == ifDataOffer && op m == 1
-                then takeXfer (focus t /= 0) 0 (argString (args m)) (netTakeFd s) xs
+                then takeXfer (ofDrag || focus t /= 0) (if ofDrag then 2 else 0) (argString (args m))
+                              (netTakeFd s) xs
                 else if iface == ifPrimOffer && op m == 0
                 then takeXfer (focus t /= 0) 1 (argString (args m)) (netTakeFd s) xs
                 else xs
@@ -794,8 +806,9 @@ closeAll cs = case cs of
 -- mime type `xmime`
 data Xfer = Xfer { xkind :: Int, xmime :: String, xfd :: Fd }
 
--- a selection request of client `qc` (with, for a new selection, its source's types)
-data ClipReq = ClipReq { qc :: Int, qclip :: Clip, qm :: List String }
+-- a selection or drag request of client `qc` (with, for a new selection or drag, its source's types
+-- and, for a drag, the actions it allows)
+data ClipReq = ClipReq { qc :: Int, qclip :: Clip, qm :: List String, qa :: Int }
 
 data Clipped = Clipped { clhs :: HostSt, clcs :: List Client }
 
@@ -816,8 +829,9 @@ clipReqs cs = case cs of
 
 clipReq :: Int -> St -> Clip -> ClipReq
 clipReq i t q = case q of
-  SetSel _ src -> ClipReq i q (mimesOf src t)
-  _ -> ClipReq i q Nil
+  SetSel _ src -> ClipReq i q (mimesOf src t) 0
+  DragStart src -> ClipReq i q (mimesOf src t) (actsOf src t)
+  _ -> ClipReq i q Nil 0
 
 -- the selection after a request: a client's new source takes it; its owner clearing it or
 -- destroying its source leaves none
@@ -826,6 +840,7 @@ selAfter sel q = case qclip q of
   SetSel _ src -> Sel (qc q) src (qm q) 0
   ClearSel _ -> if so sel == qc q then noSel else sel
   SrcGone _ src -> if so sel == qc q && ss sel == src then noSel else sel
+  _ -> sel
 
 -- selection `kind` after the requests (one whose client has gone is none); a new one is offered to
 -- no one yet
@@ -850,8 +865,10 @@ clipboard hs xs cs = do
   let p = selNext 1 owners reqs (psel hs)
   let olds = replaced (csel hs) c ++ replaced (psel hs) p
   let cs2 = tellSel olds cs
-  let cs3 = deliver c p xs cs2
-  Clipped (hs { csel = c, psel = p }) cs3
+  let d0 = dnd hs
+  let cs3 = deliver c p (Sel (dc d0) (dsrc d0) Nil 0) xs cs2
+  case dndStep owners reqs d0 cs3 of
+    Dragged d cs4 -> Clipped (hs { csel = c, psel = p, dnd = d }) cs4
 
 -- each client's selection requests taken; the replaced sources `olds` (client, source) cancelled
 tellSel :: List (Int, Int) -> List Client %1 -> List Client
@@ -882,14 +899,14 @@ offerOne kind sel active t = selectionTo kind (sshown sel /= active) (so sel /= 
 shownTo :: Int -> Sel -> Sel
 shownTo active sel = sel { sshown = active }
 
--- the pipes handed to the client of the selection each reads (clipboard `c`, primary `p`) as its
--- source's send (closed when there is no selection)
-deliver :: Sel -> Sel -> List Xfer %1 -> List Client %1 -> List Client
-deliver c p xs cs = case xs of
+-- the pipes handed to the client of the selection each reads (clipboard `c`, primary `p`, the
+-- drag's source `g`) as its source's send (closed when there is none)
+deliver :: Sel -> Sel -> Sel -> List Xfer %1 -> List Client %1 -> List Client
+deliver c p g xs cs = case xs of
   Nil -> cs
   Cons x rest -> do
-    let sel = if xkind x == 0 then c else p
-    deliver c p rest (handTo (so sel) (ss sel) x cs)
+    let sel = if xkind x == 0 then c else if xkind x == 1 then p else g
+    deliver c p g rest (handTo (so sel) (ss sel) x cs)
 
 handTo :: Int -> Int -> Xfer %1 -> List Client %1 -> List Client
 handTo owner src x cs = case cs of
@@ -905,6 +922,150 @@ handTo owner src x cs = case cs of
           _ <- sendWords s (sendSource k src m)
           Cons (Client s i t p ps) rest
     else Cons c (handTo owner src x rest)
+
+-- ─── drag and drop ──────────────────────────────────────────────────────────────────────────────
+data Dragged = Dragged { dgd :: Dnd, dgcs :: List Client }
+
+-- client `i` after `f` of its state (no client: none)
+applyTo :: Int -> (St -> Out) -> List Client %1 -> List Client
+applyTo i f cs = case cs of
+  Nil -> Nil
+  Cons c rest -> if cid c == i then Cons (apply f c) rest else Cons c (applyTo i f rest)
+
+-- the drag after serving: over when its source's client went or destroyed the source (its target
+-- told it left, unless dropped on it); over nothing when its target's client went; then the drag
+-- requests applied in order
+dndStep :: List Int -> List ClipReq -> Dnd -> List Client %1 -> Dragged
+dndStep owners reqs d cs = do
+  let srcGone = dc d /= 0 && (not (elem (dc d) owners)
+                              || any (\q -> qc q == dc d && goneSrc (dsrc d) (qclip q)) reqs)
+  if srcGone then Dragged noDnd (if dropped d then cs else applyTo (tc d) dndLeave cs)
+  else do
+    let d1 = if tc d /= 0 && not (elem (tc d) owners) then overNothing d else d
+    dndReqs (filter (\q -> clipKind (qclip q) == 2) reqs) d1 cs
+
+-- request `q` destroys source `src`
+goneSrc :: Int -> Clip -> Bool
+goneSrc src q = case q of
+  SrcGone 0 s -> src /= 0 && s == src
+  _ -> False
+
+-- the drag over no surface
+overNothing :: Dnd -> Dnd
+overNothing d = d { tc = 0, tsf = 0, tmime = "", tact = 0 }
+
+dndReqs :: List ClipReq -> Dnd -> List Client %1 -> Dragged
+dndReqs qs d cs = case qs of
+  Nil -> Dragged d cs
+  Cons q rest -> case dndReq q d cs of
+    Dragged d2 cs2 -> dndReqs rest d2 cs2
+
+-- one drag request: a drag started (none other going on: the client's pointer leaves its
+-- surface), else its source cancelled; the target accepting a type or choosing actions (the source
+-- told; the action told to both); the target done after the drop (the source told), or its offer
+-- gone after the drop: the drag over
+dndReq :: ClipReq -> Dnd -> List Client %1 -> Dragged
+dndReq q d cs = case qclip q of
+  DragStart src ->
+    if dc d /= 0 then Dragged d (applyTo (qc q) (cancelSource src) cs)
+    else Dragged (Dnd (qc q) src (qm q) (qa q) 0 0 "" 0 False) (applyTo (qc q) (\t -> pointerAt t 0 0 0) cs)
+  DragAccept mime ->
+    if dc d /= 0 && qc q == tc d then do
+      -- (the source told before the type is kept: the call lends it, the drag keeps it)
+      let cs2 = applyTo (dc d) (srcTarget (dsrc d) mime) cs
+      Dragged (accepted mime d) cs2
+    else Dragged d cs
+  DragActs acts pref ->
+    if dc d /= 0 && qc q == tc d then do
+      let act = chooseAct (dacts d) acts pref
+      Dragged (acted act d) (applyTo (dc d) (srcAction (dsrc d) act) (applyTo (tc d) (offerAction act) cs))
+    else Dragged d cs
+  DragDone ->
+    if dropped d && qc q == tc d then Dragged noDnd (applyTo (dc d) (srcFinished (dsrc d)) cs)
+    else Dragged d cs
+  DragGone -> if dropped d && qc q == tc d then Dragged noDnd cs else Dragged d cs
+  _ -> Dragged d cs
+
+accepted :: String -> Dnd -> Dnd
+accepted mime d = d { tmime = mime }
+
+acted :: Int -> Dnd -> Dnd
+acted act d = d { tact = act }
+
+-- a drag going on, not yet dropped: the pointer carries it
+dndOn :: HostSt -> Bool
+dndOn hs = dc (dnd hs) /= 0 && not (dropped (dnd hs))
+
+-- the pointer at (x, y) during a drag: over the same surface, motion; onto another, leave the old
+-- and enter the new (a drag within one client enters only its own surfaces)
+dndMove :: Int -> Int -> World %1 -> World
+dndMove x y wd = case wd of
+  World km kms sc hs cs active stop -> case sc of
+    Scene cd m dm ins vs _ _ k md g -> do
+      let d = dnd hs
+      let h = hit x y vs
+      let i = fromMaybe 0 (head h)
+      let sf = fromMaybe 0 (head (drop 1 h))
+      let lx = fromMaybe 0 (head (drop 2 h))
+      let ly = fromMaybe 0 (head (drop 3 h))
+      -- (each field of `d` read before the branches: one read inside a branch leaked `hs`)
+      let to = tc d
+      let toSf = tsf d
+      let src = dsrc d
+      let from = dc d
+      let same = i /= 0 && i == to && sf == toSf
+      let ok = i /= 0 && (src /= 0 || i == from)
+      let cs2 = dndOver same ok d i sf lx ly cs
+      let d2 = movedTo same ok i sf d
+      World km kms (Scene cd m dm ins vs x y k md g) (hs { dnd = d2 }) cs2 active stop
+
+-- (the drag's new state made by a function: fields of `d` read inside a branch here, as an update
+-- of it in one arm does, leaked `hs`)
+movedTo :: Bool -> Bool -> Int -> Int -> Dnd -> Dnd
+movedTo same ok i sf d = if same then d else if ok then over i sf d else overNothing d
+
+over :: Int -> Int -> Dnd -> Dnd
+over i sf d = d { tc = i, tsf = sf, tmime = "", tact = 0 }
+
+dndOver :: Bool -> Bool -> Dnd -> Int -> Int -> Int -> Int -> List Client %1 -> List Client
+dndOver same ok d i sf lx ly cs =
+  if same then applyTo i (dndMotion lx ly) cs
+  else do
+    -- leaving a target that took a type: the source told none is taken now
+    let cs1 = if tmime d /= "" then applyTo (dc d) (srcTarget (dsrc d) "") cs else cs
+    let cs2 = applyTo (tc d) dndLeave cs1
+    if ok then applyTo i (dndEnter sf lx ly (dsrc d /= 0) (dmimes d) (dacts d)) cs2 else cs2
+
+-- the button let go during a drag: dropped on the surface under it when that accepted a type and
+-- an action (a drag within one client: when over one of its surfaces), the source told; else
+-- the drag cancelled. The pointer then enters the surface under it again.
+dndRelease :: World %1 -> World
+dndRelease wd = case wd of
+  World km kms sc hs cs active stop -> do
+    let d = dnd hs
+    let src = dsrc d
+    let from = dc d
+    let to = tc d
+    -- (each field of `d` read before the branches: one read inside a branch leaked `hs`)
+    let accepted = tmime d /= ""
+    let act = tact d
+    let srcActs = dacts d
+    let acted = act /= 0 || srcActs == 0
+    let drops = to /= 0 && (src == 0 || (accepted && acted))
+    let d2 = releasedTo (drops && src /= 0) d
+    let cs2 = if drops then applyTo from (srcDropped src) (applyTo to dndDrop cs)
+              else applyTo from (cancelSource src) (applyTo to dndLeave cs)
+    let h = hit (spx sc) (spy sc) (wins sc)
+    let cs3 = case h of
+                Cons i (Cons sf (Cons lx (Cons ly _))) -> pointTo i sf lx ly cs2
+                _ -> pointTo 0 0 0 0 cs2
+    World km kms sc (hs { dnd = d2 }) cs3 active stop
+
+releasedTo :: Bool -> Dnd -> Dnd
+releasedTo kept d = if kept then droppedNow d else noDnd
+
+droppedNow :: Dnd -> Dnd
+droppedNow d = d { dropped = True }
 
 -- ─── focus and input ─────────────────────────────────────────────────────────────────────────────
 -- client `c` after `f` of its state: the events sent, the state kept
@@ -1091,7 +1252,8 @@ eaten sc = case sgrab sc of
 hostInput :: Sock -> Act -> World %1 -> World
 hostInput host a wd = case a of
   Move x y ->
-    if dragging (wsc wd) then dragTo host x y wd
+    if dndOn (whs wd) then dndMove x y wd
+    else if dragging (wsc wd) then dragTo host x y wd
     else case wd of
       World km kms sc hs cs active stop -> case sc of
         Scene cd m dm ins vs _ _ k md g -> case hit x y vs of
@@ -1101,7 +1263,9 @@ hostInput host a wd = case a of
   Leave -> case wd of
     World km kms sc hs cs active stop -> World km kms sc hs (pointTo 0 0 0 0 cs) active stop
   Button b s ->
-    if s == 1 && not (dragging (wsc wd)) && smods (wsc wd) .&. dragMod 0 /= 0 && (b == 272 || b == 273)
+    -- (during a drag of data, the press is no one's; the release drops it)
+    if dndOn (whs wd) then (if s == 0 then dndRelease wd else wd)
+    else if s == 1 && not (dragging (wsc wd)) && smods (wsc wd) .&. dragMod 0 /= 0 && (b == 272 || b == 273)
        && hit (spx (wsc wd)) (spy (wsc wd)) (wins (wsc wd)) /= Nil
       then beginDrag host b wd
     else if s == 0 && (dragging (wsc wd) || eaten (wsc wd)) then case wd of

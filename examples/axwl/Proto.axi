@@ -202,6 +202,7 @@ boundAs :: Int -> Int -> Int -> Int -> St -> St
 boundAs code id v name s =
   if code == ifOutput then s { outObjs = Cons (id, if name >= 20 then name - 19 else 0) (outObjs s) }
   else if code == ifSeat then s { seatV = v }
+  else if code == ifDataManager then s { ddmV = v }
   else s
 
 -- a wl_output object gone from the client's list
@@ -252,7 +253,10 @@ data Pos = Pos { posId :: Int, posW :: Int, posH :: Int, arX :: Int, arY :: Int,
 -- asked of the selection for the server to do (`Clip`), `nextSrv` the id the next object the
 -- server makes for it gets (wl_data_offer; server ids start at 0xff000000); `fserial` the serial of
 -- the keyboard enter that gave it the focus (a selection set with an older serial is refused);
--- `pdevices`/`pnewDevs` its primary selection devices, as `devices`/`newDevs` (zwp_primary_selection)
+-- `pdevices`/`pnewDevs` its primary selection devices, as `devices`/`newDevs` (zwp_primary_selection).
+-- Drag and drop: `srcActs` the actions each of its sources allows (source, copy 1 | move 2 | ask
+-- 4), `ddmV` the version its wl_data_device_manager was bound at, `dndOffer` the offer of the
+-- drag over its surface (0: none) and `dndDev` the data device told of it
 data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, serial :: Int,
                keyboards :: List Int, pointers :: List Int, focus :: Int, pfocus :: Int,
                seatV :: Int, kmSize :: Int, cfgW :: Int, cfgH :: Int, poss :: List Pos,
@@ -260,19 +264,25 @@ data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, se
                outs :: List Output, outObjs :: List (Int, Int), entered :: List (Int, Int),
                srcMimes :: List (Int, String), devices :: List Int, newDevs :: List Int,
                clips :: List Clip, nextSrv :: Int, fserial :: Int, pdevices :: List Int,
-               pnewDevs :: List Int }
+               pnewDevs :: List Int, srcActs :: List (Int, Int), ddmV :: Int, dndOffer :: Int,
+               dndDev :: Int }
 
 -- a request about selection `kind` (0: the clipboard, 1: the primary selection — text selected,
 -- pasted with the middle button): a source made it (`SetSel kind src`), the client cleared it
 -- (`ClearSel kind`), or a source was destroyed (`SrcGone kind src`)
-data Clip = SetSel Int Int | ClearSel Int | SrcGone Int Int
+-- …or about a drag (kind 2): one started with source `src` (`DragStart src`; 0: within the
+-- client), the target accepting a mime type ("": none), choosing actions (`DragActs` actions,
+-- preferred), done with it (`DragDone`: finish), or its offer destroyed (`DragGone`)
+data Clip = SetSel Int Int | ClearSel Int | SrcGone Int Int | DragStart Int | DragAccept String
+          | DragActs Int Int | DragDone | DragGone
 
--- the selection a request is about
+-- the selection a request is about (2: a drag)
 clipKind :: Clip -> Int
 clipKind q = case q of
   SetSel k _ -> k
   ClearSel k -> k
   SrcGone k _ -> k
+  _ -> 2
 
 -- the first id of the objects a server makes
 serverIds :: Int
@@ -281,7 +291,7 @@ serverIds = 4278190080
 -- a new client: only wl_display (object 1) exists
 fresh :: St
 fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil headless Nil Nil
-           Nil Nil Nil Nil serverIds 0 Nil Nil
+           Nil Nil Nil Nil serverIds 0 Nil Nil Nil 0 0 0
 
 -- the frame callbacks held now go with the frame going to the screen
 armFrames :: St -> St
@@ -465,26 +475,40 @@ handle s m =
       quiet (added a0 ifDataDevice (s { devices = Cons a0 (devices s), newDevs = Cons a0 (newDevs s) }))
     else quiet s
   else if i == ifDataDevice then
-    -- start_drag (no drag and drop), set_selection(source, serial), release (2). Only a client with
-    -- the keyboard focus sets the selection, with a serial given since it got it; a source refused
-    -- is cancelled
-    if o == 1 then
+    -- start_drag(source, origin, icon, serial), set_selection(source, serial), release (2). Only a
+    -- client with the keyboard focus sets the selection, with a serial given since it got it; a
+    -- source refused is cancelled. A drag starts from a surface under the pointer (the icon is not
+    -- drawn).
+    if o == 0 then
+      if pfocus s /= 0 then quiet (s { clips = clips s ++ [DragStart a0] })
+      else if a0 /= 0 then cancelSource a0 s
+      else quiet s
+    else if o == 1 then
       chooseSel 0 a0 (argAt 1 a) s
     else if o == 2 then
       destroyed (obj m) (s { devices = filter (\d -> d /= obj m) (devices s),
                              newDevs = filter (\d -> d /= obj m) (newDevs s) })
     else quiet s
   else if i == ifDataSource then
-    -- offer(mime type), destroy (1), set_actions
+    -- offer(mime type), destroy (1), set_actions(actions) (2)
     if o == 0 then quiet (s { srcMimes = srcMimes s ++ [(obj m, argString a)] })
     else if o == 1 then
       destroyed (obj m) (s { srcMimes = filter (\p -> fst p /= obj m) (srcMimes s),
+                             srcActs = filter (\p -> fst p /= obj m) (srcActs s),
                              clips = clips s ++ [SrcGone 0 (obj m)] })
+    else if o == 2 then quiet (s { srcActs = Cons (obj m, a0) (filter (\p -> fst p /= obj m) (srcActs s)) })
     else quiet s
   else if i == ifDataOffer then
-    -- accept, receive(mime type, fd) (the fd is the server's part), destroy (2), finish,
-    -- set_actions
-    if o == 2 then destroyed (obj m) s else quiet s
+    -- accept(serial, mime type), receive(mime type, fd) (the fd is the server's part), destroy (2),
+    -- finish (3), set_actions(actions, preferred) (4): for the offer of a drag, told to the server
+    let dnd = obj m == dndOffer s && obj m /= 0 in
+    if o == 2 then
+      if dnd then destroyed (obj m) (s { dndOffer = 0, clips = clips s ++ [DragGone] })
+      else destroyed (obj m) s
+    else if dnd && o == 0 then quiet (s { clips = clips s ++ [DragAccept (argString (drop 1 a))] })
+    else if dnd && o == 3 then quiet (s { clips = clips s ++ [DragDone] })
+    else if dnd && o == 4 then quiet (s { clips = clips s ++ [DragActs a0 (argAt 1 a)] })
+    else quiet s
   else if i == ifPrimManager then
     -- create_source(id), get_device(id, seat), destroy
     if o == 0 then quiet (added a0 ifPrimSource s)
@@ -803,7 +827,86 @@ cancelSource src s = do
 -- source `src` of selection `kind` asked for its data as `mime`, into the fd that goes with this
 -- event (send: event 1 of wl_data_source, 0 of the primary selection source)
 sendSource :: Int -> Int -> String -> List Int
-sendSource kind src mime = msg src (if kind == 0 then 1 else 0) (strWords mime)
+sendSource kind src mime = msg src (if kind == 1 then 0 else 1) (strWords mime)
+
+-- ─── drag and drop ──────────────────────────────────────────────────────────────────────────────
+-- A drag goes from a client's source to the surface under the pointer. That surface's client is
+-- told through its (first) data device: a new offer of the source's types and actions, then
+-- enter(serial, surface, x, y, offer) 1; motion(time, x, y) 3 as the pointer moves over it;
+-- leave 2 when it moves away, or drop 4 when the button is let go on it with a type accepted. The
+-- offer's accept, set_actions and finish come back to the server (`Clip`), which tells the
+-- source: target(mime type) 0, action 5, dnd_drop_performed 3, dnd_finished 4 (version 3 events
+-- only to version 3 objects), or cancelled 2. (Positions are 24.8 fixed point.)
+
+-- the actions source `src` allows (0: none said, version 1 or 2)
+actsOf :: Int -> St -> Int
+actsOf src s = case filter (\p -> fst p == src) (srcActs s) of
+  Nil -> 0
+  Cons p _ -> snd p
+
+-- the drag entering surface `sf` at (x, y): a new offer of types `mimes` and actions `acts`
+-- (none for a drag within one client, `has` false)
+dndEnter :: Int -> Int -> Int -> Bool -> List String -> Int -> St -> Out
+dndEnter sf x y has mimes acts s = case devices s of
+  Nil -> quiet s
+  Cons d _ -> do
+    let k = if has then nextSrv s else 0
+    let n = serial s
+    let offer = if has then msg d 0 [k] ++ concatMap (\m -> msg k 0 (strWords m)) mimes
+                            ++ (if ddmV s >= 3 then msg k 1 [acts] else Nil)
+                else Nil
+    let made = if has then [(k, ifDataOffer)] else Nil
+    Out (s { objs = made ++ objs s, nextSrv = if has then k + 1 else nextSrv s, serial = n + 1,
+             dndOffer = k, dndDev = d })
+        (offer ++ msg d 1 [n, sf, x * 256, y * 256, k]) Nil
+
+-- the drag moved over the surface it is on
+dndMotion :: Int -> Int -> St -> Out
+dndMotion x y s = if dndDev s == 0 then quiet s else Out s (msg (dndDev s) 3 [serial s * 10, x * 256, y * 256]) Nil
+
+-- the drag gone from this client's surface
+dndLeave :: St -> Out
+dndLeave s = do
+  let d = dndDev s
+  if d == 0 then quiet s else Out (s { dndOffer = 0, dndDev = 0 }) (msg d 2 Nil) Nil
+
+-- the drag dropped on this client's surface (its offer stays, to be read and finished)
+dndDrop :: St -> Out
+dndDrop s = do
+  let d = dndDev s
+  if d == 0 then quiet s else Out (s { dndDev = 0 }) (msg d 4 Nil) Nil
+
+-- the action chosen told to the drag's offer (version 3)
+offerAction :: Int -> St -> Out
+offerAction act s =
+  if dndOffer s /= 0 && ddmV s >= 3 then Out s (msg (dndOffer s) 2 [act]) Nil else quiet s
+
+-- the drag's source `src` told: the type accepted ("": none), the action chosen, that it was
+-- dropped, that the target is done with it (version 3 events only at version 3)
+srcTarget :: Int -> String -> St -> Out
+srcTarget src mime s =
+  if src == 0 then quiet s else Out s (msg src 0 (if mime == "" then [0] else strWords mime)) Nil
+
+srcAction :: Int -> Int -> St -> Out
+srcAction src act s = if src /= 0 && ddmV s >= 3 then Out s (msg src 5 [act]) Nil else quiet s
+
+srcDropped :: Int -> St -> Out
+srcDropped src s = if src /= 0 && ddmV s >= 3 then Out s (msg src 3 Nil) Nil else quiet s
+
+srcFinished :: Int -> St -> Out
+srcFinished src s = if src /= 0 && ddmV s >= 3 then Out s (msg src 4 Nil) Nil else quiet s
+
+-- the action a drag takes: the target's preferred one when the source and the target both allow
+-- it, else the first both allow (copy, move, ask), else none. A source of version 1 or 2 (no
+-- actions said) allows copy.
+chooseAct :: Int -> Int -> Int -> Int
+chooseAct srcActs tgtActs pref = do
+  let both = (if srcActs == 0 then 1 else srcActs) .&. tgtActs
+  if both .&. pref /= 0 then pref
+  else if both .&. 1 /= 0 then 1
+  else if both .&. 2 /= 0 then 2
+  else if both .&. 4 /= 0 then 4
+  else 0
 
 -- ─── input ───────────────────────────────────────────────────────────────────────────────────────
 -- wl_keyboard events: keymap(format, fd, size) 0, enter(serial, surface, keys) 1,
