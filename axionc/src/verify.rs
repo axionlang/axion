@@ -1318,6 +1318,8 @@ fn run_fn(
         deep_freed_sharing: HashSet::default(),
         contents_freed: HashSet::default(),
         shares: HashMap::default(),
+        left_to: HashMap::default(),
+        read_slots: HashSet::default(),
         foreign_shares: HashMap::default(),
         tuple_drop_keys: tuple_drop_keys(&f.body),
     };
@@ -1426,6 +1428,12 @@ struct Verifier<'a> {
     contents_freed: HashSet<String>,
     /// by-copy update result → (its base, the field indices they share) — CHECK pass only
     shares: HashMap<String, (String, Vec<usize>)>,
+    /// shared slots (`b#sharedI`) one side of an update freed with a skip-destructor leaving the
+    /// slot to the other: the base's skip → the holders it was left to; the result's skip (the
+    /// base still live) → the result. The other side skipping the slot too frees it nowhere.
+    left_to: HashMap<String, Vec<String>>,
+    /// (record, slot) pairs read with `field`: a skip of such a slot may be a move-out, not a leak
+    read_slots: HashSet<(String, usize)>,
     /// by-copy update result → the field indices it shares with a base NOT owned here (a field
     /// read, a borrowed parameter or binder): those fields belong to the base's owner, so a deep
     /// free of the result that does not skip them frees memory someone else frees too — CHECK
@@ -2206,6 +2214,15 @@ impl Verifier<'_> {
     }
 
     fn bind_op(&mut self, x: &str, op: &Op, sp: Span, st: &mut State) {
+        if let Op::Field {
+            name,
+            rec: Atom::Var(r),
+        } = op
+        {
+            if let Some((_, i)) = self.recinfo.named_field_slot(name) {
+                self.read_slots.insert((r.clone(), i));
+            }
+        }
         self.note_param_field_read(x, op, sp, st);
         let e = op_delta_effect(op, self.ba);
         for a in e
@@ -2808,6 +2825,60 @@ impl Verifier<'_> {
             self.finding(Cat::DoubleFree, x, sp);
         }
         self.note_field_gone(x, st);
+        // Both sides of a by-copy update skipping a shared field leak it: the base freed leaving
+        // slot I to its only holder, then that holder freed leaving it back (or the other order).
+        // Only a single holder is judged (several share the slot among themselves).
+        let live_owned = st.get(x).is_some_and(|v| v.owned && v.dead.is_none());
+        if !self.mode.poly_elem && key.is_some() && live_owned {
+            let holders_of = |name: &str, st: &State| -> Vec<String> {
+                st.iter()
+                    .filter(|(_, v)| v.dead.is_none() && v.borrows.contains(name))
+                    .map(|(k, _)| k.to_string())
+                    .collect()
+            };
+            let mut leaked = false;
+            // x a result: its base already left these slots to x alone
+            if let Some((b, idxs)) = self.shares.get(x).cloned() {
+                let read = |i: usize| self.read_slots.contains(&(x.to_string(), i));
+                for &i in idxs.iter().filter(|&&i| skip.contains(&i) && !read(i)) {
+                    let name = shared_name(&b, i);
+                    let mine = shared_name(x, i);
+                    if self
+                        .left_to
+                        .get(&name)
+                        .is_some_and(|h| h.len() == 1 && h[0] == x)
+                        && holders_of(&mine, st).is_empty()
+                    {
+                        leaked = true;
+                    }
+                    // the base still live: x leaves the slot to it
+                    if st.get(&b).is_some_and(|v| v.owned && v.dead.is_none())
+                        && holders_of(&name, st) == [x.to_string()]
+                        && holders_of(&mine, st).is_empty()
+                    {
+                        self.left_to.insert(name.clone(), vec![b.clone()]);
+                    }
+                }
+            }
+            // x a base: a result skipped these slots, leaving them to x alone
+            for &i in skip
+                .iter()
+                .filter(|&&i| !self.read_slots.contains(&(x.to_string(), i)))
+            {
+                let name = shared_name(x, i);
+                if self
+                    .left_to
+                    .get(&name)
+                    .is_some_and(|h| h.len() == 1 && h[0] == x)
+                    && holders_of(&name, st).is_empty()
+                {
+                    leaked = true;
+                }
+            }
+            if leaked {
+                self.finding(Cat::Leak, x, sp);
+            }
+        }
         // a base freed with a skip-destructor leaves each skipped slot to whoever shares it (a
         // by-copy update's result, and whatever that moved into): those slot borrows are released
         for &i in skip {
@@ -2817,6 +2888,18 @@ impl Verifier<'_> {
                 .filter(|(_, v)| v.borrows.contains(&name))
                 .map(|(k, _)| k.to_string())
                 .collect();
+            if !self.mode.poly_elem
+                && key.is_some()
+                && !self.left_to.contains_key(&name)
+                && st.get(x).is_some_and(|v| v.owned && v.dead.is_none())
+            {
+                let live: Vec<String> = holders
+                    .iter()
+                    .filter(|h| st.get(h.as_str()).is_some_and(|v| v.dead.is_none()))
+                    .cloned()
+                    .collect();
+                self.left_to.insert(name.clone(), live);
+            }
             for h in holders {
                 if let Some(mut v) = st.get_mut(&h) {
                     v.borrows.remove(&name);

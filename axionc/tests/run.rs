@@ -388,6 +388,14 @@ fn mixed_borrow_tails_run_natively() {
     );
 }
 
+/// A by-copy update of an owned parameter never named again, lent to a function
+/// (`update_base_dies.axi`; ASan/LSan in sanitize.sh): the parameter is freed first and the
+/// result frees the fields they share.
+#[test]
+fn an_update_of_a_dying_parameter_frees_its_shared_fields() {
+    agree_across_backends("update_base_dies.axi", "7 3\n8 7\n");
+}
+
 /// A `data` field built from the type parameters (`MkBag (List a)`, a `Set`'s map) is freed at
 /// its instance, elements and all (`param_field_inst_drop.axi`; LSan in sanitize.sh).
 #[test]

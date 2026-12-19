@@ -1484,6 +1484,32 @@ fn verifier_catches_mixed_borrow_tails_without_their_copies() {
     }
 }
 
+/// `update_base_dies.axi` verifies clean; with both sides of the update skipping the fields they
+/// share (the result's skip left as if the base outlived it), the leak is caught.
+#[test]
+fn verifier_catches_an_update_whose_both_sides_skip_shared_fields() {
+    let path = format!(
+        "{}/tests/fixtures/update_base_dies.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption findings (0 leak note(s))"),
+        "normal build must verify clean:\n{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_UPDATE_OWNER_FIX", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    assert!(
+        bads.contains("Leak: `_t3` in `both`"),
+        "expected the leak:\n{bads}"
+    );
+}
+
 /// `field_read_branch_shapes.axi` verifies clean; each of its two fixes turned off brings back
 /// what it fixed: the record left unfreed in the arm that updates it, and the base drop of one
 /// arm skipping the fields the other arm's result shares.

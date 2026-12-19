@@ -20601,6 +20601,10 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo) {
     let mut updates: Vec<(String, String, Vec<usize>)> = Vec::new();
     let mut heap_of: HashMap<String, HashSet<usize>> = HashMap::default(); // holder → its heap fields
     let mut drops: Vec<(String, bool, Vec<usize>)> = Vec::new(); // (name, keyed, skip)
+                                                                 // bases not dropped on this path and never named after their update: they die there (an
+                                                                 // owned parameter, freed by its own drop that leaves the fields the result shares), so they
+                                                                 // are not the last holder — the result, dropped later, is
+    let mut die_at_update: HashSet<String> = HashSet::default();
     let mut cur: &Term = t;
     loop {
         match cur {
@@ -20614,6 +20618,12 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo) {
                 {
                     let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
                     let shared = recinfo.update_shared_fields(&names);
+                    if !shared.is_empty()
+                        && std::env::var_os("AXION_NO_UPDATE_OWNER_FIX").is_none()
+                        && !term_mentions_any(body, &HashSet::from_iter([b.clone()]))
+                    {
+                        die_at_update.insert(b.clone());
+                    }
                     if !shared.is_empty() {
                         let heap = recinfo.record_heap_fields(names[0]);
                         heap_of.insert(r.clone(), heap.clone());
@@ -20695,7 +20705,12 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo) {
             for (x, slots) in &slots_of {
                 for &i in slots {
                     let root = find(&mut parent, (x.to_string(), i));
-                    let at = drop_at.get(x).copied().unwrap_or(usize::MAX);
+                    // (a base dying at its update ranks before every drop on the path)
+                    let at = match drop_at.get(x) {
+                        Some(&i) => i + 1,
+                        None if die_at_update.contains(*x) => 0,
+                        None => usize::MAX,
+                    };
                     let e = owner.entry(root).or_insert((at, x.to_string()));
                     if at > e.0 {
                         *e = (at, x.to_string());
