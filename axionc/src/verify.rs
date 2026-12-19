@@ -56,6 +56,19 @@ fn merge_vals(rets: &[Val]) -> Val {
     }
 }
 
+/// Arms some of which yield an owned value and others an interior alias (not owned, borrowing):
+/// the (least) resource such an alias points into. `None` when the arms agree.
+fn mixed_root(rets: &[Val]) -> Option<String> {
+    if !rets.iter().any(|v| v.owned) {
+        return None;
+    }
+    rets.iter()
+        .filter(|v| !v.owned)
+        .flat_map(|v| v.borrows.iter())
+        .min()
+        .cloned()
+}
+
 /// A verifier finding. The corruption categories are the hard guarantee; `Leak` is soft.
 #[derive(Clone, Debug)]
 pub struct Finding {
@@ -1265,6 +1278,8 @@ fn run_fn(
         borrowed_params,
         param_field_reads: HashSet::default(),
         borrowed_binders: HashSet::default(),
+        mixed: HashMap::default(),
+        last_mixed: None,
         captures: f.captures.iter().cloned().collect(),
         callee_keys: param_keys,
         callee_leaf: param_leaf,
@@ -1497,6 +1512,14 @@ struct Verifier<'a> {
     /// Whether anyone reads the findings (`out`): a summary pass discards them, so it does not
     /// build them (at each exit, one per owned value still live).
     collect: bool,
+    /// `let`-bound values joined from `if`/`case` arms some of which yield a fresh value this
+    /// function owns and others an interior alias of a value it does not own (`let a = case a0 of
+    /// Move x y -> Move x 0; _ -> a0` on a borrowed `a0`) → the interior they may be. Owned in one
+    /// arm, borrowed in another: whoever frees the value frees, on the alias path, memory its owner
+    /// frees too (the non-tail form of `mixed_exit`).
+    mixed: HashMap<String, String>,
+    /// The mixed root of the last `if`/`case` whose arms were merged (`mixed_root`), for `bind_rhs`.
+    last_mixed: Option<String>,
 }
 
 impl Verifier<'_> {
@@ -1770,6 +1793,11 @@ impl Verifier<'_> {
         // into the new record, freed with both)
         // (checked after the branches, which record their own reads: `let y = field pd x in ret y`)
         self.bind_rhs(x, rhs, sp, st);
+        if let Rhs::Op(Op::Atom(Atom::Var(v))) = rhs {
+            if let Some(root) = self.mixed.get(v).cloned() {
+                self.mixed.insert(x.to_string(), root);
+            }
+        }
         let joins_field_read = match rhs {
             Rhs::If(_, a, b) => {
                 self.tail_reads_param_field(a, st) || self.tail_reads_param_field(b, st)
@@ -1790,12 +1818,18 @@ impl Verifier<'_> {
                 // value position (bound to `x`), NOT a function exit → no leak check in the
                 // arms: a resource consumed AFTER the join is still live here, not leaked.
                 let val = self.branches(&[th.as_ref(), el.as_ref()], sp, st, false);
+                if let Some(root) = self.last_mixed.take() {
+                    self.mixed.insert(x.to_string(), root);
+                }
                 if val.owned || !val.borrows.is_empty() {
                     st.insert(x.to_string(), val); // a resource only if the branches yield one
                 }
             }
             Rhs::Case(scrut, arms) => {
                 let val = self.case(scrut, arms, sp, st, false);
+                if let Some(root) = self.last_mixed.take() {
+                    self.mixed.insert(x.to_string(), root);
+                }
                 if val.owned || !val.borrows.is_empty() {
                     st.insert(x.to_string(), val);
                 }
@@ -1921,6 +1955,16 @@ impl Verifier<'_> {
             let frees_h = self.frees_heap.get(g);
             for (i, a) in args.iter().enumerate() {
                 if let Atom::Var(v) = a {
+                    // a value owned on some paths and an interior alias on others, freed here
+                    if self.mixed.contains_key(v)
+                        && (frees_h.is_some_and(|s| s.contains(&i))
+                            || (!borrowed_pos.is_some_and(|s| s.contains(&i))
+                                && !alias_ret.is_some_and(|s| s.contains(&i))
+                                && !ret_alias_g.is_some_and(|s| s.contains(&i))))
+                    {
+                        self.finding(Cat::DoubleFree, v, sp);
+                        continue;
+                    }
                     let borrowed_interior = st.get(v).is_some_and(|val| {
                         !val.owned && val.borrows.iter().any(|w| self.borrowed_params.contains(w))
                     });
@@ -1987,6 +2031,11 @@ impl Verifier<'_> {
         };
         for a in embedded.iter().chain(rec_embedded) {
             if let Atom::Var(v) = a {
+                // a value owned on some paths and an interior alias on others, built into a new
+                // value (which frees it)
+                if self.mixed.contains_key(v) {
+                    self.finding(Cat::DoubleFree, v, sp);
+                }
                 let not_owned_closure = st.get(v).is_some_and(|val| {
                     !val.owned && !val.moved_in && val.key.as_deref() == Some("Closure")
                 });
@@ -2696,6 +2745,9 @@ impl Verifier<'_> {
     /// used when the fields were moved out and reused). `skip` lists the slots a deep drop
     /// does NOT free (moved out via a skip-destructor).
     fn do_drop(&mut self, x: &str, key: Option<&String>, skip: &[usize], sp: Span, st: &mut State) {
+        if self.mixed.contains_key(x) {
+            self.finding(Cat::DoubleFree, x, sp);
+        }
         self.note_field_gone(x, st);
         // a base freed with a skip-destructor leaves each skipped slot to whoever shares it (a
         // by-copy update's result, and whatever that moved into): those slot borrows are released
@@ -2994,6 +3046,15 @@ impl Verifier<'_> {
                 // moved operands (an indirect call only borrows its closure).
                 // `consume` also flags consuming an interior alias of a borrowed resource.
                 self.consume(op, sp, st);
+                // a value owned on some paths and an interior alias on others, handed to the
+                // caller (who frees it)
+                if tail {
+                    if let Op::Atom(Atom::Var(v)) = op {
+                        if self.mixed.contains_key(v) {
+                            self.finding(Cat::DoubleFree, v, sp);
+                        }
+                    }
+                }
                 // a leak is only meaningful at a real function EXIT — an internal branch-ret
                 // (the value of a let-bound `if`/`case`) has a continuation that may still
                 // consume the resource, so it is not a leak point.
@@ -3038,6 +3099,7 @@ impl Verifier<'_> {
         self.arm_local_leaks(&base, &exits, sp, tail);
         self.merge(&base, &exits, sp, st);
         self.mixed_exit(&rets, sp, tail);
+        self.last_mixed = mixed_root(&rets);
         merge_vals(&rets)
     }
 
@@ -3049,16 +3111,10 @@ impl Verifier<'_> {
     /// return, summarised for the callers (`borrow_return_summary`); an owned value that shares
     /// fields with a parameter (a record update) is `owned` with borrows, not this.
     fn mixed_exit(&mut self, rets: &[Val], sp: Span, tail: bool) {
-        if !tail || !rets.iter().any(|v| v.owned) {
+        if !tail {
             return;
         }
-        let interior = rets
-            .iter()
-            .filter(|v| !v.owned)
-            .flat_map(|v| v.borrows.iter())
-            .min()
-            .cloned();
-        if let Some(root) = interior {
+        if let Some(root) = mixed_root(rets) {
             self.finding(Cat::DoubleFree, &root, sp);
         }
     }
@@ -3144,6 +3200,7 @@ impl Verifier<'_> {
                     st,
                     tail,
                 );
+                self.last_mixed = None;
                 return merge_vals(&[ret]);
             }
         }
@@ -3178,6 +3235,7 @@ impl Verifier<'_> {
         self.arm_local_leaks(&base, &exits, sp, tail);
         self.merge(&base, &exits, sp, st);
         self.mixed_exit(&rets, sp, tail);
+        self.last_mixed = mixed_root(&rets);
         merge_vals(&rets)
     }
 

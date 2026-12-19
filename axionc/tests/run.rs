@@ -375,6 +375,17 @@ fn tail_update_arm_shapes_run_natively() {
     );
 }
 
+/// A `let`-bound `if`/`case` some arms of which hand back a piece of a borrowed value and others a
+/// fresh one (`mixed_borrow_tails.axi`; ASan/LSan in sanitize.sh): the borrowed arms return a copy,
+/// so a callee freeing the value, a list built of it or a value only read is native and leak-free.
+#[test]
+fn mixed_borrow_tails_run_natively() {
+    agree_across_backends(
+        "mixed_borrow_tails.axi",
+        "218 2 5\n252 416 4\n127 98\ncy! anon!\nann,1 ann,bo\n",
+    );
+}
+
 /// A `data` field built from the type parameters (`MkBag (List a)`, a `Set`'s map) is freed at
 /// its instance, elements and all (`param_field_inst_drop.axi`; LSan in sanitize.sh).
 #[test]

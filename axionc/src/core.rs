@@ -17082,6 +17082,36 @@ fn tail_borrow_kind(t: &Term, bv: &HashMap<String, CopyKind>) -> Option<CopyKind
     }
 }
 
+/// Each tail `ret v` of `t` with `v` a known borrow (`bv`) made to return a copy of it.
+fn copy_borrow_tails(t: &mut Term, bv: &HashMap<String, CopyKind>, ctr: &mut usize) {
+    match t {
+        Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => copy_borrow_tails(b, bv, ctr),
+        Term::Ret(Rhs::If(_, a, b), _) => {
+            copy_borrow_tails(a, bv, ctr);
+            copy_borrow_tails(b, bv, ctr);
+        }
+        Term::Ret(Rhs::Case(_, arms), _) => {
+            for (_, b) in arms {
+                copy_borrow_tails(b, bv, ctr);
+            }
+        }
+        Term::Ret(Rhs::Op(Op::Atom(Atom::Var(v))), sp) => {
+            if let Some(k) = bv.get(v.as_str()) {
+                let c = format!("$borrowcopy{ctr}");
+                *ctr += 1;
+                let sp0 = *sp;
+                *t = Term::Let(
+                    c.clone(),
+                    Rhs::Op(alias_copy_op(v, k)),
+                    sp0,
+                    Box::new(Term::Ret(Rhs::Op(Op::Atom(Atom::Var(c))), sp0)),
+                );
+            }
+        }
+        Term::Ret(..) => {}
+    }
+}
+
 /// Copies a borrow (the result of a borrow-returning call, or an alias of one) at each op that
 /// MOVES it into something new — a constructor, a tuple, a consuming call — so the new value
 /// owns a copy instead of sharing memory with the borrow's owner (who frees it). A `ret` of the
@@ -17162,9 +17192,28 @@ fn copy_moved_borrows(
                     }
                     Rhs::Op(_) => Vec::new(),
                 };
-                if let Some(Some(k)) = tails.first() {
-                    if tails.iter().all(|t| t.as_ref() == Some(k)) {
+                let all_one = matches!(tails.first(), Some(Some(k))
+                    if tails.iter().all(|t| t.as_ref() == Some(k)));
+                if all_one {
+                    if let Some(Some(k)) = tails.first() {
                         bv.insert(x.clone(), k.clone());
+                    }
+                } else if std::env::var_os("AXION_NO_MIXED_TAIL_COPY").is_none() {
+                    // some paths hand back a borrow and others a fresh value (`let a = case a0 of
+                    // Move x y -> Move x 0; _ -> a0`): the value is owned, so each borrow it may
+                    // be is copied where it is handed back — else whoever frees the value frees
+                    // the borrow's owner's memory on those paths
+                    match rhs {
+                        Rhs::If(_, a, b) => {
+                            copy_borrow_tails(a, bv, ctr);
+                            copy_borrow_tails(b, bv, ctr);
+                        }
+                        Rhs::Case(_, arms) => {
+                            for (_, b) in arms {
+                                copy_borrow_tails(b, bv, ctr);
+                            }
+                        }
+                        Rhs::Op(_) => {}
                     }
                 }
             }

@@ -1450,6 +1450,36 @@ fn verifier_catches_each_tail_update_arm_shape_without_its_fix() {
     }
 }
 
+/// `mixed_borrow_tails.axi` verifies clean; without the copies of its borrowed arms, the value they
+/// make (owned on one path, the caller's element on another) is caught where it is freed: by a
+/// callee, inside a list a callee frees; and where it is only read, its fresh path leaks.
+#[test]
+fn verifier_catches_mixed_borrow_tails_without_their_copies() {
+    let path = format!(
+        "{}/tests/fixtures/mixed_borrow_tails.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption findings (0 leak note(s))"),
+        "normal build must verify clean:\n{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_MIXED_TAIL_COPY", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    for want in [
+        "DoubleFree: `a` in `go`",
+        "DoubleFree: `b` in `go2`",
+        "Leak: `a` in `peek`",
+    ] {
+        assert!(bads.contains(want), "expected `{want}`:\n{bads}");
+    }
+}
+
 /// `field_read_branch_shapes.axi` verifies clean; each of its two fixes turned off brings back
 /// what it fixed: the record left unfreed in the arm that updates it, and the base drop of one
 /// arm skipping the fields the other arm's result shares.
