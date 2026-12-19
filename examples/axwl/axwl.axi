@@ -54,6 +54,7 @@ import Seat
 import Evdev
 import Hotplug
 import Xkb
+import Output
 
 data Pool = Pool { poolId :: Int, mem :: Mapping }
 
@@ -500,10 +501,6 @@ moreDamage w h dm rs =
 backBase :: HostSt -> Int
 backBase hs = if hfb2 hs > 0 && hfront hs == 0 then hw hs * hh hs else 0
 
--- the framebuffer shown
-shownFb :: HostSt -> Int
-shownFb hs = if hfb2 hs > 0 && hfront hs == 1 then hfb2 hs else hbuf hs
-
 -- the scene, the host's state and the clients after a frame went out
 data Framed = Framed { frsc :: Scene, frhs :: HostSt, frcs :: List Client }
 
@@ -522,16 +519,20 @@ frameOut sc hs cs =
       let empty = dm == Nil
       _ <- compose m base hs vs dm
       _ <- if two && not empty then compose m base hs vs (hlast hs) else 0
-      let r = if empty then drmVblank fd (hpipe hs)
-              else if two then drmFlip fd (hcrtc hs) (if hfront hs == 0 then hfb2 hs else hbuf hs)
+      -- (every screen flips; one vertical blank, the first screen's, paces the rest)
+      let pipe = maybe 0 opipe (head (houts hs))
+      let fl = if empty || not two then Flips 0 0 else drmFlipAll fd (houts hs) (1 - hfront hs)
+      let r = if empty then drmVblank fd pipe
+              else if two then (if fasked fl > 0 then 0 else ferr fl)
               else do
-                _ <- drmDirty fd (hbuf hs)
-                drmVblank fd (hpipe hs)
+                _ <- sum (map (\o -> drmDirty fd (ofb o)) (houts hs))
+                drmVblank fd pipe
+      let pend = if empty || not two then 1 else fasked fl
       _ <- if empty || getEnv "AXWL_SHOT" == "" then 0
            else writeFile (getEnv "AXWL_SHOT") (screenPpm m base (hw hs) (hh hs))
       let flipped = r == 0 && two && not empty
-      let hs2 = if flipped then hs { flipping = True, hfront = 1 - hfront hs, hlast = dm }
-                else hs { flipping = r == 0 }
+      let hs2 = if flipped then hs { flipping = True, hpend = pend, hfront = 1 - hfront hs, hlast = dm }
+                else hs { flipping = r == 0, hpend = pend }
       let sc2 = Scene cd m Nil ins vs px py k md g
       _ <- if r /= 0 && debug 0 then ePutStrLn ("axwl: the card refused the frame (" ++ showInt r ++ ")")
            else putStr ""
@@ -542,14 +543,15 @@ frameOut sc hs cs =
 fireAll :: Int -> List Client %1 -> List Client
 fireAll ms cs = map (\c -> apply (\t -> fireFrames t ms) c) cs
 
--- the card's events read (it is ready): the time of the last vertical blank or flip among them,
--- else -1
-cardEvent :: Fd -> Int
+-- the card's events read (it is ready): how many vertical blanks and flips are among them, and
+-- the time of the last (-1: none)
+data CardEv = CardEv { cevs :: Int, cms :: Int }
+
+cardEvent :: Fd -> CardEv
 cardEvent card = do
   let b = fdRead card 1024
-  case reverse (drmEvents b 0 (bufLen b)) of
-    Cons t _ -> t
-    Nil -> -1
+  let ts = drmEvents b 0 (bufLen b)
+  CardEv (length ts) (fromMaybe (-1) (last ts))
 
 -- the screen (on a card) as a text PPM at half size: every other pixel of every other row of the
 -- framebuffer from pixel `base`
@@ -1139,11 +1141,14 @@ inputActs :: Sock -> List InAct -> World %1 -> World
 inputActs host xs wd = case xs of
   Nil -> wd
   Cons x rest -> case x of
-    Do a -> do
-      _ <- case a of
-             Move px py -> drmMoveCursor (dcard (whs wd)) (hcrtc (whs wd)) px py
-             _ -> 0
-      inputActs host rest (hostInput host a wd)
+    Do a -> case a of
+      Move px py0 -> do
+        -- (on screens of different heights, the pointer kept off the canvas none of them shows)
+        let os = houts (whs wd)
+        let py = if length os == 0 then py0 else min py0 (bottomAt px os)
+        _ <- drmMoveCursor (dcard (whs wd)) os px py
+        inputActs host rest (hostInput host (Move px py) wd)
+      _ -> inputActs host rest (hostInput host a wd)
     Session n -> do
       _ <- if seated (whs wd) then seatSend host (switchSessionMsg n) else 0
       inputActs host rest wd
@@ -1189,11 +1194,11 @@ seatActs host evs wd = case evs of
     Enable -> case wd of
       World km kms sc hs cs active stop -> case sc of
         Scene cd m dm ins vs px py k md g -> do
-          let r = if dcard hs >= 0 then drmRestore (dcard hs) (hcrtc hs) (hconn hs) (shownFb hs) else 0
+          let r = if dcard hs >= 0 then drmRestoreAll (dcard hs) (houts hs) (hfront hs) else 0
           _ <- ePutStrLn ("axwl: the seat is back" ++ (if r /= 0 then " (the screen not set: " ++ showInt r ++ ")" else ""))
           -- (a flip asked for before the seat went may never have been answered)
           -- (and the keys held then released in the other session: none held now)
-          let hs2 = hs { away = False, flipping = False, xst = xkbFresh (xkm hs) (xst hs) }
+          let hs2 = hs { away = False, flipping = False, hpend = 0, xst = xkbFresh (xkm hs) (xst hs) }
           let sc2 = redraw host (Scene cd m dm (ins ++ extraInputs) vs px py k md g) hs2 [0, 0, hw hs, hh hs]
           _ <- askInputs host
           seatActs host rest (hostInput host (Mods 0 0 0 0) (World km kms sc2 hs2 cs active stop))
@@ -1231,8 +1236,13 @@ turn :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> Li
 turn l km kms cs3 next2 idle active steps host sc0 hs0 hp ready stop = do
   let playing = length steps > 0 && active /= 0
   -- the card said a frame was shown: its callbacks fire, and the next may go
-  let shown = if dcard hs0 >= 0 && elem (dcard hs0) ready then cardEvent (scard sc0) else -1
-  let hs = if shown >= 0 then hs0 { flipping = False } else hs0
+  -- (when every screen's flip has come)
+  let ce = if dcard hs0 >= 0 && elem (dcard hs0) ready then cardEvent (scard sc0) else CardEv 0 (-1)
+  let left = hpend hs0 - cevs ce
+  let shown = if cevs ce > 0 && left <= 0 then cms ce else -1
+  let hs = if cevs ce == 0 then hs0
+           else if shown >= 0 then hs0 { flipping = False, hpend = 0 }
+           else hs0 { hpend = left }
   let cs3b = if shown >= 0 then fireAll shown cs3 else cs3
   let active2 = newActive active cs3b
   let cs4 = unfocusOthers active2 cs3b
@@ -1374,15 +1384,20 @@ onCard l km kms host card cd0 hs0 = do
     _ <- drmClose d
     giveUp l km host why
   else case d of
-    DrmOut cd m w h _ fb fb2 crtc conn pipe _ -> do
+    DrmOut cd m w h _ os _ -> do
       let cfd = fdNum cd
-      let cur = drmCursor cd crtc
+      let cur = drmCursors cd os
+      let first = head os
+      let fb2 = maybe 0 ofb2 first
+      -- (the pointer starts in the middle of the first screen)
+      let px = maybe 0 (\o -> ox o + ow o / 2) first
+      let py = maybe 0 (\o -> oh o / 2) first
       _ <- ePutStrLn ("axwl: showing on " ++ card ++ ", " ++ showInt w ++ "x" ++ showInt h
+                      ++ (if length os > 1 then " (" ++ describeOutputs os ++ ")" else "")
                       ++ (if fb2 > 0 then "" else " (one framebuffer: no page flips)")
                       ++ (if cur /= 0 then " (no cursor plane: " ++ showInt cur ++ ")" else ""))
-      _ <- drmMoveCursor cfd crtc (w / 2) (h / 2)
+      _ <- drmMoveCursor cfd os px py
       loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) host
-           -- (the whole screen the first frame: the background)
-           (Scene cd m [0, 0, w, h] extraInputs Nil (w / 2) (h / 2) 0 0 NoGrab)
-           (hs0 { hw = w, hh = h, hbuf = fb, hfb2 = fb2, hpipe = pipe, dcard = cfd, hcrtc = crtc,
-                  hconn = conn }) Nil
+           -- (the whole canvas the first frame: the background)
+           (Scene cd m [0, 0, w, h] extraInputs Nil px py 0 0 NoGrab)
+           (hs0 { hw = w, hh = h, hbuf = maybe 0 ofb first, hfb2 = fb2, dcard = cfd, houts = os }) Nil

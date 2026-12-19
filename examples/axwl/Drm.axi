@@ -1,12 +1,19 @@
--- axwl Drm — showing axwl's scene on a screen through Linux KMS (libdrm), without another
--- compositor: the card is opened, the first connected connector chosen with its preferred mode
--- and a CRTC that can drive it, and one dumb buffer (xrgb8888, CPU-mapped) set as what that CRTC
--- shows. axwl composes into its mapping as it does into a host window's buffer, and marks what
--- it drew (`drmDirty`).
+-- axwl Drm — showing axwl's scene on the screens of a card through Linux KMS (libdrm), without
+-- another compositor. The card is opened and every connected connector given its preferred mode
+-- and a CRTC of its own; the screens are laid side by side from the left (Output.axi), on one
+-- canvas as wide as all of them and as tall as the tallest. The canvas is a dumb buffer
+-- (xrgb8888, CPU-mapped) twice that height: two framebuffers per screen, its rectangle of the top
+-- half and of the bottom half. axwl composes into the half not shown, as into a host window's
+-- buffer, and every screen flips to it at its next vertical blank (`drmFlip`): no screen ever
+-- shows a frame half drawn. The card tells when each flip has happened (`drmEvents`, read from its
+-- fd), and when all have, clients are told to draw their next frame. A card that refuses the
+-- second half gets one (`ofb2` 0): axwl draws into the one shown, and waits for vertical blanks
+-- (`drmVblank`) only to pace the clients. `AXWL_SCREENS=N` uses only the first N screens.
 --
 -- The card must not be driven by anything else (a running compositor holds it: axwl then gets no
 -- master, and `drmOpen` says so). Native only: the libdrm calls take pointers.
 import Wire
+import Output
 
 foreign "libdrm.so.2" drmGetResources = "drmModeGetResources" :: I32 -> Int
 foreign "libdrm.so.2" drmFreeResources = "drmModeFreeResources" :: Int -> ()
@@ -31,30 +38,39 @@ foreign "libdrm.so.2" drmWaitVBlank = "drmWaitVBlank" :: I32 -> Int -> I32
 foreign "libc.so.6" clockGettime = "clock_gettime" :: I32 -> Int -> I32
 foreign "libc.so.6" memcpy = "memcpy" :: Int -> Int -> Int -> Int
 
--- the screen: its card (kept open: closing it takes the picture away), the mapping of the dumb
--- buffer, its width, height and bytes per row, the framebuffers (the top half shown first; the
--- bottom half's, 0 when there is one buffer), the CRTC and connector ids, the CRTC's index (for
--- vertical blank events), and what went wrong ("" when it is showing)
+-- the screens: their card (kept open: closing it takes the picture away), the mapping of the
+-- canvas, its width, height and bytes per row, the screens on it, and what went wrong ("" when
+-- they are showing)
 data DrmOut = DrmOut { dcard :: Fd, dmem :: Mapping, dw :: Int, dh :: Int, dpitch :: Int,
-                       dfb :: Int, dfb2 :: Int, dcrtc :: Int, dconn :: Int, dpipe :: Int,
-                       derr :: String }
+                       douts :: List Output, derr :: String }
 
 -- the u32 at index `i` of the array at address `a`
 u32At :: Int -> Int -> Int
 u32At a i = peekAddrU32 a (4 * i)
 
--- the first connector of the `n` ids at `ids` that is connected and has a mode: its address (from
--- drmModeGetConnector, for the caller to free), or 0
-connected :: Int -> Int -> Int -> Int -> Int
-connected fd ids n i =
-  if i >= n then 0
+-- the screens of the card: each connected connector with a mode (of the `n` ids at `ids`, from the
+-- `i`th), given a CRTC none before it took (`used`), laid out from canvas column `x` on, at most
+-- `left` of them; a connector no CRTC is left for stays dark. Framebuffers 0 for now.
+screens :: Int -> Int -> Int -> Int -> Int -> List Int -> Int -> Int -> List Output
+screens fd res ids n i used x left =
+  if i >= n || left <= 0 then Nil
   else do
     let c = drmGetConnector fd (u32At ids i)
-    if c == 0 then connected fd ids n (i + 1)
-    else if peekAddrI32 c 16 == 1 && peekAddrI32 c 32 > 0 then c
+    if c == 0 then screens fd res ids n (i + 1) used x left
+    else if peekAddrI32 c 16 == 1 && peekAddrI32 c 32 > 0 then do
+      let crtc = crtcFor fd res c used
+      let modes = peekAddrU64 c 40
+      let mi = preferred modes (peekAddrI32 c 32) 0
+      let w = peekAddrU16 (modes + 68 * mi) 4
+      let h = peekAddrU16 (modes + 68 * mi) 14
+      let conn = peekAddrU32 c 0
+      _ <- drmFreeConnector c
+      if crtc == 0 then screens fd res ids n (i + 1) used x left
+      else Cons (Output crtc conn (crtcIndex (peekAddrU64 res 24) (peekAddrI32 res 16) crtc 0) x w h 0 0)
+                (screens fd res ids n (i + 1) (Cons crtc used) (x + w) (left - 1))
     else do
       _ <- drmFreeConnector c
-      connected fd ids n (i + 1)
+      screens fd res ids n (i + 1) used x left
 
 -- the index of the connector's preferred mode among its `n` at `modes` (68 bytes each), else 0
 preferred :: Int -> Int -> Int -> Int
@@ -63,23 +79,23 @@ preferred modes n i =
   else if mod (peekAddrU32 modes (68 * i + 32) / 8) 2 == 1 then i
   else preferred modes n (i + 1)
 
--- the first CRTC (of the `n` ids at `crtcs`) set in the `possible` mask, else 0
-crtcIn :: Int -> Int -> Int -> Int -> Int
-crtcIn crtcs n possible i =
+-- the first CRTC (of the `n` ids at `crtcs`) set in the `possible` mask and not in `used`, else 0
+crtcIn :: Int -> Int -> Int -> List Int -> Int -> Int
+crtcIn crtcs n possible used i =
   if i >= n then 0
-  else if mod (possible / pow2 i) 2 == 1 then u32At crtcs i
-  else crtcIn crtcs n possible (i + 1)
+  else if mod (possible / pow2 i) 2 == 1 && not (elem (u32At crtcs i) used) then u32At crtcs i
+  else crtcIn crtcs n possible used (i + 1)
 
 pow2 :: Int -> Int
 pow2 k = if k <= 0 then 1 else 2 * pow2 (k - 1)
 
--- a CRTC that can drive connector `c`: the one its encoder drives now, else the first any of its
--- encoders can drive
-crtcFor :: Int -> Int -> Int -> Int
-crtcFor fd res c = do
+-- a CRTC not in `used` that can drive connector `c`: the one its encoder drives now, else the
+-- first any of its encoders can drive
+crtcFor :: Int -> Int -> Int -> List Int -> Int
+crtcFor fd res c used = do
   let cur = encoderCrtc fd (peekAddrU32 c 4)
-  if cur /= 0 then cur
-  else anyCrtc fd res (peekAddrU64 c 80) (peekAddrI32 c 72) 0
+  if cur /= 0 && not (elem cur used) then cur
+  else anyCrtc fd res (peekAddrU64 c 80) (peekAddrI32 c 72) used 0
 
 encoderCrtc :: Int -> Int -> Int
 encoderCrtc fd e =
@@ -92,27 +108,27 @@ encoderCrtc fd e =
       _ <- drmFreeEncoder enc
       crtc
 
-anyCrtc :: Int -> Int -> Int -> Int -> Int -> Int
-anyCrtc fd res encs n i =
+anyCrtc :: Int -> Int -> Int -> Int -> List Int -> Int -> Int
+anyCrtc fd res encs n used i =
   if i >= n then 0
   else do
     let enc = drmGetEncoder fd (u32At encs i)
-    if enc == 0 then anyCrtc fd res encs n (i + 1)
+    if enc == 0 then anyCrtc fd res encs n used (i + 1)
     else do
       let possible = peekAddrU32 enc 12
       _ <- drmFreeEncoder enc
-      let crtc = crtcIn (peekAddrU64 res 24) (peekAddrI32 res 16) possible 0
-      if crtc /= 0 then crtc else anyCrtc fd res encs n (i + 1)
+      let crtc = crtcIn (peekAddrU64 res 24) (peekAddrI32 res 16) possible used 0
+      if crtc /= 0 then crtc else anyCrtc fd res encs n used (i + 1)
 
 failed :: Fd %1 -> String -> DrmOut
-failed card why = DrmOut card (fdMap (fdMemfd 0) 0) 0 0 0 0 0 0 0 0 why
+failed card why = DrmOut card (fdMap (fdMemfd 0) 0) 0 0 0 Nil why
 
 -- the index of CRTC `crtc` among the `n` ids at `crtcs` (0 when not found)
 crtcIndex :: Int -> Int -> Int -> Int -> Int
 crtcIndex crtcs n crtc i =
   if i >= n then 0 else if u32At crtcs i == crtc then i else crtcIndex crtcs n crtc (i + 1)
 
--- the card at `path` showing a black dumb buffer at its connector's preferred mode
+-- the card at `path` showing black on every screen at its preferred mode
 drmOpen :: String -> DrmOut
 drmOpen path = drmOpenFd (fdOpen path) path
 
@@ -125,62 +141,73 @@ drmOpenFd card path = do
     let res = drmGetResources fd
     if res == 0 then failed card (path ++ " is no KMS device")
     else do
-      let c = connected fd (peekAddrU64 res 40) (peekAddrI32 res 32) 0
-      if c == 0 then do
-        _ <- drmFreeResources res
-        failed card ("no connected screen on " ++ path)
-      else do
-        let crtc = crtcFor fd res c
-        let pipe = crtcIndex (peekAddrU64 res 24) (peekAddrI32 res 16) crtc 0
-        let conn = peekAddrU32 c 0
-        -- the mode, copied out of the connector before it is freed
-        let mode = newBuffer 68
-        let modes = peekAddrU64 c 40
-        let mi = preferred modes (peekAddrI32 c 32) 0
-        _ <- memcpy (bufPtrN mode 68) (modes + 68 * mi) 68
-        _ <- drmFreeConnector c
-        _ <- drmFreeResources res
-        let w = peekU16 mode 4
-        let h = peekU16 mode 14
-        if crtc == 0 then failed card ("no CRTC can drive the screen on " ++ path)
-        else showOn card fd crtc conn pipe mode w h
+      let limit = fromMaybe 16 (readInt (getEnv "AXWL_SCREENS"))
+      let os = screens fd res (peekAddrU64 res 40) (peekAddrI32 res 32) 0 Nil 0 limit
+      _ <- drmFreeResources res
+      if length os == 0 then failed card ("no connected screen with a free CRTC on " ++ path)
+      else case showOn card fd os of
+        DrmOut c m w h p os2 e ->
+          -- (the screens together refused: the first alone, at the canvas's left edge)
+          if e /= "" && length os > 1 && strFind "another program" e < 0 then do
+            _ <- mapUnmap m
+            _ <- ePutStrLn ("axwl: " ++ showInt (length os) ++ " screens on " ++ path ++ ": " ++ e
+                            ++ "; the first alone")
+            showOn c fd (take 1 os)
+          else DrmOut c m w h p os2 e
 
--- a dumb buffer of `w` x `h` made, mapped, cleared and set on `crtc` for connector `conn`: twice
--- as tall when the card takes it (two framebuffers), else of one screen
-showOn :: Fd %1 -> Int -> Int -> Int -> Int -> Buffer U8 -> Int -> Int -> DrmOut
-showOn card fd crtc conn pipe mode w h = do
+-- the canvas made (twice as tall when the card takes it), mapped, cleared, and each screen set to
+-- show its rectangle of the top half
+showOn :: Fd %1 -> Int -> List Output -> DrmOut
+showOn card fd os0 = do
+  let w = canvasW os0
+  let h = canvasH os0
   let tall = dumbOf fd w (2 * h)
-  let two = derrOf tall == 0 && dpitchOf tall == w * 4
-  let b = if two then tall else dumbOf fd w h
+  let twoOk = derrOf tall == 0 && dpitchOf tall == w * 4
+  let b = if twoOk then tall else dumbOf fd w h
   let r1 = derrOf b
-  let handle = dhandleOf b
   let pitch = dpitchOf b
-  let size = dsizeOf b
-  let offset = doffOf b
-  let fb = if r1 == 0 then addFB fd w h pitch handle 0 else -1
-  let fb2 = if r1 == 0 && two && fb > 0 then max 0 (addFB fd w h pitch handle (pitch * h)) else 0
-  if r1 /= 0 then failed card ("cannot make a dumb buffer (" ++ showInt r1 ++ ")")
-  else if fb <= 0 then failed card ("cannot make a framebuffer (" ++ showInt fb ++ ")")
+  let os1 = if r1 == 0 then withFbs fd (dhandleOf b) pitch h twoOk os0 else Nil
+  -- (two framebuffers on every screen, or one on all)
+  let two = twoOk && all (\o -> ofb2 o > 0) os1
+  let os = if two then os1 else map (\o -> o { ofb2 = 0 }) os1
+  if r1 /= 0 then failed card ("cannot make a dumb buffer of " ++ showInt w ++ "x" ++ showInt h
+                               ++ " (" ++ showInt r1 ++ ")")
+  else if any (\o -> ofb o <= 0) os then failed card "cannot make a framebuffer"
   else if pitch /= w * 4 then failed card ("rows of " ++ showInt pitch ++ " bytes, not "
                                            ++ showInt (w * 4))
   else do
-    let m = fdMapAt card size offset
+    let m = fdMapAt card (dsizeOf b) (doffOf b)
     let ml = mapLen m
-    if ml < w * h * 4 * (if fb2 > 0 then 2 else 1) then do
+    if ml < w * h * 4 * (if two then 2 else 1) then do
       _ <- mapUnmap m
       failed card ("cannot map the screen (" ++ showInt ml ++ ")")
     else do
-      _ <- mapFill32 m 0 (w * h * (if fb2 > 0 then 2 else 1)) 0
-      let conns = newBuffer 4
-      _ <- pokeU32 conns 0 conn
-      let r4 = drmSetCrtc fd crtc fb 0 0 (bufPtrN conns 4) 1 (bufPtrN mode 68)
-      -- (read back after the call, so neither buffer is freed before C reads it)
-      let held = peekU32 conns 0 + peekU16 mode 4
-      if r4 /= 0 || held < 0 then do
+      _ <- mapFill32 m 0 (w * h * (if two then 2 else 1)) 0
+      let r4 = setAll fd os
+      if r4 /= 0 then do
         _ <- mapUnmap m
         failed card ("cannot show the buffer (" ++ showInt r4
                      ++ (if r4 == -13 then ": another program drives the card" else "") ++ ")")
-      else DrmOut card m w h pitch fb fb2 crtc conn pipe ""
+      else DrmOut card m w h pitch os ""
+
+-- the screens with their framebuffers: rectangles of dumb buffer `handle` (rows of `pitch`
+-- bytes) at their column, in the top half and (`two`) in the bottom half, `h` rows down
+withFbs :: Int -> Int -> Int -> Int -> Bool -> List Output -> List Output
+withFbs fd handle pitch h two os = case os of
+  Nil -> Nil
+  Cons o rest -> do
+    let fb = addFB fd (ow o) (oh o) pitch handle (ox o * 4)
+    let fb2 = if two && fb > 0 then max 0 (addFB fd (ow o) (oh o) pitch handle (pitch * h + ox o * 4))
+              else 0
+    Cons (o { ofb = fb, ofb2 = fb2 }) (withFbs fd handle pitch h two rest)
+
+-- every screen set to show its first framebuffer: 0, else the first error
+setAll :: Int -> List Output -> Int
+setAll fd os = case os of
+  Nil -> 0
+  Cons o rest -> do
+    let r = drmRestore fd (ocrtc o) (oconn o) (ofb o)
+    if r /= 0 then r else setAll fd rest
 
 -- a dumb buffer made and its map offset asked for: the error (0: none), handle, pitch, size and
 -- map offset
@@ -309,9 +336,43 @@ nowMs = do
   let r = clockGettime 1 (bufPtrN t 16)
   if r /= 0 then 0 else (peekU64 t 0 * 1000 + peekU64 t 8 / 1000000) .&. 4294967295
 
--- the card's pointer moved to `x`, `y`
-drmMoveCursor :: Int -> Int -> Int -> Int -> Int
-drmMoveCursor fd crtc x y = if fd < 0 || crtc == 0 then 0 else drmMoveCursorC fd crtc x y
+-- the card's pointer moved to canvas point `x`, `y`: shown by the screen under it, moved off the
+-- others
+drmMoveCursor :: Int -> List Output -> Int -> Int -> Int
+drmMoveCursor fd os x y =
+  if fd < 0 then 0
+  else sum (map (\o -> if x >= ox o && x < ox o + ow o then drmMoveCursorC fd (ocrtc o) (x - ox o) y
+                       else drmMoveCursorC fd (ocrtc o) (-64) (-64)) os)
+
+-- every screen showing framebuffer half `front` (0 top, 1 bottom) again, at its preferred mode
+-- (after another session had the card); 0, else the first error
+drmRestoreAll :: Int -> List Output -> Int -> Int
+drmRestoreAll fd os front = case os of
+  Nil -> 0
+  Cons o rest -> do
+    let r = drmRestore fd (ocrtc o) (oconn o) (if front == 1 && ofb2 o > 0 then ofb2 o else ofb o)
+    if r /= 0 then r else drmRestoreAll fd rest front
+
+-- every screen flipped to half `front`: how many flips were asked for, and the first error (0:
+-- none)
+data Flips = Flips { fasked :: Int, ferr :: Int }
+
+drmFlipAll :: Int -> List Output -> Int -> Flips
+drmFlipAll fd os front = case os of
+  Nil -> Flips 0 0
+  Cons o rest -> do
+    let r = drmFlip fd (ocrtc o) (if front == 1 then ofb2 o else ofb o)
+    case drmFlipAll fd rest front of
+      Flips n e -> Flips (if r == 0 then n + 1 else n) (if r /= 0 then r else e)
+
+-- the pointer drawn by every screen (its cursor plane): 0, else the first error
+drmCursors :: Fd -> List Output -> Int
+drmCursors card os = case os of
+  Nil -> 0
+  Cons o rest -> do
+    let r = drmCursor card (ocrtc o)
+    let r2 = drmCursors card rest
+    if r /= 0 then r else r2
 
 -- what was drawn in framebuffer `fb` shown (for a driver that needs telling)
 drmDirty :: Int -> Int -> Int
@@ -320,7 +381,7 @@ drmDirty fd fb = if fd < 0 || fb == 0 then 0 else drmDirtyFB fd fb 0 0
 -- the screen released: its mapping unmapped and its card closed (the picture goes with it)
 drmClose :: DrmOut %1 -> Int
 drmClose d = case d of
-  DrmOut card m _ _ _ _ _ _ _ _ _ -> do
+  DrmOut card m _ _ _ _ _ -> do
     _ <- mapUnmap m
     _ <- fdClose card
     0

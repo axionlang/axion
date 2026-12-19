@@ -112,12 +112,16 @@ keyboard focus goes to a toplevel with its first buffer.
   then `WAYLAND_DISPLAY=/tmp/axwl.sock foot`.
 
 - On a screen: `AXWL_DRM=/dev/dri/cardN` shows the clients on that card through KMS, with no
-  other compositor (`Drm.axi`: libdrm through the FFI). The first connected connector is used at
-  its preferred mode, with a CPU-mapped dumb buffer twice the screen's height: two
-  framebuffers. axwl composes into the one not shown, as it does into a host window's buffer, and
+  other compositor (`Drm.axi`: libdrm through the FFI). Every connected connector is used at its
+  preferred mode, with a CRTC of its own; the screens sit side by side from the left
+  (`Output.axi`), on one canvas as wide as all of them and as tall as the tallest, and windows
+  move across them as across one screen. The pointer stays on the screens (off canvas no screen
+  shows) and is drawn by the cursor plane of the screen it is on. `AXWL_SCREENS=N` uses the first N
+  only. The canvas is a CPU-mapped dumb buffer twice that height: two framebuffers per screen,
+  its rectangles of the two halves. axwl composes into the one not shown, as it does into a host window's buffer, and
   flips to it (`drmModePageFlip`): the screen takes it at the next vertical blank, never showing
-  a frame half drawn, and the card says so with an event on its fd. What changed waits until
-  then, and the next frame carries all of it, with what the other buffer missed. Frame
+  a frame half drawn, and the card says so with an event on its fd (every screen flips; the frame
+  is shown when all have). What changed waits until then, and the next frame carries all of it, with what the other buffer missed. Frame
   callbacks fire when their frame is on the screen, so clients draw at the screen's refresh
   rate, no faster; a client whose drawing shows nothing gets its callbacks at the next vertical
   blank. A card that refuses the second framebuffer gets one, drawn into as it shows. The card
@@ -168,7 +172,9 @@ uevents.
 - Mappings are read-only from Axión apart from FFI through `mapAddr`.
 - Linux only (`memfd_create`, `mremap`, `MSG_CMSG_CLOEXEC`).
 - axwl on a card: drawn by the CPU into dumb buffers (no GPU composition, no direct scan-out of a
-  client's buffer); one screen, the first connected (others stay dark); with `AXWL_KEYMAP`, the
+  client's buffer); screens side by side in the card's order, each at its preferred mode (no
+  arrangement, scale or rotation of one's own, one card only, a screen plugged in later not seen;
+  clients are told of one 1920x1080 output); with `AXWL_KEYMAP`, the
   modifiers of evdev's keys from a US table (the keymap clients get is the file's); no key repeat
   from axwl (clients repeat keys themselves);
   touchpads read through the kernel's single-touch emulation (no palm rejection, no

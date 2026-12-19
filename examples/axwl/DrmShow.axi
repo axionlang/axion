@@ -1,10 +1,12 @@
 -- axwl DrmShow — Drm.axi on its own: the card named shows a test picture (four coloured
--- quarters) for a moment, and the mode, framebuffer and CRTC are printed. With two framebuffers
--- the picture is drawn into the second and flipped to, and the card's word that the flip happened
--- is waited for ("flipped"); then a vertical blank event is asked for and waited for ("vblank").
+-- quarters of the canvas, across its screens) for a moment, and the canvas and the screens on it
+-- are printed. With two framebuffers the picture is drawn into the second half and every screen
+-- flipped to it, and the card's word that each flip happened is waited for ("flipped"); then a
+-- vertical blank event is asked for and waited for ("vblank").
 --
 --   DrmShow /dev/dri/cardN [MS]
 import Drm
+import Output
 
 main :: IO ()
 main = do
@@ -14,34 +16,35 @@ main = do
     _ <- drmClose d
     exitWith 1
   else case d of
-    DrmOut card m w h pitch fb fb2 crtc conn pipe e -> do
+    DrmOut card m w h pitch os e -> do
       let half = w / 2
       let fd = fdNum card
-      _ <- quarters m (if fb2 > 0 then w * h else 0) w h half 0
-      _ <- putStrLn ("mode " ++ showInt w ++ "x" ++ showInt h ++ " fb " ++ showInt fb ++ " crtc "
-                     ++ showInt crtc ++ " connector " ++ showInt conn
-                     ++ (if fb2 > 0 then " (two buffers)" else " (one buffer)"))
-      _ <- if fb2 > 0 then do
-             let r = drmFlip fd crtc fb2
-             putStrLn (if r /= 0 then "flip refused (" ++ showInt r ++ ")"
-                       else if waitEvent card 1000 then "flipped" else "no flip event")
+      let two = all (\o -> ofb2 o > 0) os
+      _ <- quarters m (if two then w * h else 0) w h half 0
+      _ <- putStrLn ("canvas " ++ showInt w ++ "x" ++ showInt h ++ ": " ++ describeOutputs os
+                     ++ (if two then " (two buffers)" else " (one buffer)"))
+      _ <- if two then do
+             let fl = drmFlipAll fd os 1
+             putStrLn (if fasked fl == 0 then "flip refused (" ++ showInt (ferr fl) ++ ")"
+                       else if waitEvents card (fasked fl) 1000 then "flipped" else "no flip event")
            else do
-             _ <- drmDirty fd fb
+             _ <- sum (map (\o -> drmDirty fd (ofb o)) os)
              putStr ""
-      let v = drmVblank fd pipe
+      let v = drmVblank fd (maybe 0 opipe (head os))
       _ <- putStrLn (if v /= 0 then "vblank refused (" ++ showInt v ++ ")"
-                     else if waitEvent card 1000 then "vblank" else "no vblank event")
+                     else if waitEvents card 1 1000 then "vblank" else "no vblank event")
       _ <- netPoll Nil (fromMaybe 500 (readInt (getArg 1)))
-      _ <- drmClose (DrmOut card m w h pitch fb fb2 crtc conn pipe e)
+      _ <- drmClose (DrmOut card m w h pitch os e)
       putStrLn "closed"
 
--- whether the card sends a vertical blank or flip event within `ms`
-waitEvent :: Fd -> Int -> Bool
-waitEvent card ms =
-  if length (netPoll [fdNum card] ms) == 0 then False
+-- whether the card sends `n` vertical blank or flip events, each within `ms`
+waitEvents :: Fd -> Int -> Int -> Bool
+waitEvents card n ms =
+  if n <= 0 then True
+  else if length (netPoll [fdNum card] ms) == 0 then False
   else do
     let b = fdRead card 1024
-    length (drmEvents b 0 (bufLen b)) > 0
+    waitEvents card (n - length (drmEvents b 0 (bufLen b))) ms
 
 -- rows `y`.. painted: red | green above the middle, blue | white below
 -- (`base`: the first pixel of the framebuffer drawn into)

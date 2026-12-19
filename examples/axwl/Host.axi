@@ -14,6 +14,7 @@
 import Wire
 import Input
 import Evdev
+import Output
 
 -- a global the host announced
 data Glob = Glob { gname :: Int, giface :: String, gver :: Int }
@@ -22,16 +23,18 @@ data Glob = Glob { gname :: Int, giface :: String, gver :: Int }
 -- host configures it; `pw`/`ph` what the last configure asked), its pool and buffer (0: none
 -- yet), the next free id, the keyboard's and the pointer's ids (0: not asked for), and whether
 -- the host has a seat (else 7 is not the seat). On a card (axwl.axi): its fd, whether seatd gave
--- it, the CRTC and connector, whether the seat is with another session, the input devices'
+-- it, its screens (Output.axi), whether the seat is with another session, the input devices'
 -- seatd ids with their fd numbers, the touchpads, and the uevent source's fd (Hotplug.axi; -1:
--- none); `xkm`, `xst`: the keymap and its state for evdev's keys (Xkb.axi; 0: the US table); `hbuf` the first framebuffer, `hfb2` the second (0: one only), `hfront` which
--- one is shown (0, 1), `hpipe` the CRTC's index, `flipping` whether a frame is on its way to the
--- screen, `hlast` what changed in the last frame flipped to
+-- none); `xkm`, `xst`: the keymap and its state for evdev's keys (Xkb.axi; 0: the US table);
+-- `hbuf` the first screen's first framebuffer (0: none yet), `hfb2` its second (0: one buffer),
+-- `hfront` which half of the canvas is shown (0, 1), `flipping` whether a frame is on its way to
+-- the screens and `hpend` how many of their flips (or the vertical blank) are still to come,
+-- `hlast` what changed in the last frame flipped to
 data HostSt = HostSt { globs :: List Glob, started :: Bool, hw :: Int, hh :: Int, pw :: Int,
                        ph :: Int, hpool :: Int, hbuf :: Int, nextId :: Int, kbd :: Int, ptr :: Int,
-                       seat :: Bool, dcard :: Int, seated :: Bool, hcrtc :: Int, hconn :: Int,
+                       seat :: Bool, dcard :: Int, seated :: Bool, houts :: List Output,
                        away :: Bool, inIds :: List (Int, Int), pads :: List Pad, hfb2 :: Int,
-                       hfront :: Int, hpipe :: Int, flipping :: Bool, hlast :: List Int,
+                       hfront :: Int, hpend :: Int, flipping :: Bool, hlast :: List Int,
                        hotFd :: Int, xkm :: Int, xst :: Int }
 
 -- what the server must do for an event
@@ -40,7 +43,7 @@ data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
 data HOut = HOut { hst :: HostSt, reqs :: List Int, hacts :: List HAct }
 
 hostFresh :: HostSt
-hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1) False 0 0 False Nil Nil 0 0 0 False Nil (-1) 0 0
+hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1) False Nil False Nil Nil 0 0 0 False Nil (-1) 0 0
 
 -- the first requests: wl_display.get_registry(2) and sync(3)
 hostHello :: List Int
