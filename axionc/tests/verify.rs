@@ -1582,6 +1582,52 @@ main = putStrLn (noted 3)
     );
 }
 
+/// A lambda that reads a value given to the same call (`apply (\\t -> bump (cn c) t) c`): the
+/// lambda's capture becomes a parameter beside `c`, lent, while `c` is handed over; the callee
+/// frees `c`, then reads what it was lent — a use after free ASan saw in axwl. Refused; with the
+/// check off (`AXION_NO_LENT_AND_GIVEN`) nothing else notices it.
+#[test]
+fn verifier_catches_a_value_lent_and_given_to_one_call() {
+    let src = "\
+data St = St { n :: Int, xs :: List Int }
+data C = C { cn :: Int, cst :: St, tag :: String }
+
+apply :: (St -> St) -> C %1 -> C
+apply f c = case c of
+  C i t g -> C i (f t) g
+
+bump :: Int -> St -> St
+bump k t = t { n = n t + k }
+
+main :: IO ()
+main = do
+  let cs = [C 1 (St 0 [1]) \"a\", C 2 (St 0 [2]) \"b\"]
+  let cs2 = map (\\c -> apply (\\t -> bump (cn c) t) c) cs
+  putStrLn (showInt (sum (map (\\c -> n (cst c)) cs2)))
+";
+    let path = std::env::temp_dir().join("axion_verify_lent_and_given.axi");
+    std::fs::write(&path, src).unwrap();
+    let out = axionc()
+        .args(["--emit", "verify", path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let outs = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        outs.contains("UseAfterFree: `c` in `hoflam"),
+        "a value lent and given to one call must be refused:\n{outs}"
+    );
+    let off = axionc()
+        .args(["--emit", "verify", path.to_str().unwrap()])
+        .env("AXION_NO_LENT_AND_GIVEN", "1")
+        .output()
+        .unwrap();
+    let offs = String::from_utf8_lossy(&off.stdout);
+    assert!(
+        offs.contains("no corruption findings"),
+        "without the check the verifier misses it (the hole this closes):\n{offs}"
+    );
+}
+
 /// The verifier knows a parametric field's instance: freed at the bare head (the old lowering,
 /// `AXION_NO_FIELD_INST_DROP`) it is a TypeMismatch — the elements would leak, as every String of
 /// a `Set String` did through `setToList`.

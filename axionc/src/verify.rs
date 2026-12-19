@@ -1953,6 +1953,39 @@ impl Verifier<'_> {
             let alias_ret = self.summaries.get(g);
             let ret_alias_g = self.ret_alias.get(g);
             let frees_h = self.frees_heap.get(g);
+            // one value both lent and handed over to the same call (`apply (\\t -> … cid c …) c`,
+            // its lambda's capture made a parameter beside `c`): the callee frees it, then reads
+            // what it was lent — a use after free
+            if std::env::var_os("AXION_NO_LENT_AND_GIVEN").is_none() {
+                let frees_at = |j: usize| {
+                    frees_h.is_some_and(|s| s.contains(&j))
+                        || (!borrowed_pos.is_some_and(|s| s.contains(&j))
+                            && !alias_ret.is_some_and(|s| s.contains(&j))
+                            && !ret_alias_g.is_some_and(|s| s.contains(&j)))
+                };
+                let mut flagged: Vec<String> = Vec::new();
+                for (i, a) in args.iter().enumerate() {
+                    let Atom::Var(v) = a else { continue };
+                    if !borrowed_pos.is_some_and(|s| s.contains(&i))
+                        || !st
+                            .get(v)
+                            .is_some_and(|val| val.owned || !val.borrows.is_empty())
+                        || flagged.contains(v)
+                    {
+                        continue;
+                    }
+                    let given = args
+                        .iter()
+                        .enumerate()
+                        .any(|(j, b)| j != i && matches!(b, Atom::Var(w) if w == v) && frees_at(j));
+                    if given {
+                        flagged.push(v.clone());
+                    }
+                }
+                for v in flagged {
+                    self.finding(Cat::UseAfterFree, &v, sp);
+                }
+            }
             for (i, a) in args.iter().enumerate() {
                 if let Atom::Var(v) = a {
                     // a value owned on some paths and an interior alias on others, freed here
