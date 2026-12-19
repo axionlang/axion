@@ -5,9 +5,33 @@
 
 -- a screen: its CRTC, connector and CRTC index (for vertical blank events), where it starts on the
 -- canvas (`ox`), its size, and its framebuffers (the canvas's top half and bottom half; the second
--- 0 when there is one buffer)
+-- 0 when there is one buffer); its physical size in mm (0: unknown), refresh rate in mHz and
+-- connector's name ("eDP-1"), as clients are told of it (wl_output)
 data Output = Output { ocrtc :: Int, oconn :: Int, opipe :: Int, ox :: Int, ow :: Int, oh :: Int,
-                       ofb :: Int, ofb2 :: Int }
+                       ofb :: Int, ofb2 :: Int, omw :: Int, omh :: Int, ohz :: Int,
+                       oname :: String }
+
+-- the one screen clients are told of with no card (nested, headless): 1920x1080 at 60 Hz
+headless :: List Output
+headless = [Output 0 0 0 0 1920 1080 0 0 520 290 60000 "headless"]
+
+-- a connector type's name (DRM_MODE_CONNECTOR_*), for "eDP-1" and the like
+connectorType :: Int -> String
+connectorType t = case t of
+  1 -> "VGA"
+  2 -> "DVI-I"
+  3 -> "DVI-D"
+  4 -> "DVI-A"
+  10 -> "DP"
+  11 -> "HDMI-A"
+  12 -> "HDMI-B"
+  14 -> "eDP"
+  15 -> "Virtual"
+  16 -> "DSI"
+  17 -> "DPI"
+  19 -> "SPI"
+  20 -> "USB"
+  _ -> "Unknown"
 
 -- the screen under canvas column `x` (Nothing: past the right edge)
 outAt :: Int -> List Output -> Maybe Output

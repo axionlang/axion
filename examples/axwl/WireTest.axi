@@ -4,6 +4,7 @@ import Wire
 import Proto
 import Input
 import Host
+import Output
 
 showWords :: List Int -> String
 showWords ws = unwords (map showInt ws)
@@ -113,4 +114,13 @@ main = do
       putStrLn ("no seat: " ++ showWords (reqs n1) ++ "; "
                 ++ showInt (length (hacts (hostEvents (hst n1) [Msg 7 0 [3]]))) ++ " acts")
       putStrLn ("no wm_base: " ++ unwords (map showAct (hacts (hostEvents hostFresh [Msg 3 0 [1]]))))
+  -- two screens: wl_output globals 7 and 20; binding 20 (as object 9, version 3) tells of the
+  -- second, 2560x1440 at 1920, 600x340 mm, 144 Hz, "HDMI-A-1"
+  let two = fresh { outs = [Output 0 0 0 0 1920 1080 0 0 340 190 60000 "eDP-1",
+                            Output 0 0 0 1920 2560 1440 0 0 600 340 144000 "HDMI-A-1"] }
+  let g = handle two (Msg 1 1 [2])
+  _ <- putStrLn ("screens: " ++ showInt (length (events g)) ++ " words of globals, "
+                 ++ showWords (drop (length (events (handle fresh (Msg 1 1 [2])))) (events g)))
+  let o = handle (st g) (Msg 2 0 (Cons 20 (strWords "wl_output" ++ [3, 9])))
+  _ <- putStrLn ("second screen: " ++ showWords (events o))
   putStrLn (showInt (signed 4294967295) ++ " " ++ showInt (signed 5))

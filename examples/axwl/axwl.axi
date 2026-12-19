@@ -1037,7 +1037,8 @@ loop l km kms cs next idle active steps host sc hs hp = do
               _ <- if debug 0 then ePutStrLn ("client " ++ showInt next ++ " connected") else putStr ""
               cs ++ [Client (netAccept l) next
                             (fresh { kmSize = kms, cfgW = newSize (hw hs), cfgH = newSize (hh hs),
-                                     csd = getEnv "AXWL_CSD" /= "", paced = dcard hs >= 0 })
+                                     csd = getEnv "AXWL_CSD" /= "", paced = dcard hs >= 0,
+                                     outs = if length (houts hs) > 0 then houts hs else headless })
                             Nil Nil]
             else cs
   let next2 = next + (if elem (listenerFd l) ready then 1 else 0)

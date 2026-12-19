@@ -115,8 +115,11 @@ keyboard focus goes to a toplevel with its first buffer.
   other compositor (`Drm.axi`: libdrm through the FFI). Every connected connector is used at its
   preferred mode, with a CRTC of its own; the screens sit side by side from the left
   (`Output.axi`), on one canvas as wide as all of them and as tall as the tallest, and windows
-  move across them as across one screen. The pointer stays on the screens (off canvas no screen
-  shows) and is drawn by the cursor plane of the screen it is on. `AXWL_SCREENS=N` uses the first N
+  move across them as across one screen. Clients are told of each screen as a `wl_output` (the
+  first is global 7, the others 20, 21, …): where it sits, its mode and refresh rate, its size in
+  mm and its connector's name ("eDP-1"). Nested or headless, they are told of one, 1920x1080.
+  The pointer stays on the screens (off canvas no screen shows) and is drawn by the cursor plane
+  of the screen it is on. `AXWL_SCREENS=N` uses the first N
   only. The canvas is a CPU-mapped dumb buffer twice that height: two framebuffers per screen,
   its rectangles of the two halves. axwl composes into the one not shown, as it does into a host window's buffer, and
   flips to it (`drmModePageFlip`): the screen takes it at the next vertical blank, never showing
@@ -174,7 +177,8 @@ uevents.
 - axwl on a card: drawn by the CPU into dumb buffers (no GPU composition, no direct scan-out of a
   client's buffer); screens side by side in the card's order, each at its preferred mode (no
   arrangement, scale or rotation of one's own, one card only, a screen plugged in later not seen;
-  clients are told of one 1920x1080 output); with `AXWL_KEYMAP`, the
+  no `wl_surface.enter`, so a client does not learn which screen its window is on); with
+  `AXWL_KEYMAP`, the
   modifiers of evdev's keys from a US table (the keymap clients get is the file's); no key repeat
   from axwl (clients repeat keys themselves);
   touchpads read through the kernel's single-touch emulation (no palm rejection, no

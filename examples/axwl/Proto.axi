@@ -8,6 +8,7 @@
 {-# PURE module #-}
 
 import Wire
+import Output
 
 -- ─── interfaces ──────────────────────────────────────────────────────────────────────────────────
 ifNone :: Int
@@ -115,29 +116,43 @@ global r name iface v = msg r 0 (Cons name (strWords iface ++ [v]))
 
 -- (without the decoration manager when `csd`: the clients then draw their own title bars and
 -- borders, foot as subsurfaces)
-globalsTo :: Bool -> Int -> List Int
-globalsTo csd r =
+-- One wl_output per screen: the first is global 7, the others 20, 21, …
+globalsTo :: Bool -> Int -> List Output -> List Int
+globalsTo csd r os =
   global r 1 "wl_compositor" 4 ++ global r 2 "wl_shm" 1 ++ global r 3 "xdg_wm_base" 1
     ++ global r 4 "wl_seat" 5 ++ global r 5 "wl_subcompositor" 1
     ++ global r 6 "wl_data_device_manager" 3 ++ global r 7 "wl_output" 3
     ++ (if csd then Nil else global r 8 "zxdg_decoration_manager_v1" 1)
+    ++ concatMap (\k -> global r (19 + k) "wl_output" 3) (range 1 (length os - 1))
+
+-- the screen wl_output global `name` stands for (the first when unknown)
+outputNamed :: Int -> List Output -> Output
+outputNamed name os = do
+  let k = if name >= 20 then name - 19 else 0
+  case drop k os of
+    Cons o _ -> o
+    Nil -> case os of
+      Cons o _ -> o
+      Nil -> Output 0 0 0 0 1920 1080 0 0 520 290 60000 "headless"
 
 -- the events a newly bound global sends (at the version the client asked for): wl_shm its formats
 -- (argb8888, xrgb8888), wl_seat its capabilities (pointer | keyboard) and, from version 2, its name
-bindEvents :: Int -> Int -> Int -> List Int
-bindEvents i id v =
+-- (a wl_output: the screen of global `name` among `os`)
+bindEvents :: Int -> Int -> Int -> Int -> List Output -> List Int
+bindEvents i id v name os =
   if i == ifShm then msg id 0 [0] ++ msg id 0 [1]
   else if i == ifSeat then msg id 0 [3] ++ (if v >= 2 then msg id 1 (strWords "seat0") else Nil)
-  else if i == ifOutput then outputEvents id v
+  else if i == ifOutput then outputEvents id v (outputNamed name os)
   else Nil
 
--- the one output, headless: 1920x1080 at 60 Hz, 520x290 mm, scale 1. geometry(x, y, mm width,
--- mm height, subpixel, make, model, transform), mode(current | preferred, width, height, mHz),
--- then from version 2 scale(1) and done
-outputEvents :: Int -> Int -> List Int
-outputEvents id v =
-  msg id 0 ([0, 0, 520, 290, 0] ++ strWords "axwl" ++ strWords "headless" ++ [0])
-    ++ msg id 1 [3, 1920, 1080, 60000]
+-- a screen as wl_output `id` tells it: geometry(x, y, mm width, mm height, subpixel, make,
+-- model, transform), mode(current | preferred, width, height, mHz), then from version 2 scale(1)
+-- and done. Headless: 1920x1080 at 60 Hz, 520x290 mm; on a card, each screen where it sits on the
+-- canvas, its connector's name the model
+outputEvents :: Int -> Int -> Output -> List Int
+outputEvents id v o =
+  msg id 0 ([ox o, 0, omw o, omh o, 0] ++ strWords "axwl" ++ strWords (oname o) ++ [0])
+    ++ msg id 1 [3, ow o, oh o, ohz o]
     ++ (if v >= 2 then msg id 3 [1] ++ msg id 2 Nil else Nil)
 
 -- ─── state ───────────────────────────────────────────────────────────────────────────────────────
@@ -176,15 +191,17 @@ data Pos = Pos { posId :: Int, posW :: Int, posH :: Int, arX :: Int, arY :: Int,
 -- positioners, and whether it draws its own decorations (no decoration manager is offered).
 -- `paced`: frame callbacks wait for the screen (on a card) instead of firing at the commit:
 -- `held` are those committed since the last frame went to the screen, `flying` those of the frame
--- on its way there (fired when it is shown: `fireFrames`)
+-- on its way there (fired when it is shown: `fireFrames`). `outs`: the screens it is told of, one
+-- wl_output each (`headless` with no card)
 data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, serial :: Int,
                keyboards :: List Int, pointers :: List Int, focus :: Int, pfocus :: Int,
                seatV :: Int, kmSize :: Int, cfgW :: Int, cfgH :: Int, poss :: List Pos,
-               csd :: Bool, paced :: Bool, held :: List Int, flying :: List Int }
+               csd :: Bool, paced :: Bool, held :: List Int, flying :: List Int,
+               outs :: List Output }
 
 -- a new client: only wl_display (object 1) exists
 fresh :: St
-fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil
+fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil headless
 
 -- the frame callbacks held now go with the frame going to the screen
 armFrames :: St -> St
@@ -268,15 +285,16 @@ handle s m =
   if i == ifDisplay then
     -- sync(callback): done at once, then the callback is gone; get_registry(registry)
     if o == 0 then Out s (msg a0 0 [serial s] ++ deleted a0) Nil
-    else if o == 1 then Out (added a0 ifRegistry s) (globalsTo (csd s) a0) Nil
+    else if o == 1 then Out (added a0 ifRegistry s) (globalsTo (csd s) a0 (outs s)) Nil
     else quiet s
   else if i == ifRegistry then
     -- bind(name, interface, version, id)
     let rest = drop 1 a in
     let code = ifaceCode (argString rest) in
     let after = afterString rest in
+    let evs = bindEvents code (argAt 1 after) (argAt 0 after) a0 (outs s) in
     let s2 = if code == ifSeat then s { seatV = argAt 0 after } else s in
-    Out (added (argAt 1 after) code s2) (bindEvents code (argAt 1 after) (argAt 0 after)) Nil
+    Out (added (argAt 1 after) code s2) evs Nil
   else if i == ifCompositor then
     -- create_surface(id), create_region(id)
     if o == 0 then

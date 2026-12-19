@@ -63,10 +63,16 @@ screens fd res ids n i used x left =
       let mi = preferred modes (peekAddrI32 c 32) 0
       let w = peekAddrU16 (modes + 68 * mi) 4
       let h = peekAddrU16 (modes + 68 * mi) 14
+      let hz = peekAddrU32 (modes + 68 * mi) 24
       let conn = peekAddrU32 c 0
+      -- (drmModeConnector: type, type id, mm width, mm height at 8, 12, 20, 24)
+      let name = connectorType (peekAddrU32 c 8) ++ "-" ++ showInt (peekAddrU32 c 12)
+      let mw = peekAddrU32 c 20
+      let mh = peekAddrU32 c 24
       _ <- drmFreeConnector c
       if crtc == 0 then screens fd res ids n (i + 1) used x left
-      else Cons (Output crtc conn (crtcIndex (peekAddrU64 res 24) (peekAddrI32 res 16) crtc 0) x w h 0 0)
+      else Cons (Output crtc conn (crtcIndex (peekAddrU64 res 24) (peekAddrI32 res 16) crtc 0) x w h 0 0
+                        mw mh (hz * 1000) name)
                 (screens fd res ids n (i + 1) (Cons crtc used) (x + w) (left - 1))
     else do
       _ <- drmFreeConnector c
