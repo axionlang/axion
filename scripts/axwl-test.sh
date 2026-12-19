@@ -85,6 +85,7 @@ no seat: 2 2621440 1 14 1667198071 1869639023 1869900147 114 4 4 2 2097152 2 7 1
 no wm_base: fail: the host has no wl_compositor, wl_shm or xdg_wm_base
 screens: 80 words of globals, 2 2097152 20 10 1868524663 1970304117 116 3
 second screen: 9 3932160 1920 0 600 340 0 5 1819768929 0 9 1229800520 825049389 0 0 9 1572865 3 2560 1440 144000 9 786435 1 9 524290
+on screens: 10 786432 9; 10 786433 9; ; 
 -1 5'
 for b in "" "--backend cranelift" "--release"; do
   # shellcheck disable=SC2086

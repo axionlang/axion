@@ -539,6 +539,25 @@ frameOut sc hs cs =
       if r == 0 then Framed sc2 hs2 (map (\c -> apply (\t -> Out (armFrames t) Nil Nil) c) cs)
       else Framed sc2 hs2 (fireAll nowMs (map (\c -> apply (\t -> Out (armFrames t) Nil Nil) c) cs))
 
+-- client `i`'s windows with the screens each is on (surface, screen index): those its rectangle
+-- overlaps on the canvas, or the one screen with no card (nested, headless) for a window placed
+screensOf :: Int -> List Win -> List Output -> List (Int, Int)
+screensOf i ws os = case ws of
+  Nil -> Nil
+  Cons w rest ->
+    if wcid w /= i || wx w <= offscreen then screensOf i rest os
+    else if length os == 0 then Cons (wsurf w, 0) (screensOf i rest os)
+    else map (\k -> (wsurf w, k)) (overlapped (wx w) (wy w) (ww w) (wh w) os 0) ++ screensOf i rest os
+
+-- the indices (from `k`) of the screens a rectangle overlaps
+overlapped :: Int -> Int -> Int -> Int -> List Output -> Int -> List Int
+overlapped x y w h os k = case os of
+  Nil -> Nil
+  Cons o rest ->
+    if x < ox o + ow o && x + w > ox o && y < oh o && y + h > 0
+    then Cons k (overlapped x y w h rest (k + 1))
+    else overlapped x y w h rest (k + 1)
+
 -- the frame on its way shown at `ms`: every client's callbacks for it fire
 fireAll :: Int -> List Client %1 -> List Client
 fireAll ms cs = map (\c -> apply (\t -> fireFrames t ms) c) cs
@@ -1256,7 +1275,11 @@ turn l km kms cs3 next2 idle active steps host sc0 hs0 hp ready stop = do
                _ -> cs4
   let active4 = fromMaybe active3 (head top)
   let quietNow = length ready == 0
-  let cs5a = if playing && quietNow then play active4 (fromMaybe Nil (head steps)) cs4b else cs4b
+  let cs5o = if playing && quietNow then play active4 (fromMaybe Nil (head steps)) cs4b else cs4b
+  -- (each surface told of the screens it is on now)
+  let cs5a = map (\c -> do
+                       let on = screensOf (cid c) (wins sc1) (houts hs)
+                       apply (\t -> onScreens t on) c) cs5o
   let steps2 = if playing && quietNow then drop 1 steps else steps
   -- the next frame to the screen (on a card)
   case frameOut sc1 hs cs5a of

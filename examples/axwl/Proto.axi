@@ -155,6 +155,42 @@ outputEvents id v o =
     ++ msg id 1 [3, ow o, oh o, ohz o]
     ++ (if v >= 2 then msg id 3 [1] ++ msg id 2 Nil else Nil)
 
+-- ─── which screens a surface is on ──────────────────────────────────────────────────────────────
+-- the surfaces of a client with the screens each is on now (`on`: surface, screen index, every
+-- pair): wl_surface.enter(output) for each of its wl_outputs of a screen a surface is newly on,
+-- leave for one it is no longer on (a surface not in `on`, still alive, has left every screen)
+onScreens :: St -> List (Int, Int) -> Out
+onScreens s on = do
+  let alive = map sid (surfs s)
+  let old = filter (\p -> elem (fst p) alive) (entered s)
+  let ins = filter (\p -> not (hasPair p old)) on
+  let outs2 = filter (\p -> not (hasPair p on)) old
+  let evs = concatMap (\p -> surfaceOutputs 0 p (outObjs s)) ins
+            ++ concatMap (\p -> surfaceOutputs 1 p (outObjs s)) outs2
+  if evs == Nil && length old == length (entered s) then Out s Nil Nil
+  else Out (s { entered = on }) evs Nil
+
+-- wl_surface.enter (0) or leave (1) of surface `p`'s first to each wl_output of the client on
+-- screen `p`'s second
+surfaceOutputs :: Int -> (Int, Int) -> List (Int, Int) -> List Int
+surfaceOutputs op p objs =
+  concatMap (\o -> if snd o == snd p then msg (fst p) op [fst o] else Nil) objs
+
+hasPair :: (Int, Int) -> List (Int, Int) -> Bool
+hasPair p ps = any (\q -> fst q == fst p && snd q == snd p) ps
+
+-- a global bound (interface `code`, as object `id`, at version `v`, global `name`): a wl_seat's
+-- version kept, a wl_output's screen
+boundAs :: Int -> Int -> Int -> Int -> St -> St
+boundAs code id v name s =
+  if code == ifOutput then s { outObjs = Cons (id, if name >= 20 then name - 19 else 0) (outObjs s) }
+  else if code == ifSeat then s { seatV = v }
+  else s
+
+-- a wl_output object gone from the client's list
+forgetOutput :: Int -> St -> St
+forgetOutput o s = s { outObjs = filter (\p -> fst p /= o) (outObjs s) }
+
 -- ─── state ───────────────────────────────────────────────────────────────────────────────────────
 -- a wl_buffer: its pixels are `bh` rows of `bstride` bytes from `boff` in pool `bpool`
 data Buf = Buf { bid :: Int, bpool :: Int, boff :: Int, bw :: Int, bh :: Int, bstride :: Int }
@@ -192,16 +228,17 @@ data Pos = Pos { posId :: Int, posW :: Int, posH :: Int, arX :: Int, arY :: Int,
 -- `paced`: frame callbacks wait for the screen (on a card) instead of firing at the commit:
 -- `held` are those committed since the last frame went to the screen, `flying` those of the frame
 -- on its way there (fired when it is shown: `fireFrames`). `outs`: the screens it is told of, one
--- wl_output each (`headless` with no card)
+-- wl_output each (`headless` with no card); `outObjs` its wl_outputs (object, screen index) and
+-- `entered` the screens its surfaces are on (surface, screen index), as wl_surface.enter told it
 data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, serial :: Int,
                keyboards :: List Int, pointers :: List Int, focus :: Int, pfocus :: Int,
                seatV :: Int, kmSize :: Int, cfgW :: Int, cfgH :: Int, poss :: List Pos,
                csd :: Bool, paced :: Bool, held :: List Int, flying :: List Int,
-               outs :: List Output }
+               outs :: List Output, outObjs :: List (Int, Int), entered :: List (Int, Int) }
 
 -- a new client: only wl_display (object 1) exists
 fresh :: St
-fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil headless
+fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil headless Nil Nil
 
 -- the frame callbacks held now go with the frame going to the screen
 armFrames :: St -> St
@@ -293,7 +330,7 @@ handle s m =
     let code = ifaceCode (argString rest) in
     let after = afterString rest in
     let evs = bindEvents code (argAt 1 after) (argAt 0 after) a0 (outs s) in
-    let s2 = if code == ifSeat then s { seatV = argAt 0 after } else s in
+    let s2 = boundAs code (argAt 1 after) (argAt 0 after) a0 s in
     Out (added (argAt 1 after) code s2) evs Nil
   else if i == ifCompositor then
     -- create_surface(id), create_region(id)
@@ -376,8 +413,8 @@ handle s m =
     -- destroy, set_mode(mode), unset_mode: the mode stays server-side
     if o == 0 then destroyed (obj m) s else Out s (msg (obj m) 0 [2]) Nil
   else if i == ifOutput then
-    -- release (3, version 3)
-    if o == 0 then destroyed (obj m) s else quiet s
+    -- release (version 3)
+    if o == 0 then destroyed (obj m) (forgetOutput (obj m) s) else quiet s
   else if i == ifDataManager then
     -- create_data_source(id), get_data_device(id, seat)
     if o == 0 then quiet (added a0 ifDataSource s)

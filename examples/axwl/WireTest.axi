@@ -123,4 +123,12 @@ main = do
                  ++ showWords (drop (length (events (handle fresh (Msg 1 1 [2])))) (events g)))
   let o = handle (st g) (Msg 2 0 (Cons 20 (strWords "wl_output" ++ [3, 9])))
   _ <- putStrLn ("second screen: " ++ showWords (events o))
+  -- surface 10 on the second screen: entered (wl_output 9); then on none: left; then gone (no
+  -- longer a surface): nothing more
+  let on1 = onScreens ((st o) { surfs = [newSurf 10] }) [(10, 1), (10, 0)]
+  let on2 = onScreens (st on1) [(10, 0)]
+  let on3 = onScreens (st on2) Nil
+  let on4 = onScreens ((st on3) { surfs = Nil }) Nil
+  _ <- putStrLn ("on screens: " ++ showWords (events on1) ++ "; " ++ showWords (events on2) ++ "; "
+                 ++ showWords (events on3) ++ "; " ++ showWords (events on4))
   putStrLn (showInt (signed 4294967295) ++ " " ++ showInt (signed 5))
