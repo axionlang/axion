@@ -24,13 +24,20 @@ foreign "libdrm.so.2" drmSetCrtc = "drmModeSetCrtc"
 foreign "libdrm.so.2" drmDirtyFB = "drmModeDirtyFB" :: I32 -> U32 -> Int -> U32 -> I32
 foreign "libdrm.so.2" drmSetCursor = "drmModeSetCursor" :: I32 -> U32 -> U32 -> U32 -> U32 -> I32
 foreign "libdrm.so.2" drmMoveCursorC = "drmModeMoveCursor" :: I32 -> U32 -> I32 -> I32 -> I32
+foreign "libdrm.so.2" drmAddFB2 = "drmModeAddFB2"
+  :: I32 -> U32 -> U32 -> U32 -> Int -> Int -> Int -> Int -> U32 -> I32
+foreign "libdrm.so.2" drmPageFlip = "drmModePageFlip" :: I32 -> U32 -> U32 -> U32 -> Int -> I32
+foreign "libdrm.so.2" drmWaitVBlank = "drmWaitVBlank" :: I32 -> Int -> I32
+foreign "libc.so.6" clockGettime = "clock_gettime" :: I32 -> Int -> I32
 foreign "libc.so.6" memcpy = "memcpy" :: Int -> Int -> Int -> Int
 
--- the screen: its card (kept open: closing it takes the picture away), the mapping of the buffer
--- shown, its width, height and bytes per row, the framebuffer, CRTC and connector ids, and what
--- went wrong ("" when it is showing)
+-- the screen: its card (kept open: closing it takes the picture away), the mapping of the dumb
+-- buffer, its width, height and bytes per row, the framebuffers (the top half shown first; the
+-- bottom half's, 0 when there is one buffer), the CRTC and connector ids, the CRTC's index (for
+-- vertical blank events), and what went wrong ("" when it is showing)
 data DrmOut = DrmOut { dcard :: Fd, dmem :: Mapping, dw :: Int, dh :: Int, dpitch :: Int,
-                       dfb :: Int, dcrtc :: Int, dconn :: Int, derr :: String }
+                       dfb :: Int, dfb2 :: Int, dcrtc :: Int, dconn :: Int, dpipe :: Int,
+                       derr :: String }
 
 -- the u32 at index `i` of the array at address `a`
 u32At :: Int -> Int -> Int
@@ -98,7 +105,12 @@ anyCrtc fd res encs n i =
       if crtc /= 0 then crtc else anyCrtc fd res encs n (i + 1)
 
 failed :: Fd %1 -> String -> DrmOut
-failed card why = DrmOut card (fdMap (fdMemfd 0) 0) 0 0 0 0 0 0 why
+failed card why = DrmOut card (fdMap (fdMemfd 0) 0) 0 0 0 0 0 0 0 0 why
+
+-- the index of CRTC `crtc` among the `n` ids at `crtcs` (0 when not found)
+crtcIndex :: Int -> Int -> Int -> Int -> Int
+crtcIndex crtcs n crtc i =
+  if i >= n then 0 else if u32At crtcs i == crtc then i else crtcIndex crtcs n crtc (i + 1)
 
 -- the card at `path` showing a black dumb buffer at its connector's preferred mode
 drmOpen :: String -> DrmOut
@@ -119,6 +131,7 @@ drmOpenFd card path = do
         failed card ("no connected screen on " ++ path)
       else do
         let crtc = crtcFor fd res c
+        let pipe = crtcIndex (peekAddrU64 res 24) (peekAddrI32 res 16) crtc 0
         let conn = peekAddrU32 c 0
         -- the mode, copied out of the connector before it is freed
         let mode = newBuffer 68
@@ -130,35 +143,34 @@ drmOpenFd card path = do
         let w = peekU16 mode 4
         let h = peekU16 mode 14
         if crtc == 0 then failed card ("no CRTC can drive the screen on " ++ path)
-        else showOn card fd crtc conn mode w h
+        else showOn card fd crtc conn pipe mode w h
 
--- a dumb buffer of `w` x `h` made, mapped, cleared and set on `crtc` for connector `conn`
-showOn :: Fd %1 -> Int -> Int -> Int -> Buffer U8 -> Int -> Int -> DrmOut
-showOn card fd crtc conn mode w h = do
-  -- handle (u32), pitch (u32), size (u64); then the map offset (u64); then the framebuffer id
-  let out = newBuffer 32
-  let p = bufPtrN out 32
-  let r1 = drmCreateDumb fd w h 32 0 p (p + 4) (p + 8)
-  let handle = peekU32 out 0
-  let pitch = peekU32 out 4
-  let size = peekU64 out 8
-  let r2 = if r1 == 0 then drmMapDumb fd handle (p + 16) else r1
-  let offset = peekU64 out 16
-  let r3 = if r2 == 0 then drmAddFB fd w h 24 32 pitch handle (p + 24) else r2
-  let fb = peekU32 out 24
+-- a dumb buffer of `w` x `h` made, mapped, cleared and set on `crtc` for connector `conn`: twice
+-- as tall when the card takes it (two framebuffers), else of one screen
+showOn :: Fd %1 -> Int -> Int -> Int -> Int -> Buffer U8 -> Int -> Int -> DrmOut
+showOn card fd crtc conn pipe mode w h = do
+  let tall = dumbOf fd w (2 * h)
+  let two = derrOf tall == 0 && dpitchOf tall == w * 4
+  let b = if two then tall else dumbOf fd w h
+  let r1 = derrOf b
+  let handle = dhandleOf b
+  let pitch = dpitchOf b
+  let size = dsizeOf b
+  let offset = doffOf b
+  let fb = if r1 == 0 then addFB fd w h pitch handle 0 else -1
+  let fb2 = if r1 == 0 && two && fb > 0 then max 0 (addFB fd w h pitch handle (pitch * h)) else 0
   if r1 /= 0 then failed card ("cannot make a dumb buffer (" ++ showInt r1 ++ ")")
-  else if r2 /= 0 then failed card ("cannot map the dumb buffer (" ++ showInt r2 ++ ")")
-  else if r3 /= 0 then failed card ("cannot make a framebuffer (" ++ showInt r3 ++ ")")
+  else if fb <= 0 then failed card ("cannot make a framebuffer (" ++ showInt fb ++ ")")
   else if pitch /= w * 4 then failed card ("rows of " ++ showInt pitch ++ " bytes, not "
                                            ++ showInt (w * 4))
   else do
     let m = fdMapAt card size offset
     let ml = mapLen m
-    if ml < 0 then do
+    if ml < w * h * 4 * (if fb2 > 0 then 2 else 1) then do
       _ <- mapUnmap m
       failed card ("cannot map the screen (" ++ showInt ml ++ ")")
     else do
-      _ <- mapFill32 m 0 (w * h) 0
+      _ <- mapFill32 m 0 (w * h * (if fb2 > 0 then 2 else 1)) 0
       let conns = newBuffer 4
       _ <- pokeU32 conns 0 conn
       let r4 = drmSetCrtc fd crtc fb 0 0 (bufPtrN conns 4) 1 (bufPtrN mode 68)
@@ -168,7 +180,65 @@ showOn card fd crtc conn mode w h = do
         _ <- mapUnmap m
         failed card ("cannot show the buffer (" ++ showInt r4
                      ++ (if r4 == -13 then ": another program drives the card" else "") ++ ")")
-      else DrmOut card m w h pitch fb crtc conn ""
+      else DrmOut card m w h pitch fb fb2 crtc conn pipe ""
+
+-- a dumb buffer made and its map offset asked for: the error (0: none), handle, pitch, size and
+-- map offset
+data Dumb = Dumb { derrOf :: Int, dhandleOf :: Int, dpitchOf :: Int, dsizeOf :: Int, doffOf :: Int }
+
+dumbOf :: Int -> Int -> Int -> Dumb
+dumbOf fd w h = do
+  -- handle (u32), pitch (u32), size (u64); then the map offset (u64)
+  let out = newBuffer 24
+  let p = bufPtrN out 24
+  let r1 = drmCreateDumb fd w h 32 0 p (p + 4) (p + 8)
+  let r2 = if r1 == 0 then drmMapDumb fd (peekU32 out 0) (p + 16) else r1
+  Dumb r2 (peekU32 out 0) (peekU32 out 4) (peekU64 out 8) (peekU64 out 16)
+
+-- a framebuffer of `w` x `h` xrgb8888 pixels from `off` bytes into dumb buffer `handle`: its id,
+-- else the error (< 0)
+addFB :: Int -> Int -> Int -> Int -> Int -> Int -> Int
+addFB fd w h pitch handle off = do
+  -- the handles, pitches and offsets of the four planes (one used), then the id
+  let a = newBuffer 52
+  let p = bufPtrN a 52
+  _ <- pokeU32 a 0 handle
+  _ <- pokeU32 a 16 pitch
+  _ <- pokeU32 a 32 off
+  let r = drmAddFB2 fd w h 875713112 p (p + 16) (p + 32) (p + 48) 0
+  if r /= 0 then (if r < 0 then r else -1) else peekU32 a 48
+
+-- framebuffer `fb` shown on `crtc` from the next vertical blank, the card to say when (an event
+-- on its fd); 0 when asked
+drmFlip :: Int -> Int -> Int -> Int
+drmFlip fd crtc fb = drmPageFlip fd crtc fb 1 0
+
+-- the card to say when the next vertical blank of CRTC index `pipe` comes (an event on its fd);
+-- 0 when asked
+drmVblank :: Int -> Int -> Int
+drmVblank fd pipe = do
+  -- drmVBlank: type (relative, with an event, and the CRTC), sequence 1, signal 0
+  let v = newBuffer 24
+  let pipeBits = if pipe == 0 then 0 else if pipe == 1 then 536870912 else (pipe * 2) .&. 62
+  _ <- pokeU32 v 0 (1 + 67108864 + pipeBits)
+  _ <- pokeU32 v 4 1
+  let r = drmWaitVBlank fd (bufPtrN v 24)
+  if peekU32 v 4 < 0 then -1 else r
+
+-- the times (ms, u32) of the vertical blanks and flips done among the card's events in `b` (`n`
+-- bytes read from its fd): each a type (1 vblank, 2 flip done), a length, user data (u64), and the
+-- time in seconds and microseconds
+drmEvents :: Buffer U8 -> Int -> Int -> List Int
+drmEvents b i n =
+  if i + 8 > n then Nil
+  else do
+    let t = peekU32 b i
+    let len = peekU32 b (i + 4)
+    if len < 8 then Nil
+    else if (t == 1 || t == 2) && i + 24 <= n then
+      Cons ((peekU32 b (i + 16) * 1000 + peekU32 b (i + 20) / 1000) .&. 4294967295)
+           (drmEvents b (i + len) n)
+    else drmEvents b (i + len) n
 
 -- framebuffer `fb` set on `crtc` again for connector `conn` at its preferred mode (after another
 -- session had the card); 0 when it shows
@@ -231,6 +301,14 @@ drawRow m r y x =
          else 0
     drawRow m r y (x + 1)
 
+-- the monotonic clock in milliseconds (u32, as a frame callback's time), the clock vertical
+-- blank and flip events are timed by
+nowMs :: Int
+nowMs = do
+  let t = newBuffer 16
+  let r = clockGettime 1 (bufPtrN t 16)
+  if r /= 0 then 0 else (peekU64 t 0 * 1000 + peekU64 t 8 / 1000000) .&. 4294967295
+
 -- the card's pointer moved to `x`, `y`
 drmMoveCursor :: Int -> Int -> Int -> Int -> Int
 drmMoveCursor fd crtc x y = if fd < 0 || crtc == 0 then 0 else drmMoveCursorC fd crtc x y
@@ -242,7 +320,7 @@ drmDirty fd fb = if fd < 0 || fb == 0 then 0 else drmDirtyFB fd fb 0 0
 -- the screen released: its mapping unmapped and its card closed (the picture goes with it)
 drmClose :: DrmOut %1 -> Int
 drmClose d = case d of
-  DrmOut card m _ _ _ _ _ _ _ -> do
+  DrmOut card m _ _ _ _ _ _ _ _ _ -> do
     _ <- mapUnmap m
     _ <- fdClose card
     0

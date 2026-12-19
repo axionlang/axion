@@ -21,11 +21,16 @@ data Glob = Glob { gname :: Int, giface :: String, gver :: Int }
 -- the window: its globals, whether it was set up (after the first sync), its size (0 until the
 -- host configures it; `pw`/`ph` what the last configure asked), its pool and buffer (0: none
 -- yet), the next free id, the keyboard's and the pointer's ids (0: not asked for), and whether
--- the host has a seat (else 7 is not the seat)
+-- the host has a seat (else 7 is not the seat). On a card (axwl.axi): its fd, whether seatd gave
+-- it, the CRTC and connector, whether the seat is with another session, the input devices' ids
+-- and touchpads; `hbuf` the first framebuffer, `hfb2` the second (0: one only), `hfront` which
+-- one is shown (0, 1), `hpipe` the CRTC's index, `flipping` whether a frame is on its way to the
+-- screen, `hlast` what changed in the last frame flipped to
 data HostSt = HostSt { globs :: List Glob, started :: Bool, hw :: Int, hh :: Int, pw :: Int,
                        ph :: Int, hpool :: Int, hbuf :: Int, nextId :: Int, kbd :: Int, ptr :: Int,
                        seat :: Bool, dcard :: Int, seated :: Bool, hcrtc :: Int, hconn :: Int,
-                       away :: Bool, inIds :: List Int, pads :: List Pad }
+                       away :: Bool, inIds :: List Int, pads :: List Pad, hfb2 :: Int,
+                       hfront :: Int, hpipe :: Int, flipping :: Bool, hlast :: List Int }
 
 -- what the server must do for an event
 data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
@@ -33,7 +38,7 @@ data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
 data HOut = HOut { hst :: HostSt, reqs :: List Int, hacts :: List HAct }
 
 hostFresh :: HostSt
-hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1) False 0 0 False Nil Nil
+hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1) False 0 0 False Nil Nil 0 0 0 False Nil
 
 -- the first requests: wl_display.get_registry(2) and sync(3)
 hostHello :: List Int

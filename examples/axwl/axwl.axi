@@ -274,7 +274,7 @@ data Grab = NoGrab | Grab Int Int Int Int Int Int Int Int Int Int Int | Eaten
 -- the host window's pixels, its windows bottom to top, where the pointer is in it, how many
 -- windows were placed so far (where the next goes), the modifiers held (xkb mask) and the drag
 -- going on
-data Scene = Scene { scard :: Fd, smem :: Mapping, sinput :: List Fd, wins :: List Win, spx :: Int, spy :: Int, placed :: Int,
+data Scene = Scene { scard :: Fd, smem :: Mapping, sdmg :: List Int, sinput :: List Fd, wins :: List Win, spx :: Int, spy :: Int, placed :: Int,
                      smods :: Int, sgrab :: Grab }
 
 -- the modifier that makes a press a drag: Alt (8), or Super (64) with AXWL_MOD=super
@@ -420,25 +420,26 @@ relayout i t ps vs = case vs of
               Drawn (Cons (Win c sf r ox oy tx ty w h m) ws) ([x, y, w, h, tx, ty, w, h] ++ rs) n
         _ -> Drawn (Cons v ws) rs n
 
--- rows y … y1 - 1, columns x … x + w - 1 of the host window filled with the background
-fillRows :: Mapping -> HostSt -> Int -> Int -> Int -> Int -> Int
-fillRows dst hs x y y1 w =
+-- rows y … y1 - 1, columns x … x + w - 1 of the host window filled with the background (`base`:
+-- the pixel of `dst` where the host window starts)
+fillRows :: Mapping -> Int -> HostSt -> Int -> Int -> Int -> Int -> Int
+fillRows dst base hs x y y1 w =
   if y >= y1 then 0
   else do
-    _ <- mapFill32 dst ((y * hw hs + x) * 4) w background
-    fillRows dst hs x (y + 1) y1 w
+    _ <- mapFill32 dst ((base + y * hw hs + x) * 4) w background
+    fillRows dst base hs x (y + 1) y1 w
 
 -- the same rows and columns (host window coordinates, inside window `v`) drawn from its copy
-copyWinRows :: Mapping -> HostSt -> Win -> Int -> Int -> Int -> Int -> Int
-copyWinRows dst hs v x y y1 w =
+copyWinRows :: Mapping -> Int -> HostSt -> Win -> Int -> Int -> Int -> Int -> Int
+copyWinRows dst base hs v x y y1 w =
   if y >= y1 then 0
   else do
-    _ <- mapCopy dst ((y * hw hs + x) * 4) (back v) (((y - wy v) * ww v + x - wx v) * 4) (w * 4)
-    copyWinRows dst hs v x (y + 1) y1 w
+    _ <- mapCopy dst ((base + y * hw hs + x) * 4) (back v) (((y - wy v) * ww v + x - wx v) * 4) (w * 4)
+    copyWinRows dst base hs v x (y + 1) y1 w
 
 -- the windows `vs`, bottom first, drawn over rectangle (x, y, w, h) of the host window
-overlay :: Mapping -> HostSt -> List Win -> Int -> Int -> Int -> Int -> Int
-overlay dst hs vs x y w h = case vs of
+overlay :: Mapping -> Int -> HostSt -> List Win -> Int -> Int -> Int -> Int -> Int
+overlay dst base hs vs x y w h = case vs of
   Nil -> 0
   Cons v rest -> do
     let x0 = max x (wx v)
@@ -446,43 +447,115 @@ overlay dst hs vs x y w h = case vs of
     let x1 = min (x + w) (wx v + ww v)
     let y1 = min (y + h) (wy v + wh v)
     _ <- if x1 > x0 && y1 > y0 && mapLen (back v) >= ww v * wh v * 4
-         then copyWinRows dst hs v x0 y0 y1 (x1 - x0) else 0
-    overlay dst hs rest x y w h
+         then copyWinRows dst base hs v x0 y0 y1 (x1 - x0) else 0
+    overlay dst base hs rest x y w h
 
 -- rectangles `rs` (inside the host window) drawn again: the background, then each window
-compose :: Mapping -> HostSt -> List Win -> List Int -> Int
-compose dst hs vs rs = case rs of
+compose :: Mapping -> Int -> HostSt -> List Win -> List Int -> Int
+compose dst base hs vs rs = case rs of
   Cons x (Cons y (Cons w (Cons h rest))) -> do
-    _ <- fillRows dst hs x y (y + h) w
-    _ <- overlay dst hs vs x y w h
-    compose dst hs vs rest
+    _ <- fillRows dst base hs x y (y + h) w
+    _ <- overlay dst base hs vs x y w h
+    compose dst base hs vs rest
   _ -> 0
 
--- rectangles `rs` of the host window drawn again and shown: clipped to it, composed, sent to the
--- host as the damage
-redraw :: Sock -> Scene -> HostSt -> List Int -> Int
+-- rectangles `rs` of the host window drawn again and shown: clipped to it; nested, composed and
+-- sent to the host as the damage; on a card, kept for the next frame (`frameOut`)
+redraw :: Sock -> Scene %1 -> HostSt -> List Int -> Scene
 redraw host sc hs rs =
   let cs = clipAll (hw hs) (hh hs) rs in
-  if hbuf hs == 0 || cs == Nil || mapLen (smem sc) < hw hs * hh hs * 4 then 0
+  if hbuf hs == 0 || cs == Nil || mapLen (smem sc) < hw hs * hh hs * 4 then sc
+  else if dcard hs >= 0 then case sc of
+    Scene cd m dm ins vs px py k md g ->
+      Scene cd m (moreDamage (hw hs) (hh hs) dm cs) ins vs px py k md g
   else do
-    _ <- compose (smem sc) hs (wins sc) cs
-    if dcard hs >= 0 then do
-      _ <- drmDirty (dcard hs) (hbuf hs)
-      if getEnv "AXWL_SHOT" == "" then 0
-      else writeFile (getEnv "AXWL_SHOT") (screenPpm (smem sc) (hw hs) (hh hs))
-    else sendWords host (presentRects (hbuf hs) cs)
+    _ <- compose (smem sc) 0 hs (wins sc) cs
+    _ <- sendWords host (presentRects (hbuf hs) cs)
+    sc
 
--- the screen (on a card) as a text PPM at half size: every other pixel of every other row
-screenPpm :: Mapping -> Int -> Int -> String
-screenPpm m w h =
+-- rectangles `rs` added to `dm` (a screen of `w` x `h`): past 64 of them, the whole screen
+moreDamage :: Int -> Int -> List Int -> List Int -> List Int
+moreDamage w h dm rs =
+  if length dm + length rs > 4 * 64 then [0, 0, w, h] else dm ++ rs
+
+-- ─── frames on a card ────────────────────────────────────────────────────────────────────────────
+-- On a card the screen changes once per vertical blank at most. What changed since the last frame
+-- (the scene's damage) is composed into the framebuffer not shown, with what changed in the
+-- frame before (shown from the other buffer, so missing from this one), and flipped to: the card
+-- shows it from the next vertical blank and then says so (an event on its fd). Until then nothing
+-- is drawn: either buffer is on the screen or about to be. The frame callbacks the clients
+-- committed go with the frame, and fire when it is shown, so that a client draws once per
+-- refresh of the screen, no faster. With nothing changed but callbacks waiting (a client drawing
+-- what does not show), the next vertical blank is asked for instead. One framebuffer (the card
+-- refused two): drawn into as it is shown, and the vertical blank asked for to pace the clients.
+
+-- the first pixel of the framebuffer drawn into: on a card with two, the one not shown
+backBase :: HostSt -> Int
+backBase hs = if hfb2 hs > 0 && hfront hs == 0 then hw hs * hh hs else 0
+
+-- the framebuffer shown
+shownFb :: HostSt -> Int
+shownFb hs = if hfb2 hs > 0 && hfront hs == 1 then hfb2 hs else hbuf hs
+
+-- the scene, the host's state and the clients after a frame went out
+data Framed = Framed { frsc :: Scene, frhs :: HostSt, frcs :: List Client }
+
+-- the next frame drawn and flipped to (or a vertical blank asked for), when on a card, with the
+-- seat, no frame on its way and something to show or callbacks waiting. Should the card refuse,
+-- the callbacks fire at once (the clients are not left waiting).
+frameOut :: Scene %1 -> HostSt -> List Client %1 -> Framed
+frameOut sc hs cs =
+  if dcard hs < 0 || flipping hs || away hs
+     || (sdmg sc == Nil && not (any (\c -> held (cst c) /= Nil) cs)) then Framed sc hs cs
+  else case sc of
+    Scene cd m dm ins vs px py k md g -> do
+      let fd = dcard hs
+      let two = hfb2 hs > 0
+      let base = backBase hs
+      let empty = dm == Nil
+      _ <- compose m base hs vs dm
+      _ <- if two && not empty then compose m base hs vs (hlast hs) else 0
+      let r = if empty then drmVblank fd (hpipe hs)
+              else if two then drmFlip fd (hcrtc hs) (if hfront hs == 0 then hfb2 hs else hbuf hs)
+              else do
+                _ <- drmDirty fd (hbuf hs)
+                drmVblank fd (hpipe hs)
+      _ <- if empty || getEnv "AXWL_SHOT" == "" then 0
+           else writeFile (getEnv "AXWL_SHOT") (screenPpm m base (hw hs) (hh hs))
+      let flipped = r == 0 && two && not empty
+      let hs2 = if flipped then hs { flipping = True, hfront = 1 - hfront hs, hlast = dm }
+                else hs { flipping = r == 0 }
+      let sc2 = Scene cd m Nil ins vs px py k md g
+      _ <- if r /= 0 && debug 0 then ePutStrLn ("axwl: the card refused the frame (" ++ showInt r ++ ")")
+           else putStr ""
+      if r == 0 then Framed sc2 hs2 (map (\c -> apply (\t -> Out (armFrames t) Nil Nil) c) cs)
+      else Framed sc2 hs2 (fireAll nowMs (map (\c -> apply (\t -> Out (armFrames t) Nil Nil) c) cs))
+
+-- the frame on its way shown at `ms`: every client's callbacks for it fire
+fireAll :: Int -> List Client %1 -> List Client
+fireAll ms cs = map (\c -> apply (\t -> fireFrames t ms) c) cs
+
+-- the card's events read (it is ready): the time of the last vertical blank or flip among them,
+-- else -1
+cardEvent :: Fd -> Int
+cardEvent card = do
+  let b = fdRead card 1024
+  case reverse (drmEvents b 0 (bufLen b)) of
+    Cons t _ -> t
+    Nil -> -1
+
+-- the screen (on a card) as a text PPM at half size: every other pixel of every other row of the
+-- framebuffer from pixel `base`
+screenPpm :: Mapping -> Int -> Int -> Int -> String
+screenPpm m base w h =
   strJoin "\n" (Cons ("P3\n" ++ showInt (w / 2) ++ " " ++ showInt (h / 2) ++ "\n255")
-                      (screenRows m w (h / 2) 0))
+                      (screenRows m base w (h / 2) 0))
     ++ "\n"
 
-screenRows :: Mapping -> Int -> Int -> Int -> List String
-screenRows m w n y =
+screenRows :: Mapping -> Int -> Int -> Int -> Int -> List String
+screenRows m base w n y =
   if y >= n then Nil
-  else Cons (strJoin " " (screenRow m (2 * y * w) (w / 2) 0 Nil)) (screenRows m w n (y + 1))
+  else Cons (strJoin " " (screenRow m (base + 2 * y * w) (w / 2) 0 Nil)) (screenRows m base w n (y + 1))
 
 -- the pixels of a row from offset `x`.. (in pixels) of `n`, every other one, in front of `acc`
 -- (built from the right)
@@ -503,7 +576,7 @@ present host hs i t ps b sc = case placeShowing b t of
     else case bufOf b (bufs t) of
       Nothing -> sc
       Just f -> case sc of
-        Scene cd m ins vs x y k md g -> do
+        Scene cd m dm ins vs x y k md g -> do
           -- (a toplevel: the offset that puts its window geometry, not its surface, at its place)
           let gx = if sf == root then 0 - argAt 0 (geoOf sf t) else ox
           let gy = if sf == root then 0 - argAt 1 (geoOf sf t) else oy
@@ -513,9 +586,8 @@ present host hs i t ps b sc = case placeShowing b t of
               case relayout i t (positions vs3) vs3 of
                 Drawn vs4 rs2 _ -> do
                   let up = if n then groupRects i root vs4 else Nil
-                  let sc2 = Scene cd m ins vs4 x y (if n && sf == root then k + 1 else k) md g
-                  _ <- redraw host sc2 hs (rs ++ rs2 ++ up)
-                  sc2
+                  redraw host (Scene cd m dm ins vs4 x y (if n && sf == root then k + 1 else k) md g) hs
+                         (rs ++ rs2 ++ up)
   _ -> sc
 
 presentAll :: Sock -> HostSt -> Int -> St -> List Pool -> List Int -> Scene %1 -> Scene
@@ -607,7 +679,7 @@ dropWins vs = case vs of
 
 dropScene :: Scene %1 -> Int
 dropScene sc = case sc of
-  Scene cd m ins vs _ _ _ _ _ -> do
+  Scene cd m dm ins vs _ _ _ _ _ -> do
     _ <- dropWins vs
     _ <- mapUnmap m
     _ <- fdClose cd
@@ -798,12 +870,11 @@ clickAt :: Sock -> Int -> Int -> World %1 -> World
 clickAt host x y wd = case wd of
   World km kms sc hs cs active stop -> case hit x y (wins sc) of
     Cons i (Cons sf _) -> case sc of
-      Scene cd m ins vs px py k md g -> do
+      Scene cd m dm ins vs px py k md g -> do
         let root = hitRoot (hit x y vs)
         let vs2 = raiseGroup i root vs
         let rs = groupRects i root vs2
-        let sc2 = Scene cd m ins vs2 px py k md g
-        _ <- redraw host sc2 hs rs
+        let sc2 = redraw host (Scene cd m dm ins vs2 px py k md g) hs rs
         World km kms sc2 hs (unfocusOthers i (giveFocusAt i sf root cs)) i stop
     _ -> World km kms sc hs cs active stop
 
@@ -812,37 +883,36 @@ clickAt host x y wd = case wd of
 beginDrag :: Sock -> Int -> World %1 -> World
 beginDrag host b wd = case clickAt host (spx (wsc wd)) (spy (wsc wd)) wd of
   World km kms sc hs cs active stop -> case sc of
-    Scene cd m ins vs px py k md _ -> do
+    Scene cd m dm ins vs px py k md _ -> do
       let h = hit px py vs
       let i = argAt 0 h
       let root = hitRoot h
       case geomOf i root vs of
         Cons vx (Cons vy (Cons vw (Cons vh _))) ->
-          World km kms (Scene cd m ins vs px py k md (Grab (if b == 272 then 1 else 2) i root px py vx vy vw vh vw vh))
+          World km kms (Scene cd m dm ins vs px py k md (Grab (if b == 272 then 1 else 2) i root px py vx vy vw vh vw vh))
                 hs cs active stop
-        _ -> World km kms (Scene cd m ins vs px py k md NoGrab) hs cs active stop
+        _ -> World km kms (Scene cd m dm ins vs px py k md NoGrab) hs cs active stop
 
 -- the pointer at (x, y) during a drag: the window moved with it, or its client asked for the size
 -- the window would have (once per new size: the window takes it with the client's next buffer)
 dragTo :: Sock -> Int -> Int -> World %1 -> World
 dragTo host x y wd = case wd of
   World km kms sc hs cs active stop -> case sc of
-    Scene cd m ins vs _ _ k md g -> case g of
+    Scene cd m dm ins vs _ _ k md g -> case g of
       Grab kind i sf px py gx gy gw gh lw lh ->
         if kind == 1 then case moveWin i sf (gx + x - px) (gy + y - py) vs of
           Drawn vs2 rs _ -> do
-            let sc2 = Scene cd m ins vs2 x y k md (Grab kind i sf px py gx gy gw gh lw lh)
-            _ <- redraw host sc2 hs rs
+            let sc2 = redraw host (Scene cd m dm ins vs2 x y k md (Grab kind i sf px py gx gy gw gh lw lh)) hs rs
             World km kms sc2 hs cs active stop
         else do
           let nw = max minW (gw + x - px)
           let nh = max minH (gh + y - py)
           if nw == lw && nh == lh then
-            World km kms (Scene cd m ins vs x y k md (Grab kind i sf px py gx gy gw gh lw lh)) hs cs active stop
-          else World km kms (Scene cd m ins vs x y k md (Grab kind i sf px py gx gy gw gh nw nh)) hs
+            World km kms (Scene cd m dm ins vs x y k md (Grab kind i sf px py gx gy gw gh lw lh)) hs cs active stop
+          else World km kms (Scene cd m dm ins vs x y k md (Grab kind i sf px py gx gy gw gh nw nh)) hs
                      (resizeClient i sf nw nh cs) active stop
-      NoGrab -> World km kms (Scene cd m ins vs x y k md NoGrab) hs cs active stop
-      Eaten -> World km kms (Scene cd m ins vs x y k md Eaten) hs cs active stop
+      NoGrab -> World km kms (Scene cd m dm ins vs x y k md NoGrab) hs cs active stop
+      Eaten -> World km kms (Scene cd m dm ins vs x y k md Eaten) hs cs active stop
 
 -- whether a drag is going on
 dragging :: Scene -> Bool
@@ -867,10 +937,10 @@ hostInput host a wd = case a of
     if dragging (wsc wd) then dragTo host x y wd
     else case wd of
       World km kms sc hs cs active stop -> case sc of
-        Scene cd m ins vs _ _ k md g -> case hit x y vs of
+        Scene cd m dm ins vs _ _ k md g -> case hit x y vs of
           Cons i (Cons sf (Cons lx (Cons ly _))) ->
-            World km kms (Scene cd m ins vs x y k md g) hs (pointTo i sf lx ly cs) active stop
-          _ -> World km kms (Scene cd m ins vs x y k md g) hs (pointTo 0 0 0 0 cs) active stop
+            World km kms (Scene cd m dm ins vs x y k md g) hs (pointTo i sf lx ly cs) active stop
+          _ -> World km kms (Scene cd m dm ins vs x y k md g) hs (pointTo 0 0 0 0 cs) active stop
   Leave -> case wd of
     World km kms sc hs cs active stop -> World km kms sc hs (pointTo 0 0 0 0 cs) active stop
   Button b s ->
@@ -879,14 +949,14 @@ hostInput host a wd = case a of
       then beginDrag host b wd
     else if s == 0 && (dragging (wsc wd) || eaten (wsc wd)) then case wd of
       World km kms sc hs cs active stop -> case sc of
-        Scene cd m ins vs px py k md _ -> World km kms (Scene cd m ins vs px py k md NoGrab) hs cs active stop
+        Scene cd m dm ins vs px py k md _ -> World km kms (Scene cd m dm ins vs px py k md NoGrab) hs cs active stop
     else if s == 1 && dismisses (hit (spx (wsc wd)) (spy (wsc wd)) (wins (wsc wd))) (wcs wd) then
       case wd of
         World km kms sc hs cs active stop -> do
           let h = hit (spx sc) (spy sc) (wins sc)
           case sc of
-            Scene cd m ins vs px py k md _ ->
-              World km kms (Scene cd m ins vs px py k md Eaten) hs (dismissOutside h cs) active stop
+            Scene cd m dm ins vs px py k md _ ->
+              World km kms (Scene cd m dm ins vs px py k md Eaten) hs (dismissOutside h cs) active stop
     else
       let wd2 = if s == 1 then clickAt host (spx (wsc wd)) (spy (wsc wd)) wd else wd in
       case wd2 of
@@ -895,7 +965,7 @@ hostInput host a wd = case a of
     World km kms sc hs cs active stop -> World km kms sc hs (toAll a cs) active stop
   Mods d _ _ _ -> case wd of
     World km kms sc hs cs active stop -> case sc of
-      Scene cd m ins vs px py k _ g -> World km kms (Scene cd m ins vs px py k d g) hs (play active [a] cs) active stop
+      Scene cd m dm ins vs px py k _ g -> World km kms (Scene cd m dm ins vs px py k d g) hs (play active [a] cs) active stop
   _ -> case wd of
     World km kms sc hs cs active stop -> World km kms sc hs (play active [a] cs) active stop
 
@@ -908,15 +978,15 @@ hostActs host xs wd = case xs of
   Cons x rest -> case x of
     HBuffer w h -> case wd of
       World km kms sc hs cs active stop -> case sc of
-        Scene cd old ins vs px py k md g -> do
+        Scene cd old dm ins vs px py k md g -> do
           _ <- mapUnmap old
           let f = fdMemfd (w * h * 4)
           let m = fdMap (fdDup f) (w * h * 4)
           let hs2 = withBuffer hs w h
-          _ <- if mapLen m >= w * h * 4 then compose m hs2 vs [0, 0, w, h] else 0
+          _ <- if mapLen m >= w * h * 4 then compose m 0 hs2 vs [0, 0, w, h] else 0
           _ <- netSendFd host f
           _ <- sendWords host (bufferReqs hs w h)
-          hostActs host rest (World km kms (Scene cd m ins vs px py k md g) hs2 cs active stop)
+          hostActs host rest (World km kms (Scene cd m dm ins vs px py k md g) hs2 cs active stop)
     HKeymap n -> case wd of
       World km kms sc hs cs active stop -> do
         let hm = fdMap (netTakeFd host) n
@@ -951,13 +1021,13 @@ loop l km kms cs next idle active steps host sc hs hp = do
   let playing = length steps > 0 && active /= 0
   let hfd = sockFd host
   let fds = Cons (listenerFd l) (clientFds cs) ++ (if hfd >= 0 then [hfd] else Nil)
-            ++ inputFds (sinput sc)
+            ++ inputFds (sinput sc) ++ (if dcard hs >= 0 then [dcard hs] else Nil)
   let ready = netPoll fds (if playing then 100 else 1000)
   let cs2 = if elem (listenerFd l) ready then do
               _ <- if debug 0 then ePutStrLn ("client " ++ showInt next ++ " connected") else putStr ""
               cs ++ [Client (netAccept l) next
                             (fresh { kmSize = kms, cfgW = newSize (hw hs), cfgH = newSize (hh hs),
-                                     csd = getEnv "AXWL_CSD" /= "" })
+                                     csd = getEnv "AXWL_CSD" /= "", paced = dcard hs >= 0 })
                             Nil Nil]
             else cs
   let next2 = next + (if elem (listenerFd l) ready then 1 else 0)
@@ -986,14 +1056,14 @@ loop l km kms cs next idle active steps host sc hs hp = do
 evdevIn :: Sock -> List Int -> World %1 -> World
 evdevIn host ready wd = case wd of
   World km kms sc hs cs active stop -> case sc of
-    Scene cd m ins vs px py k md g -> do
+    Scene cd m dm ins vs px py k md g -> do
       let w = if hw hs > 0 then hw hs else 1920
       let h = if hh hs > 0 then hh hs else 1080
       let r = readInputs ins ready (InSt px py md 0 0 w h noPad) (pads hs)
       -- (a device closed: the pads forgotten, as its fd number may come back as another device)
       let ps = if length (rdead r) == 0 then rpads r else Nil
       inputActs host (iacts (rio r))
-                (World km kms (Scene cd m (closeDead ins (rdead r)) vs px py k md g) (hs { pads = ps })
+                (World km kms (Scene cd m dm (closeDead ins (rdead r)) vs px py k md g) (hs { pads = ps })
                        cs active stop)
 
 -- what was read, the fds that were ready with nothing to read, and the touchpads' states
@@ -1061,28 +1131,29 @@ seatActs host evs wd = case evs of
   Cons e rest -> case e of
     DeviceOpened d -> case wd of
       World km kms sc hs cs active stop -> case sc of
-        Scene cd m ins vs px py k md g -> do
+        Scene cd m dm ins vs px py k md g -> do
           let f = netTakeFd host
-          seatActs host rest (World km kms (Scene cd m (Cons f ins) vs px py k md g)
+          seatActs host rest (World km kms (Scene cd m dm (Cons f ins) vs px py k md g)
                                     (hs { inIds = Cons d (inIds hs) }) cs active stop)
     Disable -> case wd of
       World km kms sc hs cs active stop -> case sc of
-        Scene cd m ins vs px py k md g -> do
+        Scene cd m dm ins vs px py k md g -> do
           _ <- closeFds ins
           _ <- sum (map (\d -> seatSend host (closeDeviceMsg d)) (inIds hs))
           _ <- seatSend host ackDisableMsg
           _ <- ePutStrLn "axwl: the seat went to another session"
-          seatActs host rest (World km kms (Scene cd m Nil vs px py k md g)
+          seatActs host rest (World km kms (Scene cd m dm Nil vs px py k md g)
                                     (hs { inIds = Nil, away = True, pads = Nil }) cs active stop)
     Enable -> case wd of
       World km kms sc hs cs active stop -> case sc of
-        Scene cd m ins vs px py k md g -> do
-          let r = if dcard hs >= 0 then drmRestore (dcard hs) (hcrtc hs) (hconn hs) (hbuf hs) else 0
+        Scene cd m dm ins vs px py k md g -> do
+          let r = if dcard hs >= 0 then drmRestore (dcard hs) (hcrtc hs) (hconn hs) (shownFb hs) else 0
           _ <- ePutStrLn ("axwl: the seat is back" ++ (if r /= 0 then " (the screen not set: " ++ showInt r ++ ")" else ""))
-          let sc2 = Scene cd m (ins ++ extraInputs) vs px py k md g
-          _ <- redraw host sc2 hs [0, 0, hw hs, hh hs]
+          -- (a flip asked for before the seat went may never have been answered)
+          let hs2 = hs { away = False, flipping = False }
+          let sc2 = redraw host (Scene cd m dm (ins ++ extraInputs) vs px py k md g) hs2 [0, 0, hw hs, hh hs]
           _ <- askInputs host
-          seatActs host rest (World km kms sc2 (hs { away = False }) cs active stop)
+          seatActs host rest (World km kms sc2 hs2 cs active stop)
     SeatClosed -> case wd of
       World km kms sc hs cs active _ -> seatActs host rest (World km kms sc hs cs active "the seat was closed")
     SeatError c -> do
@@ -1101,11 +1172,8 @@ afterHost l wd next2 idle steps host hp ready = case wd of
 -- client focused, the top window given the focus
 tidy :: Sock -> HostSt -> List Client -> Scene %1 -> Scene
 tidy host hs cs sc = case sc of
-  Scene cd m ins vs px py k md g -> case prune cs vs of
-    Drawn vs2 rs _ -> do
-      let sc2 = Scene cd m ins vs2 px py k md g
-      _ <- redraw host sc2 hs rs
-      sc2
+  Scene cd m dm ins vs px py k md g -> case prune cs vs of
+    Drawn vs2 rs _ -> redraw host (Scene cd m dm ins vs2 px py k md g) hs rs
 
 -- [client, toplevel surface] of the top window (Nil: none)
 topWin :: List Win -> List Int
@@ -1117,21 +1185,33 @@ topWin vs = case vs of
 
 turn :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> List (List Act)
      -> Sock %1 -> Scene %1 -> HostSt -> List Int -> List Int -> String -> IO ()
-turn l km kms cs3 next2 idle active steps host sc hs hp ready stop = do
+turn l km kms cs3 next2 idle active steps host sc0 hs0 hp ready stop = do
   let playing = length steps > 0 && active /= 0
-  let active2 = newActive active cs3
-  let cs4 = unfocusOthers active2 cs3
+  -- the card said a frame was shown: its callbacks fire, and the next may go
+  let shown = if dcard hs0 >= 0 && elem (dcard hs0) ready then cardEvent (scard sc0) else -1
+  let hs = if shown >= 0 then hs0 { flipping = False } else hs0
+  let cs3b = if shown >= 0 then fireAll shown cs3 else cs3
+  let active2 = newActive active cs3b
+  let cs4 = unfocusOthers active2 cs3b
   let active3 = if elem active2 (map cid cs4) then active2 else 0
-  let sc2 = tidy host hs cs4 sc
+  let sc1 = tidy host hs cs4 sc0
   -- the focused window went away: the one on top takes the focus
-  let top = if active3 == 0 then topWin (wins sc2) else Nil
+  let top = if active3 == 0 then topWin (wins sc1) else Nil
   let cs4b = case top of
                Cons i (Cons sf _) -> giveFocus i sf cs4
                _ -> cs4
   let active4 = fromMaybe active3 (head top)
   let quietNow = length ready == 0
-  let cs5 = if playing && quietNow then play active4 (fromMaybe Nil (head steps)) cs4b else cs4b
+  let cs5a = if playing && quietNow then play active4 (fromMaybe Nil (head steps)) cs4b else cs4b
   let steps2 = if playing && quietNow then drop 1 steps else steps
+  -- the next frame to the screen (on a card)
+  case frameOut sc1 hs cs5a of
+    Framed sc2 hs2 cs5 -> finish l km kms cs5 next2 idle active4 steps2 host sc2 hs2 hp quietNow stop
+
+-- the end of a turn: stopped (the clients, the host, the windows let go), or on to the next
+finish :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> List (List Act)
+     -> Sock %1 -> Scene %1 -> HostSt -> List Int -> Bool -> String -> IO ()
+finish l km kms cs5 next2 idle active4 steps2 host sc2 hs hp quietNow stop = do
   let idle2 = if length cs5 == 0 && quietNow then idle + 1 else 0
   let once = getEnv "AXWL_ONCE" /= "" && next2 > 1 && length cs5 == 0
   let limit = fromMaybe 0 (readInt (getEnv "AXWL_IDLE"))
@@ -1193,7 +1273,7 @@ unseated :: Listener %1 -> Fd %1 -> Int -> Sock %1 -> String -> IO ()
 unseated l km kms host card =
   if card == "" then
     loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) host
-         (Scene (fdOpen "") (fdMap (fdMemfd 0) 0) extraInputs Nil 0 0 0 0 NoGrab) hostFresh Nil
+         (Scene (fdOpen "") (fdMap (fdMemfd 0) 0) Nil extraInputs Nil 0 0 0 0 NoGrab) hostFresh Nil
   else onCard l km kms host card (fdOpen card) hostFresh
 
 -- stopped before the loop: everything closed, `why` said
@@ -1219,7 +1299,7 @@ onSeat l km kms s card = do
     else if card == "" then do
       _ <- askInputs s
       loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) s
-           (Scene (fdOpen "") (fdMap (fdMemfd 0) 0) extraInputs Nil 0 0 0 0 NoGrab)
+           (Scene (fdOpen "") (fdMap (fdMemfd 0) 0) Nil extraInputs Nil 0 0 0 0 NoGrab)
            (hostFresh { seated = True }) (qbytes (sleft en))
     else do
       _ <- seatSend s (openDeviceMsg card)
@@ -1239,12 +1319,15 @@ onCard l km kms host card cd0 hs0 = do
     _ <- drmClose d
     giveUp l km host why
   else case d of
-    DrmOut cd m w h _ fb crtc conn _ -> do
+    DrmOut cd m w h _ fb fb2 crtc conn pipe _ -> do
       let cfd = fdNum cd
       let cur = drmCursor cd crtc
       _ <- ePutStrLn ("axwl: showing on " ++ card ++ ", " ++ showInt w ++ "x" ++ showInt h
+                      ++ (if fb2 > 0 then "" else " (one framebuffer: no page flips)")
                       ++ (if cur /= 0 then " (no cursor plane: " ++ showInt cur ++ ")" else ""))
       _ <- drmMoveCursor cfd crtc (w / 2) (h / 2)
       loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) host
-           (Scene cd m extraInputs Nil (w / 2) (h / 2) 0 0 NoGrab)
-           (hs0 { hw = w, hh = h, hbuf = fb, dcard = cfd, hcrtc = crtc, hconn = conn }) Nil
+           -- (the whole screen the first frame: the background)
+           (Scene cd m [0, 0, w, h] extraInputs Nil (w / 2) (h / 2) 0 0 NoGrab)
+           (hs0 { hw = w, hh = h, hbuf = fb, hfb2 = fb2, hpipe = pipe, dcard = cfd, hcrtc = crtc,
+                  hconn = conn }) Nil

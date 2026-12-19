@@ -433,12 +433,22 @@ done
 DRM_SKIP=""
 
 # axwl on the vkms card's screen (AXWL_DRM): foot's window shown on it at its place (the screen
-# written half-size by AXWL_SHOT), the line typed reaching foot's shell. Skipped without vkms, or
+# written half-size by AXWL_SHOT, each frame as it is flipped to), the line typed reaching foot's
+# shell (foot draws only when its frame callbacks fire, at the card's flips). Skipped without vkms, or
 # when something else drives it (a compositor that took it as a monitor).
 drm() {
   local name=$1; shift
   [ -n "$VKMS" ] || { DRM_SKIP="no vkms card"; return; }
   rm -f "$W/sock" "$W/screen.ppm" "$W/drm.snap" "$W/typed"
+  # DrmShow by itself: a picture drawn into the second framebuffer and flipped to, the card's
+  # events for the flip and a vertical blank received
+  local show
+  show=$(env LD_LIBRARY_PATH="$DRMLIB" timeout 20 "$AXIONC" --backend cranelift "$D/DrmShow.axi" -- "$VKMS" 50 2>&1)
+  if grep -q "another program drives the card" <<<"$show"; then
+    DRM_SKIP="$VKMS is driven by another program"; return
+  fi
+  grep -q "(two buffers)" <<<"$show" && grep -qx "flipped" <<<"$show" && grep -qx "vblank" <<<"$show" \
+    || bad "$name: DrmShow did not flip on $VKMS: $(tr '\n' ' ' <<<"$show")"
   # the card through the private seatd when there is one, else opened directly: never the
   # system's seatd (/run/seatd.sock)
   local seatenv=(AXWL_SEAT=0) spid=""
@@ -481,6 +491,7 @@ key enter" timeout 120 "$@" >"$W/srv.out" 2>"$W/srv.err" &
   [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
   grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
   [ "$(cat "$W/typed" 2>/dev/null)" = "drm ok" ] || bad "$name: the line typed into foot"
+  grep -q "one framebuffer" "$W/srv.err" && bad "$name: no page flips on $VKMS"
   # (half size: foot's window from (16,16), two thirds of 1024x768; the background around it)
   local px
   px=$(pixels "$W/drm.snap" 150 150 123456 2 2 202020 500 370 202020 2>&1) \

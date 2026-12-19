@@ -173,15 +173,31 @@ data Pos = Pos { posId :: Int, posW :: Int, posH :: Int, arX :: Int, arY :: Int,
 -- wl_pointers, the surface with its keyboard focus and the one under the pointer (0: none), the
 -- version its wl_seat was bound at, the size of the keymap its keyboards are sent (the fd that
 -- goes with it is the server's part), the size its toplevels are given (0x0: they choose), its
--- positioners, and whether it draws its own decorations (no decoration manager is offered)
+-- positioners, and whether it draws its own decorations (no decoration manager is offered).
+-- `paced`: frame callbacks wait for the screen (on a card) instead of firing at the commit:
+-- `held` are those committed since the last frame went to the screen, `flying` those of the frame
+-- on its way there (fired when it is shown: `fireFrames`)
 data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, serial :: Int,
                keyboards :: List Int, pointers :: List Int, focus :: Int, pfocus :: Int,
                seatV :: Int, kmSize :: Int, cfgW :: Int, cfgH :: Int, poss :: List Pos,
-               csd :: Bool }
+               csd :: Bool, paced :: Bool, held :: List Int, flying :: List Int }
 
 -- a new client: only wl_display (object 1) exists
 fresh :: St
-fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False
+fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil
+
+-- the frame callbacks held now go with the frame going to the screen
+armFrames :: St -> St
+armFrames s = if held s == Nil then s else s { flying = flying s ++ held s, held = Nil }
+
+-- the frame on its way shown at time `ms`: its callbacks fire (done, then gone)
+fireFrames :: St -> Int -> Out
+fireFrames s ms =
+  if flying s == Nil then Out s Nil Nil
+  else
+    let ev = concatMap (\cb -> msg cb 0 [ms] ++ deleted cb) (flying s) in
+    let objs2 = filter (\p -> not (elem (fst p) (flying s))) (objs s) in
+    Out (s { objs = objs2, flying = Nil }) ev Nil
 
 ifaceOf :: Int -> List (Int, Int) -> Int
 ifaceOf o t = fromMaybe ifNone (lookup o t)
@@ -397,7 +413,8 @@ addDamage r ds =
   else ds ++ r
 
 -- a commit: the attached buffer is shown and released (a null one unmaps the surface), the frame
--- callbacks fire; the first commit of a toplevel or a popup is answered with its first configure
+-- callbacks fire (or, paced, wait for the screen); the first commit of a toplevel or a popup is
+-- answered with its first configure
 -- (a toplevel: size 0x0, the client chooses; a popup: where its positioner put it), and a
 -- toplevel's first buffer gives it the keyboard focus when the client has none
 commit :: St -> Surf -> Out
@@ -405,7 +422,7 @@ commit s x =
   let b = attached x in
   let shownNow = if b > 0 then [b] else Nil in
   let release = if b > 0 then msg b 0 Nil else Nil in
-  let done = concatMap (\cb -> msg cb 0 [serial s] ++ deleted cb) (frames x) in
+  let done = if paced s then Nil else concatMap (\cb -> msg cb 0 [serial s] ++ deleted cb) (frames x) in
   let first = (top x /= 0 || pop x /= 0) && not (configured x) in
   let configure =
         if not first then Nil
@@ -415,8 +432,9 @@ commit s x =
   let x2 = x { attached = -1, frames = Nil, configured = configured x || first,
                current = if b > 0 then b else if b == 0 then 0 else current x,
                damage = if b > 0 then pdamage x else damage x, pdamage = Nil } in
-  let objs2 = filter (\p -> not (elem (fst p) (frames x))) (objs s) in
-  let s2 = s { objs = objs2, surfs = putSurf x2 (surfs s), serial = serial s + 1 } in
+  let objs2 = if paced s then objs s else filter (\p -> not (elem (fst p) (frames x))) (objs s) in
+  let s2 = s { objs = objs2, surfs = putSurf x2 (surfs s), serial = serial s + 1,
+               held = if paced s then held s ++ frames x else held s } in
   -- a toplevel's first buffer takes the keyboard focus when the client has none
   if b > 0 && top x /= 0 && configured x && current x == 0 && focus s == 0 then
     case focusSurface s2 (sid x) of

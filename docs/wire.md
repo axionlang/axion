@@ -113,10 +113,17 @@ keyboard focus goes to a toplevel with its first buffer.
 
 - On a screen: `AXWL_DRM=/dev/dri/cardN` shows the clients on that card through KMS, with no
   other compositor (`Drm.axi`: libdrm through the FFI). The first connected connector is used at
-  its preferred mode, with one CPU-mapped dumb buffer that axwl composes into as it does into a
-  host window's. The card must be free: a running compositor holds it (DRM master), and axwl says
-  so. The test uses the kernel's virtual card (`modprobe vkms`), found by its `Virtual`
-  connector; `DrmShow.axi` puts a test picture on a card by itself.
+  its preferred mode, with a CPU-mapped dumb buffer twice the screen's height: two
+  framebuffers. axwl composes into the one not shown, as it does into a host window's buffer, and
+  flips to it (`drmModePageFlip`): the screen takes it at the next vertical blank, never showing
+  a frame half drawn, and the card says so with an event on its fd. What changed waits until
+  then, and the next frame carries all of it, with what the other buffer missed. Frame
+  callbacks fire when their frame is on the screen, so clients draw at the screen's refresh
+  rate, no faster; a client whose drawing shows nothing gets its callbacks at the next vertical
+  blank. A card that refuses the second framebuffer gets one, drawn into as it shows. The card
+  must be free: a running compositor holds it (DRM master), and axwl says so. The test uses the
+  kernel's virtual card (`modprobe vkms`), found by its `Virtual` connector; `DrmShow.axi` puts a
+  test picture on a card by itself, flipping to it.
 
 - The seat: on a card (or headless with `AXWL_SEAT=1`) axwl asks seatd for the seat over its
   socket (`$SEATD_SOCK`, else `/run/seatd.sock`) in `Seat.axi`, its protocol written out in
@@ -152,7 +159,8 @@ seat to another session with Ctrl+Alt+F2 and back.
 - Sends block when the peer's buffer is full (there is no output buffering yet).
 - Mappings are read-only from Axión apart from FFI through `mapAddr`.
 - Linux only (`memfd_create`, `mremap`, `MSG_CMSG_CLOEXEC`).
-- axwl on a card: one buffer drawn while it shows (no page flips, so it may tear); a US keyboard
+- axwl on a card: drawn by the CPU into dumb buffers (no GPU composition, no direct scan-out of a
+  client's buffer); one screen, the first connected (others stay dark); a US keyboard
   layout for the modifiers it works out (the keymap clients get is still `AXWL_KEYMAP`'s);
   touchpads read through the kernel's single-touch emulation (no palm rejection, no
   disable-while-typing, no natural scrolling or pinch gestures), and every absolute device is taken
