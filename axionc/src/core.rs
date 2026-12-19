@@ -2979,8 +2979,13 @@ impl Lower<'_> {
             let key = self.locals.get(name).map_or(name.as_str(), String::as_str);
             self.fn_arity.contains_key(key)
         };
+        // A local variable of the built-in's name shadows it as well, as in inference and the
+        // interpreter: it is a closure called (`let chr = \k -> …` then `chr 1` called the
+        // runtime's `chr` natively, a silent wrong value).
+        let local_fn = self.local_names.contains(name)
+            && std::env::var_os("AXION_NO_LOCAL_SHADOWS_BUILTIN").is_none();
         'builtins: {
-            if program_fn {
+            if program_fn || local_fn {
                 break 'builtins;
             }
             if name == "putStrLn" && args.len() == 1 {
@@ -8140,9 +8145,16 @@ pub fn lower_with(
                 .cloned()
                 .collect();
             fv.extend(via_locals);
+            // a built-in the runtime implements (`chr`) is not a variable either, unless a local
+            // of that name shadows it (as in a `where` function's captures)
             let mut captures: Vec<String> = fv
                 .into_iter()
-                .filter(|n| !globals.contains(n) || shadow.contains(n))
+                .filter(|n| {
+                    shadow.contains(n)
+                        || (!globals.contains(n)
+                            && (sess_builtin_rt(n).is_none()
+                                || std::env::var_os("AXION_NO_LAM_BUILTIN_FIX").is_some()))
+                })
                 .collect();
             captures.sort();
             let name = format!("lam${lam_ctr}");
@@ -9295,7 +9307,7 @@ pub fn lower_with(
             MIX_PARAMS.with(|m| *m.borrow_mut() = mix);
             interior_binder_types(&f.body, &module.datas, &mut tys);
             for (n, t) in tys {
-                if borrowed.contains(&n) {
+                if borrowed.contains(&n) || n.starts_with("field~") {
                     continue;
                 }
                 if let Some(k) = copy_kind_of(&t, &module.datas) {
@@ -17042,6 +17054,22 @@ fn rewrite_alias_tails(
 /// (no copy: the verifier still guards it).
 fn interior_binder_types(t: &Term, datas: &[ast::DataDecl], tys: &mut HashMap<String, Type>) {
     match t {
+        // a field read out of one (`let c = clip q`): what a `case` on it binds is an interior of
+        // the borrowed value too (marked `field~` here, so only the binders become copy candidates)
+        Term::Let(
+            x,
+            Rhs::Op(Op::Field {
+                name,
+                rec: Atom::Var(y),
+            }),
+            _,
+            b,
+        ) if tys.contains_key(y) && std::env::var_os("AXION_NO_FIELD_CASE_COPY").is_none() => {
+            if let Some(ft) = record_field_type(&tys[y], name, datas) {
+                tys.insert(format!("field~{x}"), ft);
+            }
+            interior_binder_types(b, datas, tys);
+        }
         Term::Let(_, rhs, _, b) => {
             interior_rhs(rhs, datas, tys);
             interior_binder_types(b, datas, tys);
@@ -17058,7 +17086,10 @@ fn interior_binder_types(t: &Term, datas: &[ast::DataDecl], tys: &mut HashMap<St
             }
             Rhs::Case(sc, arms) => {
                 let st = match sc {
-                    Atom::Var(s) => tys.get(s).cloned(),
+                    Atom::Var(s) => tys
+                        .get(s)
+                        .or_else(|| tys.get(&format!("field~{s}")))
+                        .cloned(),
                     _ => None,
                 };
                 for (p, b) in arms {
@@ -17072,6 +17103,31 @@ fn interior_binder_types(t: &Term, datas: &[ast::DataDecl], tys: &mut HashMap<St
             }
         }
     }
+}
+
+/// The type of field `name` of a record of type `st` (its type arguments substituted).
+fn record_field_type(st: &Type, name: &str, datas: &[ast::DataDecl]) -> Option<Type> {
+    let head = st.head_con()?;
+    let d = datas.iter().find(|d| d.name == head)?;
+    let con = d
+        .cons
+        .iter()
+        .find(|k| k.fields.iter().any(|f| f.name == name))?;
+    let subs: Vec<CPat> = con
+        .fields
+        .iter()
+        .map(|f| {
+            if f.name == name {
+                CPat::Var("field~".into())
+            } else {
+                CPat::Wild
+            }
+        })
+        .collect();
+    pattern_field_types(&CPat::Con(con.name.clone(), subs), st, datas)
+        .into_iter()
+        .next()
+        .map(|(_, t)| t)
 }
 
 /// The `Var` sub-patterns of a one-level pattern on a value of type `st`, with their types.

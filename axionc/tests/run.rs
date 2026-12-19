@@ -406,6 +406,25 @@ fn a_list_read_after_concat_runs_natively() {
     );
 }
 
+/// A `case` on a field read of a borrowed parameter (`field_case_binder.axi`; ASan/LSan in
+/// sanitize.sh): a binder moved into the result is copied, as for a `case` on the parameter itself
+/// (was refused natively, DropOfAlias).
+#[test]
+fn a_binder_of_a_case_on_a_field_read_is_copied_when_moved() {
+    agree_across_backends(
+        "field_case_binder.axi",
+        "text/plain\ntext/plain\npair 9\npair 2\ntext/plain 1 1\n",
+    );
+}
+
+/// A lambda naming a runtime built-in while it captures something, and locals of built-ins' names
+/// (`lambda_builtin.axi`; ASan/LSan in sanitize.sh): the built-in is not captured (was "variable
+/// 'chr' not bound" natively) and a local shadows it (natively the built-in was called).
+#[test]
+fn lambdas_call_builtins_and_locals_shadow_them() {
+    agree_across_backends("lambda_builtin.axi", "hi\na\n108109 30\n");
+}
+
 /// A by-copy update of an owned parameter never named again, lent to a function
 /// (`update_base_dies.axi`; ASan/LSan in sanitize.sh): the parameter is freed first and the
 /// result frees the fields they share.
