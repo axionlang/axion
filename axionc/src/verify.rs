@@ -498,6 +498,14 @@ fn shared_name(b: &str, slot: usize) -> String {
     format!("{b}#shared{slot}")
 }
 
+/// Does `v` still share field slot `i` with a record it was updated from (a live `b#sharedI`
+/// borrow): then that record's owner, not `v`, frees the slot.
+fn shares_slot(st: &State, v: &str, i: usize) -> bool {
+    let suffix = format!("#shared{i}");
+    st.get(v)
+        .is_some_and(|val| val.borrows.iter().any(|w| w.ends_with(&suffix)))
+}
+
 /// Is borrow `w` dangling? A `b#sharedI` borrow (field slot I of `b`, not yet released) lives
 /// exactly as long as `b`.
 fn borrow_dead(st: &State, w: &str) -> bool {
@@ -2851,8 +2859,10 @@ impl Verifier<'_> {
                     {
                         leaked = true;
                     }
-                    // the base still live: x leaves the slot to it
+                    // the base still live, and the slot's owner (not shared from a record before
+                    // it): x leaves the slot to it
                     if st.get(&b).is_some_and(|v| v.owned && v.dead.is_none())
+                        && !shares_slot(st, &b, i)
                         && holders_of(&name, st) == [x.to_string()]
                         && holders_of(&mine, st).is_empty()
                     {
@@ -2888,10 +2898,13 @@ impl Verifier<'_> {
                 .filter(|(_, v)| v.borrows.contains(&name))
                 .map(|(k, _)| k.to_string())
                 .collect();
+            // (only when x owns the slot: x a result still sharing it with a record before it —
+            // `b2 = b1 {…}` after `b1 = b0 {…}` — leaves it to that one's owner)
             if !self.mode.poly_elem
                 && key.is_some()
                 && !self.left_to.contains_key(&name)
                 && st.get(x).is_some_and(|v| v.owned && v.dead.is_none())
+                && !shares_slot(st, x, i)
             {
                 let live: Vec<String> = holders
                     .iter()

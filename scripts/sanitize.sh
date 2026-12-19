@@ -181,6 +181,7 @@ NATIVE=(
   axionc/tests/fixtures/mixed_borrow_tails.axi
   axionc/tests/fixtures/update_base_dies.axi
   axionc/tests/fixtures/concat_then_read.axi
+  axionc/tests/fixtures/branch_param_alias.axi
   axionc/tests/fixtures/wire_dev_fds.axi
   axionc/tests/fixtures/resource_lists.axi
   axionc/tests/fixtures/wire_map_write.axi

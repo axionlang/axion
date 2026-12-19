@@ -14516,9 +14516,45 @@ fn compute_borrow_args(
 /// /`_len` BORROW their array (arg 0) — a read-only traversal does not consume it.
 fn body_moves(v: &str, t: &Term, ba: &BorrowArgs) -> bool {
     match t {
+        // a let-bound `if`/`case` some arms of which hand back `v` itself (`let sel = if k then c
+        // else p`): those arms name `v` as `x`, so `v` moves only where `x` does
+        Term::Let(x, rhs @ (Rhs::If(..) | Rhs::Case(..)), _, body)
+            if std::env::var_os("AXION_NO_BRANCH_ALIAS_BORROW").is_none() =>
+        {
+            let mut alias = false;
+            branch_moves_but_tail(v, rhs, ba, &mut alias)
+                || (alias && body_moves(x, body, ba))
+                || body_moves(v, body, ba)
+        }
         Term::Let(_, rhs, _, body) => rhs_moves(v, rhs, ba) || body_moves(v, body, ba),
         Term::Drop(_, _, _, _, body) => body_moves(v, body, ba),
         Term::Ret(rhs, _) => rhs_moves(v, rhs, ba),
+    }
+}
+
+/// [`rhs_moves`] of a let-bound branch, except that an arm handing back `v` itself is not a move:
+/// it sets `alias` (the bound name stands for `v` there).
+fn branch_moves_but_tail(v: &str, rhs: &Rhs, ba: &BorrowArgs, alias: &mut bool) -> bool {
+    fn tail(v: &str, t: &Term, ba: &BorrowArgs, alias: &mut bool) -> bool {
+        match t {
+            Term::Ret(Rhs::Op(Op::Atom(Atom::Var(w))), _) if w == v => {
+                *alias = true;
+                false
+            }
+            Term::Ret(r @ (Rhs::If(..) | Rhs::Case(..)), _) => {
+                branch_moves_but_tail(v, r, ba, alias)
+            }
+            Term::Ret(r, _) => rhs_moves(v, r, ba),
+            Term::Let(_, r, _, b) => rhs_moves(v, r, ba) || tail(v, b, ba, alias),
+            Term::Drop(_, _, _, _, b) => tail(v, b, ba, alias),
+        }
+    }
+    match rhs {
+        Rhs::If(_, t, e) => tail(v, t, ba, alias) | tail(v, e, ba, alias),
+        Rhs::Case(_, arms) => arms
+            .iter()
+            .fold(false, |m, (_, b)| tail(v, b, ba, alias) | m),
+        Rhs::Op(op) => op_moves(v, op, ba),
     }
 }
 

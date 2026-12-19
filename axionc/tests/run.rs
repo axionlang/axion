@@ -388,6 +388,14 @@ fn mixed_borrow_tails_run_natively() {
     );
 }
 
+/// A let-bound `if`/`case` handing back one of the parameters, then only read
+/// (`branch_param_alias.axi`; ASan/LSan in sanitize.sh): the parameters stay the caller's (was
+/// refused natively: lowering took each as moved).
+#[test]
+fn a_branch_choosing_a_parameter_borrows_it() {
+    agree_across_backends("branch_param_alias.axi", "26 11 10\nab,c\n");
+}
+
 /// A list read after `++` took it (`concat_then_read.axi`; ASan/LSan in sanitize.sh): the side used
 /// again gets a copy, so it is native (was refused, a use after free) and leak-free.
 #[test]
@@ -403,7 +411,7 @@ fn a_list_read_after_concat_runs_natively() {
 /// result frees the fields they share.
 #[test]
 fn an_update_of_a_dying_parameter_frees_its_shared_fields() {
-    agree_across_backends("update_base_dies.axi", "7 3\n8 7\n");
+    agree_across_backends("update_base_dies.axi", "7 3\n8 7\n11\n");
 }
 
 /// A `data` field built from the type parameters (`MkBag (List a)`, a `Set`'s map) is freed at
