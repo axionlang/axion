@@ -236,14 +236,15 @@ data Pos = Pos { posId :: Int, posW :: Int, posH :: Int, arX :: Int, arY :: Int,
 -- The clipboard: `srcMimes` the types each of its wl_data_sources offers (source, mime type),
 -- `devices` its wl_data_devices (`newDevs` those not yet told the selection), `clips` what it
 -- asked of the selection for the server to do (`Clip`), `nextSrv` the id the next object the
--- server makes for it gets (wl_data_offer; server ids start at 0xff000000)
+-- server makes for it gets (wl_data_offer; server ids start at 0xff000000); `fserial` the serial of
+-- the keyboard enter that gave it the focus (a selection set with an older serial is refused)
 data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, serial :: Int,
                keyboards :: List Int, pointers :: List Int, focus :: Int, pfocus :: Int,
                seatV :: Int, kmSize :: Int, cfgW :: Int, cfgH :: Int, poss :: List Pos,
                csd :: Bool, paced :: Bool, held :: List Int, flying :: List Int,
                outs :: List Output, outObjs :: List (Int, Int), entered :: List (Int, Int),
                srcMimes :: List (Int, String), devices :: List Int, newDevs :: List Int,
-               clips :: List Clip, nextSrv :: Int }
+               clips :: List Clip, nextSrv :: Int, fserial :: Int }
 
 -- a request about the selection: source `csrc` made it (`SetSel`), the client cleared it
 -- (`ClearSel`), or source `csrc` was destroyed (`SrcGone`)
@@ -256,7 +257,7 @@ serverIds = 4278190080
 -- a new client: only wl_display (object 1) exists
 fresh :: St
 fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil headless Nil Nil
-           Nil Nil Nil Nil serverIds
+           Nil Nil Nil Nil serverIds 0
 
 -- the frame callbacks held now go with the frame going to the screen
 armFrames :: St -> St
@@ -440,8 +441,12 @@ handle s m =
       quiet (added a0 ifDataDevice (s { devices = Cons a0 (devices s), newDevs = Cons a0 (newDevs s) }))
     else quiet s
   else if i == ifDataDevice then
-    -- start_drag (no drag and drop), set_selection(source, serial), release (2)
-    if o == 1 then quiet (s { clips = clips s ++ [if a0 == 0 then ClearSel else SetSel a0] })
+    -- start_drag (no drag and drop), set_selection(source, serial), release (2). Only a client with
+    -- the keyboard focus sets the selection, with a serial given since it got it; a source refused
+    -- is cancelled
+    if o == 1 then
+      if mayChoose s (argAt 1 a) then quiet (s { clips = clips s ++ [if a0 == 0 then ClearSel else SetSel a0] })
+      else Out s (if a0 /= 0 then msg a0 2 Nil else Nil) Nil
     else if o == 2 then
       destroyed (obj m) (s { devices = filter (\d -> d /= obj m) (devices s),
                              newDevs = filter (\d -> d /= obj m) (newDevs s) })
@@ -722,6 +727,11 @@ selectionTo all has mimes s = do
 offerEvents :: Int -> Int -> List String -> List Int
 offerEvents d k mimes = msg d 0 [k] ++ concatMap (\m -> msg k 0 (strWords m)) mimes ++ msg d 5 [k]
 
+-- may the client set the selection with serial `n`: it has the keyboard focus and `n` was given
+-- since it got it
+mayChoose :: St -> Int -> Bool
+mayChoose s n = focus s /= 0 && n >= fserial s && n < serial s
+
 -- the selection requests taken by the server
 clipsTaken :: St -> Out
 clipsTaken s = Out (s { clips = Nil }) Nil Nil
@@ -762,7 +772,7 @@ focusSurface s x =
     let enter = if x /= 0 then concatMap (\k -> msg k 1 [n, x, 0] ++ msg k 4 [n, 0, 0, 0, 0])
                                          (keyboards s)
                 else Nil in
-    Out (s { focus = x, serial = n + 1 }) (leave ++ enter) Nil
+    Out (s { focus = x, serial = n + 1, fserial = if x /= 0 then n else fserial s }) (leave ++ enter) Nil
 
 -- key `key` (an evdev code) pressed (1) or released (0) on the focused surface
 keyEvent :: St -> Int -> Int -> Out

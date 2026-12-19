@@ -159,6 +159,7 @@ fi
 # ─── 2 and 3. the server ────────────────────────────────────────────────────────────────────────
 "$AXIONC" --release -o "$W/client" "$D/ShmClient.axi" >/dev/null 2>&1 || bad "ShmClient does not build"
 "$AXIONC" --release -o "$W/popupclient" "$D/PopupClient.axi" >/dev/null 2>&1 || bad "PopupClient does not build"
+"$AXIONC" --release -o "$W/clipclient" "$D/ClipClient.axi" >/dev/null 2>&1 || bad "ClipClient does not build"
 # libdrm (axwl's Drm.axi imports it; only AXWL_DRM calls it): on LIBRARY_PATH, else from nixpkgs.
 # The --release build bakes its path in; the JIT loads it at start, so it gets LD_LIBRARY_PATH.
 DRMLIB=""
@@ -751,7 +752,8 @@ seat_switch() {
 
 # the clipboard, with wl-clipboard's wl-copy and wl-paste as the clients: a copy pasted; a second
 # copy replaces it (the first wl-copy is told its source is cancelled, and exits); the second
-# copier gone, nothing is copied
+# copier gone, nothing is copied. wl-copy and wl-paste each map a small surface to take the
+# keyboard focus; a client without it (ClipClient) may not set the selection and is not offered it
 WLCOPY=$(command -v wl-copy || true)
 WLPASTE=$(command -v wl-paste || true)
 clipboard() {
@@ -775,10 +777,18 @@ clipboard() {
   local c1=$!
   local p1; p1=$(pasted "first copy")
   [ "$p1" = "first copy" ] || bad "$name: pasted \"$p1\", not the first copy"
+  # ClipClient has no surface, so never the keyboard focus: its own selection is refused, and it
+  # is offered neither the first copy nor the second
+  "${wl[@]}" timeout 30 "$W/clipclient" "$W/sock" 4 >"$W/cc.out" 2>&1 &
+  local cc=$!
+  sleep 0.5
   "${wl[@]}" timeout 60 "$WLCOPY" --foreground "second copy" >/dev/null 2>&1 &
   local c2=$!
   local p2; p2=$(pasted "second copy")
   [ "$p2" = "second copy" ] || bad "$name: pasted \"$p2\", not the second copy"
+  wait $cc
+  [ "$(cat "$W/cc.out")" = "$(printf 'source refused\noffers 0\nselections 0\nkeyboard enters 0\nbye')" ] \
+    || { cat "$W/cc.out"; bad "$name: a client without the keyboard focus (ClipClient)"; }
   i=0
   while kill -0 $c1 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   if kill -0 $c1 2>/dev/null; then bad "$name: the first wl-copy was not told it was replaced"; kill $c1; fi
@@ -828,7 +838,7 @@ done
 [ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard (wl-copy, wl-paste) on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard (wl-copy, wl-paste, only with the focus) on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

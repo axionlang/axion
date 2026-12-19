@@ -30,13 +30,15 @@ data Glob = Glob { gname :: Int, giface :: String, gver :: Int }
 -- `hfront` which half of the canvas is shown (0, 1), `flipping` whether a frame is on its way to
 -- the screens and `hpend` how many of their flips (or the vertical blank) are still to come,
 -- `hlast` what changed in the last frame flipped to
+-- The selection: client `selOwner`'s data source `selSrc` of types `selMimes` (0: none);
+-- `selShown` the client it was last offered to (the one with the keyboard focus; 0: none yet)
 data HostSt = HostSt { globs :: List Glob, started :: Bool, hw :: Int, hh :: Int, pw :: Int,
                        ph :: Int, hpool :: Int, hbuf :: Int, nextId :: Int, kbd :: Int, ptr :: Int,
                        seat :: Bool, dcard :: Int, seated :: Bool, houts :: List Output,
                        away :: Bool, inIds :: List (Int, Int), pads :: List Pad, hfb2 :: Int,
                        hfront :: Int, hpend :: Int, flipping :: Bool, hlast :: List Int,
                        hotFd :: Int, xkm :: Int, xst :: Int, selOwner :: Int, selSrc :: Int,
-                       selMimes :: List String }
+                       selMimes :: List String, selShown :: Int }
 
 -- what the server must do for an event
 data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
@@ -44,7 +46,7 @@ data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
 data HOut = HOut { hst :: HostSt, reqs :: List Int, hacts :: List HAct }
 
 hostFresh :: HostSt
-hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1) False Nil False Nil Nil 0 0 0 False Nil (-1) 0 0 0 0 Nil
+hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1) False Nil False Nil Nil 0 0 0 False Nil (-1) 0 0 0 0 Nil 0
 
 -- the first requests: wl_display.get_registry(2) and sync(3)
 hostHello :: List Int
