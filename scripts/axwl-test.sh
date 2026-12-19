@@ -63,7 +63,7 @@ xdg_wm_base 1
 1 786433 2
 1.1[2] 1.0[3]
 left: 2 1835008 2
-objects: 2, 72 words of globals
+objects: 2, 87 words of globals
 wl_registry@2.0
 wl_shm is object 5: wl_shm; events: 5 786432 0 5 786432 1
 sync: 6 786432 1 1 786433 6; objects 3
@@ -83,7 +83,7 @@ host input: 9 786436 78; key 30 1 move 10 5 close
 pointer first: 7 786432 11 7 786433 12; next 13
 no seat: 2 2621440 1 14 1667198071 1869639023 1869900147 114 4 4 2 2097152 2 7 1935633527 28008 1 5 2 2359296 3 12 1600611448 1650421111 6648673 1 6 1 786432 7 4 786432 8 6 1048578 9 8 9 786433 10 10 1310722 5 1819768929 0 10 1310723 5 1819768929 0 8 524294; 0 acts
 no wm_base: fail: the host has no wl_compositor, wl_shm or xdg_wm_base
-screens: 80 words of globals, 2 2097152 20 10 1868524663 1970304117 116 3
+screens: 95 words of globals, 2 2097152 20 10 1868524663 1970304117 116 3
 second screen: 9 3932160 1920 0 600 340 0 5 1819768929 0 9 1229800520 825049389 0 0 9 1572865 3 2560 1440 144000 9 786435 1 9 524290
 on screens: 10 786432 9; 10 786433 9; ; 
 -1 5'
@@ -186,6 +186,7 @@ global 5 wl_subcompositor v1
 global 6 wl_data_device_manager v3
 global 7 wl_output v3
 global 8 zxdg_decoration_manager_v1 v1
+global 9 zwp_primary_selection_device_manager_v1 v1
 wl_shm format 0
 wl_shm format 1
 delete_id 5
@@ -213,7 +214,8 @@ interface: 'wl_output',                                  version:  3, name:  7
 	mode:
 		width: 1920 px, height: 1080 px, refresh: 60.000 Hz,
 		flags: current preferred
-interface: 'zxdg_decoration_manager_v1',                 version:  1, name:  8"
+interface: 'zxdg_decoration_manager_v1',                 version:  1, name:  8
+interface: 'zwp_primary_selection_device_manager_v1',    version:  1, name:  9"
 
 # serve one client ($1: what runs it) with the server started by the rest of the arguments
 serve() {
@@ -752,7 +754,7 @@ seat_switch() {
 
 # the clipboard, with wl-clipboard's wl-copy and wl-paste as the clients: a copy pasted; a second
 # copy replaces it (the first wl-copy is told its source is cancelled, and exits); the second
-# copier gone, nothing is copied. wl-copy and wl-paste each map a small surface to take the
+# copier gone, nothing is copied; the primary selection copied and pasted beside it. wl-copy and wl-paste each map a small surface to take the
 # keyboard focus; a client without it (ClipClient) may not set the selection and is not offered it
 WLCOPY=$(command -v wl-copy || true)
 WLPASTE=$(command -v wl-paste || true)
@@ -767,7 +769,7 @@ clipboard() {
   pasted() {
     local out="" k=0
     while [ $k -lt 30 ]; do
-      out=$("${wl[@]}" timeout 10 "$WLPASTE" -n 2>&1)
+      out=$("${wl[@]}" timeout 10 "$WLPASTE" -n ${2:-} 2>&1)
       [ "$out" = "$1" ] && break
       sleep 0.5; k=$((k + 1))
     done
@@ -778,16 +780,24 @@ clipboard() {
   local p1; p1=$(pasted "first copy")
   [ "$p1" = "first copy" ] || bad "$name: pasted \"$p1\", not the first copy"
   # ClipClient has no surface, so never the keyboard focus: its own selection is refused, and it
-  # is offered neither the first copy nor the second
-  "${wl[@]}" timeout 30 "$W/clipclient" "$W/sock" 4 >"$W/cc.out" 2>&1 &
+  # is offered neither the second copy nor the primary one
+  "${wl[@]}" timeout 30 "$W/clipclient" "$W/sock" 8 >"$W/cc.out" 2>&1 &
   local cc=$!
   sleep 0.5
   "${wl[@]}" timeout 60 "$WLCOPY" --foreground "second copy" >/dev/null 2>&1 &
   local c2=$!
   local p2; p2=$(pasted "second copy")
   [ "$p2" = "second copy" ] || bad "$name: pasted \"$p2\", not the second copy"
+  # the primary selection (zwp_primary_selection) is a second one, apart from the clipboard
+  "${wl[@]}" timeout 60 "$WLCOPY" --primary --foreground "primary text" >/dev/null 2>&1 &
+  local c3=$!
+  local p4; p4=$(pasted "primary text" --primary)
+  [ "$p4" = "primary text" ] || bad "$name: pasted \"$p4\" from the primary selection"
+  local p5; p5=$(pasted "second copy")
+  [ "$p5" = "second copy" ] || bad "$name: the primary copy changed the clipboard to \"$p5\""
+  kill $c3 2>/dev/null; wait $c3 2>/dev/null
   wait $cc
-  [ "$(cat "$W/cc.out")" = "$(printf 'source refused\noffers 0\nselections 0\nkeyboard enters 0\nbye')" ] \
+  [ "$(cat "$W/cc.out")" = "$(printf 'source refused\noffers 0\nselections 0\nprimary offers 0\nkeyboard enters 0\nbye')" ] \
     || { cat "$W/cc.out"; bad "$name: a client without the keyboard focus (ClipClient)"; }
   i=0
   while kill -0 $c1 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
@@ -838,7 +848,7 @@ done
 [ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard (wl-copy, wl-paste, only with the focus) on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard and the primary selection (wl-copy, wl-paste, only with the focus) on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

@@ -67,6 +67,14 @@ ifPopup :: Int
 ifPopup = 26
 ifDataOffer :: Int
 ifDataOffer = 27
+ifPrimManager :: Int
+ifPrimManager = 28
+ifPrimDevice :: Int
+ifPrimDevice = 29
+ifPrimSource :: Int
+ifPrimSource = 30
+ifPrimOffer :: Int
+ifPrimOffer = 31
 
 ifaceName :: Int -> String
 ifaceName i = case i of
@@ -97,6 +105,10 @@ ifaceName i = case i of
   25 -> "zxdg_toplevel_decoration_v1"
   26 -> "xdg_popup"
   27 -> "wl_data_offer"
+  28 -> "zwp_primary_selection_device_manager_v1"
+  29 -> "zwp_primary_selection_device_v1"
+  30 -> "zwp_primary_selection_source_v1"
+  31 -> "zwp_primary_selection_offer_v1"
   _ -> "unknown"
 
 -- the interface a global is bound as
@@ -110,6 +122,7 @@ ifaceCode s = case s of
   "wl_data_device_manager" -> ifDataManager
   "wl_output" -> ifOutput
   "zxdg_decoration_manager_v1" -> ifDecoManager
+  "zwp_primary_selection_device_manager_v1" -> ifPrimManager
   _ -> ifNone
 
 -- ─── globals ─────────────────────────────────────────────────────────────────────────────────────
@@ -126,6 +139,7 @@ globalsTo csd r os =
     ++ global r 4 "wl_seat" 5 ++ global r 5 "wl_subcompositor" 1
     ++ global r 6 "wl_data_device_manager" 3 ++ global r 7 "wl_output" 3
     ++ (if csd then Nil else global r 8 "zxdg_decoration_manager_v1" 1)
+    ++ global r 9 "zwp_primary_selection_device_manager_v1" 1
     ++ concatMap (\k -> global r (19 + k) "wl_output" 3) (range 1 (length os - 1))
 
 -- the screen wl_output global `name` stands for (the first when unknown)
@@ -237,18 +251,28 @@ data Pos = Pos { posId :: Int, posW :: Int, posH :: Int, arX :: Int, arY :: Int,
 -- `devices` its wl_data_devices (`newDevs` those not yet told the selection), `clips` what it
 -- asked of the selection for the server to do (`Clip`), `nextSrv` the id the next object the
 -- server makes for it gets (wl_data_offer; server ids start at 0xff000000); `fserial` the serial of
--- the keyboard enter that gave it the focus (a selection set with an older serial is refused)
+-- the keyboard enter that gave it the focus (a selection set with an older serial is refused);
+-- `pdevices`/`pnewDevs` its primary selection devices, as `devices`/`newDevs` (zwp_primary_selection)
 data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, serial :: Int,
                keyboards :: List Int, pointers :: List Int, focus :: Int, pfocus :: Int,
                seatV :: Int, kmSize :: Int, cfgW :: Int, cfgH :: Int, poss :: List Pos,
                csd :: Bool, paced :: Bool, held :: List Int, flying :: List Int,
                outs :: List Output, outObjs :: List (Int, Int), entered :: List (Int, Int),
                srcMimes :: List (Int, String), devices :: List Int, newDevs :: List Int,
-               clips :: List Clip, nextSrv :: Int, fserial :: Int }
+               clips :: List Clip, nextSrv :: Int, fserial :: Int, pdevices :: List Int,
+               pnewDevs :: List Int }
 
--- a request about the selection: source `csrc` made it (`SetSel`), the client cleared it
--- (`ClearSel`), or source `csrc` was destroyed (`SrcGone`)
-data Clip = SetSel Int | ClearSel | SrcGone Int
+-- a request about selection `kind` (0: the clipboard, 1: the primary selection — text selected,
+-- pasted with the middle button): a source made it (`SetSel kind src`), the client cleared it
+-- (`ClearSel kind`), or a source was destroyed (`SrcGone kind src`)
+data Clip = SetSel Int Int | ClearSel Int | SrcGone Int Int
+
+-- the selection a request is about
+clipKind :: Clip -> Int
+clipKind q = case q of
+  SetSel k _ -> k
+  ClearSel k -> k
+  SrcGone k _ -> k
 
 -- the first id of the objects a server makes
 serverIds :: Int
@@ -257,7 +281,7 @@ serverIds = 4278190080
 -- a new client: only wl_display (object 1) exists
 fresh :: St
 fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil headless Nil Nil
-           Nil Nil Nil Nil serverIds 0
+           Nil Nil Nil Nil serverIds 0 Nil Nil
 
 -- the frame callbacks held now go with the frame going to the screen
 armFrames :: St -> St
@@ -445,8 +469,7 @@ handle s m =
     -- the keyboard focus sets the selection, with a serial given since it got it; a source refused
     -- is cancelled
     if o == 1 then
-      if mayChoose s (argAt 1 a) then quiet (s { clips = clips s ++ [if a0 == 0 then ClearSel else SetSel a0] })
-      else Out s (if a0 /= 0 then msg a0 2 Nil else Nil) Nil
+      chooseSel 0 a0 (argAt 1 a) s
     else if o == 2 then
       destroyed (obj m) (s { devices = filter (\d -> d /= obj m) (devices s),
                              newDevs = filter (\d -> d /= obj m) (newDevs s) })
@@ -456,12 +479,31 @@ handle s m =
     if o == 0 then quiet (s { srcMimes = srcMimes s ++ [(obj m, argString a)] })
     else if o == 1 then
       destroyed (obj m) (s { srcMimes = filter (\p -> fst p /= obj m) (srcMimes s),
-                             clips = clips s ++ [SrcGone (obj m)] })
+                             clips = clips s ++ [SrcGone 0 (obj m)] })
     else quiet s
   else if i == ifDataOffer then
     -- accept, receive(mime type, fd) (the fd is the server's part), destroy (2), finish,
     -- set_actions
     if o == 2 then destroyed (obj m) s else quiet s
+  else if i == ifPrimManager then
+    -- create_source(id), get_device(id, seat), destroy
+    if o == 0 then quiet (added a0 ifPrimSource s)
+    else if o == 1 then
+      quiet (added a0 ifPrimDevice (s { pdevices = Cons a0 (pdevices s), pnewDevs = Cons a0 (pnewDevs s) }))
+    else destroyed (obj m) s
+  else if i == ifPrimDevice then
+    -- set_selection(source, serial), destroy
+    if o == 0 then chooseSel 1 a0 (argAt 1 a) s
+    else destroyed (obj m) (s { pdevices = filter (\d -> d /= obj m) (pdevices s),
+                                pnewDevs = filter (\d -> d /= obj m) (pnewDevs s) })
+  else if i == ifPrimSource then
+    -- offer(mime type), destroy
+    if o == 0 then quiet (s { srcMimes = srcMimes s ++ [(obj m, argString a)] })
+    else destroyed (obj m) (s { srcMimes = filter (\p -> fst p /= obj m) (srcMimes s),
+                                clips = clips s ++ [SrcGone 1 (obj m)] })
+  else if i == ifPrimOffer then
+    -- receive(mime type, fd) (the fd is the server's part), destroy
+    if o == 1 then destroyed (obj m) s else quiet s
   else if i == ifRegion || i == ifBuffer || i == ifToplevel then
     -- destroy is request 0 of each
     if o == 0 then destroyed (obj m) s else quiet s
@@ -709,23 +751,36 @@ surfShowing b s = case find (\x -> current x == b) (surfs s) of
 mimesOf :: Int -> St -> List String
 mimesOf src s = map snd (filter (\p -> fst p == src) (srcMimes s))
 
--- the selection told: to every data device (`all`) or to the new ones only; `has`: there is a
--- selection, with mime types `mimes`
-selectionTo :: Bool -> Bool -> List String -> St -> Out
-selectionTo all has mimes s = do
-  let devs = if all then devices s else newDevs s
+-- selection `kind` told: to every device of that kind (`all`) or to the new ones only; `has`:
+-- there is a selection, with mime types `mimes`. (The two protocols differ only in numbers:
+-- `selection` is event 5 of wl_data_device, 1 of the primary selection device.)
+selectionTo :: Int -> Bool -> Bool -> List String -> St -> Out
+selectionTo kind all has mimes s = do
+  let devs = if kind == 0 then (if all then devices s else newDevs s)
+             else (if all then pdevices s else pnewDevs s)
+  let selOp = if kind == 0 then 5 else 1
   let n = nextSrv s
   let ids = range n (n + length devs - 1)
-  let evs = if has then concatMap (\p -> offerEvents (fst p) (snd p) mimes) (zip devs ids)
-            else concatMap (\d -> msg d 5 [0]) devs
-  let made = if has then map (\k -> (k, ifDataOffer)) ids else Nil
-  if length devs == 0 then Out (s { newDevs = Nil }) Nil Nil
-  else Out (s { objs = made ++ objs s, newDevs = Nil, nextSrv = if has then n + length devs else n })
-           evs Nil
+  let evs = if has then concatMap (\p -> offerEvents selOp (fst p) (snd p) mimes) (zip devs ids)
+            else concatMap (\d -> msg d selOp [0]) devs
+  let iface = if kind == 0 then ifDataOffer else ifPrimOffer
+  let made = if has then map (\k -> (k, iface)) ids else Nil
+  let s2 = if kind == 0 then s { newDevs = Nil } else s { pnewDevs = Nil }
+  if length devs == 0 then Out s2 Nil Nil
+  else Out (s2 { objs = made ++ objs s2, nextSrv = if has then n + length devs else n }) evs Nil
 
--- data device `d` told of a new offer `k` of types `mimes`, and that it is the selection
-offerEvents :: Int -> Int -> List String -> List Int
-offerEvents d k mimes = msg d 0 [k] ++ concatMap (\m -> msg k 0 (strWords m)) mimes ++ msg d 5 [k]
+-- device `d` told of a new offer `k` of types `mimes`, and (event `selOp`) that it is the selection
+offerEvents :: Int -> Int -> Int -> List String -> List Int
+offerEvents selOp d k mimes =
+  msg d 0 [k] ++ concatMap (\m -> msg k 0 (strWords m)) mimes ++ msg d selOp [k]
+
+-- set_selection(source `src`, serial `n`) of selection `kind`: taken for the server (`clips`) when
+-- the client may choose it (`mayChoose`), else the source is cancelled
+chooseSel :: Int -> Int -> Int -> St -> Out
+chooseSel kind src n s =
+  if mayChoose s n then quiet (s { clips = clips s ++ [if src == 0 then ClearSel kind else SetSel kind src] })
+  else if src /= 0 then cancelSource src s
+  else quiet s
 
 -- may the client set the selection with serial `n`: it has the keyboard focus and `n` was given
 -- since it got it
@@ -736,14 +791,19 @@ mayChoose s n = focus s /= 0 && n >= fserial s && n < serial s
 clipsTaken :: St -> Out
 clipsTaken s = Out (s { clips = Nil }) Nil Nil
 
--- source `src` is no longer the selection: wl_data_source.cancelled (when it still exists)
+-- source `src` is no longer the selection: cancelled (event 2 of wl_data_source, 1 of the primary
+-- selection source), when it still exists
 cancelSource :: Int -> St -> Out
-cancelSource src s =
-  if ifaceOf src (objs s) == ifDataSource then Out s (msg src 2 Nil) Nil else quiet s
+cancelSource src s = do
+  let i = ifaceOf src (objs s)
+  if i == ifDataSource then Out s (msg src 2 Nil) Nil
+  else if i == ifPrimSource then Out s (msg src 1 Nil) Nil
+  else quiet s
 
--- source `src` asked for its data as `mime`, into the fd that goes with this event
-sendSource :: Int -> String -> List Int
-sendSource src mime = msg src 1 (strWords mime)
+-- source `src` of selection `kind` asked for its data as `mime`, into the fd that goes with this
+-- event (send: event 1 of wl_data_source, 0 of the primary selection source)
+sendSource :: Int -> Int -> String -> List Int
+sendSource kind src mime = msg src (if kind == 0 then 1 else 0) (strWords mime)
 
 -- ─── input ───────────────────────────────────────────────────────────────────────────────────────
 -- wl_keyboard events: keymap(format, fd, size) 0, enter(serial, surface, keys) 1,

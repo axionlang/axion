@@ -1,7 +1,8 @@
 -- axwl ClipClient — a Wayland client with no surface, for the server's clipboard tests: never
 -- given the keyboard focus, it must neither set the selection nor be offered it. It takes a data
--- device, tries to make a source of its own the selection (refused: the source is cancelled),
--- then listens for SECONDS while other clients copy, and prints what it was told.
+-- device and a primary selection device, tries to make a source of its own the selection
+-- (refused: the source is cancelled), then listens for SECONDS while other clients copy, and
+-- prints what it was told.
 --
 --   ClipClient SOCKET SECONDS
 import Wire
@@ -72,15 +73,19 @@ main = do
   let globals = untilDone s 3 Nil Nil
   let seatN = globalName "wl_seat" globals
   let ddmN = globalName "wl_data_device_manager" globals
-  if seatN == 0 || ddmN == 0 then do
+  let psmN = globalName "zwp_primary_selection_device_manager_v1" globals
+  if seatN == 0 || ddmN == 0 || psmN == 0 then do
     _ <- netClose s
-    putStrLn "no wl_seat or wl_data_device_manager"
+    putStrLn "no wl_seat, wl_data_device_manager or primary selection"
   else do
     -- wl_seat 4, wl_data_device_manager 5; get_data_device(6, seat); create_data_source(7),
-    -- offer("text/plain"), set_selection(7, serial 1); get_keyboard(9); sync(8)
+    -- offer("text/plain"), set_selection(7, serial 1); get_keyboard(9); the primary selection
+    -- manager 10, get_device(11, seat); sync(8)
     _ <- sendWords s (bind seatN "wl_seat" 5 4 ++ bind ddmN "wl_data_device_manager" 3 5
                       ++ msg 5 1 [6, 4] ++ msg 5 0 [7] ++ msg 7 0 (strWords "text/plain")
-                      ++ msg 6 1 [7, 1] ++ msg 4 0 [9] ++ msg 1 0 [8])
+                      ++ msg 6 1 [7, 1] ++ msg 4 0 [9]
+                      ++ bind psmN "zwp_primary_selection_device_manager_v1" 1 10
+                      ++ msg 10 1 [11, 4] ++ msg 1 0 [8])
     let first = untilDone s 8 Nil Nil
     -- (refused at once: cancelled before the sync is done, not replaced by a later copy)
     let refused = any (\m -> obj m == 7 && op m == 2) first
@@ -88,6 +93,7 @@ main = do
     putStrLn (if refused then "source refused" else "source taken")
     putStrLn ("offers " ++ showInt (length (filter (\m -> obj m == 6 && op m == 0) evs)))
     putStrLn ("selections " ++ showInt (length (filter (\m -> obj m == 6 && op m == 5) evs)))
+    putStrLn ("primary offers " ++ showInt (length (filter (\m -> obj m == 11) evs)))
     putStrLn ("keyboard enters " ++ showInt (length (filter (\m -> obj m == 9 && op m == 1) evs)))
     _ <- netClose s
     putStrLn "bye"

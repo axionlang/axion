@@ -49,7 +49,8 @@
 -- Clipboard (wl_data_device): only the client with the keyboard focus sets the selection (with a
 -- serial given since it got the focus; a source refused is cancelled), is offered it (again when
 -- the focus comes to it) and reads it; the data goes from the source's client straight to the
--- reader through the pipe it sent. No drag and drop.
+-- reader through the pipe it sent. The primary selection (zwp_primary_selection: text selected,
+-- pasted with the middle button) is a second one, kept and offered the same way. No drag and drop.
 import Wire
 import Proto
 import Input
@@ -733,7 +734,9 @@ serveMsgs km host hs ms c sc xs = case ms of
       let iface = ifaceOf (obj m) (objs t)
       _ <- if iface == ifSeat && op m == 1 then netSendFd s (fdDup km) else 0
       let xs2 = if iface == ifDataOffer && op m == 1
-                then takeXfer (focus t /= 0) (argString (args m)) (netTakeFd s) xs
+                then takeXfer (focus t /= 0) 0 (argString (args m)) (netTakeFd s) xs
+                else if iface == ifPrimOffer && op m == 0
+                then takeXfer (focus t /= 0) 1 (argString (args m)) (netTakeFd s) xs
                 else xs
       let ps2 = poolsAfter s iface m ps
       _ <- if debug 0 && iface == ifShm && op m == 0 then ePutStrLn (poolInfo (argAt 0 (args m)) ps2)
@@ -787,11 +790,9 @@ closeAll cs = case cs of
     closeAll rest
 
 -- ─── the clipboard ──────────────────────────────────────────────────────────────────────────────
--- a pipe a client sent to read the selection as mime type `xmime`
-data Xfer = Xfer { xmime :: String, xfd :: Fd }
-
--- the selection: client `so`'s data source `ss`, of types `sm` (0: none)
-data Sel = Sel { so :: Int, ss :: Int, sm :: List String }
+-- a pipe a client sent to read selection `xkind` (0: the clipboard, 1: the primary selection) as
+-- mime type `xmime`
+data Xfer = Xfer { xkind :: Int, xmime :: String, xfd :: Fd }
 
 -- a selection request of client `qc` (with, for a new selection, its source's types)
 data ClipReq = ClipReq { qc :: Int, qclip :: Clip, qm :: List String }
@@ -800,9 +801,9 @@ data Clipped = Clipped { clhs :: HostSt, clcs :: List Client }
 
 -- a pipe sent to read the selection as `mime`: kept when its client has the keyboard focus, else
 -- closed (a client in the background does not read the clipboard)
-takeXfer :: Bool -> String -> Fd %1 -> List Xfer %1 -> List Xfer
-takeXfer ok mime f xs =
-  if ok then Cons (Xfer mime f) xs
+takeXfer :: Bool -> Int -> String -> Fd %1 -> List Xfer %1 -> List Xfer
+takeXfer ok kind mime f xs =
+  if ok then Cons (Xfer kind mime f) xs
   else do
     _ <- fdClose f
     xs
@@ -815,69 +816,93 @@ clipReqs cs = case cs of
 
 clipReq :: Int -> St -> Clip -> ClipReq
 clipReq i t q = case q of
-  SetSel src -> ClipReq i q (mimesOf src t)
+  SetSel _ src -> ClipReq i q (mimesOf src t)
   _ -> ClipReq i q Nil
 
 -- the selection after a request: a client's new source takes it; its owner clearing it or
 -- destroying its source leaves none
 selAfter :: Sel -> ClipReq -> Sel
 selAfter sel q = case qclip q of
-  SetSel src -> Sel (qc q) src (qm q)
-  ClearSel -> if so sel == qc q then Sel 0 0 Nil else sel
-  SrcGone src -> if so sel == qc q && ss sel == src then Sel 0 0 Nil else sel
+  SetSel _ src -> Sel (qc q) src (qm q) 0
+  ClearSel _ -> if so sel == qc q then noSel else sel
+  SrcGone _ src -> if so sel == qc q && ss sel == src then noSel else sel
 
--- after serving: the selection requests applied (a selection whose client has gone is none); the
--- source it replaced cancelled; each pipe sent to read it handed to the selection's client. A new
+-- selection `kind` after the requests (one whose client has gone is none); a new one is offered to
+-- no one yet
+selNext :: Int -> List Int -> List ClipReq -> Sel -> Sel
+selNext kind owners reqs old = do
+  let sel0 = if so old /= 0 && elem (so old) owners then old else noSel
+  let sel = foldl selAfter sel0 (filter (\q -> clipKind (qclip q) == kind) reqs)
+  if so sel /= so old || ss sel /= ss old then sel { sshown = 0 } else sel
+
+-- the source a new selection replaced, as [(client, source)]
+replaced :: Sel -> Sel -> List (Int, Int)
+replaced old new = if ss old /= 0 && (so new /= so old || ss new /= ss old) then [(so old, ss old)] else Nil
+
+-- after serving: the selection requests applied, to the clipboard and to the primary selection;
+-- the sources they replaced cancelled; each pipe sent to read one handed to its client. A new
 -- selection is offered to no one yet: `turn` offers it to the client with the keyboard focus.
 clipboard :: HostSt -> List Xfer %1 -> List Client %1 -> Clipped
 clipboard hs xs cs = do
   let owners = map cid cs
-  let sel0 = if selOwner hs /= 0 && elem (selOwner hs) owners then Sel (selOwner hs) (selSrc hs) (selMimes hs)
-             else Sel 0 0 Nil
-  let sel = foldl selAfter sel0 (clipReqs cs)
-  let changed = so sel /= selOwner hs || ss sel /= selSrc hs
-  let old = if so sel /= selOwner hs || ss sel /= selSrc hs then selSrc hs else 0
-  let cs2 = tellSel (selOwner hs) old cs
-  let cs3 = deliver (so sel) (ss sel) xs cs2
-  Clipped (hs { selOwner = so sel, selSrc = ss sel, selMimes = sm sel,
-                selShown = if changed then 0 else selShown hs }) cs3
+  let reqs = clipReqs cs
+  let c = selNext 0 owners reqs (csel hs)
+  let p = selNext 1 owners reqs (psel hs)
+  let olds = replaced (csel hs) c ++ replaced (psel hs) p
+  let cs2 = tellSel olds cs
+  let cs3 = deliver c p xs cs2
+  Clipped (hs { csel = c, psel = p }) cs3
 
--- each client's selection requests taken; the replaced source `old` of client `owner` cancelled
-tellSel :: Int -> Int -> List Client %1 -> List Client
-tellSel owner old cs = case cs of
+-- each client's selection requests taken; the replaced sources `olds` (client, source) cancelled
+tellSel :: List (Int, Int) -> List Client %1 -> List Client
+tellSel olds cs = case cs of
   Nil -> Nil
   Cons c rest -> do
     let c1 = apply clipsTaken c
-    let c2 = if old /= 0 && cid c1 == owner then apply (cancelSource old) c1 else c1
-    Cons c2 (tellSel owner old rest)
+    let mine = map snd (filter (\o -> fst o == cid c1) olds)
+    Cons (cancelEach mine c1) (tellSel olds rest)
 
--- the selection offered to client `active` (the one with the keyboard focus): on each of its data
--- devices when it was not the last offered it, else on its new ones
+cancelEach :: List Int -> Client %1 -> Client
+cancelEach srcs c = case srcs of
+  Nil -> c
+  Cons src rest -> cancelEach rest (apply (cancelSource src) c)
+
+-- both selections offered to client `active` (the one with the keyboard focus): on each of its
+-- devices when it was not the last offered one, else on its new ones
 offerSel :: HostSt -> Int -> Client %1 -> Client
 offerSel hs active c =
   if active /= 0 && cid c == active
-  then apply (selectionTo (selShown hs /= active) (selOwner hs /= 0) (selMimes hs)) c
+  then apply (offerOne 1 (psel hs) active) (apply (offerOne 0 (csel hs) active) c)
   else c
 
--- the pipes handed to client `owner` as wl_data_source.send of its source `src` (closed when
--- there is no selection)
-deliver :: Int -> Int -> List Xfer %1 -> List Client %1 -> List Client
-deliver owner src xs cs = case xs of
+offerOne :: Int -> Sel -> Int -> St -> Out
+offerOne kind sel active t = selectionTo kind (sshown sel /= active) (so sel /= 0) (sm sel) t
+
+-- a selection marked as offered to `active`
+shownTo :: Int -> Sel -> Sel
+shownTo active sel = sel { sshown = active }
+
+-- the pipes handed to the client of the selection each reads (clipboard `c`, primary `p`) as its
+-- source's send (closed when there is no selection)
+deliver :: Sel -> Sel -> List Xfer %1 -> List Client %1 -> List Client
+deliver c p xs cs = case xs of
   Nil -> cs
-  Cons x rest -> deliver owner src rest (handTo owner src x cs)
+  Cons x rest -> do
+    let sel = if xkind x == 0 then c else p
+    deliver c p rest (handTo (so sel) (ss sel) x cs)
 
 handTo :: Int -> Int -> Xfer %1 -> List Client %1 -> List Client
 handTo owner src x cs = case cs of
   Nil -> case x of
-    Xfer m f -> do
+    Xfer k m f -> do
       _ <- fdClose f
       Nil
   Cons c rest ->
     if owner /= 0 && cid c == owner then case c of
       Client s i t p ps -> case x of
-        Xfer m f -> do
+        Xfer k m f -> do
           _ <- netSendFd s f
-          _ <- sendWords s (sendSource src m)
+          _ <- sendWords s (sendSource k src m)
           Cons (Client s i t p ps) rest
     else Cons c (handTo owner src x rest)
 
@@ -1388,7 +1413,8 @@ turn l km kms cs3 next2 idle active steps host sc0 hs0 hp ready stop = do
   let steps2 = if playing && quietNow then drop 1 steps else steps
   -- (the focused client offered the selection)
   let cs5b = map (\c -> offerSel hs active4 c) cs5a
-  let hsS = if active4 /= 0 then hs { selShown = active4 } else hs
+  let hsS = if active4 /= 0 then hs { csel = shownTo active4 (csel hs), psel = shownTo active4 (psel hs) }
+            else hs
   -- the next frame to the screen (on a card)
   case frameOut sc1 hsS cs5b of
     Framed sc2 hs2 cs5 -> finish l km kms cs5 next2 idle active4 steps2 host sc2 hs2 hp quietNow stop
