@@ -716,16 +716,19 @@ dropScene sc = case sc of
 -- answer the messages in order; `km` is the keymap memfd (a copy goes with each wl_keyboard);
 -- `host` and `hs`: the host window, when nested, whose windows `sc` a frame shown updates (before
 -- the client is told its buffer is released, as it may draw into it again then)
-data One = One { onec :: Client, onesc :: Scene }
+-- (`xs`: the pipes clients sent with wl_data_offer.receive, for the selection's owner to write)
+data One = One { onec :: Client, onesc :: Scene, onex :: List Xfer }
 
-serveMsgs :: Fd -> Sock -> HostSt -> List Msg -> Client %1 -> Scene %1 -> One
-serveMsgs km host hs ms c sc = case ms of
-  Nil -> One c sc
+serveMsgs :: Fd -> Sock -> HostSt -> List Msg -> Client %1 -> Scene %1 -> List Xfer %1 -> One
+serveMsgs km host hs ms c sc xs = case ms of
+  Nil -> One c sc xs
   Cons m rest -> case c of
     Client s i t p ps -> do
       _ <- if debug 0 then ePutStrLn ("client " ++ showInt i ++ ": " ++ describe t m) else putStr ""
       let iface = ifaceOf (obj m) (objs t)
       _ <- if iface == ifSeat && op m == 1 then netSendFd s (fdDup km) else 0
+      let xs2 = if iface == ifDataOffer && op m == 1 then Cons (Xfer (argString (args m)) (netTakeFd s)) xs
+                else xs
       let ps2 = poolsAfter s iface m ps
       _ <- if debug 0 && iface == ifShm && op m == 0 then ePutStrLn (poolInfo (argAt 0 (args m)) ps2)
            else if debug 0 && iface == ifPool && op m == 2 then ePutStrLn (poolInfo (obj m) ps2)
@@ -741,10 +744,10 @@ serveMsgs km host hs ms c sc = case ms of
                    putStr "") (shown r)
       let sc2 = presentAll host hs i (st r) ps2 (shown r) sc
       _ <- sendWords s (events r)
-      serveMsgs km host hs rest (Client s i (st r) p ps2) sc2
+      serveMsgs km host hs rest (Client s i (st r) p ps2) sc2 xs2
 
 -- the clients after serving some: Nil for one that has gone
-data Many = Many { manyc :: List Client, manysc :: Scene }
+data Many = Many { manyc :: List Client, manysc :: Scene, manyx :: List Xfer }
 
 -- read what a readable client sent and answer it
 serveClient :: Fd -> Sock -> HostSt -> Client %1 -> Scene %1 -> Many
@@ -753,22 +756,22 @@ serveClient km host hs c sc = do
   let n = bufLen b
   if n == 0 then do
     _ <- closeClient c
-    Many Nil sc
+    Many Nil sc Nil
   else case c of
     Client s i t p ps -> case parse (p ++ words32 b 0 n) of
-      (ms, left) -> case serveMsgs km host hs ms (Client s i t left ps) sc of
-        One c2 sc2 -> Many [c2] sc2
+      (ms, left) -> case serveMsgs km host hs ms (Client s i t left ps) sc Nil of
+        One c2 sc2 xs -> Many [c2] sc2 xs
 
 -- serve the clients whose fd is ready
 serveReady :: Fd -> Sock -> HostSt -> List Int -> List Client %1 -> Scene %1 -> Many
 serveReady km host hs ready cs sc = case cs of
-  Nil -> Many Nil sc
+  Nil -> Many Nil sc Nil
   Cons c rest ->
     if elem (clientFd c) ready then case serveClient km host hs c sc of
-      Many c2 sc2 -> case serveReady km host hs ready rest sc2 of
-        Many cs3 sc3 -> Many (c2 ++ cs3) sc3
+      Many c2 sc2 x2 -> case serveReady km host hs ready rest sc2 of
+        Many cs3 sc3 x3 -> Many (c2 ++ cs3) sc3 (x2 ++ x3)
     else case serveReady km host hs ready rest sc of
-      Many cs3 sc3 -> Many (Cons c cs3) sc3
+      Many cs3 sc3 x3 -> Many (Cons c cs3) sc3 x3
 
 closeAll :: List Client %1 -> Int
 closeAll cs = case cs of
@@ -776,6 +779,85 @@ closeAll cs = case cs of
   Cons c rest -> do
     _ <- closeClient c
     closeAll rest
+
+-- ─── the clipboard ──────────────────────────────────────────────────────────────────────────────
+-- a pipe a client sent to read the selection as mime type `xmime`
+data Xfer = Xfer { xmime :: String, xfd :: Fd }
+
+-- the selection: client `so`'s data source `ss`, of types `sm` (0: none)
+data Sel = Sel { so :: Int, ss :: Int, sm :: List String }
+
+-- a selection request of client `qc` (with, for a new selection, its source's types)
+data ClipReq = ClipReq { qc :: Int, qclip :: Clip, qm :: List String }
+
+data Clipped = Clipped { clhs :: HostSt, clcs :: List Client }
+
+-- the clients' selection requests, in order
+clipReqs :: List Client -> List ClipReq
+clipReqs cs = case cs of
+  Nil -> Nil
+  Cons c rest -> map (\q -> clipReq (cid c) (cst c) q) (clips (cst c)) ++ clipReqs rest
+
+clipReq :: Int -> St -> Clip -> ClipReq
+clipReq i t q = case q of
+  SetSel src -> ClipReq i q (mimesOf src t)
+  _ -> ClipReq i q Nil
+
+-- the selection after a request: a client's new source takes it; its owner clearing it or
+-- destroying its source leaves none
+selAfter :: Sel -> ClipReq -> Sel
+selAfter sel q = case qclip q of
+  SetSel src -> Sel (qc q) src (qm q)
+  ClearSel -> if so sel == qc q then Sel 0 0 Nil else sel
+  SrcGone src -> if so sel == qc q && ss sel == src then Sel 0 0 Nil else sel
+
+-- after serving: the selection requests applied (a selection whose client has gone is none); each
+-- client's data devices told of a new selection (new devices of the one there is); the source it
+-- replaced cancelled; each pipe sent to read it handed to the selection's client
+clipboard :: HostSt -> List Xfer %1 -> List Client %1 -> Clipped
+clipboard hs xs cs = do
+  let owners = map cid cs
+  let sel0 = if selOwner hs /= 0 && elem (selOwner hs) owners then Sel (selOwner hs) (selSrc hs) (selMimes hs)
+             else Sel 0 0 Nil
+  let sel = foldl selAfter sel0 (clipReqs cs)
+  let changed = so sel /= selOwner hs || ss sel /= selSrc hs
+  let old = if so sel /= selOwner hs || ss sel /= selSrc hs then selSrc hs else 0
+  let cs2 = tellSel changed sel (selOwner hs) old cs
+  let cs3 = deliver (so sel) (ss sel) xs cs2
+  Clipped (hs { selOwner = so sel, selSrc = ss sel, selMimes = sm sel }) cs3
+
+-- each client's selection requests taken; the replaced source `old` of client `owner` cancelled;
+-- the selection told to all its data devices (`changed`) or to its new ones
+tellSel :: Bool -> Sel -> Int -> Int -> List Client %1 -> List Client
+tellSel changed sel owner old cs = case cs of
+  Nil -> Nil
+  Cons c rest -> do
+    let c1 = apply clipsTaken c
+    let c2 = if old /= 0 && cid c1 == owner then apply (cancelSource old) c1 else c1
+    let c3 = apply (selectionTo changed (so sel /= 0) (sm sel)) c2
+    Cons c3 (tellSel changed sel owner old rest)
+
+-- the pipes handed to client `owner` as wl_data_source.send of its source `src` (closed when
+-- there is no selection)
+deliver :: Int -> Int -> List Xfer %1 -> List Client %1 -> List Client
+deliver owner src xs cs = case xs of
+  Nil -> cs
+  Cons x rest -> deliver owner src rest (handTo owner src x cs)
+
+handTo :: Int -> Int -> Xfer %1 -> List Client %1 -> List Client
+handTo owner src x cs = case cs of
+  Nil -> case x of
+    Xfer m f -> do
+      _ <- fdClose f
+      Nil
+  Cons c rest ->
+    if owner /= 0 && cid c == owner then case c of
+      Client s i t p ps -> case x of
+        Xfer m f -> do
+          _ <- netSendFd s f
+          _ <- sendWords s (sendSource src m)
+          Cons (Client s i t p ps) rest
+    else Cons c (handTo owner src x rest)
 
 -- ─── focus and input ─────────────────────────────────────────────────────────────────────────────
 -- client `c` after `f` of its state: the events sent, the state kept
@@ -1045,24 +1127,25 @@ hostRecv host ready = if ready then netRecvBuf host 65536 else newBuffer 0
 -- not complete yet
 loop :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> List (List Act)
      -> Sock %1 -> Scene %1 -> HostSt -> List Int -> IO ()
-loop l km kms cs next idle active steps host sc hs hp = do
+loop l km kms cs next idle active steps host sc hs0 hp = do
   let playing = length steps > 0 && active /= 0
   let hfd = sockFd host
   let fds = Cons (listenerFd l) (clientFds cs) ++ (if hfd >= 0 then [hfd] else Nil)
-            ++ inputFds (sinput sc) ++ (if dcard hs >= 0 then [dcard hs] else Nil)
-            ++ (if hotFd hs >= 0 then [hotFd hs] else Nil)
+            ++ inputFds (sinput sc) ++ (if dcard hs0 >= 0 then [dcard hs0] else Nil)
+            ++ (if hotFd hs0 >= 0 then [hotFd hs0] else Nil)
   let ready = netPoll fds (if playing then 100 else 1000)
   let cs2 = if elem (listenerFd l) ready then do
               _ <- if debug 0 then ePutStrLn ("client " ++ showInt next ++ " connected") else putStr ""
               cs ++ [Client (netAccept l) next
-                            (fresh { kmSize = kms, cfgW = newSize (hw hs), cfgH = newSize (hh hs),
-                                     csd = getEnv "AXWL_CSD" /= "", paced = dcard hs >= 0,
-                                     outs = if length (houts hs) > 0 then houts hs else headless })
+                            (fresh { kmSize = kms, cfgW = newSize (hw hs0), cfgH = newSize (hh hs0),
+                                     csd = getEnv "AXWL_CSD" /= "", paced = dcard hs0 >= 0,
+                                     outs = if length (houts hs0) > 0 then houts hs0 else headless })
                             Nil Nil]
             else cs
   let next2 = next + (if elem (listenerFd l) ready then 1 else 0)
-  case serveReady km host hs ready cs2 sc of
-    Many cs2b sc2 -> do
+  case serveReady km host hs0 ready cs2 sc of
+    Many cs2s sc2 xs -> case clipboard hs0 xs cs2s of
+     Clipped hs cs2b -> do
       let hready = hfd >= 0 && elem hfd ready
       let hb = hostRecv host hready
       let hn = bufLen hb

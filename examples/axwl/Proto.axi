@@ -65,6 +65,8 @@ ifDecoration :: Int
 ifDecoration = 25
 ifPopup :: Int
 ifPopup = 26
+ifDataOffer :: Int
+ifDataOffer = 27
 
 ifaceName :: Int -> String
 ifaceName i = case i of
@@ -94,6 +96,7 @@ ifaceName i = case i of
   24 -> "zxdg_decoration_manager_v1"
   25 -> "zxdg_toplevel_decoration_v1"
   26 -> "xdg_popup"
+  27 -> "wl_data_offer"
   _ -> "unknown"
 
 -- the interface a global is bound as
@@ -229,16 +232,31 @@ data Pos = Pos { posId :: Int, posW :: Int, posH :: Int, arX :: Int, arY :: Int,
 -- `held` are those committed since the last frame went to the screen, `flying` those of the frame
 -- on its way there (fired when it is shown: `fireFrames`). `outs`: the screens it is told of, one
 -- wl_output each (`headless` with no card); `outObjs` its wl_outputs (object, screen index) and
--- `entered` the screens its surfaces are on (surface, screen index), as wl_surface.enter told it
+-- `entered` the screens its surfaces are on (surface, screen index), as wl_surface.enter told it.
+-- The clipboard: `srcMimes` the types each of its wl_data_sources offers (source, mime type),
+-- `devices` its wl_data_devices (`newDevs` those not yet told the selection), `clips` what it
+-- asked of the selection for the server to do (`Clip`), `nextSrv` the id the next object the
+-- server makes for it gets (wl_data_offer; server ids start at 0xff000000)
 data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, serial :: Int,
                keyboards :: List Int, pointers :: List Int, focus :: Int, pfocus :: Int,
                seatV :: Int, kmSize :: Int, cfgW :: Int, cfgH :: Int, poss :: List Pos,
                csd :: Bool, paced :: Bool, held :: List Int, flying :: List Int,
-               outs :: List Output, outObjs :: List (Int, Int), entered :: List (Int, Int) }
+               outs :: List Output, outObjs :: List (Int, Int), entered :: List (Int, Int),
+               srcMimes :: List (Int, String), devices :: List Int, newDevs :: List Int,
+               clips :: List Clip, nextSrv :: Int }
+
+-- a request about the selection: source `csrc` made it (`SetSel`), the client cleared it
+-- (`ClearSel`), or source `csrc` was destroyed (`SrcGone`)
+data Clip = SetSel Int | ClearSel | SrcGone Int
+
+-- the first id of the objects a server makes
+serverIds :: Int
+serverIds = 4278190080
 
 -- a new client: only wl_display (object 1) exists
 fresh :: St
 fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil headless Nil Nil
+           Nil Nil Nil Nil serverIds
 
 -- the frame callbacks held now go with the frame going to the screen
 armFrames :: St -> St
@@ -299,7 +317,7 @@ destroyed o s = Out (s { objs = without o (objs s), bufs = filter (\b -> bid b /
                          pointers = filter (\k -> k /= o) (pointers s),
                          focus = if focus s == o then 0 else focus s,
                          pfocus = if pfocus s == o then 0 else pfocus s })
-                    (deleted o) Nil
+                    (if o >= serverIds then Nil else deleted o) Nil
 
 -- surface `x` without role object `o` (its xdg_toplevel, xdg_popup or wl_subsurface), unmapped
 unrole :: Int -> Surf -> Surf
@@ -418,14 +436,27 @@ handle s m =
   else if i == ifDataManager then
     -- create_data_source(id), get_data_device(id, seat)
     if o == 0 then quiet (added a0 ifDataSource s)
-    else if o == 1 then quiet (added a0 ifDataDevice s)
+    else if o == 1 then
+      quiet (added a0 ifDataDevice (s { devices = Cons a0 (devices s), newDevs = Cons a0 (newDevs s) }))
     else quiet s
   else if i == ifDataDevice then
-    -- start_drag, set_selection, release (2): no clipboard yet
-    if o == 2 then destroyed (obj m) s else quiet s
+    -- start_drag (no drag and drop), set_selection(source, serial), release (2)
+    if o == 1 then quiet (s { clips = clips s ++ [if a0 == 0 then ClearSel else SetSel a0] })
+    else if o == 2 then
+      destroyed (obj m) (s { devices = filter (\d -> d /= obj m) (devices s),
+                             newDevs = filter (\d -> d /= obj m) (newDevs s) })
+    else quiet s
   else if i == ifDataSource then
-    -- offer, destroy (1), set_actions
-    if o == 1 then destroyed (obj m) s else quiet s
+    -- offer(mime type), destroy (1), set_actions
+    if o == 0 then quiet (s { srcMimes = srcMimes s ++ [(obj m, argString a)] })
+    else if o == 1 then
+      destroyed (obj m) (s { srcMimes = filter (\p -> fst p /= obj m) (srcMimes s),
+                             clips = clips s ++ [SrcGone (obj m)] })
+    else quiet s
+  else if i == ifDataOffer then
+    -- accept, receive(mime type, fd) (the fd is the server's part), destroy (2), finish,
+    -- set_actions
+    if o == 2 then destroyed (obj m) s else quiet s
   else if i == ifRegion || i == ifBuffer || i == ifToplevel then
     -- destroy is request 0 of each
     if o == 0 then destroyed (obj m) s else quiet s
@@ -661,6 +692,48 @@ surfShowing :: Int -> St -> Int
 surfShowing b s = case find (\x -> current x == b) (surfs s) of
   Just x -> sid x
   Nothing -> 0
+
+-- ─── the clipboard ──────────────────────────────────────────────────────────────────────────────
+-- The selection is one client's wl_data_source; the server keeps whose, and its mime types. Each
+-- other client is told of it through each of its wl_data_devices: a wl_data_offer the server
+-- makes (data_offer(id), then offer(mime type) for each type, then selection(id)), or
+-- selection(null) when there is none. A client reading it asks the offer to receive a type into a
+-- pipe; the server hands the pipe to the source's client as wl_data_source.send(mime type, fd).
+
+-- the mime types source `src` offers
+mimesOf :: Int -> St -> List String
+mimesOf src s = map snd (filter (\p -> fst p == src) (srcMimes s))
+
+-- the selection told: to every data device (`all`) or to the new ones only; `has`: there is a
+-- selection, with mime types `mimes`
+selectionTo :: Bool -> Bool -> List String -> St -> Out
+selectionTo all has mimes s = do
+  let devs = if all then devices s else newDevs s
+  let n = nextSrv s
+  let ids = range n (n + length devs - 1)
+  let evs = if has then concatMap (\p -> offerEvents (fst p) (snd p) mimes) (zip devs ids)
+            else concatMap (\d -> msg d 5 [0]) devs
+  let made = if has then map (\k -> (k, ifDataOffer)) ids else Nil
+  if length devs == 0 then Out (s { newDevs = Nil }) Nil Nil
+  else Out (s { objs = made ++ objs s, newDevs = Nil, nextSrv = if has then n + length devs else n })
+           evs Nil
+
+-- data device `d` told of a new offer `k` of types `mimes`, and that it is the selection
+offerEvents :: Int -> Int -> List String -> List Int
+offerEvents d k mimes = msg d 0 [k] ++ concatMap (\m -> msg k 0 (strWords m)) mimes ++ msg d 5 [k]
+
+-- the selection requests taken by the server
+clipsTaken :: St -> Out
+clipsTaken s = Out (s { clips = Nil }) Nil Nil
+
+-- source `src` is no longer the selection: wl_data_source.cancelled (when it still exists)
+cancelSource :: Int -> St -> Out
+cancelSource src s =
+  if ifaceOf src (objs s) == ifDataSource then Out s (msg src 2 Nil) Nil else quiet s
+
+-- source `src` asked for its data as `mime`, into the fd that goes with this event
+sendSource :: Int -> String -> List Int
+sendSource src mime = msg src 1 (strWords mime)
 
 -- ─── input ───────────────────────────────────────────────────────────────────────────────────────
 -- wl_keyboard events: keymap(format, fd, size) 0, enter(serial, surface, keys) 1,

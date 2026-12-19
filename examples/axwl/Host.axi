@@ -35,7 +35,8 @@ data HostSt = HostSt { globs :: List Glob, started :: Bool, hw :: Int, hh :: Int
                        seat :: Bool, dcard :: Int, seated :: Bool, houts :: List Output,
                        away :: Bool, inIds :: List (Int, Int), pads :: List Pad, hfb2 :: Int,
                        hfront :: Int, hpend :: Int, flipping :: Bool, hlast :: List Int,
-                       hotFd :: Int, xkm :: Int, xst :: Int }
+                       hotFd :: Int, xkm :: Int, xst :: Int, selOwner :: Int, selSrc :: Int,
+                       selMimes :: List String }
 
 -- what the server must do for an event
 data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
@@ -43,7 +44,7 @@ data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String
 data HOut = HOut { hst :: HostSt, reqs :: List Int, hacts :: List HAct }
 
 hostFresh :: HostSt
-hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1) False Nil False Nil Nil 0 0 0 False Nil (-1) 0 0
+hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1) False Nil False Nil Nil 0 0 0 False Nil (-1) 0 0 0 0 Nil
 
 -- the first requests: wl_display.get_registry(2) and sync(3)
 hostHello :: List Int

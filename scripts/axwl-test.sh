@@ -749,12 +749,56 @@ seat_switch() {
   kill $spid 2>/dev/null; wait $spid 2>/dev/null
 }
 
+# the clipboard, with wl-clipboard's wl-copy and wl-paste as the clients: a copy pasted; a second
+# copy replaces it (the first wl-copy is told its source is cancelled, and exits); the second
+# copier gone, nothing is copied
+WLCOPY=$(command -v wl-copy || true)
+WLPASTE=$(command -v wl-paste || true)
+clipboard() {
+  local name=$1; shift
+  rm -f "$W/sock" "$W/srv.err"
+  AXWL_DEBUG=1 AXWL_IDLE=3 ASAN_OPTIONS=detect_leaks=1 timeout 120 "$@" >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$! i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  local wl=(env WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W")
+  # what wl-paste gets, asked until it is $1 (at most 15 s)
+  pasted() {
+    local out="" k=0
+    while [ $k -lt 30 ]; do
+      out=$("${wl[@]}" timeout 10 "$WLPASTE" -n 2>&1)
+      [ "$out" = "$1" ] && break
+      sleep 0.5; k=$((k + 1))
+    done
+    printf '%s' "$out"
+  }
+  "${wl[@]}" timeout 60 "$WLCOPY" --foreground "first copy" >/dev/null 2>&1 &
+  local c1=$!
+  local p1; p1=$(pasted "first copy")
+  [ "$p1" = "first copy" ] || bad "$name: pasted \"$p1\", not the first copy"
+  "${wl[@]}" timeout 60 "$WLCOPY" --foreground "second copy" >/dev/null 2>&1 &
+  local c2=$!
+  local p2; p2=$(pasted "second copy")
+  [ "$p2" = "second copy" ] || bad "$name: pasted \"$p2\", not the second copy"
+  i=0
+  while kill -0 $c1 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  if kill -0 $c1 2>/dev/null; then bad "$name: the first wl-copy was not told it was replaced"; kill $c1; fi
+  wait $c1 2>/dev/null
+  kill $c2 2>/dev/null; wait $c2 2>/dev/null
+  local p3; p3=$(pasted "Nothing is copied")
+  [ "$p3" = "Nothing is copied" ] || bad "$name: with its copier gone, pasted \"$p3\""
+  wait "$pid"
+  local sst=$?
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+}
+
 servers=("interp" "cranelift" "release")
 if [ $asan -eq 1 ]; then servers+=("asan")
 elif command -v clang >/dev/null 2>&1; then bad "the ASan build of axwl failed (axion-rt/target/release/libaxion_rt.a stale?)"
 else echo "(no clang: ASan run skipped)"; fi
 [ -n "$WI" ] || echo "(no wayland-info: that check is skipped)"
 [ -n "$FOOT" ] || echo "(no foot: that check is skipped)"
+[ -n "$WLCOPY" ] && [ -n "$WLPASTE" ] || echo "(no wl-copy/wl-paste: the clipboard check is skipped)"
 for s in "${servers[@]}"; do
   case $s in
     interp) run=(env LD_LIBRARY_PATH="$DRMLIB:$XKBLIB" "$AXIONC" "$D/axwl.axi" -- "$W/sock") ;;
@@ -778,12 +822,13 @@ for s in "${servers[@]}"; do
   [ -x "$SEATD" ] && [ -x "$W/seattest" ] && seat_switch "$s seat switch" "${run[@]}"
   [ -x "$SEATD" ] && [ "$s" != interp ] && hotplug "$s hotplug" "${run[@]}"
   popups "$s popups" "${run[@]}"
+  [ -n "$WLCOPY" ] && [ -n "$WLPASTE" ] && clipboard "$s clipboard" "${run[@]}"
 done
 
 [ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in and the seat handed over on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard (wl-copy, wl-paste) on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1
