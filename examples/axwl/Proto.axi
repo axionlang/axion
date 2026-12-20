@@ -83,6 +83,16 @@ ifXdgOutputs :: Int
 ifXdgOutputs = 34
 ifXdgOutput :: Int
 ifXdgOutput = 35
+ifLockManager :: Int
+ifLockManager = 36
+ifSessionLock :: Int
+ifSessionLock = 37
+ifLockSurface :: Int
+ifLockSurface = 38
+ifIdleNotifier :: Int
+ifIdleNotifier = 39
+ifIdleNote :: Int
+ifIdleNote = 40
 
 ifaceName :: Int -> String
 ifaceName i = case i of
@@ -121,6 +131,11 @@ ifaceName i = case i of
   33 -> "zwlr_layer_surface_v1"
   34 -> "zxdg_output_manager_v1"
   35 -> "zxdg_output_v1"
+  36 -> "ext_session_lock_manager_v1"
+  37 -> "ext_session_lock_v1"
+  38 -> "ext_session_lock_surface_v1"
+  39 -> "ext_idle_notifier_v1"
+  40 -> "ext_idle_notification_v1"
   _ -> "unknown"
 
 -- the interface a global is bound as
@@ -137,6 +152,8 @@ ifaceCode s = case s of
   "zwp_primary_selection_device_manager_v1" -> ifPrimManager
   "zwlr_layer_shell_v1" -> ifLayerShell
   "zxdg_output_manager_v1" -> ifXdgOutputs
+  "ext_session_lock_manager_v1" -> ifLockManager
+  "ext_idle_notifier_v1" -> ifIdleNotifier
   _ -> ifNone
 
 -- ─── globals ─────────────────────────────────────────────────────────────────────────────────────
@@ -155,6 +172,7 @@ globalsTo csd r os =
     ++ (if csd then Nil else global r 8 "zxdg_decoration_manager_v1" 1)
     ++ global r 9 "zwp_primary_selection_device_manager_v1" 1
     ++ global r 10 "zwlr_layer_shell_v1" 4 ++ global r 11 "zxdg_output_manager_v1" 3
+    ++ global r 12 "ext_session_lock_manager_v1" 1 ++ global r 13 "ext_idle_notifier_v1" 1
     ++ concatMap (\k -> global r (19 + k) "wl_output" 4) (range 1 (length os - 1))
 
 -- the screen wl_output global `name` stands for (the first when unknown)
@@ -299,7 +317,32 @@ data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, se
                srcMimes :: List (Int, String), devices :: List Int, newDevs :: List Int,
                clips :: List Clip, nextSrv :: Int, fserial :: Int, pdevices :: List Int,
                pnewDevs :: List Int, srcActs :: List (Int, Int), ddmV :: Int, dndOffer :: Int,
-               dndDev :: Int, lays :: List Lay }
+               dndDev :: Int, lays :: List Lay, lks :: List (Int, Int), idles :: List Idle }
+
+-- an idle notification (ext_idle_notification_v1 `iid`): told `idled` once no input came for
+-- `itmo` milliseconds, `resumed` at the next input; `iidle` whether it was told idled last
+data Idle = Idle { iid :: Int, itmo :: Int, iidle :: Bool }
+
+-- the states of a session lock (ext_session_lock_v1) in `lks` (lock, state): asked for, given
+-- (the client was told `locked`), unlocked (unlock_and_destroy), refused (told `finished`), let go
+-- while it was given (destroyed without unlocking: the session stays locked, with no one's surfaces)
+lockAsked :: Int
+lockAsked = 0
+lockGiven :: Int
+lockGiven = 1
+lockUnlocked :: Int
+lockUnlocked = 2
+lockRefused :: Int
+lockRefused = 3
+lockDropped :: Int
+lockDropped = 4
+
+-- the layer a lock surface (ext_session_lock_surface_v1) is kept in among the layer surfaces, and
+-- its rank among the windows: above every other
+lockLayer :: Int
+lockLayer = 5
+lockRank :: Int
+lockRank = 7
 
 -- a request about selection `kind` (0: the clipboard, 1: the primary selection — text selected,
 -- pasted with the middle button): a source made it (`SetSel kind src`), the client cleared it
@@ -325,7 +368,7 @@ serverIds = 4278190080
 -- a new client: only wl_display (object 1) exists
 fresh :: St
 fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil headless Nil Nil
-           Nil Nil Nil Nil serverIds 0 Nil Nil Nil 0 0 0 Nil
+           Nil Nil Nil Nil serverIds 0 Nil Nil Nil 0 0 0 Nil Nil Nil
 
 -- the frame callbacks held now go with the frame going to the screen
 armFrames :: St -> St
@@ -391,6 +434,7 @@ destroyed o s = Out (s { objs = without o (objs s), bufs = filter (\b -> bid b /
                          surfs = map (unrole o) (filter (\x -> sid x /= o) (surfs s)),
                          poss = filter (\p -> posId p /= o) (poss s),
                          lays = filter (\l -> lid l /= o && lsf l /= o) (lays s),
+                         idles = filter (\n -> iid n /= o) (idles s),
                          keyboards = filter (\k -> k /= o) (keyboards s),
                          pointers = filter (\k -> k /= o) (pointers s),
                          focus = if focus s == o then 0 else focus s,
@@ -590,6 +634,34 @@ handle s m =
           Nil
     else destroyed (obj m) s
   else if i == ifXdgOutput then destroyed (obj m) s
+  else if i == ifLockManager then
+    -- destroy, lock(id): asked for (the server gives it, or refuses it, after the requests)
+    if o == 1 then quiet ((added a0 ifSessionLock s) { lks = lks s ++ [(a0, lockAsked)] })
+    else destroyed (obj m) s
+  else if i == ifSessionLock then
+    -- destroy 0, get_lock_surface(id, surface, output) 1: a surface covering that screen, above
+    -- everything, taking the keyboard; unlock_and_destroy 2
+    if o == 1 then
+      -- (told its size at once: the client waits for it before its first commit)
+      let scr = fromMaybe 0 (lookup (argAt 2 a) (outObjs s)) in
+      let sc = screenOf scr s in
+      let n = serial s in
+      Out ((added a0 ifLockSurface s)
+             { lays = Cons (Lay a0 (argAt 1 a) scr lockLayer 15 0 0 0 0 0 0 0 1 True (ow sc) (oh sc)) (lays s),
+               serial = n + 1 })
+          (msg a0 0 [n, ow sc, oh sc]) Nil
+    else
+      let st = if o == 2 then lockUnlocked else lockDropped in
+      destroyed (obj m) (s { lks = map (\p -> if fst p == obj m && snd p == lockGiven then (fst p, st)
+                                              else p) (lks s) })
+  else if i == ifLockSurface then
+    -- destroy, ack_configure(serial)
+    if o == 0 then destroyed (obj m) s else quiet s
+  else if i == ifIdleNotifier then
+    -- destroy, get_idle_notification(id, timeout, seat)
+    if o == 1 then quiet ((added a0 ifIdleNote s) { idles = idles s ++ [Idle a0 (argAt 1 a) False] })
+    else destroyed (obj m) s
+  else if i == ifIdleNote then destroyed (obj m) s
   else if i == ifRegion || i == ifBuffer || i == ifToplevel then
     -- destroy is request 0 of each
     if o == 0 then destroyed (obj m) s else quiet s
@@ -910,6 +982,24 @@ layerCommit r x = case r of
         Out s3 ev3 _ -> Out s3 (ev2 ++ ev3) sh
       else Out s2 ev2 sh
 
+-- whether a configured layer (or lock) surface of the client is no longer the size its screen
+-- gives it (the screen changed: the host window resized, a monitor's mode)
+staleLayers :: St -> Bool
+staleLayers s = any (\l -> lcfg l && layerSize l (screenOf (lscr l) s) /= [lsw l, lsh l]) (lays s)
+
+-- each such surface told its new size (configure(serial, width, height) 0, as at its commit)
+relayer :: St -> Out
+relayer s = do
+  let tell = foldl (\acc l -> case acc of
+                      (n, ls, ev) -> do
+                        let sz = layerSize l (screenOf (lscr l) s)
+                        if lcfg l && sz /= [lsw l, lsh l] then
+                          (n + 1, ls ++ [l { lsw = argAt 0 sz, lsh = argAt 1 sz }],
+                           ev ++ msg (lid l) 0 [n, argAt 0 sz, argAt 1 sz])
+                        else (n, ls ++ [l], ev)) (serial s, Nil, Nil) (lays s)
+  case tell of
+    (n, ls, ev) -> Out (s { lays = ls, serial = n }) ev Nil
+
 -- [x, y] on the canvas of layer surface `o` showing a buffer of `w`x`h`: at the edges it is
 -- anchored to (by its margins), centred between those it is not (or both); Nil: not a layer
 -- surface
@@ -928,10 +1018,11 @@ layerAt o w h s = case layerOf o s of
     [x, y]
 
 -- where surface `o`'s window goes among the others, bottom to top: a background layer 0, a bottom
--- one 1, a window (and its popups) 2, a top layer 3, an overlay 4
+-- one 1, a window (and its popups) 2, a top layer 3, an overlay 4, a lock surface 7
 layerRank :: Int -> St -> Int
 layerRank o s = case layerOf o s of
-  Just l -> if layer l <= 1 then max 0 (layer l) else min 4 (layer l + 1)
+  Just l -> if layer l == lockLayer then lockRank
+            else if layer l <= 1 then max 0 (layer l) else min 4 (layer l + 1)
   Nothing -> 2
 
 -- whether a click on surface `o` gives it the keyboard focus (not a layer surface that takes none)

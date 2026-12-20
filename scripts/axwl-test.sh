@@ -20,7 +20,10 @@
 #      place, the pointer entering each, a click outside dismissing the popup; foot drawing its
 #      own decorations (AXWL_CSD) as subsurfaces, its title bar whole; layer surfaces: LayerClient's
 #      background, panel (its exclusive zone keeping the window below it) and overlay placed and
-#      stacked, and swaybg (skipped when not installed) filling the screen;
+#      stacked, and swaybg (skipped when not installed) filling the screen; the session lock
+#      and idle notifications: LockClient told idled, locking (a second lock refused), its lock
+#      surface alone seen and given the input, then unlocking; swaylock (skipped when not
+#      installed) covering foot, and the screen staying locked when it is killed;
 #   9. evdev: kernel input events (from a FIFO, AXWL_EVDEV) type into foot and click, a touchpad
 #      moves the pointer, taps the left and right buttons and scrolls; the seat
 #      (AXWL_SEAT, the private seatd) handed to another session with Ctrl+Alt+F2 and back;
@@ -49,6 +52,7 @@ bad() { echo "FAIL: $*"; fail=1; }
 WI=$(command -v wayland-info || true)
 FOOT=$(command -v foot || true)
 SWAYBG=$(command -v swaybg || true)
+SWAYLOCK=${SWAYLOCK:-$(command -v swaylock || true)}
 
 # libxkbcommon (axwl's Xkb.axi, imported through Evdev.axi by everything that reads input: the
 # keymap and the modifiers of evdev's keys): on LIBRARY_PATH, else from nixpkgs. The --release
@@ -70,7 +74,7 @@ xdg_wm_base 1
 1 786433 2
 1.1[2] 1.0[3]
 left: 2 1835008 2
-objects: 2, 108 words of globals
+objects: 2, 131 words of globals
 wl_registry@2.0
 wl_shm is object 5: wl_shm; events: 5 786432 0 5 786432 1
 sync: 6 786432 1 1 786433 6; objects 3
@@ -90,7 +94,7 @@ host input: 9 786436 78; key 30 1 move 10 5 close
 pointer first: 7 786432 11 7 786433 12; next 13
 no seat: 2 2621440 1 14 1667198071 1869639023 1869900147 114 4 4 2 2097152 2 7 1935633527 28008 1 5 2 2359296 3 12 1600611448 1650421111 6648673 1 6 1 786432 7 4 786432 8 6 1048578 9 8 9 786433 10 10 1310722 5 1819768929 0 10 1310723 5 1819768929 0 8 524294; 0 acts
 no wm_base: fail: the host has no wl_compositor, wl_shm or xdg_wm_base
-screens: 116 words of globals, 2 2097152 20 10 1868524663 1970304117 116 4
+screens: 139 words of globals, 2 2097152 20 10 1868524663 1970304117 116 4
 second screen: 9 3932160 1920 0 600 340 0 5 1819768929 0 9 1229800520 825049389 0 0 9 1572865 3 2560 1440 144000 9 786435 1 9 524290
 on screens: 10 786432 9; 10 786433 9; ; 
 -1 5'
@@ -167,6 +171,7 @@ fi
 "$AXIONC" --release -o "$W/client" "$D/ShmClient.axi" >/dev/null 2>&1 || bad "ShmClient does not build"
 "$AXIONC" --release -o "$W/popupclient" "$D/PopupClient.axi" >/dev/null 2>&1 || bad "PopupClient does not build"
 "$AXIONC" --release -o "$W/layerclient" "$D/LayerClient.axi" >/dev/null 2>&1 || bad "LayerClient does not build"
+"$AXIONC" --release -o "$W/lockclient" "$D/LockClient.axi" >/dev/null 2>&1 || bad "LockClient does not build"
 "$AXIONC" --release -o "$W/clipclient" "$D/ClipClient.axi" >/dev/null 2>&1 || bad "ClipClient does not build"
 "$AXIONC" --release -o "$W/dragclient" "$D/DragClient.axi" >/dev/null 2>&1 || bad "DragClient does not build"
 # libdrm (axwl's Drm.axi imports it; only AXWL_DRM calls it): on LIBRARY_PATH, else from nixpkgs.
@@ -198,6 +203,8 @@ global 8 zxdg_decoration_manager_v1 v1
 global 9 zwp_primary_selection_device_manager_v1 v1
 global 10 zwlr_layer_shell_v1 v4
 global 11 zxdg_output_manager_v1 v3
+global 12 ext_session_lock_manager_v1 v1
+global 13 ext_idle_notifier_v1 v1
 wl_shm format 0
 wl_shm format 1
 delete_id 5
@@ -236,7 +243,9 @@ interface: 'zxdg_output_manager_v1',                     version:  3, name: 11
 		name: 'headless'
 		description: 'axwl headless'
 		logical_x: 0, logical_y: 0
-		logical_width: 1920, logical_height: 1080"
+		logical_width: 1920, logical_height: 1080
+interface: 'ext_session_lock_manager_v1',                version:  1, name: 12
+interface: 'ext_idle_notifier_v1',                       version:  1, name: 13"
 
 # serve one client ($1: what runs it) with the server started by the rest of the arguments
 serve() {
@@ -725,6 +734,108 @@ wallpaper() {
     || { tail -3 "$W/bg.out"; bad "$name: swaybg's colour does not fill the window: $px"; }
 }
 
+# LockClient in the nested server (ext_session_lock_v1, ext_idle_notifier_v1; an 800x600 screen):
+# its red toplevel at (16, 16) has the keyboard; told idled after 1.5 s without input, it locks
+# (a second lock refused) and shows a blue lock surface, which alone is seen and gets the keyboard
+# and the first click (over where the toplevel is); it then unlocks, and the toplevel is shown
+# again with the keyboard and gets the second click
+locks() {
+  local name=$1; shift
+  rm -f "$W/outer" "$W/sock" "$W/outer.ppm" "$W/locked.snap" "$W/unlocked.snap" "$W/lock.out"
+  AXWL_SHOT=$W/outer.ppm AXWL_ONCE=1 AXWL_IDLE=30 AXWL_INPUT="wait 80
+move 50 50
+click
+wait 40
+move 60 60
+click
+wait 20" timeout 120 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
+  local opid=$! i=0
+  while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 timeout 110 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  # the window while locked, and once unlocked (the toplevel given the keyboard back)
+  ( i=0; while ! grep -q '^lock shown' "$W/lock.out" 2>/dev/null && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 1; cp "$W/outer.ppm" "$W/locked.snap" 2>/dev/null
+    while ! sed -n '/^unlocking/,$p' "$W/lock.out" 2>/dev/null | grep -q '^keyboard enter top' && [ $i -lt 1200 ]; do
+      sleep 0.1; i=$((i + 1)); done
+    sleep 1; cp "$W/outer.ppm" "$W/unlocked.snap" 2>/dev/null ) &
+  local snapper=$!
+  timeout 100 "$W/lockclient" "$W/sock" >"$W/lock.out" 2>&1
+  local cst=$?
+  wait "$snapper"
+  wait "$pid"
+  local sst=$?
+  wait "$opid"
+  [ $cst -eq 0 ] || bad "$name: LockClient exit $cst"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  local want_lock='keyboard enter top
+idled
+locked
+keyboard leave top
+second refused
+lock 800 600
+keyboard enter lock
+lock shown
+enter lock 50 50
+resumed
+button 272 1
+button 272 0
+unlocking
+keyboard enter top
+idled
+enter top 44 44
+resumed
+button 272 1
+button 272 0
+bye'
+  [ "$(cat "$W/lock.out")" = "$want_lock" ] || { cat "$W/lock.out"; bad "$name: LockClient output"; }
+  local px
+  px=$(pixels "$W/locked.snap" 50 50 0000ff 20 20 0000ff 400 300 0000ff 799 599 0000ff 2>&1) \
+    || bad "$name: the lock surface alone is not what the window shows: $px"
+  px=$(pixels "$W/unlocked.snap" 50 50 ff0000 210 160 ff0000 400 300 202020 2>&1) \
+    || bad "$name: the toplevel is not shown again once unlocked: $px"
+}
+
+# swaylock (a real session lock client) in the nested server over foot: the window shows its
+# colour while it runs, foot hidden; killed, the session stays locked — foot not shown again
+swaylocked() {
+  local name=$1; shift
+  rm -f "$W/outer" "$W/sock" "$W/outer.ppm" "$W/sl1.snap" "$W/sl2.snap" "$W/sl3.snap"
+  AXWL_SHOT=$W/outer.ppm AXWL_ONCE=1 AXWL_IDLE=30 timeout 60 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
+  local opid=$! i=0
+  while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 timeout 50 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout 20 "$FOOT" -c /dev/null \
+    -o colors-dark.background=123456 sh -c 'sleep 12' >"$W/foot.out" 2>&1 &
+  local fpid=$!
+  sleep 4; cp "$W/outer.ppm" "$W/sl1.snap" 2>/dev/null
+  WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout 20 "$SWAYLOCK" -c ff0000 >"$W/sl.out" 2>&1 &
+  local lpid=$!
+  sleep 3; cp "$W/outer.ppm" "$W/sl2.snap" 2>/dev/null
+  kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null
+  sleep 2; cp "$W/outer.ppm" "$W/sl3.snap" 2>/dev/null
+  wait "$fpid"
+  wait "$pid"
+  local sst=$?
+  wait "$opid"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  local px
+  px=$(pixels "$W/sl1.snap" 100 100 123456 2>&1) || bad "$name: foot is not shown before the lock: $px"
+  px=$(pixels "$W/sl2.snap" 100 100 ff0000 700 500 ff0000 2>&1) \
+    || { tail -3 "$W/sl.out"; bad "$name: swaylock's colour does not cover the window: $px"; }
+  px=$(pixels "$W/sl3.snap" 100 100 202020 700 500 202020 2>&1) \
+    || bad "$name: foot is seen again after swaylock was killed: $px"
+}
+
 # foot drawing its own decorations (AXWL_CSD: no decoration manager): its title bar and borders
 # are subsurfaces of its window, which is placed by its window geometry — the title bar whole
 # inside the host window, the terminal below it; foot still gets the keys
@@ -1012,6 +1123,7 @@ else echo "(no clang: ASan run skipped)"; fi
 [ -n "$WI" ] || echo "(no wayland-info: that check is skipped)"
 [ -n "$FOOT" ] || echo "(no foot: that check is skipped)"
 [ -n "$SWAYBG" ] || echo "(no swaybg: that check is skipped)"
+[ -n "$SWAYLOCK" ] && [ -n "$FOOT" ] || echo "(no swaylock or foot: the swaylock check is skipped)"
 [ -n "$WLCOPY" ] && [ -n "$WLPASTE" ] || echo "(no wl-copy/wl-paste: the clipboard check is skipped)"
 for s in "${servers[@]}"; do
   case $s in
@@ -1039,6 +1151,8 @@ for s in "${servers[@]}"; do
   popups "$s popups" "${run[@]}"
   layers "$s layers" "${run[@]}"
   [ -n "$SWAYBG" ] && wallpaper "$s swaybg" "${run[@]}"
+  locks "$s session lock" "${run[@]}"
+  [ -n "$SWAYLOCK" ] && [ -n "$FOOT" ] && swaylocked "$s swaylock" "${run[@]}"
   [ -n "$WLCOPY" ] && [ -n "$WLPASTE" ] && clipboard "$s clipboard" "${run[@]}"
   dnd "$s drag and drop" drop "${run[@]}"
   dnd "$s cancelled drag" cancel "${run[@]}"
@@ -1047,7 +1161,7 @@ done
 [ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), layer surfaces (LayerClient, swaybg), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard and the primary selection (wl-copy, wl-paste, only with the focus), drag and drop (dropped, cancelled, nested with its icon drawn) on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), layer surfaces (LayerClient, swaybg), the session lock and idle notifications (LockClient, swaylock), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard and the primary selection (wl-copy, wl-paste, only with the focus), drag and drop (dropped, cancelled, nested with its icon drawn) on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

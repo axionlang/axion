@@ -8,7 +8,8 @@
 --   AXWL_DEBUG=1         log every request on stderr
 --   AXWL_ONCE=1          stop when the first clients have all gone
 --   AXWL_IDLE=N          stop after N seconds without a client (default: never)
---   AXWL_SHOT=FILE       write each window-sized frame shown to FILE (a text PPM image)
+--   AXWL_SHOT=FILE       write each window-sized frame shown to FILE (a text PPM image); on a card,
+--                        the screen at half size, each frame as it is flipped to
 --   AXWL_KEYMAP=FILE     the xkb keymap sent to keyboards (default: libxkbcommon's, from the
 --                        XKB_DEFAULT_LAYOUT/VARIANT/OPTIONS/MODEL/RULES variables, which also
 --                        works out the modifiers of evdev's keys: Xkb.axi; with a FILE they come
@@ -73,6 +74,15 @@
 -- zxdg_output_v1: its place and size on the canvas), as swaybg and wofi need; nested, the screen is
 -- the host window. A wl_shm_pool destroyed while its buffers
 -- live keeps its memory until the last of them goes (swaybg destroys it at once).
+--
+-- A client can lock the session (ext_session_lock_v1, swaylock): it is told `locked`, and its
+-- lock surfaces (told the screen's size at once) are then all that is drawn or under the pointer,
+-- and the keyboard is theirs, until it unlocks; the top window gets the keyboard back. A second
+-- lock while one holds is refused (`finished`). A locker that dies without unlocking leaves the
+-- screen locked and blank (as the protocol asks: a crashed locker must not unlock), until another
+-- client locks and unlocks. Idle notifications (ext_idle_notifier_v1, swayidle) are told `idled`
+-- once no input came for their time, and `resumed` at the next input (counted at each turn, so
+-- up to a second late when nothing else happens).
 import Wire
 import Proto
 import Input
@@ -207,7 +217,7 @@ ppmRow f ps y =
 rgb :: Int -> String
 rgb p = showInt (shiftR p 16 .&. 255) ++ " " ++ showInt (shiftR p 8 .&. 255) ++ " " ++ showInt (p .&. 255)
 
--- write buffer `b` to $AXWL_SHOT when it is window-sized (at least 200x100)
+-- write buffer `b` to $AXWL_SHOT when it is window-sized (at least 200x100): with no card
 shot :: St -> List Pool -> Int -> Int
 shot t ps b = case bufOf b (bufs t) of
   Nothing -> 0
@@ -374,6 +384,10 @@ screensFor hs =
   else if hw hs > 0 then [Output 0 0 0 0 (hw hs) (hh hs) 0 0 0 0 60000 "nested"]
   else headless
 
+-- the places and sizes of screens `os`, to tell whether they changed
+screenKey :: List Output -> List Int
+screenKey os = concatMap (\o -> [ox o, ow o, oh o]) os
+
 -- the bands of the first screen the clients' panels keep clear of windows: [top, bottom, left,
 -- right]
 allZones :: List Client -> List Int
@@ -532,7 +546,7 @@ overlay dst base hs vs x y w h = case vs of
     let y0 = max y (wy v)
     let x1 = min (x + w) (wx v + ww v)
     let y1 = min (y + h) (wy v + wh v)
-    _ <- if x1 > x0 && y1 > y0 && mapLen (back v) >= ww v * wh v * 4
+    _ <- if x1 > x0 && y1 > y0 && seenBy (locker hs) v && mapLen (back v) >= ww v * wh v * 4
          then copyWinRows dst base hs v x0 y0 y1 (x1 - x0) else 0
     overlay dst base hs rest x y w h
 
@@ -726,15 +740,22 @@ presentAll host hs i t ps bs sc = foldl (\s b -> present host hs i t ps b s) sc 
 
 -- [client, surface, x, y in it, its window's x, y, width, height, its toplevel's surface, and its
 -- rank] of the topmost window at (x, y) of the host window; Nil: none there
-hit :: Int -> Int -> List Win -> List Int
-hit x y vs = case vs of
+hit :: Int -> Int -> Int -> List Win -> List Int
+hit lk x y vs = case vs of
   Nil -> Nil
   Cons v rest ->
-    let above = hit x y rest in
+    let above = hit lk x y rest in
     if above /= Nil then above
-    else if wroot v /= iconRoot && x >= wx v && x < wx v + ww v && y >= wy v && y < wy v + wh v then
+    else if wroot v /= iconRoot && seenBy lk v && x >= wx v && x < wx v + ww v && y >= wy v
+            && y < wy v + wh v then
       [wcid v, wsurf v, x - wx v, y - wy v, wx v, wy v, ww v, wh v, wroot v, wrank v]
     else Nil
+
+-- whether window `v` is seen (drawn, under the pointer) with the session locked by client `lk`
+-- (0: not locked; -1: locked by a client that went away): unlocked, everything but lock
+-- surfaces; locked, only the locking client's lock surfaces
+seenBy :: Int -> Win -> Bool
+seenBy lk v = if wrank v == lockRank then lk > 0 && wcid v == lk else lk == 0
 
 -- the toplevel surface in a `hit` (0: none)
 hitRoot :: List Int -> Int
@@ -849,9 +870,9 @@ serveMsgs km host hs ms c sc xs = case ms of
       _ <- if debug 0 || getEnv "AXWL_HOST" == ""
            then mapM_ (\b -> ePutStrLn ("client " ++ showInt i ++ " " ++ frameInfo (st r) ps2 b)) (shown r)
            else putStr ""
-      _ <- mapM_ (\b -> do
-                   _ <- shot (st r) ps2 b
-                   putStr "") (shown r)
+      -- (on a card, $AXWL_SHOT is the screen: `frameOut` writes it)
+      _ <- if dcard hs >= 0 then 0
+           else sum (map (\b -> shot (st r) ps2 b) (shown r))
       let sc2 = presentAll host hs i (st r) ps2 (shown r) sc
       _ <- sendWords s (events r)
       serveMsgs km host hs rest (Client s i (st r) p ps2) sc2 xs2
@@ -1093,7 +1114,7 @@ dndMove x y wd = case wd of
   World km kms sc hs cs active stop -> case sc of
     Scene cd m dm ins vs _ _ k md g -> do
       let d = dnd hs
-      let h = hit x y vs
+      let h = hit (locker hs) x y vs
       let i = fromMaybe 0 (head h)
       let sf = fromMaybe 0 (head (drop 1 h))
       let lx = fromMaybe 0 (head (drop 2 h))
@@ -1137,7 +1158,7 @@ dndRelease wd = case wd of
          else putStr ""
     let cs2 = if drops then applyTo from (srcDropped src) (applyTo to dndDrop cs)
               else applyTo from (cancelSource src) (applyTo to dndLeave cs)
-    let h = hit (spx sc) (spy sc) (wins sc)
+    let h = hit (locker hs) (spx sc) (spy sc) (wins sc)
     let cs3 = case h of
                 Cons i (Cons sf (Cons lx (Cons ly _))) -> pointTo i sf lx ly cs2
                 _ -> pointTo 0 0 0 0 cs2
@@ -1265,10 +1286,10 @@ rekey km n cs = case cs of
 -- given the keyboard focus
 clickAt :: Sock -> Int -> Int -> World %1 -> World
 clickAt host x y wd = case wd of
-  World km kms sc hs cs active stop -> case hit x y (wins sc) of
+  World km kms sc hs cs active stop -> case hit (locker hs) x y (wins sc) of
     Cons i (Cons sf _) -> case sc of
       Scene cd m dm ins vs px py k md g -> do
-        let h = hit x y vs
+        let h = hit (locker hs) x y vs
         let root = hitRoot h
         -- (a layer surface keeps its place among the windows; it takes the focus only when it
         -- takes the keyboard, and nothing does while a panel or launcher holds it)
@@ -1288,7 +1309,7 @@ beginDrag :: Sock -> Int -> World %1 -> World
 beginDrag host b wd = case clickAt host (spx (wsc wd)) (spy (wsc wd)) wd of
   World km kms sc hs cs active stop -> case sc of
     Scene cd m dm ins vs px py k md _ -> do
-      let h = hit px py vs
+      let h = hit (locker hs) px py vs
       let i = argAt 0 h
       let root = hitRoot h
       -- (a layer surface is not moved nor resized)
@@ -1337,13 +1358,19 @@ eaten sc = case sgrab sc of
 -- see neither its press, its motion nor its release. A press outside a client's grabbing popups
 -- dismisses them and goes no further.
 hostInput :: Sock -> Act -> World %1 -> World
-hostInput host a wd = case a of
+hostInput host a wd = case wd of
+  World km kms sc hs cs active stop ->
+    hostInput1 host a (World km kms sc (hs { lastIn = uptimeMs }) cs active stop)
+
+-- (input `a`, its time noted for the idle notifications)
+hostInput1 :: Sock -> Act -> World %1 -> World
+hostInput1 host a wd = case a of
   Move x y ->
     if dndOn (whs wd) then dndMove x y wd
     else if dragging (wsc wd) then dragTo host x y wd
     else case wd of
       World km kms sc hs cs active stop -> case sc of
-        Scene cd m dm ins vs _ _ k md g -> case hit x y vs of
+        Scene cd m dm ins vs _ _ k md g -> case hit (locker hs) x y vs of
           Cons i (Cons sf (Cons lx (Cons ly _))) ->
             World km kms (Scene cd m dm ins vs x y k md g) hs (pointTo i sf lx ly cs) active stop
           _ -> World km kms (Scene cd m dm ins vs x y k md g) hs (pointTo 0 0 0 0 cs) active stop
@@ -1353,15 +1380,15 @@ hostInput host a wd = case a of
     -- (during a drag of data, the press is no one's; the release drops it)
     if dndOn (whs wd) then (if s == 0 then dndRelease wd else wd)
     else if s == 1 && not (dragging (wsc wd)) && smods (wsc wd) .&. dragMod 0 /= 0 && (b == 272 || b == 273)
-       && hit (spx (wsc wd)) (spy (wsc wd)) (wins (wsc wd)) /= Nil
+       && hit (locker (whs wd)) (spx (wsc wd)) (spy (wsc wd)) (wins (wsc wd)) /= Nil
       then beginDrag host b wd
     else if s == 0 && (dragging (wsc wd) || eaten (wsc wd)) then case wd of
       World km kms sc hs cs active stop -> case sc of
         Scene cd m dm ins vs px py k md _ -> World km kms (Scene cd m dm ins vs px py k md NoGrab) hs cs active stop
-    else if s == 1 && dismisses (hit (spx (wsc wd)) (spy (wsc wd)) (wins (wsc wd))) (wcs wd) then
+    else if s == 1 && dismisses (hit (locker (whs wd)) (spx (wsc wd)) (spy (wsc wd)) (wins (wsc wd))) (wcs wd) then
       case wd of
         World km kms sc hs cs active stop -> do
-          let h = hit (spx sc) (spy sc) (wins sc)
+          let h = hit (locker hs) (spx sc) (spy sc) (wins sc)
           case sc of
             Scene cd m dm ins vs px py k md _ ->
               World km kms (Scene cd m dm ins vs px py k md Eaten) hs (dismissOutside h cs) active stop
@@ -1428,7 +1455,10 @@ loop :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> Li
 loop l km kms cs next idle active steps host sc hs0 hp = do
   let playing = length steps > 0 && active /= 0
   let hfd = sockFd host
-  let fds = Cons (listenerFd l) (clientFds cs) ++ (if hfd >= 0 then [hfd] else Nil)
+  -- (nested, clients wait to be let in until the host window has its size: what they are told
+  -- of the screen is then the window's, not the headless one's)
+  let accepting = hfd < 0 || hw hs0 > 0
+  let fds = (if accepting then [listenerFd l] else Nil) ++ clientFds cs ++ (if hfd >= 0 then [hfd] else Nil)
             ++ inputFds (sinput sc) ++ (if dcard hs0 >= 0 then [dcard hs0] else Nil)
             ++ (if hotFd hs0 >= 0 then [hotFd hs0] else Nil)
   let ready = netPoll fds (if playing then 100 else 1000)
@@ -1459,6 +1489,107 @@ loop l km kms cs next idle active steps host sc hs0 hp = do
         let gone = if hready && hn == 0 then "the host went away" else ""
         let wd = hostActs host (hacts ho) (World km kms sc2 (hst ho) cs2b active gone)
         afterHost l (evdevIn host ready wd) next2 idle steps host (snd parsed) ready
+
+-- ─── the session lock and idle notifications ────────────────────────────────────────────────────
+-- A client locks the session (ext_session_lock_v1, swaylock): it is told `locked`, and from then
+-- on only its lock surfaces are seen — drawn, under the pointer, given the keyboard — until it
+-- unlocks. A second lock while one holds is refused (`finished`). The locker going away (killed)
+-- leaves the session locked, showing nothing, until another client locks and unlocks it. Idle
+-- notifications (ext_idle_notifier_v1, swayidle) are told `idled` once no input came for their
+-- time, and `resumed` at the next input.
+
+-- milliseconds since the machine started (/proc/uptime, in hundredths of a second; 0 when it
+-- cannot be read), for the idle notifications: read as a file, so it runs on every backend (the
+-- card's clock, `nowMs`, is a C call the interpreter cannot make)
+uptimeMs :: Int
+uptimeMs = do
+  let t = readFile "/proc/uptime"
+  let d = strIndex '.' t
+  if d < 0 then 0
+  else fromMaybe 0 (readInt (substr 0 d t)) * 1000 + fromMaybe 0 (readInt (substr (d + 1) 2 t)) * 10
+
+-- a client's locks (lock, state) gone through, the session locked by `lk` (0: not; -1: by a client
+-- that went away) before them: one asked for is given when the session is not locked by someone
+-- here, else refused; unlocked or let go by the locker, the session is unlocked, or stays locked
+-- with no one. The locker after them, the locks kept, the events for the client.
+data LockF = LockF Int (List (Int, Int)) (List Int)
+
+lockFold :: Int -> Int -> List (Int, Int) -> LockF
+lockFold me lk ps = case ps of
+  Nil -> LockF lk Nil Nil
+  Cons p rest -> do
+    let o = fst p
+    let st = snd p
+    let free = lk <= 0
+    let lk2 = if st == lockAsked && free then me
+              else if st == lockUnlocked && lk == me then 0
+              else if st == lockDropped && lk == me then -1
+              else lk
+    let keep = if st == lockAsked && free then [(o, lockGiven)] else if st == lockGiven then [p] else Nil
+    let ev = if st == lockAsked then msg o (if free then 0 else 1) Nil else Nil
+    case lockFold me lk2 rest of
+      LockF lk3 rest2 ev2 -> LockF lk3 (keep ++ rest2) (ev ++ ev2)
+
+data Locks = Locks Int (List Client)
+
+-- every client's locks gone through (`lockFold`)
+lockReqs :: Int -> List Client %1 -> Locks
+lockReqs lk cs = case cs of
+  Nil -> Locks lk Nil
+  Cons c rest -> case lockFold (cid c) lk (lks (cst c)) of
+    LockF lk2 ps evs -> do
+      let same = evs == Nil && length ps == length (lks (cst c))
+      let c2 = if same then c else apply (\t -> Out (t { lks = ps }) evs Nil) c
+      case lockReqs lk2 rest of
+        Locks lk3 rest2 -> Locks lk3 (Cons c2 rest2)
+
+-- client `lk`'s first lock surface (0: none)
+lockSurfaceOf :: Int -> List Client -> Int
+lockSurfaceOf lk cs = case cs of
+  Nil -> 0
+  Cons c rest -> if cid c == lk then firstLock (lays (cst c)) else lockSurfaceOf lk rest
+
+firstLock :: List Lay -> Int
+firstLock ls = case ls of
+  Nil -> 0
+  Cons l rest -> if layer l == lockLayer then lsf l else firstLock rest
+
+data Locked = Locked Scene HostSt (List Client) Int
+
+-- the session lock after the clients' requests: the screen drawn again whole when it is locked or
+-- unlocked; locked, the keyboard is the locker's lock surface's (no one's before it has one, or
+-- with no locker); unlocked, the top window's. The client with the focus after it.
+lockTurn :: Sock -> HostSt -> List Client %1 -> Scene %1 -> Int -> Locked
+lockTurn host hs cs sc active = do
+  let lk0 = locker hs
+  let lk1 = if lk0 > 0 && not (any (\c -> cid c == lk0) cs) then -1 else lk0
+  case lockReqs lk1 cs of
+    Locks lk2 cs2 -> do
+      let hs2 = hs { locker = lk2 }
+      let sc2 = if (lk2 == 0) /= (lk0 == 0) then redraw host sc hs2 [0, 0, hw hs2, hh hs2] else sc
+      let sf = if lk2 > 0 then lockSurfaceOf lk2 cs2 else 0
+      let had = sf /= 0 && any (\c -> cid c == lk2 && focus (cst c) == sf) cs2
+      if lk2 == 0 && lk0 /= 0 then case topWin (wins sc2) of
+        Cons i (Cons root _) -> Locked sc2 hs2 (unfocusOthers i (giveFocus i root cs2)) i
+        _ -> Locked sc2 hs2 cs2 0
+      else if lk2 == 0 then Locked sc2 hs2 cs2 active
+      else if had then Locked sc2 hs2 cs2 lk2
+      else if sf == 0 then Locked sc2 hs2 (unfocusOthers 0 cs2) 0
+      else Locked sc2 hs2 (unfocusOthers lk2 (giveFocus lk2 sf cs2)) lk2
+
+-- the idle notifications told, `now`, the last input at `last`
+idleTurn :: Int -> Int -> List Client %1 -> List Client
+idleTurn now last cs =
+  map (\c -> if any (\n -> (now - last >= itmo n) /= iidle n) (idles (cst c))
+             then apply (\t -> idleStep (now - last) t) c else c) cs
+
+-- a client's idle notifications, no input for `quiet` milliseconds
+idleStep :: Int -> St -> Out
+idleStep quiet t = do
+  let evs = concatMap (\n -> if quiet >= itmo n && not (iidle n) then msg (iid n) 0 Nil
+                             else if quiet < itmo n && iidle n then msg (iid n) 1 Nil
+                             else Nil) (idles t)
+  Out (t { idles = map (\n -> n { iidle = quiet >= itmo n }) (idles t) }) evs Nil
 
 -- ─── on a seat of its own: input from evdev, the seat from seatd ────────────────────────────────
 
@@ -1720,26 +1851,40 @@ turn l km kms cs3 next2 idle active steps host sc0 hs0 hp ready stop = do
   let active3 = if elem active2 (map cid cs4) then active2 else 0
   let sc1 = tidy host hs cs4 sc0
   -- the focused window went away: the one on top takes the focus
-  let top = if active3 == 0 then topWin (wins sc1) else Nil
+  let top = if active3 == 0 && locker hs == 0 then topWin (wins sc1) else Nil
   let cs4b = case top of
                Cons i (Cons sf _) -> giveFocus i sf cs4
                _ -> cs4
-  let active4 = fromMaybe active3 (head top)
+  let active4o = fromMaybe active3 (head top)
   let quietNow = length ready == 0
-  let cs5o = if playing && quietNow then play active4 (fromMaybe Nil (head steps)) cs4b else cs4b
-  -- (each surface told of the screens it is on now)
-  let cs5a = map (\c -> do
-                       let on = screensOf (cid c) (wins sc1) (houts hs)
-                       apply (\t -> onScreens t on) c) cs5o
-  let steps2 = if playing && quietNow then drop 1 steps else steps
-  -- (the focused client offered the selection)
-  let cs5b = map (\c -> offerSel hs active4 c) cs5a
-  let hsS0 = if active4 /= 0 then hs { csel = shownTo active4 (csel hs), psel = shownTo active4 (psel hs) }
-             else hs
-  let hsS = hsS0 { hzones = allZones cs5b }
-  -- the next frame to the screen (on a card)
-  case frameOut sc1 hsS cs5b of
-    Framed sc2 hs2 cs5 -> finish l km kms cs5 next2 idle active4 steps2 host sc2 hs2 hp quietNow stop
+  -- (the session lock: who holds it, what is seen, who has the keyboard)
+  case lockTurn host hs cs4b sc1 active4o of
+   Locked scL hsL cs4c active4 -> do
+    let cs5o = if playing && quietNow then play active4 (fromMaybe Nil (head steps)) cs4c else cs4c
+    -- (input played counts as input, a wait not; the idle notifications told)
+    let now = uptimeMs
+    let hsI = if (playing && quietNow && length (fromMaybe Nil (head steps)) > 0) || lastIn hsL == 0
+              then hsL { lastIn = now } else hsL
+    -- (nested, the screen is the host window: a client that came before the host's first
+    -- configure, or one when it resizes, gets its new size; its layer surfaces told theirs)
+    let scr = screensFor hsI
+    let cs5s = map (\c -> if length (outs (cst c)) == length scr && screenKey (outs (cst c)) /= screenKey scr
+                          then apply (\t -> Out (t { outs = scr }) Nil Nil) c else c) cs5o
+    let cs5r = map (\c -> if staleLayers (cst c) then apply relayer c else c) cs5s
+    let cs5i = idleTurn now (lastIn hsI) cs5r
+    -- (each surface told of the screens it is on now)
+    let cs5a = map (\c -> do
+                         let on = screensOf (cid c) (wins scL) (houts hsI)
+                         apply (\t -> onScreens t on) c) cs5i
+    let steps2 = if playing && quietNow then drop 1 steps else steps
+    -- (the focused client offered the selection)
+    let cs5b = map (\c -> offerSel hsI active4 c) cs5a
+    let hsS0 = if active4 /= 0 then hsI { csel = shownTo active4 (csel hsI), psel = shownTo active4 (psel hsI) }
+               else hsI
+    let hsS = hsS0 { hzones = allZones cs5b }
+    -- the next frame to the screen (on a card)
+    case frameOut scL hsS cs5b of
+      Framed sc2 hs2 cs5 -> finish l km kms cs5 next2 idle active4 steps2 host sc2 hs2 hp quietNow stop
 
 -- the end of a turn: stopped (the clients, the host, the windows let go), or on to the next
 finish :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> List (List Act)
