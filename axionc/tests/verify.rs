@@ -1993,3 +1993,37 @@ fn verifier_catches_a_field_moved_out_in_one_branch() {
         assert!(s.contains(want), "{knob}: {s}");
     }
 }
+
+/// `update_shared_moves.axi`: each knob turning off one of the lowering fixes for fields moved
+/// out of by-copy updates leaves code the verifier refuses (none refused with all on).
+#[test]
+fn verifier_refuses_update_moves_without_their_fixes() {
+    let path = format!(
+        "{}/tests/fixtures/update_shared_moves.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let run = |knob: Option<&str>| {
+        let mut c = axionc();
+        c.args(["--emit", "verify", &path]);
+        if let Some(k) = knob {
+            c.env(k, "1");
+        }
+        String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
+    };
+    let s = run(None);
+    assert!(
+        s.contains("ok: no corruption findings (0 leak note(s))"),
+        "{s}"
+    );
+    for (knob, want) in [
+        ("AXION_NO_SCALAR_SKIP_MOVEOUT", "in `scalarSkip`"),
+        ("AXION_NO_HANDED_OVER_AHEAD", "in `aheadBase`"),
+        ("AXION_NO_SKIP_DROP_MOVEOUT", "in `resultLeaves`"),
+        ("AXION_NO_UPDATE_BASE_COPY", "in `baseCopy`"),
+        ("AXION_NO_DEAD_SHARES", "in `deadShares`"),
+        ("AXION_NO_FRESH_UPDATE_READ", "in `freshUpdate`"),
+    ] {
+        let s = run(Some(knob));
+        assert!(s.contains(want) && s.contains("FAIL"), "{knob}: {s}");
+    }
+}

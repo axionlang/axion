@@ -9538,6 +9538,7 @@ pub fn lower_with(
             // are copied as a borrowed parameter's are (`Kept`).
             let kept = Kept {
                 pieces: std::rc::Rc::new(case_binders(&f.body)),
+                upd_base: std::rc::Rc::new(update_bases(&f.body)),
                 ..Kept::default()
             };
             let mut ctr = 0usize;
@@ -16594,6 +16595,9 @@ struct Kept {
     /// once per function (`case_binders`; shared, so the walk does not copy it at every arm): a
     /// binder of a borrowed value counted too only costs a copy, as it gets anyway.
     pieces: std::rc::Rc<HashSet<String>>,
+    /// a by-copy update's result → its base and the fields it sets ([`update_bases`]): a field
+    /// it did not set is the base's too
+    upd_base: std::rc::Rc<HashMap<String, (String, Vec<String>)>>,
 }
 
 impl Kept {
@@ -16611,6 +16615,31 @@ impl Kept {
             || (std::env::var_os("AXION_NO_FIELD_REREAD_COPY").is_none()
                 && reads_field(r, name, body))
             || self.reread.contains(&(r.to_string(), name.to_string()))
+            || self.base_still_used(r, name, body)
+    }
+
+    /// A field `name` of an update's result `r` that the update did not set is its base's too:
+    /// given away while the base (or its base) is still used on this path, the base frees it
+    /// again (`u3 = r { oc = 8 }; go … (od u3); wO r` — fuzz `nested_fields`;
+    /// AXION_NO_UPDATE_BASE_COPY: not copied)
+    fn base_still_used(&self, r: &str, name: &str, body: &Term) -> bool {
+        if std::env::var_os("AXION_NO_UPDATE_BASE_COPY").is_some() {
+            return false;
+        }
+        let mut cur = r;
+        for _ in 0..8 {
+            let Some((base, set)) = self.upd_base.get(cur) else {
+                return false;
+            };
+            if set.iter().any(|f| f == name) {
+                return false;
+            }
+            if term_mentions_any(body, &HashSet::from_iter([base.clone()])) {
+                return true;
+            }
+            cur = base;
+        }
+        false
     }
 
     /// For the branches of `rhs`, a `let`-bound `if`/`case` followed by `body`: the values a
@@ -16638,6 +16667,7 @@ impl Kept {
             after,
             reread,
             pieces: self.pieces.clone(),
+            upd_base: self.upd_base.clone(),
         }
     }
 }
@@ -16938,6 +16968,7 @@ fn copy_embedded_field_reads(
                     after: kept.after.clone(),
                     reread: kept.reread.clone(),
                     pieces: kept.pieces.clone(),
+                    upd_base: kept.upd_base.clone(),
                 }
             } else {
                 kept.joined(r, body)
@@ -16956,6 +16987,54 @@ fn copy_embedded_field_reads(
 /// pass keeps such a binder's scrutinee whole (it frees the binder with it), so a field given
 /// away while the binder is read again needs a copy. A binder used any other way (updated, handed
 /// on, matched, dropped) is extracted from its scrutinee and its field is moved out as usual.
+/// Every `let u = update b { … }` (by copy) in `t`: `u` → (`b`, the fields set).
+fn update_bases(t: &Term) -> HashMap<String, (String, Vec<String>)> {
+    fn go(t: &Term, out: &mut HashMap<String, (String, Vec<String>)>) {
+        let mut t = t;
+        loop {
+            match t {
+                Term::Let(x, r, _, rest) => {
+                    match r {
+                        Rhs::Op(Op::UpdateRecord {
+                            base: Atom::Var(b),
+                            fields,
+                            inplace: false,
+                            ..
+                        }) => {
+                            out.insert(
+                                x.clone(),
+                                (b.clone(), fields.iter().map(|(n, _)| n.clone()).collect()),
+                            );
+                        }
+                        Rhs::Op(_) => {}
+                        Rhs::If(_, a, b) => {
+                            go(a, out);
+                            go(b, out);
+                        }
+                        Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| go(a, out)),
+                    }
+                    t = rest;
+                }
+                Term::Drop(_, _, _, _, rest) => t = rest,
+                Term::Ret(r, _) => {
+                    match r {
+                        Rhs::If(_, a, b) => {
+                            go(a, out);
+                            go(b, out);
+                        }
+                        Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| go(a, out)),
+                        Rhs::Op(_) => {}
+                    }
+                    return;
+                }
+            }
+        }
+    }
+    let mut out = HashMap::default();
+    go(t, &mut out);
+    out
+}
+
 fn case_binders(t: &Term) -> HashSet<String> {
     fn op_vars<'a>(op: &'a Op, out: &mut HashSet<&'a str>) {
         let mut at = |a: &'a Atom| {
@@ -18967,9 +19046,9 @@ fn last_read_is_heap_field(v: &str, t: &Term, recinfo: &RecordInfo) -> bool {
                     rec: Atom::Var(s),
                 }) if s == v && recinfo.named_field_is_heap(name) => {
                     !term_mentions_any(rest, &only_v)
-                        || recinfo
-                            .named_field_slot(name)
-                            .is_some_and(|(_, slot)| only_dropped(rest, v, slot))
+                        || recinfo.named_field_slot(name).is_some_and(|(con, slot)| {
+                            only_dropped_leaving(rest, v, &moveout_slots(recinfo, Some(&con), slot))
+                        })
                 }
                 _ => false,
             };
@@ -18978,6 +19057,82 @@ fn last_read_is_heap_field(v: &str, t: &Term, recinfo: &RecordInfo) -> bool {
         Term::Drop(_, _, _, _, rest) => last_read_is_heap_field(v, rest, recinfo),
         Term::Ret(r, _) => in_rhs(r),
     }
+}
+
+/// `v`'s only mention in `t` (on its straight run, none in a branch): one keyed skip-drop, its
+/// key and skip set.
+fn sole_skip_drop(t: &Term, v: &str) -> Option<(String, Vec<usize>)> {
+    let only = HashSet::from_iter([v.to_string()]);
+    let mut found = None;
+    let mut t = t;
+    loop {
+        match t {
+            Term::Let(_, r, _, rest) => {
+                if rhs_mentions_any(r, &only) {
+                    return None;
+                }
+                t = rest;
+            }
+            Term::Drop(d, k, skip, _, rest) => {
+                if d == v {
+                    if found.is_some() || skip.is_empty() {
+                        return None;
+                    }
+                    found = Some((k.clone()?, skip.clone()));
+                }
+                t = rest;
+            }
+            Term::Ret(r, _) => {
+                return if rhs_mentions_any(r, &only) {
+                    None
+                } else {
+                    found
+                }
+            }
+        }
+    }
+}
+
+/// A heap field read `x = field f src` of a record `src` this pass does not own whose only later
+/// mention is its keyed skip-drop `drop src : T skip S` (a by-copy update's result leaving the
+/// fields it shares to its base): the read moves the field out — `src` is freed at once, skipping
+/// S and the field, and `x` owns it (`ml (om u5)` consumed after `u5`'s `drop … skip{od ot}`
+/// was freed under the consumer — fuzz `nested_fields`; AXION_NO_SKIP_DROP_MOVEOUT: refused).
+/// The new skip set, the record's key and the field's key.
+fn skip_drop_moveout(
+    op: &Op,
+    x: &str,
+    body: &Term,
+    owned: &[(String, Option<String>)],
+    recinfo: &RecordInfo,
+) -> Option<(String, String, Vec<usize>, String)> {
+    if std::env::var_os("AXION_NO_SKIP_DROP_MOVEOUT").is_some() {
+        return None;
+    }
+    let Op::Field {
+        name,
+        rec: Atom::Var(src),
+    } = op
+    else {
+        return None;
+    };
+    if src == x || owned.iter().any(|(v, _)| v == src) || !recinfo.named_field_is_heap(name) {
+        return None;
+    }
+    let (con, slot) = recinfo.named_field_slot(name)?;
+    let (ty, skip) = sole_skip_drop(body, src)?;
+    let fkey = recinfo.field_drop_slot(&con, slot)?;
+    if skip.contains(&slot)
+        || !recinfo.is_single_con(&con)
+        || recinfo.field_is_owned(&con, slot)
+        || recinfo.con_type_name(&con) != Some(ty.as_str())
+    {
+        return None;
+    }
+    let mut skip = skip;
+    skip.push(slot);
+    skip.sort_unstable();
+    Some((src.clone(), ty, skip, fkey))
 }
 
 fn field_moveout(
@@ -19492,11 +19647,36 @@ fn reclaim_cond_escape(
                     }
                 }
             }
+            if let Rhs::Op(op) = &rhs {
+                if let Some((src, ty, skip, fkey)) = skip_drop_moveout(op, &x, &b, &owned, recinfo)
+                {
+                    let rest = strip_drops(*b, &src);
+                    let mut owned = owned;
+                    owned.push((x.clone(), Some(fkey)));
+                    let rest = reclaim_cond_escape(rest, owned, ba, br, recinfo, dty);
+                    return Term::Let(
+                        x,
+                        rhs,
+                        sp,
+                        Box::new(Term::Drop(src, Some(ty), skip, sp, Box::new(rest))),
+                    );
+                }
+            }
             let field_moveout = match &rhs {
-                Rhs::Op(op) => field_moveout(op, &owned, recinfo).filter(|(src, _, slot, _)| {
+                Rhs::Op(op) => field_moveout(op, &owned, recinfo).filter(|(src, ty, slot, _)| {
                     x != *src
                         && (!term_mentions_any(&b, &HashSet::from_iter([src.clone()]))
-                            || only_dropped(&b, src, *slot))
+                            || only_dropped_leaving(
+                                &b,
+                                src,
+                                &moveout_slots(
+                                    recinfo,
+                                    recinfo
+                                        .type_cons(ty)
+                                        .and_then(|cs| cs.first().map(String::as_str)),
+                                    *slot,
+                                ),
+                            ))
                 }),
                 _ => None,
             };
@@ -19547,12 +19727,12 @@ fn reclaim_cond_escape(
                             name,
                         }) if r == v
                             && (recinfo.named_field_is_scalar(name)
-                                || alias_only_read_fresh(&x, &b, ba, br, false)
+                                || alias_only_read_fresh(&x, &b, ba, br, false, recinfo)
                                 // (a piece of the field read in turn, `surfs (cst c)`, dead
                                 // before `v` is mentioned again: `v`'s drop, placed at a later
                                 // mention, cannot free it while in use)
                                 || (std::env::var_os("AXION_NO_NESTED_FIELD_FRESH").is_none()
-                                    && alias_only_read_fresh(&x, &b, ba, br, true)
+                                    && alias_only_read_fresh(&x, &b, ba, br, true, recinfo)
                                     && (pieces_dead_before(&x, v, &b)
                                         || std::env::var_os("AXION_NO_PIECES_DEAD_CHECK")
                                             .is_some()))
@@ -19641,11 +19821,39 @@ fn reclaim_cond_escape(
                             .iter()
                             .filter_map(|n| recinfo.named_field_slot(n).map(|(_, i)| i))
                             .collect();
-                        match b.as_ref() {
-                            // (…and no heap field is read out of it as its last mention: a field
-                            // move-out of such a record, `let t = s b1` with `b1` holding fields
-                            // handed over by `b0`, is beyond what the drop verifier follows —
-                            // refused; a read followed by an update of it is the tail-update case)
+                        // the base's drop: next, or further on a straight run not mentioning the
+                        // result but in calls lending it (`u5 = u2 { om = … }; wO u5; wO u2; drop
+                        // u2 skip{…}`; AXION_NO_HANDED_OVER_AHEAD: next only)
+                        let only_x = HashSet::from_iter([x.clone()]);
+                        let ahead = std::env::var_os("AXION_NO_HANDED_OVER_AHEAD").is_none();
+                        let mut base_drop = b.as_ref();
+                        if ahead {
+                            loop {
+                                match base_drop {
+                                    Term::Drop(d, _, _, _, _) if d == bv => break,
+                                    Term::Drop(_, _, _, _, rest) => base_drop = rest,
+                                    // (…or only lending it: `wO u5` before `drop u2`)
+                                    Term::Let(_, Rhs::Op(op), _, rest)
+                                        if !op_mentions_any(op, &only_x)
+                                            || (matches!(op, Op::CallDirect(..))
+                                                && !crate::delta::op_delta_effect(op, ba)
+                                                    .moves
+                                                    .iter()
+                                                    .any(
+                                                        |a| matches!(a, Atom::Var(v) if *v == x),
+                                                    )) =>
+                                    {
+                                        base_drop = rest
+                                    }
+                                    _ => break,
+                                }
+                            }
+                        }
+                        match base_drop {
+                            // (a heap field read out of it as its last mention — a field move-out
+                            // of such a record, `let t = s b1` with `b1` holding fields handed
+                            // over by `b0` — was beyond what the drop verifier followed, and was
+                            // refused; it follows it now. AXION_NO_HANDED_OVER_MOVEOUT: refused)
                             Term::Drop(d, _, skip, _, _) if d == bv => {
                                 let mut skip = skip.clone();
                                 skip.sort_unstable();
@@ -19654,7 +19862,8 @@ fn reclaim_cond_escape(
                                 rest_skip.sort_unstable();
                                 (!skip.is_empty()
                                     && rest_skip == shared
-                                    && !last_read_is_heap_field(&x, &b, recinfo))
+                                    && (std::env::var_os("AXION_NO_HANDED_OVER_MOVEOUT").is_none()
+                                        || !last_read_is_heap_field(&x, &b, recinfo)))
                                 .then(|| k.clone())
                             }
                             _ => None,
@@ -22689,24 +22898,47 @@ fn absorb_owned_escape(
 }
 
 /// Is every mention of `v` in `t` a keyed drop of it whose skip is at most `{slot}`?
-fn only_dropped(t: &Term, v: &str, slot: usize) -> bool {
+/// The slots a drop of `v` may skip besides the field moved out of it (`slot`): its scalar
+/// ones, whose skip frees nothing less (a by-copy update's result skips the fields it did not
+/// set, an `Int` among them: `u = o { om = … }` dropped `skip{oc}` blocked moving `ml (om u)`
+/// out — fuzz `nested_fields`; AXION_NO_SCALAR_SKIP_MOVEOUT: only `slot`).
+fn moveout_slots(recinfo: &RecordInfo, v_con: Option<&str>, slot: usize) -> Vec<usize> {
+    let mut out = vec![slot];
+    if std::env::var_os("AXION_NO_SCALAR_SKIP_MOVEOUT").is_some() {
+        return out;
+    }
+    if let Some(con) = v_con {
+        for i in 0..recinfo.con_arity(con).unwrap_or(0) {
+            if i != slot && recinfo.field_is_scalar(con, i) {
+                out.push(i);
+            }
+        }
+    }
+    out
+}
+
+/// [`only_dropped`] with the skips of `v`'s drops kept within `allowed`.
+fn only_dropped_leaving(t: &Term, v: &str, allowed: &[usize]) -> bool {
     let set = HashSet::from_iter([v.to_string()]);
     let rhs_ok = |r: &Rhs| match r {
         Rhs::Op(op) => !op_mentions_any(op, &set),
         Rhs::If(c, a, b) => {
             !matches!(c, Atom::Var(n) if n == v)
-                && only_dropped(a, v, slot)
-                && only_dropped(b, v, slot)
+                && only_dropped_leaving(a, v, allowed)
+                && only_dropped_leaving(b, v, allowed)
         }
         Rhs::Case(sc, arms) => {
             !matches!(sc, Atom::Var(n) if n == v)
-                && arms.iter().all(|(_, a)| only_dropped(a, v, slot))
+                && arms
+                    .iter()
+                    .all(|(_, a)| only_dropped_leaving(a, v, allowed))
         }
     };
     match t {
-        Term::Let(_, r, _, b) => rhs_ok(r) && only_dropped(b, v, slot),
+        Term::Let(_, r, _, b) => rhs_ok(r) && only_dropped_leaving(b, v, allowed),
         Term::Drop(y, k, skip, _, b) => {
-            (y != v || (k.is_some() && skip.iter().all(|i| *i == slot))) && only_dropped(b, v, slot)
+            (y != v || (k.is_some() && skip.iter().all(|i| allowed.contains(i))))
+                && only_dropped_leaving(b, v, allowed)
         }
         Term::Ret(r, _) => rhs_ok(r),
     }
@@ -22946,6 +23178,7 @@ fn alias_only_read_fresh(
     ba: &BorrowArgs,
     br: &HashMap<String, HashSet<usize>>,
     nested: bool,
+    recinfo: &RecordInfo,
 ) -> bool {
     let set = HashSet::from_iter([x.to_string()]);
     // a fresh producer, or a direct call that only BORROWS `x` (every position it is at) and
@@ -22962,6 +23195,21 @@ fn alias_only_read_fresh(
                                 || ba.get(g).is_some_and(|b| b.contains(&i))
                         })
                 }
+                // a by-copy update of it setting every heap field (`(om r) { ml = … }`, the
+                // others copied): it keeps nothing of `x` (AXION_NO_FRESH_UPDATE_READ: not seen)
+                Op::UpdateRecord {
+                    base: Atom::Var(b),
+                    fields,
+                    inplace: false,
+                    ..
+                } => {
+                    b == x
+                        && std::env::var_os("AXION_NO_FRESH_UPDATE_READ").is_none()
+                        && recinfo.update_is_fresh(fields)
+                        && !fields
+                            .iter()
+                            .any(|(_, a)| matches!(a, Atom::Var(n) if n == x))
+                }
                 _ => false,
             }
     };
@@ -22969,14 +23217,14 @@ fn alias_only_read_fresh(
         Rhs::Op(op) => op_ok(op),
         Rhs::If(c, a, b) => {
             !matches!(c, Atom::Var(n) if n == x)
-                && alias_only_read_fresh(x, a, ba, br, nested)
-                && alias_only_read_fresh(x, b, ba, br, nested)
+                && alias_only_read_fresh(x, a, ba, br, nested, recinfo)
+                && alias_only_read_fresh(x, b, ba, br, nested, recinfo)
         }
         Rhs::Case(sc, arms) => {
             !matches!(sc, Atom::Var(n) if n == x)
                 && arms
                     .iter()
-                    .all(|(_, a)| alias_only_read_fresh(x, a, ba, br, nested))
+                    .all(|(_, a)| alias_only_read_fresh(x, a, ba, br, nested, recinfo))
         }
     };
     match t {
@@ -22992,13 +23240,13 @@ fn alias_only_read_fresh(
             _,
             b,
         ) if nested && r == x && y != x => {
-            alias_only_read_fresh(y, b, ba, br, nested)
-                && alias_only_read_fresh(x, b, ba, br, nested)
+            alias_only_read_fresh(y, b, ba, br, nested, recinfo)
+                && alias_only_read_fresh(x, b, ba, br, nested, recinfo)
         }
         Term::Let(y, r, _, b) => {
-            rhs_ok(r) && (y == x || alias_only_read_fresh(x, b, ba, br, nested))
+            rhs_ok(r) && (y == x || alias_only_read_fresh(x, b, ba, br, nested, recinfo))
         }
-        Term::Drop(y, _, _, _, b) => y != x && alias_only_read_fresh(x, b, ba, br, nested),
+        Term::Drop(y, _, _, _, b) => y != x && alias_only_read_fresh(x, b, ba, br, nested, recinfo),
         Term::Ret(r, _) => rhs_ok(r),
     }
 }

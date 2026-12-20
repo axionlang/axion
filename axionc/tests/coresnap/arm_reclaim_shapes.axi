@@ -27,8 +27,9 @@
           drop _t4 : List$Int
           drop _t4 : List$Int
           drop _t9 : String
+          drop _t9 : String
           drop g : Got skip{1 2}
-          drop g : Got skip{1}
+          drop g : Got skip{1 2}
           let _d1000000 = rtcall axion_strcat _t9 "!"  ; Δ{g g2} · makes String
           let _d1000001 = field name g  ; Δ{g g2}
           let _t10 = putStrLn _t9  ; Δ{_t9}

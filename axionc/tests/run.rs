@@ -519,6 +519,13 @@ fn a_field_moved_out_in_one_branch_is_freed_on_every_path() {
     agree_across_backends("arm_field_moves.axi", "67\n2\n28\n3\n31\n6\n");
 }
 
+/// Fields moved out of by-copy updates and the records they share fields with
+/// (`update_shared_moves.axi`, all refused before; ASan/LSan in sanitize.sh).
+#[test]
+fn fields_move_out_of_updates_sharing_with_their_base() {
+    agree_across_backends("update_shared_moves.axi", "27\n70\n112\n95\n68\n77\n48\n");
+}
+
 /// Closures in tuples, read with `fst`/`snd` and by pattern (`tuple_closures.axi`; ASan/LSan in
 /// sanitize.sh): natively `fst p 10` was refused (AX0910) and `snd` failed to link.
 #[test]

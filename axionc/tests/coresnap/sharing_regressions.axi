@@ -39,6 +39,7 @@
 
 
 
+
             drop f : Closure
             drop f : Closure
             drop p : P
@@ -50,7 +51,9 @@
             ret call goRun rest name p  ; Δ{} · makes P
             ret call goRun$own0 rest name p  ; Δ{rest} · moves{rest} · makes P
             ret callclo f $clargcopy0  ; Δ{}
+          drop _t30 : P
           drop _t32 : String
+          drop _t33 : P
           drop _t35 : String
           drop _t37 : String
           drop _t38 : String
@@ -67,10 +70,10 @@
           let _t1 = == _t0 0  ; Δ{f rest}
           let _t1 = == _t0 0  ; Δ{}
           let _t30 = call mk 9  ; Δ{} · makes P
-          let _t31 = call condUpd$own0 _t30 7  ; Δ{_t30} · moves{_t30}
+          let _t31 = call condUpd _t30 7  ; Δ{_t30}
           let _t32 = showInt _t31  ; Δ{} · makes String
           let _t33 = call mk 2  ; Δ{_t32} · makes P
-          let _t34 = call condUpd$own0 _t33 1  ; Δ{_t32 _t33} · moves{_t33}
+          let _t34 = call condUpd _t33 1  ; Δ{_t32 _t33}
           let _t35 = showInt _t34  ; Δ{_t32} · makes String
           let _t36 = call escapes 5  ; Δ{_t32 _t35}
           let _t37 = showInt _t36  ; Δ{_t32 _t35} · makes String
@@ -96,7 +99,10 @@
       drop _t28 : String
       drop as2
       drop as2
+      drop l
+      drop l : List$Int
       let _t0 = call sumL r  ; Δ{}
+      let _t0 = call sumL$own0 r  ; Δ{r y} · moves{r}
       let _t15 = call chainA 3  ; Δ{}
       let _t16 = showInt _t15  ; Δ{} · makes String
       let _t17 = call chainB 2  ; Δ{_t16}
@@ -112,7 +118,9 @@
       let _t27 = rtcall axion_strcat " " _t26  ; Δ{_t16 _t26} · makes String
       let _t28 = rtcall axion_strcat _t16 _t27  ; Δ{_t16 _t27} · makes String
       let _t29 = putStrLn _t28  ; Δ{_t28}
+      ret + y _t0  ; Δ{y}
       ret + y _t0  ; Δ{}
+      ret 0  ; Δ{}
       ret 0  ; Δ{}
       ret case _t29 of
       ret case a of
@@ -122,6 +130,8 @@
     Cons a rest ->
     Cons a rest ->
     Cons y r ->
+    Cons y r ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -213,11 +223,13 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   = help: `sum l` reads (or consumes) the list the same way, natively too
   drop _t0 : P skip{1}
   drop _t0 : P skip{1}
   drop _t0 : P skip{1}
   drop _t0 : String
+  drop _t1 : P
   drop _t10 : String
   drop _t11 : String
   drop _t12 : String
@@ -225,8 +237,12 @@
   drop _t2 : String
   drop _t2 : String
   drop _t3 : String
+  drop _t4 : P
   drop _t4 : P skip{2}
   drop _t6 : String
+  drop _t7 : List$Int
+  drop _t7 : List$Int
+  drop _t7 : P
   drop _t9 : String
   drop b0 : P skip{1}
   drop b0 : P skip{2 3}
@@ -234,10 +250,10 @@
   drop b1 : P skip{1 2 3}
   drop b1 : P skip{1 3}
   drop b1 : P skip{1}
-  drop b2 : P
-  drop b2 : P
-  drop b2 : P
   drop b2 : P skip{2 3}
+  drop b2 : P skip{2}
+  drop b2 : P skip{2}
+  drop b2 : P skip{2}
   drop p : P
   drop p : P skip{0 1 2 3}
   drop p : P skip{0}
@@ -367,7 +383,7 @@
   let _t2 = + k 1  ; Δ{_t1}
   let _t2 = > _t1 6  ; Δ{p0}
   let _t2 = > _t1 6  ; Δ{}
-  let _t2 = call m$own0 _t1  ; Δ{_t1} · moves{_t1}
+  let _t2 = call m _t1  ; Δ{_t1}
   let _t2 = con Cons 1 _t1  ; Δ{_t1 b0 b1} · moves{_t1} · makes List$Int
   let _t2 = con Cons 2 _t1  ; Δ{_t0 _t1} · moves{_t1} · makes List$Int
   let _t2 = con Nil  ; Δ{_t1} · makes List$Act
@@ -381,7 +397,7 @@
   let _t3 = + _t0 _t2  ; Δ{}
   let _t3 = + _t0 _t2  ; Δ{}
   let _t3 = call sumL _t2  ; Δ{b0 b1 b2}
-  let _t3 = call sumL _t2  ; Δ{b1 b2}
+  let _t3 = call sumL$own0 _t2  ; Δ{b1 b2}
   let _t3 = con Cons 1 _t2  ; Δ{_t0 _t2} · moves{_t2} · makes List$Int
   let _t3 = con Nil  ; Δ{_t1} · makes List$Int
   let _t3 = field s b1  ; Δ{b0 b1 b2}
@@ -395,7 +411,7 @@
   let _t4 = rtcall axion_str_len _t3  ; Δ{b0 b1 b2}
   let _t4 = rtcall axion_str_len _t3  ; Δ{b0 b1 b2}
   let _t4 = update _t0 { t = "t2" xs = _t3}  ; Δ{_t0 _t3} · moves{_t3} · makes heap
-  let _t5 = call keepS$own0 _t4 1  ; Δ{_t3 _t4} · moves{_t4}
+  let _t5 = call keepS _t4 1  ; Δ{_t3 _t4}
   let _t5 = call m b0  ; Δ{b0 b1 b2}
   let _t5 = call m b1  ; Δ{b0 b1 b2}
   let _t5 = call sumL _t4  ; Δ{}
@@ -412,7 +428,7 @@
   let _t7 = field t p  ; Δ{}
   let _t7 = field xs b2  ; Δ{b0 b1 b2}
   let _t7 = field xs b2  ; Δ{b0 b1 b2}
-  let _t8 = call keepS$own0 _t7 0  ; Δ{_t3 _t6 _t7} · moves{_t7}
+  let _t8 = call keepS _t7 0  ; Δ{_t3 _t6 _t7}
   let _t8 = call sumL _t7  ; Δ{b0 b1 b2}
   let _t8 = call sumL _t7  ; Δ{b0 b1 b2}
   let _t8 = rtcall axion_str_len _t7  ; Δ{}
@@ -434,10 +450,10 @@
   let p = if _t0 then
   let v = field s _t0  ; Δ{_t0}
   let v = field s _t0  ; Δ{_t0}
-  ret + _t1 _t3  ; Δ{b1}
+  ret + _t1 _t3  ; Δ{b1 b2}
   ret + _t3 _t4  ; Δ{b0 b2}
-  ret + _t6 _t8  ; Δ{b0 b1}
-  ret + _t6 _t8  ; Δ{b0 b1}
+  ret + _t6 _t8  ; Δ{b0 b1 b2}
+  ret + _t6 _t8  ; Δ{b0 b1 b2}
   ret + _t6 _t8  ; Δ{}
   ret + _t6 _t8  ; Δ{}
   ret 0  ; Δ{}
@@ -463,6 +479,7 @@
   ret case _t14 of
   ret case as2 of
   ret case as2 of
+  ret case l of
   ret case l of
   ret con Cons _t1 _t2  ; Δ{_t1 _t2} · moves{_t1 _t2} · makes List$Act
   ret if _dd1 then
@@ -520,3 +537,4 @@ run name p  =
 setS p  =
 setS$own0 p  =
 sumL l  =
+sumL$own0 l  =

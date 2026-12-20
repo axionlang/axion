@@ -162,12 +162,14 @@
     _ ->
     drop _t1 : P
     drop _t1 : P
+    drop _t3 : String
+    drop _t3 : String
     drop p : P
     drop p0 : P skip{1}
     drop p1 : P skip{0 1}
     drop p1 : P skip{0 1}
-    drop p1 : P skip{0 1}
-    drop p1 : P skip{0 1}
+    drop p1 : P skip{2}
+    drop p1 : P skip{2}
     drop v : String
     let $updfield1 = field s p  ; Δ{}
     let $updfield1 = field s p0  ; Δ{}

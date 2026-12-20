@@ -33,6 +33,7 @@ use crate::core::{Atom, BorrowArgs, CPat, CoreFn, Lowered, Op, RecordInfo, Rhs, 
 use crate::delta::op_delta_effect;
 use crate::fxhash::{HashMap, HashSet};
 /// A model op (mirror of `AxionMove.Op`).
+#[derive(PartialEq)]
 enum MOp {
     Alloc(u32),
     Use(u32),
@@ -116,6 +117,10 @@ struct Tr<'a> {
     /// the child cells made for heap fields READ out of an owned record (`field name r`), which
     /// the record still owns: see `tr_op`'s `Op::Field`.
     field_kids: HashSet<u32>,
+    /// the names of values moved into a record by an update (`_t4` in `u5 = u2 { om = _t4 }`):
+    /// their cell is the record's field cell now, and a deep drop of it still frees what was
+    /// read out of them (`children`)
+    moved_names: HashMap<u32, Vec<String>>,
     /// field cells that left WITH a record holding them (moved whole, returned): alive there
     travelled: HashSet<u32>,
     /// names that may point into memory a CALLER owns without being a tracked cell: the
@@ -222,16 +227,25 @@ impl Tr<'_> {
     /// and, a deep drop being recursive, theirs in turn (`kst k`, then `cls` of that: `drop k`
     /// frees both). A field cell already gone is dropped again, which the model rejects.
     fn drop_children(&mut self, v: &str, skip: &[usize], ops: &mut Vec<MOp>) {
-        for (fi, cid) in self.children.get(v).cloned().unwrap_or_default() {
-            if skip.contains(&fi) {
+        // (a second name for a cell an update took a value into: the value's children are the
+        // cell's — `_t8 = field om u5` for `u5 = u2 { om = _t4 }`)
+        let mut kids = self.children.get(v).cloned().unwrap_or_default();
+        if let Some(id) = self.ids.get(v) {
+            for n in self.moved_names.get(id).cloned().unwrap_or_default() {
+                kids.extend(self.children.get(&n).cloned().unwrap_or_default());
+            }
+        }
+        for (fi, cid) in kids {
+            if skip.contains(&fi) || ops.contains(&MOp::Drop(cid)) {
                 continue;
             }
-            let names: Vec<String> = self
+            let mut names: Vec<String> = self
                 .ids
                 .iter()
                 .filter(|(_, c)| **c == cid)
                 .map(|(n, _)| n.clone())
                 .collect();
+            names.extend(self.moved_names.remove(&cid).unwrap_or_default());
             self.ids.retain(|_, c| *c != cid);
             ops.push(MOp::Drop(cid));
             for n in &names {
@@ -315,6 +329,9 @@ impl Tr<'_> {
                 return Err("record-update of an unknown field");
             };
             self.ids.remove(v);
+            if std::env::var_os("AXION_NO_MODEL_MOVED_NAMES").is_none() {
+                self.moved_names.entry(id).or_default().push(v.clone());
+            }
             self.field_kids.insert(id);
             kids.push((slot, id));
         }
@@ -486,11 +503,14 @@ impl Tr<'_> {
                                 return None;
                             }
                             let id = *self.ids.get(&r)?;
+                            let moved = self.moved_names.get(&id).cloned().unwrap_or_default();
                             self.ids
                                 .iter()
                                 .filter(|(n, c)| **c == id && n.as_str() != r)
-                                .find_map(|(n, _)| {
-                                    self.children.get(n).and_then(|k| {
+                                .map(|(n, _)| n.clone())
+                                .chain(moved)
+                                .find_map(|n| {
+                                    self.children.get(&n).and_then(|k| {
                                         k.iter().find(|(fi, _)| *fi == slot).map(|(_, c)| *c)
                                     })
                                 })
@@ -818,6 +838,12 @@ impl Tr<'_> {
                             .map(|(n, _)| n.clone())
                             .collect();
                         for n in others {
+                            self.drop_children(&n, skip, &mut ops);
+                        }
+                    }
+                    // (…and those of a value an update took into this cell, under its old name)
+                    if std::env::var_os("AXION_NO_MODEL_MOVED_NAMES").is_none() {
+                        for n in self.moved_names.remove(&id).unwrap_or_default() {
                             self.drop_children(&n, skip, &mut ops);
                         }
                     }
@@ -1275,6 +1301,7 @@ fn tr_fn(
         aliases: HashMap::default(),
         children: HashMap::default(),
         field_kids: HashSet::default(),
+        moved_names: HashMap::default(),
         travelled: HashSet::default(),
         lent_derived: HashSet::default(),
         ret_alias: &ctx.ret_alias,

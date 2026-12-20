@@ -1417,6 +1417,14 @@ fn dropped_vars(t: &Term) -> HashSet<String> {
     out
 }
 
+/// For a share between update result `r` and its base `b`, seen from `x` (one of them): the
+/// other one is already FREED — its skip-drop left the shared slots to `x`, which holds them
+/// alone now (one moved away, into a list, still shares them)
+fn freed_other(st: &State, x: &str, r: &str, b: &str) -> bool {
+    let other = if r == x { b } else { r };
+    other != x && matches!(st.get(other).and_then(|v| v.dead), Some(Cat::DoubleFree))
+}
+
 struct Verifier<'a> {
     /// the field reads inside arms of a let-bound branch that move their field out at the join
     /// ([`Verifier::join_moveout_reads`]), promoted when the walk reaches them
@@ -1702,10 +1710,15 @@ impl Verifier<'_> {
             return None;
         }
         let path_only = std::env::var_os("AXION_NO_PATH_SHARES").is_none();
+        // (a result already FREED — its skip-drop leaving the shared slots to `src` — shares
+        // nothing any more: `u3 = r { oc = 8 }` dropped, then `od r` moved out. One moved away
+        // (into a list) still shares them. AXION_NO_DEAD_SHARES: it still did)
+        let dead_ok = std::env::var_os("AXION_NO_DEAD_SHARES").is_none();
         if self.shares.iter().any(|(r, (b, idxs))| {
             (b == src || r == src)
                 && idxs.contains(&slot)
                 && (!path_only || st.contains_key(r.as_str()))
+                && !(dead_ok && freed_other(st, src, r, b))
         }) {
             return None;
         }
@@ -3238,6 +3251,22 @@ impl Verifier<'_> {
                     let shared_slots: Vec<usize> = self
                         .shares
                         .iter()
+                        // (a result already freed, its shared slots left to `x`, shares nothing
+                        // any more: as in `early_moveout_slot`; AXION_NO_DEAD_SHARES)
+                        .filter(|(r, (b, _))| {
+                            (r.as_str() == x || b == x)
+                                && (!path_only || st.contains_key(r.as_str()))
+                                && !(std::env::var_os("AXION_NO_DEAD_SHARES").is_none()
+                                    && freed_other(st, x, r, b))
+                        })
+                        .flat_map(|(_, (_, idxs))| idxs.iter().copied())
+                        .collect();
+                    // (for the untaken-skip leak check: every share on this path, freed or not —
+                    // a slot a freed update left to `x` may still be shared on down a chain of
+                    // updates, `b2 = b1 { … }` keeping `b0`'s `t`)
+                    let shared_any: Vec<usize> = self
+                        .shares
+                        .iter()
                         .filter(|(r, (b, _))| {
                             (r.as_str() == x || b == x)
                                 && (!path_only || st.contains_key(r.as_str()))
@@ -3273,7 +3302,7 @@ impl Verifier<'_> {
                         let taken = |slot: usize| {
                             con.as_deref()
                                 .is_none_or(|c| !self.recinfo.field_transfers_heap(c, slot))
-                                || shared_slots.contains(&slot)
+                                || shared_any.contains(&slot)
                                 || self
                                     .foreign_shares
                                     .get(x)
