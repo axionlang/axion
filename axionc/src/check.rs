@@ -2569,7 +2569,11 @@ fn check_func(
             if let (Pat::Var(name, span), Some(ty)) = (p, ptypes.get(i)) {
                 // A borrowed (non-`%1`) RESOURCE parameter: the caller keeps it and consumes it
                 // itself, so giving it away here too would consume it twice (a double close).
-                if class_of_type(ty, ctx).no_drop && analyze_clause(clause, name, ctx).0 > 0 {
+                if class_of_type(ty, ctx).no_drop
+                    && analyze_clause(clause, name, ctx).0 > 0
+                    && (!ctx.prelude_clones.contains(&f.name)
+                        || std::env::var_os("AXION_NO_PRELUDE_CLONE_OWNS").is_some())
+                {
                     diags.push(borrowed_resource_consumed(
                         name, *span, &f.name, clause, ctx,
                     ));
@@ -3618,6 +3622,8 @@ fn nearest_name(n: &str, scope: &HashSet<String>, globals: &HashSet<String>) -> 
         .iter()
         .chain(globals.iter())
         .filter(|c| c.len() >= 3)
+        // (a generated name — `show$List`, `copy~` — is no name the program can write)
+        .filter(|c| !c.contains(['$', '~']))
         .map(|c| (edit_distance(n, c), c))
         .filter(|(d, _)| *d <= 2)
         .min_by_key(|(d, c)| (*d, c.len(), (*c).clone()))
@@ -3813,6 +3819,11 @@ struct Ctx {
     /// user and foreign functions whose declared RESULT is a plain scalar (`Int`, `Float`, `Bool`,
     /// `Char`, `()`): a value that cannot carry a linear resource it consumed (`pclose h` → Int).
     fn_ret_scalar: HashSet<String>,
+    /// higher-order clones of PRELUDE functions (`concatMap$$hoflam3`): the prelude owns the lists
+    /// it consumes (consume inference) and its callers lend or copy them, checked at the call
+    /// against the generic function; the clone's own concrete parameter types (a list of records
+    /// holding a `Mapping`) must not turn that into AX0007
+    prelude_clones: HashSet<String>,
 }
 
 /// A value of this type is a HEAP allocation that gets deep-dropped, so moving it
@@ -4176,7 +4187,21 @@ fn build_ctx(module: &Module) -> Ctx {
             is_no_drop(rt, &no_drop_types).then_some((name, head))
         }))
         .collect();
+    // a name the program defines itself is not the prelude's
+    let band = |f: &Func| f.span.0 / crate::diag::CLONE_SPAN_STRIDE;
+    let prelude_named = |n: &str| {
+        let mut defs = module.funcs.iter().filter(|f| f.name == n).peekable();
+        defs.peek().is_some() && defs.all(|f| band(f) == crate::diag::PRELUDE_SPAN_BAND)
+    };
+    let prelude_clones = module
+        .funcs
+        .iter()
+        .filter(|f| f.name.contains("$$"))
+        .filter(|f| prelude_named(f.name.split('$').next().unwrap_or_default()))
+        .map(|f| f.name.clone())
+        .collect();
     Ctx {
+        prelude_clones,
         consumers,
         field_mults,
         field_tys,

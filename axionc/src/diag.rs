@@ -124,8 +124,10 @@ impl Diagnostic {
         let mut out = format!("{sev}[{}]: {}\n", self.code, self.message);
         for (i, lbl) in self.labels.iter().enumerate() {
             let (start, end) = (lbl.start % CLONE_SPAN_STRIDE, lbl.end % CLONE_SPAN_STRIDE);
-            // a span inside an IMPORTED module is rendered against that module's own file
-            let imported = imported_file(lbl.start / CLONE_SPAN_STRIDE);
+            // a span inside an IMPORTED module is rendered against that module's own file (also
+            // inside a clone of one of its functions)
+            let band = source_band(lbl.start / CLONE_SPAN_STRIDE);
+            let imported = imported_file(band);
             let other = imported
                 .as_ref()
                 .map(|(p, s)| (p.as_str(), s.as_str(), LineMap::new(s)));
@@ -134,15 +136,23 @@ impl Diagnostic {
                 None => (path, src, lines),
             };
             // a span of generated code (a synthetic band past the end of the file) points at no
-            // source: name the file and give the message alone
-            if start > src.len() {
+            // source: name the file and give the message alone. So does the prelude's (also in a
+            // clone of a prelude function): its offsets are not the user's file's.
+            let in_prelude = band == PRELUDE_SPAN_BAND;
+            let generated = in_prelude || band == DERIVED_SPAN_BAND || band == STRUCT_SPAN_BAND;
+            if start > src.len() || (generated && imported.is_none()) {
                 if i == 0 {
                     out.push_str(&format!(
                         " --> {path}
 "
                     ));
                 }
-                out.push_str(&format!("  = note: {} (in generated code)\n", lbl.message));
+                let whose = if in_prelude {
+                    "in the prelude"
+                } else {
+                    "in generated code"
+                };
+                out.push_str(&format!("  = note: {} ({whose})\n", lbl.message));
                 continue;
             }
             let (line, col) = lines.pos(start);
@@ -244,15 +254,52 @@ pub fn register_import_band(band: usize, path: &str) {
     }
 }
 
+thread_local! {
+    /// Each clone band → the band its function was copied from (`register_clone_band`). Per
+    /// thread: each compilation runs on one, and tests compile side by side.
+    static CLONE_BANDS: std::cell::RefCell<std::collections::HashMap<usize, usize>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Records that clone band `band` holds a copy of a function from band `source` (the prelude's,
+/// an imported module's, the user's or another clone's), so a diagnostic inside the clone is
+/// shown against its source's file — not at the same offset of the user's.
+pub fn register_clone_band(band: usize, source: usize) {
+    if band != source {
+        CLONE_BANDS.with(|m| m.borrow_mut().insert(band, source));
+    }
+}
+
+/// The band a span's code came from: a clone band followed back to its source's (a clone of a
+/// clone through both).
+fn source_band(band: usize) -> usize {
+    if std::env::var_os("AXION_NO_CLONE_SOURCE_BAND").is_some() {
+        return band;
+    }
+    CLONE_BANDS.with(|m| {
+        let m = m.borrow();
+        let mut b = band;
+        for _ in 0..16 {
+            match m.get(&b) {
+                Some(&s) => b = s,
+                None => break,
+            }
+        }
+        b
+    })
+}
+
 /// A clone's span mapped back to its source span; an imported module's span keeps its band.
 fn unclone_span(x: usize) -> usize {
-    let band = x / CLONE_SPAN_STRIDE;
+    let band = source_band(x / CLONE_SPAN_STRIDE);
     let imported = band > PRELUDE_SPAN_BAND
         && IMPORT_BANDS
             .lock()
             .is_ok_and(|b| b.iter().any(|(k, _)| *k == band));
-    if imported {
-        x
+    // (the prelude's and generated code's spans keep their band too: they are not the user's)
+    let generated = (STRUCT_SPAN_BAND..=PRELUDE_SPAN_BAND).contains(&band);
+    if imported || generated {
+        band * CLONE_SPAN_STRIDE + x % CLONE_SPAN_STRIDE
     } else {
         x % CLONE_SPAN_STRIDE
     }
@@ -278,9 +325,17 @@ fn unclone_names(s: &str) -> String {
     let mut out = parts.next().unwrap_or_default().to_string();
     for p in parts {
         // drop the closure name that followed `$$` (an identifier, possibly mangled with `$`)
-        out.push_str(p.trim_start_matches(|c: char| {
-            c.is_alphanumeric() || c == '_' || c == '$' || c == '\''
-        }));
+        let rest = p.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '$');
+        // a prime ends the closure's name (`go'`) — unless the name was quoted (`'f$$g'`): the
+        // last one closes the quote
+        let tail = rest.trim_start_matches('\'');
+        let quoted = out
+            .trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '$')
+            .ends_with('\'');
+        if quoted && tail.len() < rest.len() {
+            out.push('\'');
+        }
+        out.push_str(tail);
     }
     out
 }
@@ -311,6 +366,14 @@ impl Diagnostics {
             fix.start = unclone_span(fix.start);
             fix.end = unclone_span(fix.end);
         }
+        // (a fix inside the prelude or generated code is no edit of the user's file)
+        let band = |x: usize| x / CLONE_SPAN_STRIDE;
+        if d.fix
+            .as_ref()
+            .is_some_and(|f| (STRUCT_SPAN_BAND..=PRELUDE_SPAN_BAND).contains(&band(f.start)))
+        {
+            d.fix = None;
+        }
         d.message = unclone_names(&d.message);
         let same = |o: &Diagnostic| {
             o.code == d.code
@@ -332,5 +395,57 @@ impl Diagnostics {
 
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod unclone_tests {
+    use super::unclone_names;
+
+    #[test]
+    fn a_clone_name_keeps_the_quote_around_it() {
+        assert_eq!(
+            unclone_names("consumed in 'concatMap$$hoflam10'"),
+            "consumed in 'concatMap'"
+        );
+        assert_eq!(
+            unclone_names("in `keepWith$$hoflamcap0` here"),
+            "in `keepWith` here"
+        );
+        // a primed closure name goes with it when nothing is quoted
+        assert_eq!(unclone_names("calls f$$go' now"), "calls f now");
+        assert_eq!(unclone_names("'f$$go''"), "'f'");
+    }
+
+    /// A diagnostic inside a clone of a prelude function (its offsets are the prelude's) names no
+    /// line of the user's file: before, it showed whatever line sat at that offset.
+    #[test]
+    fn a_prelude_clone_span_is_not_shown_on_a_user_line() {
+        use super::*;
+        let band = 7;
+        register_clone_band(band, PRELUDE_SPAN_BAND);
+        let src = "line one\nline two\nline three\n";
+        let mut ds = Diagnostics::new();
+        ds.push(
+            Diagnostic::error("AX0007", "consumed in 'concatMap$$hoflam3'").label(
+                band * CLONE_SPAN_STRIDE + 10,
+                band * CLONE_SPAN_STRIDE + 12,
+                "here",
+            ),
+        );
+        let out = ds.items[0].render("f.axi", src, &crate::lexer::LineMap::new(src));
+        assert!(out.contains("consumed in 'concatMap'"), "{out}");
+        assert!(out.contains("here (in the prelude)"), "{out}");
+        assert!(!out.contains("line two"), "{out}");
+        // a clone of the user's own function still maps back onto its line
+        register_clone_band(band + 1, 0);
+        let mut ds = Diagnostics::new();
+        ds.push(Diagnostic::error("AX0007", "x").label(
+            (band + 1) * CLONE_SPAN_STRIDE + 10,
+            (band + 1) * CLONE_SPAN_STRIDE + 12,
+            "here",
+        ));
+        let out = ds.items[0].render("f.axi", src, &crate::lexer::LineMap::new(src));
+        assert!(out.contains("line two"), "{out}");
     }
 }

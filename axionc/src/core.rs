@@ -9525,7 +9525,10 @@ pub fn lower_with(
             // either: handed to a consumer or built into a value that is freed, it is freed
             // under the owner (use-after-free and double free, found porting rwl). Such reads
             // are copied as a borrowed parameter's are (`Kept`).
-            let kept = Kept::default();
+            let kept = Kept {
+                pieces: std::rc::Rc::new(case_binders(&f.body)),
+                ..Kept::default()
+            };
             let mut ctr = 0usize;
             copy_embedded_field_reads(
                 &mut f.body,
@@ -16558,6 +16561,12 @@ fn let_bound_names(t: &Term, out: &mut HashSet<String>) {
 #[derive(Default)]
 struct Kept {
     after: HashSet<String>,
+    /// binders of a `case` on a value this function owns (`Just c ->` on a call's result): the
+    /// scrutinee frees them whole later, so no field can be moved out of them while they are
+    /// still read (a parameter or a `let`-bound record gets a `skip` drop instead). Collected
+    /// once per function (`case_binders`; shared, so the walk does not copy it at every arm): a
+    /// binder of a borrowed value counted too only costs a copy, as it gets anyway.
+    pieces: std::rc::Rc<HashSet<String>>,
 }
 
 impl Kept {
@@ -16567,6 +16576,11 @@ impl Kept {
     fn wants_copy(&self, r: &str, name: &str, body: &Term) -> bool {
         self.after.contains(r)
             || used_whole(r, body, Some(name))
+            // a field of a piece of an owned scrutinee given away while the piece is still read
+            // (`case head (xs c) of … length (ys c)`): its scrutinee frees `xs` again later
+            || (self.pieces.contains(r)
+                && std::env::var_os("AXION_NO_PIECE_REREAD_COPY").is_none()
+                && term_mentions_any(body, &HashSet::from_iter([r.to_string()])))
             || (std::env::var_os("AXION_NO_FIELD_REREAD_COPY").is_none()
                 && reads_field(r, name, body))
     }
@@ -16582,7 +16596,10 @@ impl Kept {
                 after.insert(r);
             }
         }
-        Kept { after }
+        Kept {
+            after,
+            pieces: self.pieces.clone(),
+        }
     }
 }
 
@@ -16849,6 +16866,7 @@ fn copy_embedded_field_reads(
             let joined = if matches!(r, Rhs::Op(_)) {
                 Kept {
                     after: kept.after.clone(),
+                    pieces: kept.pieces.clone(),
                 }
             } else {
                 kept.joined(r, body)
@@ -16861,6 +16879,109 @@ fn copy_embedded_field_reads(
         }
         Term::Ret(r, _) => rhs(r, borrowed, fields_of, datas, copy_seeds, ctr, ba, kept),
     }
+}
+
+/// The binders of `case` patterns in `t` that are only ever read through their fields: the drop
+/// pass keeps such a binder's scrutinee whole (it frees the binder with it), so a field given
+/// away while the binder is read again needs a copy. A binder used any other way (updated, handed
+/// on, matched, dropped) is extracted from its scrutinee and its field is moved out as usual.
+fn case_binders(t: &Term) -> HashSet<String> {
+    fn op_vars<'a>(op: &'a Op, out: &mut HashSet<&'a str>) {
+        let mut at = |a: &'a Atom| {
+            if let Atom::Var(v) = a {
+                out.insert(v.as_str());
+            }
+        };
+        match op {
+            Op::Field { .. } => {}
+            Op::Atom(x)
+            | Op::IntToFloat(x)
+            | Op::FloatToInt(x)
+            | Op::FloatUnary(_, x)
+            | Op::LoadRaw(x, _)
+            | Op::PutStrLn(x)
+            | Op::PutStr(x)
+            | Op::ShowInt(x)
+            | Op::ArenaAlloc(x)
+            | Op::ArenaMark(x)
+            | Op::ArenaRelease(x) => at(x),
+            Op::Prim(_, x, y) | Op::PrimF(_, x, y) | Op::StoreRaw(x, _, y) | Op::Promote(x, y) => {
+                at(x);
+                at(y);
+            }
+            Op::CallDirect(_, xs, _)
+            | Op::MakeTuple(xs)
+            | Op::MakeCon { args: xs, .. }
+            | Op::RtCall { args: xs, .. }
+            | Op::Ffi { args: xs, .. }
+            | Op::Vec(_, _, xs)
+            | Op::MakeClosure { captures: xs, .. } => xs.iter().for_each(at),
+            Op::CallClosure(f, xs, _) => {
+                at(f);
+                xs.iter().for_each(at);
+            }
+            Op::MakeRecord { fields, .. } => fields.iter().for_each(|(_, x)| at(x)),
+            Op::UpdateRecord { base, fields, .. } => {
+                at(base);
+                fields.iter().for_each(|(_, x)| at(x));
+            }
+            Op::WithArena { parent, clos } => {
+                if let Some(p) = parent {
+                    at(p);
+                }
+                at(clos);
+            }
+            Op::ArrayNew { len, init, .. } => {
+                at(len);
+                at(init);
+            }
+            Op::FuncAddr(_) | Op::Unsupported(_) => {}
+        }
+    }
+    fn rhs<'a>(r: &'a Rhs, binders: &mut HashSet<String>, used: &mut HashSet<&'a str>) {
+        match r {
+            Rhs::Op(op) => op_vars(op, used),
+            Rhs::If(c, a, b) => {
+                if let Atom::Var(v) = c {
+                    used.insert(v.as_str());
+                }
+                term(a, binders, used);
+                term(b, binders, used);
+            }
+            Rhs::Case(sc, arms) => {
+                if let Atom::Var(v) = sc {
+                    used.insert(v.as_str());
+                }
+                for (p, a) in arms {
+                    pattern_binders(p, binders);
+                    term(a, binders, used);
+                }
+            }
+        }
+    }
+    fn term<'a>(t: &'a Term, binders: &mut HashSet<String>, used: &mut HashSet<&'a str>) {
+        let mut t = t;
+        loop {
+            match t {
+                Term::Let(_, r, _, b) => {
+                    rhs(r, binders, used);
+                    t = b;
+                }
+                Term::Drop(v, _, _, _, b) => {
+                    used.insert(v.as_str());
+                    t = b;
+                }
+                Term::Ret(r, _) => return rhs(r, binders, used),
+            }
+        }
+    }
+    let mut binders = HashSet::default();
+    if std::env::var_os("AXION_NO_PIECE_REREAD_COPY").is_none() {
+        let mut used = HashSet::default();
+        term(t, &mut binders, &mut used);
+        binders.retain(|b| !used.contains(b.as_str()));
+    }
+    binders
 }
 
 /// The variables a Core pattern binds.

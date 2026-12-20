@@ -4995,6 +4995,12 @@ fn band_module_spans(m: &mut ast::Module, band: usize) {
 }
 
 fn offset_func_spans(f: &mut ast::Func, d: usize) {
+    // a clone (moved into a band below the generated ones): diagnostics inside it are shown
+    // against the file its source came from (the prelude's, an import's)
+    let to = d / diag::CLONE_SPAN_STRIDE;
+    if to < diag::STRUCT_SPAN_BAND && f.span != (0, 0) {
+        diag::register_clone_band(to, f.span.0 / diag::CLONE_SPAN_STRIDE);
+    }
     offset_span(&mut f.span, d);
     for c in &mut f.clauses {
         offset_span(&mut c.span, d);

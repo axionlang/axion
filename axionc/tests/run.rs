@@ -456,6 +456,23 @@ fn functions_returning_functions_through_generic_code() {
     );
 }
 
+/// A field of a record matched out of a value the function owns (`find`'s result, a call's
+/// `Maybe`) consumed while another field of it is read later (`piece_field_reread.axi`; ASan/LSan
+/// in sanitize.sh): the field is copied — natively it was refused (AX0910 DropOfAlias), axwl's
+/// lookups over its clients worked around it.
+#[test]
+fn a_field_of_an_owned_case_binder_read_again_is_copied() {
+    agree_across_backends("piece_field_reread.axi", "9\n19\n5\n");
+}
+
+/// A prelude higher-order function over a list of records holding a resource
+/// (`prelude_clone_resources.axi`; ASan/LSan in sanitize.sh): `concatMap` over axwl's windows was
+/// refused (AX0007 in the prelude's clone, shown on an unrelated line of the program).
+#[test]
+fn a_prelude_clone_over_a_list_of_resources_compiles() {
+    agree_across_backends("prelude_clone_resources.axi", "[1, 2, 3, 4]\n10\nok\n");
+}
+
 /// Closures called with another number of arguments than their lambda takes, lambdas with
 /// pattern parameters, closures kept in structures (`closure_arity.axi`; ASan/LSan in
 /// sanitize.sh): natively these gave wrong values, crashed, or did not compile.
