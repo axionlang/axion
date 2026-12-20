@@ -26,6 +26,7 @@ cd "$(dirname "$0")/.."
 set +o pipefail
 
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/fresh-axionc.sh"
 if [ ! -x "$AXIONC" ]; then
   echo "building axionc…"
   (cd axionc && cargo build -q) || { echo "build failed"; exit 2; }

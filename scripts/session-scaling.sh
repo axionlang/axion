@@ -29,6 +29,7 @@ if ! "$CLANG" --version >/dev/null 2>&1; then
   exit 0
 fi
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/fresh-axionc.sh"
 [ -x "$AXIONC" ] || (cd axionc && cargo build -q)
 cargo build -q --release --manifest-path axion-rt/Cargo.toml || { echo "axion-rt build failed"; exit 2; }
 RT_A="axion-rt/target/release/libaxion_rt.a"

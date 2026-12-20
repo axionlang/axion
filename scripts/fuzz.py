@@ -66,7 +66,35 @@ Run:  AXION_CLANG=clang ./scripts/fuzz.py [--count N] [--seed S] [--keep-going] 
 import os, re, sys, random, subprocess, tempfile, pathlib, argparse, platform
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-AXIONC = os.environ.get("AXIONC", str(ROOT / "axionc/target/debug/axionc"))
+# The compiler under test: the release build, rebuilt first (`cargo build` is a no-op when nothing
+# changed). It used to be the debug build as found on disk, which a release build never updates:
+# runs then "passed" on a compiler weeks old. A binary pinned with AXIONC is not rebuilt, but one
+# older than the compiler's sources is refused (AXION_ALLOW_STALE=1 runs it anyway, e.g. an old
+# compiler kept to bisect with).
+AXIONC_DEFAULT = ROOT / "axionc/target/release/axionc"
+AXIONC = os.environ.get("AXIONC", str(AXIONC_DEFAULT))
+
+
+def ensure_fresh_axionc():
+    if "AXIONC" not in os.environ:
+        print("building axionc (release)…", file=sys.stderr)
+        try:
+            if subprocess.run(["cargo", "build", "--release", "-q"], cwd=ROOT / "axionc").returncode:
+                sys.exit("fuzz.py: building axionc failed")
+        except FileNotFoundError:
+            print("(no cargo on PATH: not rebuilt, only checked)", file=sys.stderr)
+    if not os.access(AXIONC, os.X_OK):
+        sys.exit(f"fuzz.py: no axionc at {AXIONC}")
+    if os.environ.get("AXION_ALLOW_STALE"):
+        return
+    built = os.path.getmtime(AXIONC)
+    srcs = [p for d in ("axionc/src", "axionc/build.rs", "axionc/Cargo.toml")
+            for p in ([ROOT / d] if (ROOT / d).is_file() else (ROOT / d).rglob("*"))
+            if p.is_file()]
+    newer = [p for p in srcs if p.stat().st_mtime > built]
+    if newer:
+        sys.exit(f"fuzz.py: {AXIONC} is older than {newer[0].relative_to(ROOT)} (and "
+                 f"{len(newer) - 1} more): rebuild it, or set AXION_ALLOW_STALE=1 to run it anyway")
 CLANG = os.environ.get("AXION_CLANG", "clang")
 # The Rust runtime staticlib (axion-rt: bignum + strings/IO, growing as the C→Rust port proceeds).
 # Built on demand so the ASan link resolves the moved symbols — else it would fail to link and the
@@ -5413,8 +5441,7 @@ def main():
                     help="at most N checks per shrink (default 300)")
     a = ap.parse_args()
     generate = globals()[f"gen_{a.only}"] if a.only else gen
-    if not os.path.exists(AXIONC):
-        print(f"no axionc at {AXIONC} — build it first"); return 2
+    ensure_fresh_axionc()
     _ensure_rt_a()  # build the Rust runtime staticlib so the ASan link resolves ported symbols
     if a.shrink:
         src = pathlib.Path(a.shrink)

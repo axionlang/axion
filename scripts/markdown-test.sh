@@ -14,6 +14,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix)
 cd "$(dirname "$0")/.."
 
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/fresh-axionc.sh"
 MD="examples/markdown.axi"
 CASES="examples/markdown/cases"
 CMARK=(nix shell github:NixOS/nixpkgs/b6018f87da91d19d0ab4cf979885689b469cdd41#cmark --command cmark)

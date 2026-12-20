@@ -42,6 +42,7 @@ if ! "$CLANG" --version >/dev/null 2>&1; then
 fi
 
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/fresh-axionc.sh"
 if [ ! -x "$AXIONC" ]; then
   echo "building axionc..."
   (cd axionc && cargo build -q) || { echo "build failed"; exit 2; }

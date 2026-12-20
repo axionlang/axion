@@ -16,6 +16,7 @@ if ! "$CLANG" --version >/dev/null 2>&1; then
   exit 0
 fi
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/fresh-axionc.sh"
 [ -x "$AXIONC" ] || (cd axionc && cargo build -q) || { echo "build failed"; exit 2; }
 
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT

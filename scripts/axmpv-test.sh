@@ -13,6 +13,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix)
 cd "$(dirname "$0")/.."
 
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/fresh-axionc.sh"
 DIR=examples/axmpv
 CLANG="${AXION_CLANG:-clang}"
 # LeakSanitizer is Linux-only: FreeBSD's ASan has none (asking for it aborts the run with "detect_leaks

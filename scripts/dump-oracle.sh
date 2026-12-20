@@ -21,18 +21,24 @@ cd "$(dirname "$0")/.."
 # the comparison is by content, not by the compiler's exit status.
 set +o pipefail
 
-AXIONC_DEFAULT="axionc/target/debug/axionc"
+AXIONC_DEFAULT="axionc/target/release/axionc"
 AXIONC="${AXIONC:-$AXIONC_DEFAULT}"
 SNAP="axionc/tests/coresnap"
-# ALWAYS (re)build the default debug axionc — never reuse whatever happens to be on disk. `cargo build`
-# is incremental (a no-op when sources are unchanged), so this is cheap, and it closes a real trap: a
-# STALE binary silently ran once and infinite-looped on a source the current compiler handles fine. A
-# caller that pins AXIONC to a specific binary (e.g. the release build) is trusted and not rebuilt.
+# ALWAYS (re)build the default axionc (the release build, the one the gate and the fuzzer use) —
+# never reuse whatever happens to be on disk. `cargo build` is incremental (a no-op when sources are
+# unchanged), so this is cheap, and it closes a real trap: a STALE binary silently ran once and
+# infinite-looped on a source the current compiler handles fine. A caller that pins AXIONC to a
+# specific binary is not rebuilt, but one older than the compiler's sources is refused
+# (AXION_ALLOW_STALE=1 runs it anyway).
 if [ "$AXIONC" = "$AXIONC_DEFAULT" ]; then
   echo "building axionc…"
-  (cd axionc && cargo build -q) || { echo "build failed"; exit 2; }
+  (cd axionc && cargo build --release -q) || { echo "build failed"; exit 2; }
 fi
 [ -x "$AXIONC" ] || { echo "axionc not found at $AXIONC"; exit 2; }
+if [ -z "${AXION_ALLOW_STALE:-}" ]; then
+  newer=$(find axionc/src axionc/build.rs axionc/Cargo.toml -type f -newer "$AXIONC" -print -quit)
+  [ -z "$newer" ] || { echo "$AXIONC is older than $newer: rebuild it, or set AXION_ALLOW_STALE=1"; exit 2; }
+fi
 mkdir -p "$SNAP"
 
 snapshot=0

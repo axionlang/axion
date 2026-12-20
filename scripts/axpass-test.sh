@@ -11,6 +11,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/toolchain.sh"   # cargo on PATH (nix)
 cd "$(dirname "$0")/.."
 
 AXIONC="${AXIONC:-axionc/target/debug/axionc}"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/fresh-axionc.sh"
 PASS="examples/axpass/axpass.axi"
 
 # By default this test SKIPS cleanly on a host without gpg/find (e.g. a minimal image). In CI we
