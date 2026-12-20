@@ -4489,6 +4489,10 @@ fn lower_func(
         // empty → the parent still deep-drops (unchanged). Lifted capture params precede the local's
         // own params, so align `inferred_param_tys` to the tail.
         if let Some(ptys) = inferred_param_tys {
+            // (inference walked every arrow of its type: a local returning a function, `adder k =
+            // \x -> x + k`, has fewer parameters than that)
+            let own = f.clauses.first().map_or(0, |c| c.pats.len());
+            let ptys = &ptys[..own.min(ptys.len())];
             let offset = params.len().saturating_sub(ptys.len());
             for (i, pt) in ptys.iter().enumerate() {
                 if let Some(t) = pt {
@@ -4624,7 +4628,7 @@ pub const NOT_ETA: &[&str] = &[
     "foldBytes",
 ];
 
-fn eta_expand(module: &ast::Module) -> ast::Module {
+fn eta_expand(module: &ast::Module, arrows: &HashMap<Span, usize>) -> ast::Module {
     // absorb point-free curried lambdas into clause params first (`add = \x -> \y -> …`
     // → `add x y = …`), so the arities below and the whole lowering see a proper
     // multi-parameter function rather than a nullary CAF over an arity-1 closure.
@@ -4658,10 +4662,29 @@ fn eta_expand(module: &ast::Module) -> ast::Module {
             arity.entry(b).or_insert(n);
         }
     }
+    // each top-level function's arrows by its signature (more than its clause arity when it
+    // returns a function: `pick :: Bool -> Int -> Int` with `pick b = if b then f else g`)
+    let sig_arrows: HashMap<String, usize> = funcs0
+        .iter()
+        .filter_map(|f| {
+            let mut t = f.sig.as_ref()?;
+            let mut n = 0;
+            while let Type::Arrow { to, .. } = t {
+                n += 1;
+                t = to;
+            }
+            Some((f.name.clone(), n))
+        })
+        .collect();
+    let no_arrows = HashMap::default();
+    let fix = std::env::var_os("AXION_NO_CLOSURE_ARITY").is_none();
     let mut e = Eta {
         arity,
         counter: 0,
         bound: crate::fxhash::HashSet::default(),
+        arrows: if fix { arrows } else { &no_arrows },
+        sig_arrows: if fix { sig_arrows } else { HashMap::default() },
+        wheres: crate::fxhash::HashSet::default(),
     };
     let funcs = funcs0.iter().map(|f| e.func(f)).collect();
     ast::Module {
@@ -4685,9 +4708,23 @@ fn eta_expand(module: &ast::Module) -> ast::Module {
     }
 }
 
-struct Eta {
+/// Native closures take exactly as many arguments as their type has arrows (a closure value
+/// carries no arity: `callclo` passes the arguments written). So every lambda is made to take
+/// that many — nested ones merged (`\a -> \b -> e` → `\a b -> e`), else eta-expanded (`\a -> e`
+/// → `\a v -> e v`) — and an application of a closure that leaves arrows in its result is
+/// completed with a lambda taking the rest (`let g = add2 100` → `\v -> add2 100 v`). A partial
+/// application of a top-level function takes the arrows of its result, which can be more than
+/// its clause arity leaves (the over-applied call then splits at that arity).
+struct Eta<'a> {
     arity: HashMap<String, usize>,
     counter: usize,
+    /// the arrows of the type at each lambda and function-valued application (`Mono::arrows`;
+    /// empty with AXION_NO_CLOSURE_ARITY)
+    arrows: &'a HashMap<Span, usize>,
+    /// each top-level function's arrows by its signature
+    sig_arrows: HashMap<String, usize>,
+    /// the `where` functions in scope: called as functions, not closures
+    wheres: crate::fxhash::HashSet<String>,
     /// Names bound in the current lexical scope (function/lambda parameters, `let`
     /// bindings, `case` pattern binders). A bound name SHADOWS the global `arity`
     /// map, so a local variable whose name collides with a top-level/prelude
@@ -4710,7 +4747,7 @@ fn eta_pat_vars(p: &Pat, out: &mut Vec<String>) {
     }
 }
 
-impl Eta {
+impl Eta<'_> {
     /// Unique name + synthetic span (outside the range of real byte offsets).
     fn fresh(&mut self) -> (String, Span) {
         let n = self.counter;
@@ -4731,6 +4768,12 @@ impl Eta {
                     eta_pat_vars(p, &mut names);
                 }
                 names.extend(c.wher.iter().map(|w| w.name.clone()));
+                let new_wheres: Vec<String> = c
+                    .wher
+                    .iter()
+                    .map(|w| w.name.clone())
+                    .filter(|n| self.wheres.insert(n.clone()))
+                    .collect();
                 let added = self.push_scope(names);
                 let body = match &c.body {
                     Body::Plain(e) => Body::Plain(self.expr(e)),
@@ -4742,6 +4785,9 @@ impl Eta {
                 };
                 let wher = c.wher.iter().map(|w| self.func(w)).collect();
                 self.pop_scope(added);
+                for n in new_wheres {
+                    self.wheres.remove(&n);
+                }
                 ast::Clause {
                     pats: c.pats.clone(),
                     body,
@@ -4799,8 +4845,11 @@ impl Eta {
         match e {
             Expr::Int(_, _) | Expr::Float(_, _) | Expr::Str(_, _) => e.clone(),
             // callable name used as a VALUE → eta-expand.
-            Expr::Var(_, _) | Expr::Con(_, _) => match self.name_arity(e) {
-                Some(k) if k > 0 => self.wrap(e.clone(), k),
+            Expr::Var(n, _) | Expr::Con(n, _) => match self.name_arity(e) {
+                Some(k) if k > 0 => {
+                    let k = k.max(self.sig_arrows.get(n).copied().unwrap_or(0));
+                    self.wrap(e.clone(), k)
+                }
                 _ => e.clone(),
             },
             Expr::App(_, _, _) => {
@@ -4838,13 +4887,27 @@ impl Eta {
                     cur = f;
                 }
                 spans.reverse();
+                // the arrows its result has left (a function value)
+                let left = spans
+                    .last()
+                    .and_then(|s| self.arrows.get(s))
+                    .copied()
+                    .unwrap_or(0);
                 let applied = targs.into_iter().zip(spans).fold(head_e, |acc, (a, s2)| {
                     Expr::App(Box::new(acc), Box::new(a), s2)
                 });
                 match self.name_arity(head) {
                     // PARTIAL application → completed with a lambda.
-                    Some(k) if n < k => self.wrap(applied, k - n),
-                    _ => applied,
+                    Some(k) if n < k => self.wrap(applied, left.max(k - n)),
+                    Some(_) => applied,
+                    // a closure (a local, or a value computed here) given fewer arguments than its
+                    // type has arrows; a `where` function is called as a function
+                    None if left > 0
+                        && !matches!(head, Expr::Var(h, _) if self.wheres.contains(h)) =>
+                    {
+                        self.wrap(applied, left)
+                    }
+                    None => applied,
                 }
             }
             Expr::BinOp(op, l, r, sp) => Expr::BinOp(
@@ -4895,14 +4958,56 @@ impl Eta {
                 *sp,
             ),
             Expr::Lam(ps, body, sp) => {
+                // as many parameters as its type has arrows: the lambdas it directly returns
+                // merged into it (unless one rebinds a name of its own), the rest eta-expanded
+                let k = self.arrows.get(sp).copied().unwrap_or(0);
+                let mut ps = ps.clone();
+                let mut body: &Expr = body;
+                while ps.len() < k {
+                    let Expr::Lam(ps2, b2, _) = body else { break };
+                    let mut outer = Vec::new();
+                    ps.iter().for_each(|p| eta_pat_vars(p, &mut outer));
+                    let mut inner = Vec::new();
+                    ps2.iter().for_each(|p| eta_pat_vars(p, &mut inner));
+                    if ps.len() + ps2.len() > k || inner.iter().any(|n| outer.contains(n)) {
+                        break;
+                    }
+                    ps.extend(ps2.iter().cloned());
+                    body = b2;
+                }
                 let mut names = Vec::new();
-                for p in ps {
+                for p in &ps {
                     eta_pat_vars(p, &mut names);
                 }
                 let added = self.push_scope(names);
-                let body = self.expr(body);
+                let mut body = self.expr(body);
                 self.pop_scope(added);
-                Expr::Lam(ps.clone(), Box::new(body), *sp)
+                if ps.len() < k {
+                    let (_, app_sp) = self.fresh();
+                    for _ in ps.len()..k {
+                        let (name, vsp) = self.fresh();
+                        ps.push(Pat::Var(name.clone(), vsp));
+                        body = Expr::App(Box::new(body), Box::new(Expr::Var(name, vsp)), app_sp);
+                    }
+                }
+                // a constructor or tuple pattern parameter becomes a variable (of the pattern's
+                // span, which has its type) taken apart by a `case` in the body: the lowering
+                // binds only variable parameters (`\(Pair a b) -> a + b` had `a` unbound)
+                if std::env::var_os("AXION_NO_LAMBDA_PATTERNS").is_none() {
+                    for i in (0..ps.len()).rev() {
+                        // (a pattern binding nothing, `()`, stays: nothing to take apart)
+                        let psp = match &ps[i] {
+                            Pat::Con(_, subs, s) | Pat::Tuple(subs, s) if !subs.is_empty() => *s,
+                            _ => continue,
+                        };
+                        let (name, _) = self.fresh();
+                        let (_, case_sp) = self.fresh();
+                        let pat = std::mem::replace(&mut ps[i], Pat::Var(name.clone(), psp));
+                        body =
+                            Expr::Case(Box::new(Expr::Var(name, psp)), vec![(pat, body)], case_sp);
+                    }
+                }
+                Expr::Lam(ps, Box::new(body), *sp)
             }
         }
     }
@@ -7719,6 +7824,7 @@ pub fn lower_with(
     consume_exempt: &HashSet<String>,
     where_ret_tys: &HashMap<String, Type>,
     where_param_tys: &HashMap<String, Vec<Option<Type>>>,
+    arrows: &HashMap<Span, usize>,
     _fuse: bool, // kept for API compatibility, auto-fusion always runs now
 ) -> Lowered {
     // the functions whose declared result is a scalar: their result never aliases an argument
@@ -7763,7 +7869,7 @@ pub fn lower_with(
     // as a VALUE or applied PARTIALLY (`f`, `compose g h`) into lambdas
     // (`\v -> f v`), which the closure machinery already compiles. It is semantic
     // identity — the interp already handles partial application, so it stays here.
-    let module = &eta_expand(module);
+    let module = &eta_expand(module, arrows);
     let data_types = data_type_names(module);
     // constructors of SINGLE-constructor `data` types — an irrefutable `Con`
     // pattern (matching one always succeeds). See `pat_irrefutable`.
@@ -7856,7 +7962,29 @@ pub fn lower_with(
     // copy borrowed-then-abandoned leaked, unseen (an AX0911 false-negative). Their RESULT
     // types come from inference (`where_ret_tys`, mangled `parent$local`, the same key the
     // lowering resolves a call through). Merge them the same way so those calls carry a key.
+    // (a local whose type has more arrows than it has parameters returns a function: what
+    // inference took for its result is the closure's, not the call's)
+    let mut where_arity: HashMap<String, usize> = HashMap::default();
+    fn note_wheres(parent: &str, f: &ast::Func, out: &mut HashMap<String, usize>) {
+        for c in &f.clauses {
+            for w in &c.wher {
+                let name = format!("{parent}${}", w.name);
+                out.insert(name.clone(), w.clauses.first().map_or(0, |c| c.pats.len()));
+                note_wheres(&name, w, out);
+            }
+        }
+    }
+    for f in &module.funcs {
+        note_wheres(&f.name, f, &mut where_arity);
+    }
     for (name, rt) in where_ret_tys {
+        let returns_fn = match (where_arity.get(name), where_param_tys.get(name)) {
+            (Some(&own), Some(ps)) => ps.len() > own,
+            _ => false,
+        };
+        if returns_fn {
+            continue;
+        }
         if let Some(k) = ret_ty_key(rt, &boxed) {
             fn_ret_ty.entry(name.clone()).or_insert(k);
         }
@@ -10984,6 +11112,15 @@ fn capture_kind(
     lets: &HashMap<String, Op>,
     cx: &ClosureOwnCx,
 ) -> Option<Option<String>> {
+    // a closure (a lambda made here, or a value of a function type): an escaping closure owns a
+    // copy of it (`[max3 10]` is a lambda calling `max3`, kept in the list)
+    if std::env::var_os("AXION_NO_CLOSURE_CAPTURE_OWN").is_none() {
+        let is_closure = matches!(lets.get(v), Some(Op::MakeClosure { .. }))
+            || matches!(capture_type(v, f, lets, cx), Some(Type::Arrow { .. }));
+        if is_closure {
+            return Some(Some("Closure".into()));
+        }
+    }
     if let Some(t) = capture_type(v, f, lets, cx) {
         return capture_kind_of_type(&t, cx);
     }
@@ -11196,6 +11333,7 @@ fn owning_copies(
                 let kind = match k.as_str() {
                     "String" => CopyKind::Str,
                     "Integer" => CopyKind::Int,
+                    "Closure" => CopyKind::Closure,
                     _ => {
                         let t = capture_type(v, f, lets, cx)?;
                         seeds.push((t, true));

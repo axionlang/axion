@@ -444,6 +444,17 @@ fn an_update_of_a_borrowed_base_leaves_its_shared_fields() {
     agree_across_backends("update_borrowed_base.axi", "131\n85\n");
 }
 
+/// Closures called with another number of arguments than their lambda takes, lambdas with
+/// pattern parameters, closures kept in structures (`closure_arity.axi`; ASan/LSan in
+/// sanitize.sh): natively these gave wrong values, crashed, or did not compile.
+#[test]
+fn closures_take_as_many_arguments_as_their_type_has_arrows() {
+    agree_across_backends(
+        "closure_arity.axi",
+        "100 42 18\n96 96\n[<7>a][<7>b)\n25 25\n42 42 12\n23\n38\n6 15\nx12!x12? pq/r\nhello, you; hi, a | hi, b\n12\n",
+    );
+}
+
 /// A by-copy update of an owned parameter never named again, lent to a function
 /// (`update_base_dies.axi`; ASan/LSan in sanitize.sh): the parameter is freed first and the
 /// result frees the fields they share.

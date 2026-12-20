@@ -570,6 +570,7 @@ pub fn run_cli() -> ExitCode {
             &analysis.consume_native_exempt,
             &analysis.where_ret_tys,
             &analysis.where_param_tys,
+            &analysis.arrows,
             fuse,
         )
     };
@@ -1637,6 +1638,7 @@ pub fn ownership_report(src: &str, path: &str) -> Option<ownership::Report> {
         &analysis.consume_native_exempt,
         &analysis.where_ret_tys,
         &analysis.where_param_tys,
+        &analysis.arrows,
         false,
     );
     let trace = delta::ownership_trace(&lowered.fns, &lowered.borrow_args, &lowered.recinfo);
@@ -1838,6 +1840,7 @@ pub fn analyze_module(
     analysis.integer_lits = mono.integer_lits;
     analysis.where_ret_tys = mono.where_ret_tys;
     analysis.where_param_tys = mono.where_param_tys;
+    analysis.arrows = mono.arrows;
     // Dead-code elimination: drop prelude / generated functions the program never
     // reaches. Runs LAST, so the graph is final (methods resolved, specs + synth
     // materialized, `deriving` lowered). Keeps the emitted Core — and the oracle /

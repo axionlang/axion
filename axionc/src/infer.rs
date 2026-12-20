@@ -370,6 +370,10 @@ pub struct Mono {
     pub makecon_tys: HashMap<Span, Type>,
     /// Phase 2c: `newArray` call-site return types (span → Array element type)
     pub array_tys: HashMap<Span, Type>,
+    /// The number of arrows of the type at each lambda (its own span) and of the result of each
+    /// application whose result is a function: a native closure takes exactly as many arguments
+    /// as its type has arrows (`core::eta_expand` makes every lambda and call agree)
+    pub arrows: HashMap<Span, usize>,
     /// Spans where a HEAP value is put into an `Array` (directly, or through a generic function
     /// instantiated at a heap type), with the element type shown: rejected natively (AX0914).
     pub heap_array_elems: Vec<(Span, String)>,
@@ -1956,8 +1960,18 @@ impl Infer<'_> {
         // so this is safe and needs no extra plumbing — the lowering reads the same map
         // for a `CallDirect`'s concrete drop key.
         let call_tys = std::mem::take(&mut inf.call_ret_tys);
+        for (sp, ty) in &inf.lam_full_tys {
+            let k = fun_arrows(&inf.apply(ty));
+            if k > 0 {
+                mono.arrows.insert(*sp, k);
+            }
+        }
         for (sp, ty) in call_tys {
             let resolved = inf.apply(&ty);
+            let k = fun_arrows(&resolved);
+            if k > 0 {
+                mono.arrows.insert(sp, k);
+            }
             if let Some(ast) = ty_to_ast(&resolved) {
                 mono.makecon_tys.entry(sp).or_insert(ast);
             }
@@ -1995,6 +2009,17 @@ impl Infer<'_> {
         }
         mono
     }
+}
+
+/// How many arrows a (resolved) type has at its top: `Int -> Int -> Int` 2, `Int` 0.
+fn fun_arrows(t: &Ty) -> usize {
+    let mut n = 0;
+    let mut t = t;
+    while let Ty::Fun(_, r) = t {
+        n += 1;
+        t = r;
+    }
+    n
 }
 
 /// Built-in overloaded operators — arithmetic `+ - *` (`Num`, `a -> a -> a`)
@@ -5443,6 +5468,7 @@ impl<'a> Infer<'a> {
             synth_shows: synth_show_funcs(&show_needs, &decls),
             where_ret_tys: HashMap::default(),
             where_param_tys: HashMap::default(),
+            arrows: HashMap::default(),
         }
     }
 
@@ -6036,6 +6062,7 @@ impl<'a> Infer<'a> {
             synth_shows: Vec::new(),
             where_ret_tys: HashMap::default(),
             where_param_tys: HashMap::default(),
+            arrows: HashMap::default(),
         }
     }
 
@@ -6912,8 +6939,10 @@ impl<'a> Infer<'a> {
                 let params: Vec<Ty> = pats.iter().map(|p| self.infer_pat(env, p)).collect();
                 // closure-linearity: record each param's type by its `Pat::Var` span so
                 // the lifted lambda can key its owned heap params for reclamation.
+                // (a constructor or tuple pattern by its own span: the native lowering takes it
+                // apart in the body, from a parameter of that span — `core::eta_expand`)
                 for (p, t) in pats.iter().zip(&params) {
-                    if let Pat::Var(_, sp) = p {
+                    if let Pat::Var(_, sp) | Pat::Con(_, _, sp) | Pat::Tuple(_, sp) = p {
                         self.lam_param_tys.insert(*sp, t.clone());
                         self.lam_params_of
                             .entry(self.cur_fn.clone())

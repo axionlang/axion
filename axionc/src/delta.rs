@@ -2141,6 +2141,7 @@ mod tests {
             &analysis.consume_native_exempt,
             &analysis.where_ret_tys,
             &analysis.where_param_tys,
+            &analysis.arrows,
             false,
         );
         let con_rec = crate::core::con_recursive_fields(&module.datas);
@@ -2168,6 +2169,7 @@ mod tests {
             &analysis.consume_native_exempt,
             &analysis.where_ret_tys,
             &analysis.where_param_tys,
+            &analysis.arrows,
             false,
         )
     }
@@ -2187,6 +2189,7 @@ mod tests {
             &analysis.consume_native_exempt,
             &analysis.where_ret_tys,
             &analysis.where_param_tys,
+            &analysis.arrows,
             false,
         );
         check_drop_coherence(&l.fns, &l.borrow_args, &l.recinfo, &analysis.drops)
@@ -2207,6 +2210,7 @@ mod tests {
             &analysis.consume_native_exempt,
             &analysis.where_ret_tys,
             &analysis.where_param_tys,
+            &analysis.arrows,
             false,
         );
         let mut fns = l.fns.clone();
@@ -2650,6 +2654,7 @@ mod tests {
             &analysis.consume_native_exempt,
             &analysis.where_ret_tys,
             &analysis.where_param_tys,
+            &analysis.arrows,
             false,
         );
         let lines = crate::lexer::LineMap::new(src);
@@ -2736,6 +2741,7 @@ mod tests {
             &analysis.consume_native_exempt,
             &analysis.where_ret_tys,
             &analysis.where_param_tys,
+            &analysis.arrows,
             false,
         );
         let mut fns = l.fns.clone();

@@ -724,6 +724,7 @@ mod tests {
             &analysis.consume_native_exempt,
             &analysis.where_ret_tys,
             &analysis.where_param_tys,
+            &analysis.arrows,
             false,
         );
         l.fns
@@ -802,6 +803,7 @@ mod tests {
             &analysis.consume_native_exempt,
             &analysis.where_ret_tys,
             &analysis.where_param_tys,
+            &analysis.arrows,
             false,
         );
         l.fns

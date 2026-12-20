@@ -2790,6 +2790,9 @@ def check_order(prog, src):
 def gen(rng):
     r = rng.random()                    # distinct heap-resource surfaces
     if r < 0.03:
+        return gen_closure_arity(rng)   # closures called at another arity than their lambda's
+    r = (r - 0.03) / 0.97
+    if r < 0.03:
         return gen_field_consume(rng)   # fields handed to consuming calls (move-out, copies)
     r = (r - 0.03) / 0.97
     if r < 0.03:
@@ -4831,6 +4834,72 @@ def gen_mixed_tails(rng):
 # `ç` became U+FFFD, where native code has the raw bytes.
 _BYTE_LITS = ["ação", "naïve", "€uro", "😀!", "ç", "Ünï cödé", "日本", "a\\xffb", "\\xc3", "plain", "", " x "]
 
+# `gen_closure_arity` (`--only closure_arity`): closures called with another number of arguments
+# than their lambda takes. A native closure carries no arity (a call passes the arguments written),
+# so each lambda takes as many parameters as its type has arrows and a call leaving arrows over is
+# completed with a lambda (`core::eta_expand`); before, these gave wrong values or crashed. Lambdas
+# flat (`\a b ->`), nested (`\a -> \b ->`), computing before the inner one, or taking a pattern;
+# applied fully, partly then fully, kept partly applied in a list or a record, handed to a
+# higher-order function, and functions returning functions. Safe by construction: a refusal is a gap.
+def gen_closure_arity(rng):
+    funs = ["data Box = Box { bop :: Int -> Int -> Int, bname :: String }",
+            "data P = P Int String",
+            "apply1 :: (Int -> Int) -> Int -> Int\napply1 f x = f x",
+            "apply2 :: (Int -> Int -> Int) -> Int\napply2 f = f 4 5",
+            "useBox :: Box -> Int\nuseBox b = do\n  let g = bop b 100\n  g 3 + bop b 6 7 + strLen (bname b)",
+            "pick :: Bool -> Int -> Int\npick b = if b then \\x -> x + 1 else \\x -> x * 2",
+            "adder :: Int -> (Int -> Int -> Int)\nadder k = \\a b -> a + b + k"]
+    def lam2(rng, body):
+        form = rng.randrange(4)
+        if form == 0:
+            return f"(\\a b -> {body})"
+        if form == 1:
+            return f"(\\a -> \\b -> {body})"
+        if form == 2:
+            return f"(\\a -> let m = a + 0 in \\b -> {body.replace('a', 'm')})"
+        return f"(\\(P a s) b -> {body} + strLen s)"
+    bodies = ["a + b", "a * b - 1", "if a > b then a else b", "a - b * 2"]
+    lines = ["  let tag = \"t\" ++ showInt 7"]
+    pat_lams = []
+    for i in range(rng.randint(2, 4)):
+        f = lam2(rng, rng.choice(bodies))
+        lines.append(f"  let f{i} = {f}")
+        pat_lams.append(f.startswith("(\\(P"))
+    def first(i, k):
+        return f"(P {k} tag)" if pat_lams[i] else str(k)
+    n = len(pat_lams)
+    for _ in range(rng.randint(3, 7)):
+        i = rng.randrange(n)
+        k = rng.randint(1, 9)
+        use = rng.randrange(8)
+        if use == 0:
+            lines.append(f"  putStrLn (showInt (f{i} {first(i, k)} {k + 1}))")
+        elif use == 1:
+            lines.append(f"  let g{i}x{k} = f{i} {first(i, k)}")
+            lines.append(f"  putStrLn (showInt (g{i}x{k} 3 + g{i}x{k} 4))")
+        elif use == 2:
+            js = [j for j in range(n) if not pat_lams[j]]
+            if js:
+                parts = ", ".join(f"f{j} {k + j}" for j in js)
+                lines.append(f"  putStrLn (showInt (sum (map (\\h -> h 2) [{parts}])))")
+        elif use == 3:
+            lines.append(f"  putStrLn (showInt (apply1 (f{i} {first(i, k)}) {k}))")
+        elif use == 4 and not pat_lams[i]:
+            lines.append(f"  putStrLn (showInt (useBox (Box f{i} tag)))")
+            lines.append(f"  putStrLn (showInt (apply2 f{i}))")
+        elif use == 5:
+            lines.append(f"  putStrLn (showInt (pick {rng.choice(['True', 'False'])} {k}) ++ \" \" ++ showInt (sum (map (pick False) [1, {k}])))")
+        elif use == 6:
+            lines.append(f"  let ad = adder {k}")
+            lines.append(f"  putStrLn (showInt (adder {k} 1 2 + ad 3 4 + apply1 (ad 5) 6))")
+        else:
+            lines.append(f"  let wrap{i}x{k} = \\pre post -> pre ++ tag ++ post")
+            lines.append(f"  let half{i}x{k} = wrap{i}x{k} \"[\"")
+            lines.append(f"  putStrLn (half{i}x{k} \"]\" ++ half{i}x{k} \")\")")
+    lines.append("  putStrLn tag")
+    return ("-- fuzz:arity\n" + "\n\n".join(funs) + "\n\nmain :: IO ()\nmain = do\n"
+            + "\n".join(lines) + "\n")
+
 def gen_bytes(rng):
     vs = []
     lines = []
@@ -4882,7 +4951,7 @@ def _safe_by_construction(prog):
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
     `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`,
     `gen_field_embed`, `gen_field_consume`, `gen_wm`, `gen_capture_consume`, `gen_local_lambdas`,
-    `gen_local_fn_values`, `gen_bytes`, `gen_fieldupd`, `gen_map` (its 309 `leak`s a night were all
+    `gen_local_fn_values`, `gen_bytes`, `gen_fieldupd`, `gen_closure_arity`, `gen_map` (its 309 `leak`s a night were all
     one silent gap: a `Set String`'s keys never freed by `setToList`)."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
@@ -4891,7 +4960,7 @@ def _safe_by_construction(prog):
             or "fuzz:userborrow" in prog or "fuzz:embed" in prog or "fuzz:consume" in prog
             or "fuzz:wm" in prog or "fuzz:capcons" in prog or "fuzz:capval" in prog or "fuzz:loclam" in prog
             or "fuzz:locfn" in prog or "fuzz:bytes" in prog or "fuzz:fieldupd" in prog
-            or "fuzz:mapset" in prog)
+            or "fuzz:mapset" in prog or "fuzz:arity" in prog)
 
 # ─── scheduler stress: session programs with an exact expected result ─────────────────────────
 # `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than

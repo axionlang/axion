@@ -114,6 +114,8 @@ pub struct Analysis {
     /// so the lowering can reclaim a move-consumer `where`-local's owned heap params (it has no
     /// signature). Closes the AX0911 false-negative where such a local leaked silently.
     pub where_param_tys: HashMap<String, Vec<Option<Type>>>,
+    /// arrows of the type at each lambda / function-valued application (`infer::Mono::arrows`)
+    pub arrows: HashMap<Span, usize>,
 }
 
 /// Runs the checks and returns the Auto-Drop `free`s and the in-place sites. `caller_view`
