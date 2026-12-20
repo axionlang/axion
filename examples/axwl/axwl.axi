@@ -1008,21 +1008,11 @@ dndMove x y wd = case wd of
       let sf = fromMaybe 0 (head (drop 1 h))
       let lx = fromMaybe 0 (head (drop 2 h))
       let ly = fromMaybe 0 (head (drop 3 h))
-      -- (each field of `d` read before the branches: one read inside a branch leaked `hs`)
-      let to = tc d
-      let toSf = tsf d
-      let src = dsrc d
-      let from = dc d
-      let same = i /= 0 && i == to && sf == toSf
-      let ok = i /= 0 && (src /= 0 || i == from)
+      let same = i /= 0 && i == tc d && sf == tsf d
+      let ok = i /= 0 && (dsrc d /= 0 || i == dc d)
       let cs2 = dndOver same ok d i sf lx ly cs
-      let d2 = movedTo same ok i sf d
+      let d2 = if same then d else if ok then over i sf d else overNothing d
       World km kms (Scene cd m dm ins vs x y k md g) (hs { dnd = d2 }) cs2 active stop
-
--- (the drag's new state made by a function: fields of `d` read inside a branch here, as an update
--- of it in one arm does, leaked `hs`)
-movedTo :: Bool -> Bool -> Int -> Int -> Dnd -> Dnd
-movedTo same ok i sf d = if same then d else if ok then over i sf d else overNothing d
 
 over :: Int -> Int -> Dnd -> Dnd
 over i sf d = d { tc = i, tsf = sf, tmime = "", tact = 0 }
@@ -1046,13 +1036,8 @@ dndRelease wd = case wd of
     let src = dsrc d
     let from = dc d
     let to = tc d
-    -- (each field of `d` read before the branches: one read inside a branch leaked `hs`)
-    let accepted = tmime d /= ""
-    let act = tact d
-    let srcActs = dacts d
-    let acted = act /= 0 || srcActs == 0
-    let drops = to /= 0 && (src == 0 || (accepted && acted))
-    let d2 = releasedTo (drops && src /= 0) d
+    let drops = to /= 0 && (src == 0 || (tmime d /= "" && (tact d /= 0 || dacts d == 0)))
+    let d2 = if drops && src /= 0 then droppedNow d else noDnd
     let cs2 = if drops then applyTo from (srcDropped src) (applyTo to dndDrop cs)
               else applyTo from (cancelSource src) (applyTo to dndLeave cs)
     let h = hit (spx sc) (spy sc) (wins sc)
@@ -1060,9 +1045,6 @@ dndRelease wd = case wd of
                 Cons i (Cons sf (Cons lx (Cons ly _))) -> pointTo i sf lx ly cs2
                 _ -> pointTo 0 0 0 0 cs2
     World km kms sc (hs { dnd = d2 }) cs3 active stop
-
-releasedTo :: Bool -> Dnd -> Dnd
-releasedTo kept d = if kept then droppedNow d else noDnd
 
 droppedNow :: Dnd -> Dnd
 droppedNow d = d { dropped = True }
