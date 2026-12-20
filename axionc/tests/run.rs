@@ -422,7 +422,26 @@ fn a_binder_of_a_case_on_a_field_read_is_copied_when_moved() {
 /// 'chr' not bound" natively) and a local shadows it (natively the built-in was called).
 #[test]
 fn lambdas_call_builtins_and_locals_shadow_them() {
-    agree_across_backends("lambda_builtin.axi", "hi\na\n108109 30\n");
+    agree_across_backends("lambda_builtin.axi", "hi\na\n108109 30\n[x]\n");
+}
+
+/// A field read of a record named again in an `if`/`case`, then the record updated
+/// (`branch_reads_update.axi`; ASan/LSan in sanitize.sh): freed after the update when nothing of
+/// it moves in the branch (was refused natively, a leak), and right when a branch does take a part.
+#[test]
+fn a_record_whose_read_a_branch_names_is_freed_after_its_update() {
+    agree_across_backends(
+        "branch_reads_update.axi",
+        "0 3 0 done t 2\n1 3 0 - t! 2\n1 3 0 - t 2\n8 3 8 - t 2\n5 3 2 - t 2\n5 1 2 - t 2\n",
+    );
+}
+
+/// An update of a getter's result handed to an owning call (`update_borrowed_base.axi`; ASan/LSan
+/// in sanitize.sh): the fields it shares with the record that lends them are not freed with it
+/// (they were: a use after free, fuzz seed 2029).
+#[test]
+fn an_update_of_a_borrowed_base_leaves_its_shared_fields() {
+    agree_across_backends("update_borrowed_base.axi", "131\n85\n");
 }
 
 /// A by-copy update of an owned parameter never named again, lent to a function

@@ -1510,6 +1510,43 @@ fn verifier_catches_an_update_whose_both_sides_skip_shared_fields() {
     );
 }
 
+/// `update_borrowed_base.axi` verifies clean; with the dies-at-update rule applied to any base (as
+/// 471e99d did), the update of a getter's result goes whole to an owning call, which the verifier
+/// refuses: it frees the fields the result shares with a record not owned there.
+#[test]
+fn verifier_catches_an_update_of_a_borrowed_base_handed_on_whole() {
+    let path = format!(
+        "{}/tests/fixtures/update_borrowed_base.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption findings (0 leak note(s))"),
+        "normal build must verify clean:\n{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_UPDATE_OWNER_ANY_BASE", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    assert!(
+        bads.contains("DoubleFree: `_t3` in `f1`"),
+        "expected the double free:\n{bads}"
+    );
+    let blind = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_UPDATE_OWNER_ANY_BASE", "1")
+        .env("AXION_NO_FOREIGN_SHARE_MOVE", "1")
+        .output()
+        .unwrap();
+    assert!(
+        !String::from_utf8_lossy(&blind.stdout).contains("DoubleFree"),
+        "without the move check the verifier was blind to it"
+    );
+}
+
 /// `field_read_branch_shapes.axi` verifies clean; each of its two fixes turned off brings back
 /// what it fixed: the record left unfreed in the arm that updates it, and the base drop of one
 /// arm skipping the fields the other arm's result shares.

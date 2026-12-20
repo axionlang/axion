@@ -2125,9 +2125,10 @@ fn where_free_vars(
     // `otherwise` (a guard's catch-all, a built-in constant) is never captured either, unless a
     // local of that name shadows it.
     out.retain(|n| {
-        (!globals.contains(n) || shadow.contains(n))
-            && sess_builtin_rt(n).is_none()
-            && (n != "otherwise" || shadow.contains(n))
+        shadow.contains(n)
+            || (!globals.contains(n)
+                && sess_builtin_rt(n).is_none()
+                && !crate::builtins::is_builtin(n))
     });
     out
 }
@@ -8152,7 +8153,7 @@ pub fn lower_with(
                 .filter(|n| {
                     shadow.contains(n)
                         || (!globals.contains(n)
-                            && (sess_builtin_rt(n).is_none()
+                            && ((sess_builtin_rt(n).is_none() && !crate::builtins::is_builtin(n))
                                 || std::env::var_os("AXION_NO_LAM_BUILTIN_FIX").is_some()))
                 })
                 .collect();
@@ -9481,7 +9482,8 @@ pub fn lower_with(
         // AXION_NO_UPDATE_SKIP_FIX (test hook): leave both update-skip fixes out, to check that
         // the verifier refuses the Core they correct
         if std::env::var_os("AXION_NO_UPDATE_SKIP_FIX").is_none() {
-            swap_update_skip_owner(&mut f.body, &recinfo);
+            let owned: HashSet<String> = f.owned_params.iter().cloned().collect();
+            swap_update_skip_owner(&mut f.body, &recinfo, &owned);
         }
         // A2: reclaim a conditionally-escaping owned heap param in a tail case/if.
         // Guard: only when the Core params line up 1:1 with the signature arrows
@@ -19660,9 +19662,18 @@ fn tail_run(
                     // an `if`/`case` that touches no read of `v` and `v` itself only to read a
                     // scalar field (`gmode = if b == 1 then 1 else 2`, `if … then keyTable (modk
                     // wm) else ks`): nothing of `v` moves in it
+                    // (a read of `v` used there too only to read scalar fields of it, `if n x /= 0
+                    // || m x == 0`, moves nothing of `v` either)
                     let reads_only: HashSet<String> =
                         reads.iter().map(|(y, _)| y.clone()).collect();
-                    if rhs_mentions_any(r, &reads_only) || !only_scalar_reads(r, v, recinfo) {
+                    let ok = if std::env::var_os("AXION_NO_BRANCH_READ_SCALARS").is_some() {
+                        !rhs_mentions_any(r, &reads_only) && only_scalar_reads(r, v, recinfo)
+                    } else {
+                        let mut of_v = reads_only.clone();
+                        of_v.insert(v.to_string());
+                        moves_nothing_of(r, &mut of_v, ba, recinfo)
+                    };
+                    if !ok {
                         return None;
                     }
                 } else {
@@ -19926,6 +19937,67 @@ fn drop_after_last_use(b: Term, v: &str, key: &str, skip: &[usize], sp: Span) ->
         }
     }
     go(b, v, key, skip, sp, HashSet::from_iter([v.to_string()]))
+}
+
+/// Whether the `if`/`case` (or operation) `r` leaves every value in `of` where it is: none of them,
+/// nor a part read out of one (a field, a `case` binder, a plain copy of the pointer), is moved,
+/// freed or handed back as its result. A read of them, or a call that borrows them, is fine.
+/// `of` grows with the parts read inside.
+fn moves_nothing_of(
+    r: &Rhs,
+    of: &mut HashSet<String>,
+    ba: &BorrowArgs,
+    recinfo: &RecordInfo,
+) -> bool {
+    fn part_of(op: &Op, of: &HashSet<String>, recinfo: &RecordInfo) -> bool {
+        match op {
+            Op::Field {
+                name,
+                rec: Atom::Var(s),
+            } => of.contains(s) && recinfo.named_field_is_heap(name),
+            Op::Atom(Atom::Var(s)) => of.contains(s),
+            _ => false,
+        }
+    }
+    fn op_ok(op: &Op, of: &HashSet<String>, ba: &BorrowArgs) -> bool {
+        !crate::delta::op_delta_effect(op, ba)
+            .moves
+            .iter()
+            .any(|a| matches!(a, Atom::Var(m) if of.contains(m)))
+    }
+    fn term_ok(t: &Term, of: &mut HashSet<String>, ba: &BorrowArgs, recinfo: &RecordInfo) -> bool {
+        match t {
+            Term::Let(x, rhs, _, b) => {
+                if !moves_nothing_of(rhs, of, ba, recinfo) {
+                    return false;
+                }
+                if let Rhs::Op(op) = rhs {
+                    if part_of(op, of, recinfo) {
+                        of.insert(x.clone());
+                    }
+                }
+                term_ok(b, of, ba, recinfo)
+            }
+            Term::Drop(d, _, _, _, b) => !of.contains(d) && term_ok(b, of, ba, recinfo),
+            Term::Ret(Rhs::Op(op), _) => !part_of(op, of, recinfo) && op_ok(op, of, ba),
+            Term::Ret(rhs, _) => moves_nothing_of(rhs, of, ba, recinfo),
+        }
+    }
+    match r {
+        Rhs::Op(op) => op_ok(op, of, ba),
+        Rhs::If(_, a, b) => term_ok(a, of, ba, recinfo) && term_ok(b, of, ba, recinfo),
+        Rhs::Case(sc, arms) => {
+            let on_part = matches!(sc, Atom::Var(n) if of.contains(n));
+            arms.iter().all(|(p, a)| {
+                if on_part {
+                    let mut bs = Vec::new();
+                    cpat_binders(p, &mut bs);
+                    of.extend(bs);
+                }
+                term_ok(a, of, ba, recinfo)
+            })
+        }
+    }
 }
 
 /// Does `r` mention `v` only to read scalar fields of it (`field modk v`)?
@@ -20688,14 +20760,15 @@ fn scan_op_escapes(op: &Op, ba: &BorrowArgs, esc: &mut HashSet<String>) {
 /// holder dropped last frees it and every other holder skips it. Applied only when every holder
 /// is dropped (keyed) on this straight path and skips nothing else; otherwise the drops are left as
 /// they are (and the verifier, which models the sharing, refuses a wrong order).
-fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo) {
+fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo, owned: &HashSet<String>) {
     // the chain's updates (result, base, shared field indices) and its drops, in order
     let mut updates: Vec<(String, String, Vec<usize>)> = Vec::new();
     let mut heap_of: HashMap<String, HashSet<usize>> = HashMap::default(); // holder → its heap fields
     let mut drops: Vec<(String, bool, Vec<usize>)> = Vec::new(); // (name, keyed, skip)
-                                                                 // bases not dropped on this path and never named after their update: they die there (an
-                                                                 // owned parameter, freed by its own drop that leaves the fields the result shares), so they
-                                                                 // are not the last holder — the result, dropped later, is
+                                                                 // owned parameters not dropped on this path and never named after their update: they die there
+                                                                 // (freed by their own drop, which leaves the fields the result shares), so they are not the
+                                                                 // last holder — the result, dropped later, is. (Only what the function owns: a borrowed base,
+                                                                 // a getter's result, is never freed here, and the result must leave it the shared fields.)
     let mut die_at_update: HashSet<String> = HashSet::default();
     let mut cur: &Term = t;
     loop {
@@ -20712,6 +20785,8 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo) {
                     let shared = recinfo.update_shared_fields(&names);
                     if !shared.is_empty()
                         && std::env::var_os("AXION_NO_UPDATE_OWNER_FIX").is_none()
+                        && (owned.contains(b)
+                            || std::env::var_os("AXION_UPDATE_OWNER_ANY_BASE").is_some())
                         && !term_mentions_any(body, &HashSet::from_iter([b.clone()]))
                     {
                         die_at_update.insert(b.clone());
@@ -20829,12 +20904,12 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo) {
     // apply, and recurse into the nested chains of the branches
     let recurse = |rhs: &mut Rhs| match rhs {
         Rhs::If(_, a, b) => {
-            swap_update_skip_owner(a, recinfo);
-            swap_update_skip_owner(b, recinfo);
+            swap_update_skip_owner(a, recinfo, owned);
+            swap_update_skip_owner(b, recinfo, owned);
         }
         Rhs::Case(_, arms) => {
             for (_, a) in arms {
-                swap_update_skip_owner(a, recinfo);
+                swap_update_skip_owner(a, recinfo, owned);
             }
         }
         Rhs::Op(_) => {}

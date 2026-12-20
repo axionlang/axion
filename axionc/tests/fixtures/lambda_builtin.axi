@@ -8,6 +8,12 @@ shadowed b = do
   let abs = \k -> k * 10
   strConcat (map (\i -> chr (peekU8 b i)) (range 0 1)) ++ " " ++ showInt (abs 3)
 
+-- a lambda using a built-in lowered as an operation (`putStr`), then one shadowing it
+framed :: String -> IO ()
+framed s = do
+  let putStrLn = \t -> putStr ("[" ++ t ++ "]\n")
+  putStrLn s
+
 main :: IO ()
 main = do
   let b = newBuffer 4
@@ -16,3 +22,4 @@ main = do
   putStrLn (strConcat (map (\i -> chr (peekU8 b i)) (range 0 1)))
   putStrLn (strConcat (map (\i -> getArg i ++ chr (bufLen b + 93)) [9]))
   putStrLn (shadowed b)
+  framed "x"

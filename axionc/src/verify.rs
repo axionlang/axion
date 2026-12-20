@@ -2143,6 +2143,18 @@ impl Verifier<'_> {
                 if !moved.insert(v.as_str()) && owned_live {
                     self.finding(Cat::Duplicated, v, sp);
                 }
+                // an update result sharing heap fields with a base not owned here, handed on whole
+                // (to a call that owns it, into a structure): its receiver frees those fields under
+                // their owner, as a deep drop of it here would (`do_drop`'s `foreign_shares`)
+                if owned_live
+                    && self
+                        .foreign_shares
+                        .get(v)
+                        .is_some_and(|idxs| !idxs.is_empty())
+                    && std::env::var_os("AXION_NO_FOREIGN_SHARE_MOVE").is_none()
+                {
+                    self.finding(Cat::DoubleFree, v, sp);
+                }
             }
         }
         for a in &e.moves {

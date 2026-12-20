@@ -308,6 +308,16 @@ pub const RT_TABLE: &[RtEntry] = &[
 ];
 
 /// The ownership entry of a runtime call, if it has one.
+/// Whether `name` is a built-in (one of `SURFACE`): never a variable a closure captures, unless a
+/// local of that name shadows it.
+pub fn is_builtin(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| SURFACE.iter().map(|(n, _)| *n).collect())
+        .contains(name)
+}
+
 pub fn rt_entry(func: &str) -> Option<&'static RtEntry> {
     RT_TABLE.iter().find(|e| e.func == func)
 }
@@ -315,7 +325,6 @@ pub fn rt_entry(func: &str) -> Option<&'static RtEntry> {
 /// Every built-in name the type checker knows (`infer::builtin_names`), with how it lowers.
 /// Kept in step by `every_builtin_name_is_in_the_surface_table`: a new built-in must say here
 /// what it becomes, and if that is a runtime call, `RT_TABLE` must classify it.
-#[cfg_attr(not(test), allow(dead_code))]
 pub const SURFACE: &[(&str, &str)] = &[
     // constructors / constants
     ("True", "immediate 1"),

@@ -17,25 +17,29 @@
 
 
 
+
+
+                      ret call framed "x"  ; Δ{}
+                    _ ->
                   drop _t13 : String
                   drop b : Buffer
-                  let _d1000000 = putStrLn _t13  ; Δ{_t13}
                   let _t13 = call shadowed b  ; Δ{b} · makes String
-                  ret _d1000000  ; Δ{}
+                  let _t14 = putStrLn _t13  ; Δ{_t13}
+                  ret case _t14 of
                 _ ->
               drop _t11 : String
               drop _t7
               let _t10 = call map$Int _t7 _t9  ; Δ{_t7 _t9 b} · moves{_t9} · makes List$String
               let _t11 = call strConcat$own0 _t10  ; Δ{_t10 b} · moves{_t10} · makes String
               let _t12 = putStrLn _t11  ; Δ{_t11 b}
-              let _t7 = closure lam$3 b  ; Δ{b} · makes Closure
+              let _t7 = closure lam$4 b  ; Δ{b} · makes Closure
               let _t8 = con Nil  ; Δ{_t7 b} · makes List$Int
               let _t9 = con Cons 9 _t8  ; Δ{_t7 _t8 b} · moves{_t8} · makes List$Int
               ret case _t12 of
             _ ->
           drop _t2
           drop _t5 : String
-          let _t2 = closure lam$2 b  ; Δ{b} · makes Closure
+          let _t2 = closure lam$3 b  ; Δ{b} · makes Closure
           let _t3 = call range 0 1  ; Δ{_t2 b} · makes List$Int
           let _t4 = call map$Int _t2 _t3  ; Δ{_t2 _t3 b} · moves{_t3} · makes List$String
           let _t5 = call strConcat$own0 _t4  ; Δ{_t4 b} · moves{_t4} · makes String
@@ -106,13 +110,18 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  ; Δ{}
   drop _t0 : String
+  drop _t0 : String
+  drop _t1 : String
   drop _t2 : String
   drop _t3 : String
   drop _t4 : String
   drop _t5 : String
   drop abs
   drop chr
+  drop putStrLn
+  drop t : String
   drop xs : List$String
   else
   else
@@ -120,6 +129,9 @@
   else
   else
   else
+  let $clargcopy0 = rtcall axion_strcat s ""  ; Δ{putStrLn} · makes String
+  let _d1000000 = callclo putStrLn $clargcopy0  ; Δ{$clargcopy0 putStrLn} · moves{$clargcopy0}
+  let _d1000000 = putStr _t1  ; Δ{_t1}
   let _d1000000 = rtcall axion_str_join "" xs  ; Δ{} · makes String
   let _d1000000 = rtcall axion_strcat _t0 _t3  ; Δ{_t0 _t3} · makes String
   let _d1000000 = rtcall axion_strcat _t2 _t5  ; Δ{_t2 _t5} · makes String
@@ -135,9 +147,11 @@
   let _t0 = rtcall axion_peek_u8 b i  ; Δ{}
   let _t0 = rtcall axion_peek_u8 b i  ; Δ{}
   let _t0 = rtcall axion_poke_u8 b 0 104  ; Δ{b}
+  let _t0 = rtcall axion_strcat t "]\n"  ; Δ{} · makes String
   let _t1 = + k _t0  ; Δ{}
   let _t1 = call map$$hoflamcap0$own2 b chr _t0  ; Δ{_t0 abs chr} · moves{_t0} · makes List$String
   let _t1 = rtcall axion_buf_len b  ; Δ{_t0}
+  let _t1 = rtcall axion_strcat "[" _t0  ; Δ{_t0} · makes String
   let _t2 = + _t1 93  ; Δ{_t0}
   let _t2 = call strConcat$own0 _t1  ; Δ{_t1 abs} · moves{_t1} · makes String
   let _t3 = callclo abs 3  ; Δ{_t2 abs}
@@ -147,10 +161,13 @@
   let abs = closure lam$1  ; Δ{chr} · makes Closure
   let b = rtcall axion_buf_new 4  ; Δ{} · makes Buffer
   let chr = closure lam$0 b  ; Δ{} · makes Closure
+  let putStrLn = closure lam$2  ; Δ{} · makes Closure
   ret * k 10  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{}
+  ret _d1000000  ; Δ{}
   ret callclo chr _t0  ; Δ{}
   ret case _t0 of
   ret case xs of
@@ -170,11 +187,13 @@ axion_drop_Array _p  =
 axion_drop_List _p  =
 axion_drop_List$Int _p  =
 axion_drop_List$String _p  =
+framed s  =
 hoflamcap0 b chr i  =
 lam$0 [env b]k  =
 lam$1 [env ]k  =
-lam$2 [env b]i  =
+lam$2 [env ]t  =
 lam$3 [env b]i  =
+lam$4 [env b]i  =
 main  =
 map$$hoflamcap0 _cap0 _cap1 xs  =
 map$$hoflamcap0$own2 _cap0 _cap1 xs  =
