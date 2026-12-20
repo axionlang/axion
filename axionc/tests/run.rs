@@ -491,6 +491,34 @@ fn a_nested_piece_outlives_its_records_last_read() {
     agree_across_backends("nested_piece_freed.axi", "9\n");
 }
 
+/// A let-bound `case` arm that takes its element over, hands it to a function and reads a field of
+/// it (`let_case_binder_owned.axi`; ASan in sanitize.sh): natively refused as a leak (AX0911).
+#[test]
+fn a_let_bound_case_arm_frees_the_element_it_took() {
+    agree_across_backends("let_case_binder_owned.axi", "60\n10\n8\n1\n");
+}
+
+/// A record dying in a let-bound conditional, a field of it consumed on one branch and read on the
+/// other (`let_cond_dying_field.axi`; ASan in sanitize.sh): refused natively (AX0910, AX0911).
+#[test]
+fn a_record_dying_in_a_let_bound_conditional_is_taken_apart_per_branch() {
+    agree_across_backends("let_cond_dying_field.axi", "101\n115\n202\n213\n");
+}
+
+/// A record dying in a let-bound `case`, a field read on one arm only (`skip_untaken_leak.axi`;
+/// ASan/LSan in sanitize.sh): an owning clone's version of it freed that field nowhere.
+#[test]
+fn a_field_read_on_one_arm_only_is_freed_on_the_other() {
+    agree_across_backends("skip_untaken_leak.axi", "9\n3\n");
+}
+
+/// A field moved out inside one branch of a let-bound `if`, the record dying in the branches or
+/// used after the join (`arm_field_moves.axi`; ASan/LSan in sanitize.sh).
+#[test]
+fn a_field_moved_out_in_one_branch_is_freed_on_every_path() {
+    agree_across_backends("arm_field_moves.axi", "67\n2\n28\n3\n31\n6\n");
+}
+
 /// Closures in tuples, read with `fst`/`snd` and by pattern (`tuple_closures.axi`; ASan/LSan in
 /// sanitize.sh): natively `fst p 10` was refused (AX0910) and `snd` failed to link.
 #[test]

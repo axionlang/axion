@@ -16584,6 +16584,10 @@ fn let_bound_names(t: &Term, out: &mut HashSet<String>) {
 #[derive(Default)]
 struct Kept {
     after: HashSet<String>,
+    /// (record, field) read in a branch and read again after its join ([`Kept::joined`]): the
+    /// read in the branch is still the record's (`if c then eatS (ms (om r)) else 0` and then
+    /// `ml (om r)`), as a read again on its own path is (`reads_field`)
+    reread: HashSet<(String, String)>,
     /// binders of a `case` on a value this function owns (`Just c ->` on a call's result): the
     /// scrutinee frees them whole later, so no field can be moved out of them while they are
     /// still read (a parameter or a `let`-bound record gets a `skip` drop instead). Collected
@@ -16606,6 +16610,7 @@ impl Kept {
                 && term_mentions_any(body, &HashSet::from_iter([r.to_string()])))
             || (std::env::var_os("AXION_NO_FIELD_REREAD_COPY").is_none()
                 && reads_field(r, name, body))
+            || self.reread.contains(&(r.to_string(), name.to_string()))
     }
 
     /// For the branches of `rhs`, a `let`-bound `if`/`case` followed by `body`: the values a
@@ -16619,8 +16624,19 @@ impl Kept {
                 after.insert(r);
             }
         }
+        let mut reread = self.reread.clone();
+        if std::env::var_os("AXION_NO_JOIN_REREAD_COPY").is_none() {
+            let mut reads = HashSet::default();
+            rhs_field_reads(rhs, &mut reads);
+            for (r, name) in reads {
+                if reads_field(&r, &name, body) {
+                    reread.insert((r, name));
+                }
+            }
+        }
         Kept {
             after,
+            reread,
             pieces: self.pieces.clone(),
         }
     }
@@ -16651,6 +16667,37 @@ fn reads_field(r: &str, name: &str, t: &Term) -> bool {
             Term::Drop(_, _, _, _, body) => t = body,
             Term::Ret(rhs, _) => return hit(rhs),
         }
+    }
+}
+
+/// The (record, field) pairs read anywhere in `r`.
+fn rhs_field_reads(r: &Rhs, out: &mut HashSet<(String, String)>) {
+    fn term(t: &Term, out: &mut HashSet<(String, String)>) {
+        let mut t = t;
+        loop {
+            match t {
+                Term::Let(_, rhs, _, body) => {
+                    rhs_field_reads(rhs, out);
+                    t = body;
+                }
+                Term::Drop(_, _, _, _, body) => t = body,
+                Term::Ret(rhs, _) => return rhs_field_reads(rhs, out),
+            }
+        }
+    }
+    match r {
+        Rhs::Op(Op::Field {
+            rec: Atom::Var(v),
+            name,
+        }) => {
+            out.insert((v.clone(), name.clone()));
+        }
+        Rhs::Op(_) => {}
+        Rhs::If(_, a, b) => {
+            term(a, out);
+            term(b, out);
+        }
+        Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| term(a, out)),
     }
 }
 
@@ -16889,6 +16936,7 @@ fn copy_embedded_field_reads(
             let joined = if matches!(r, Rhs::Op(_)) {
                 Kept {
                     after: kept.after.clone(),
+                    reread: kept.reread.clone(),
                     pieces: kept.pieces.clone(),
                 }
             } else {
@@ -19182,6 +19230,37 @@ fn cond_same_var(rhs: &Rhs, recinfo: &RecordInfo) -> Option<String> {
         .then_some(first)
 }
 
+/// The heap fields an arm takes over when it frees its scrutinee's shell (`drop s` at its head):
+/// each named binder of such a field joins `owned` with its concrete key, so it is freed where it
+/// dies on the arm and kept where it escapes. Poly/scalar elements do not resolve (left alone).
+fn discover_arm_owned(
+    scrut: Option<&str>,
+    scrut_key: Option<&str>,
+    pat: &CPat,
+    arm: &Term,
+    owned: &mut Vec<(String, Option<String>)>,
+    recinfo: &RecordInfo,
+) {
+    let (Some(s), CPat::Con(con, subs)) = (scrut, pat) else {
+        return;
+    };
+    if !arm_shell_frees_scrut(s, arm) {
+        return;
+    }
+    for (fi, sp) in subs.iter().enumerate() {
+        if let CPat::Var(n) = sp {
+            if recinfo.field_transfers_heap(con, fi)
+                && !recinfo.field_is_owned(con, fi)
+                && !owned.iter().any(|(v, _)| v == n)
+            {
+                if let Some(key) = cond_elem_key(con, fi, scrut_key, recinfo) {
+                    owned.push((n.clone(), key));
+                }
+            }
+        }
+    }
+}
+
 fn reclaim_cond_escape(
     body: Term,
     owned: Vec<(String, Option<String>)>,
@@ -19210,13 +19289,20 @@ fn reclaim_cond_escape(
             // it: the conditional's result would then own it.)
             let rhs = match rhs {
                 Rhs::If(..) | Rhs::Case(..) if absorbed.is_none() => {
+                    // (…and one that DIES inside it — freed in its arms by `insert_drops`, after
+                    // its last mention there — is walked into the arms too, as in a tail
+                    // conditional: a field of it read there (`eatL (ml (om r))` on one branch,
+                    // `length (ps (om r))` on the other) is then moved out of it, where the drop
+                    // placed after the last mention of `r` freed the field the read still held
+                    // (AX0910) or the read's value leaked (AX0911) — fuzz `nested_fields`)
+                    let dying_in_arms = std::env::var_os("AXION_NO_LET_COND_DYING").is_none();
                     let split: Vec<(String, Option<String>)> = owned
                         .iter()
                         .filter(|(v, k)| {
                             k.is_some()
                                 && v != &x
-                                && rhs_moves(v, &rhs, ba)
-                                && !rhs_drops_var(v, &rhs)
+                                && ((rhs_moves(v, &rhs, ba) && !rhs_drops_var(v, &rhs))
+                                    || (dying_in_arms && rhs_drops_var(v, &rhs)))
                                 && !term_mentions_any(&b, &HashSet::from_iter([v.clone()]))
                                 && !rhs_tail_aliases(v, &rhs, ba)
                         })
@@ -19234,7 +19320,47 @@ fn reclaim_cond_escape(
                         match rhs {
                             Rhs::If(c, t, e) => Rhs::If(c, Box::new(arm(*t)), Box::new(arm(*e))),
                             Rhs::Case(sc, arms) => {
-                                Rhs::Case(sc, arms.into_iter().map(|(p, a)| (p, arm(a))).collect())
+                                // (an arm that frees the scrutinee's shell owns its heap binders,
+                                // as in a tail `case`: `let n = (case mk x of Just p -> wP p +
+                                // length (pl p); …)` moved `p` out and freed it nowhere — AX0911,
+                                // fuzz `nested_fields`)
+                                let sname = match &sc {
+                                    Atom::Var(n) => Some(n.clone()),
+                                    _ => None,
+                                };
+                                let skey = sname.as_deref().and_then(|s| {
+                                    dty.get(s).cloned().flatten().or_else(|| {
+                                        owned
+                                            .iter()
+                                            .find(|(v, _)| v == s)
+                                            .and_then(|(_, k)| k.clone())
+                                    })
+                                });
+                                let discover =
+                                    std::env::var_os("AXION_NO_LET_CASE_BINDERS").is_none();
+                                let arms = arms
+                                    .into_iter()
+                                    .map(|(p, a)| {
+                                        let mut own: Vec<_> = split
+                                            .iter()
+                                            .filter(|(v, _)| !cpat_binds(&p, v))
+                                            .cloned()
+                                            .collect();
+                                        if discover {
+                                            discover_arm_owned(
+                                                sname.as_deref(),
+                                                skey.as_deref(),
+                                                &p,
+                                                &a,
+                                                &mut own,
+                                                recinfo,
+                                            );
+                                        }
+                                        let a = reclaim_cond_escape(a, own, ba, br, recinfo, dty);
+                                        (p, a)
+                                    })
+                                    .collect();
+                                Rhs::Case(sc, arms)
                             }
                             other => other,
                         }
@@ -19705,24 +19831,14 @@ fn reclaim_cond_escape(
                     // This is the branch-sensitive twin of the notion-2 pass, which cannot handle
                     // a CONDITIONALLY-moved element (`go`'s borrow-only liveness would drop it
                     // before its move). Poly/scalar elements do not resolve → left (exempt leak).
-                    if let (Some(s), CPat::Con(con, subs)) = (scrut_name.as_deref(), &pat) {
-                        if arm_shell_frees_scrut(s, &arm) {
-                            for (fi, sp) in subs.iter().enumerate() {
-                                if let CPat::Var(n) = sp {
-                                    if recinfo.field_transfers_heap(con, fi)
-                                        && !recinfo.field_is_owned(con, fi)
-                                        && !owned_arm.iter().any(|(v, _)| v == n)
-                                    {
-                                        if let Some(key) =
-                                            cond_elem_key(con, fi, scrut_key.as_deref(), recinfo)
-                                        {
-                                            owned_arm.push((n.clone(), key));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    discover_arm_owned(
+                        scrut_name.as_deref(),
+                        scrut_key.as_deref(),
+                        &pat,
+                        &arm,
+                        &mut owned_arm,
+                        recinfo,
+                    );
                     (
                         pat,
                         reclaim_cond_escape(arm, owned_arm, ba, br, recinfo, dty),
@@ -21997,6 +22113,7 @@ fn insert_drops(
             recinfo,
             ba,
             seeds: Vec::new(),
+            fresh: 0,
         };
         pp.walk(&mut body, &mut HashSet::default());
         e.skip_seeds.extend(pp.seeds);
@@ -22022,7 +22139,11 @@ fn insert_drops(
 /// (`case found g of Just _ -> name g ++ "!"; Nothing -> name g`) it leaked. Walking each path,
 /// a drop gives the slot back to the destructor when that slot was skipped for a projection
 /// alone and nothing on the path moved it out. A move inside a `let`-bound `if`/`case` leaves
-/// the path unknown: such a slot keeps its skip (as before; the verifier reports the leak).
+/// the path after it unknown: such a slot keeps its skip there (the verifier reports a leak);
+/// drops inside its arms follow their own arm's path.
+/// (record, slot) pairs
+type SlotSet = HashSet<(String, usize)>;
+
 struct PathProjSkips<'a> {
     projection: &'a HashMap<String, (String, Vec<usize>)>,
     update_only: &'a HashMap<String, Vec<usize>>,
@@ -22030,9 +22151,140 @@ struct PathProjSkips<'a> {
     recinfo: &'a RecordInfo,
     ba: &'a BorrowArgs,
     seeds: Vec<SkipSeed>,
+    /// fresh names for the field frees [`Self::even_arms`] adds
+    fresh: usize,
 }
 
 impl PathProjSkips<'_> {
+    /// The (record, slot)s an arm moves out at its own level (a read handed on: `field ot r`
+    /// consumed), with the field's name; and every (record, slot) read deeper (in a branch inside
+    /// it), whose move is not known.
+    fn arm_moves(&self, t: &Term) -> (HashMap<(String, usize), String>, SlotSet) {
+        let mut moves = HashMap::default();
+        let mut deep = HashSet::default();
+        let mut t = t;
+        loop {
+            match t {
+                Term::Let(x, rhs, _, body) => {
+                    if let (Some(rs), Rhs::Op(Op::Field { name, .. })) = (self.read_slot(rhs), rhs)
+                    {
+                        if body_moves(x, body, self.ba) {
+                            moves.insert(rs, name.clone());
+                        }
+                    }
+                    if !matches!(rhs, Rhs::Op(_)) {
+                        self.reads_in_rhs(rhs, &mut deep);
+                    }
+                    t = body;
+                }
+                Term::Drop(_, _, _, _, body) => t = body,
+                Term::Ret(rhs, _) => {
+                    if let (Some(rs), Rhs::Op(Op::Field { name, .. })) = (self.read_slot(rhs), rhs)
+                    {
+                        moves.insert(rs, name.clone());
+                    }
+                    if !matches!(rhs, Rhs::Op(_)) {
+                        self.reads_in_rhs(rhs, &mut deep);
+                    }
+                    return (moves, deep);
+                }
+            }
+        }
+    }
+
+    /// A field moved out in SOME arms of a let-bound `if`/`case` and not touched by the others,
+    /// of a record dropped after the join with that slot skipped: the arms not touching it free
+    /// the field first thing (`let f = field ot r; drop f`), so every path has taken the slot
+    /// and the one skip after the join holds on all of them (`if c then eatS (ot r) else 0`
+    /// leaked `ot` on the `else` path, or was refused). Not when the record is read at that slot
+    /// after the join, or any arm reads it otherwise. (AXION_NO_EVEN_ARMS: as before.)
+    fn even_arms(
+        &mut self,
+        rhs: &mut Rhs,
+        body: &Term,
+        moved: &HashSet<(String, usize)>,
+        sp: Span,
+    ) {
+        if std::env::var_os("AXION_NO_EVEN_ARMS").is_some() {
+            return;
+        }
+        let arms: Vec<&mut Term> = match rhs {
+            Rhs::If(_, a, b) => vec![&mut **a, &mut **b],
+            Rhs::Case(_, arms) => arms.iter_mut().map(|(_, b)| b).collect(),
+            Rhs::Op(_) => return,
+        };
+        let info: Vec<_> = arms
+            .iter()
+            .map(|a| {
+                let mut reads = HashSet::default();
+                self.reads_in(a, &mut reads);
+                let (mv, deep) = self.arm_moves(a);
+                (reads, mv, deep)
+            })
+            .collect();
+        let mut after = HashSet::default();
+        self.reads_in(body, &mut after);
+        let mut cands: Vec<((String, usize), String)> = info
+            .iter()
+            .flat_map(|(_, mv, _)| mv.iter().map(|(k, n)| (k.clone(), n.clone())))
+            .collect();
+        cands.sort();
+        cands.dedup_by(|a, b| a.0 == b.0);
+        let mut adds: Vec<(usize, String, String, String)> = Vec::new();
+        for ((v, slot), name) in cands {
+            let key = (v.clone(), slot);
+            if moved.contains(&key)
+                || after.contains(&key)
+                || self.base_skips.contains(v.as_str())
+                || self
+                    .update_only
+                    .get(v.as_str())
+                    .is_some_and(|u| u.contains(&slot))
+                || !drops_with_skip(body, &v, slot)
+            {
+                continue;
+            }
+            let even = info.iter().all(|(reads, mv, deep)| {
+                !deep.contains(&key) && (mv.contains_key(&key) || !reads.contains(&key))
+            });
+            if !even {
+                continue;
+            }
+            let Some((ty, _)) = self.projection.get(v.as_str()) else {
+                continue;
+            };
+            let Some((con, _)) = self.recinfo.named_field_slot(&name) else {
+                continue;
+            };
+            let Some(fkey) = self.recinfo.field_drop_key_under(&con, slot, Some(ty)) else {
+                continue;
+            };
+            for (i, (reads, _, _)) in info.iter().enumerate() {
+                if !reads.contains(&key) {
+                    adds.push((i, v.clone(), name.clone(), fkey.clone()));
+                }
+            }
+        }
+        let mut arms = arms;
+        for (i, v, name, fkey) in adds {
+            self.fresh += 1;
+            let f = format!("$armf{}", self.fresh);
+            let arm = std::mem::replace(
+                &mut *arms[i],
+                Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
+            );
+            *arms[i] = Term::Let(
+                f.clone(),
+                Rhs::Op(Op::Field {
+                    name,
+                    rec: Atom::Var(v),
+                }),
+                sp,
+                Box::new(Term::Drop(f, Some(fkey), Vec::new(), sp, Box::new(arm))),
+            );
+        }
+    }
+
     /// the (record, slot) a field read `x = field name src` names, when `src` skips it for a
     /// projection
     fn read_slot(&self, rhs: &Rhs) -> Option<(String, usize)> {
@@ -22082,20 +22334,32 @@ impl PathProjSkips<'_> {
     /// `moved`: the (record, slot)s moved out on the path so far, or left unknown
     fn walk(&mut self, t: &mut Term, moved: &mut HashSet<(String, usize)>) {
         match t {
-            Term::Let(x, rhs, _, body) => {
+            Term::Let(x, rhs, sp, body) => {
                 if let Some(rs) = self.read_slot(rhs) {
                     if body_moves(x, body, self.ba) {
                         moved.insert(rs);
                     }
                 }
+                if !matches!(rhs, Rhs::Op(_)) {
+                    self.even_arms(rhs, body, moved, *sp);
+                }
                 match rhs {
                     Rhs::Op(_) => {}
-                    // a let-bound branch: what moves in it is not known after the join
+                    // a let-bound branch: what moves in it is not known after the join. Its arms
+                    // are walked first with the path so far (a drop inside an arm knows its own
+                    // path: `if c then eat (od r) else length (ps (om r))` gave the `else` arm's
+                    // drop of `r` the `then` arm's skip of `od`, leaking it — fuzz
+                    // `nested_fields`; AXION_NO_ARM_PATH_SKIPS: the old order)
                     _ => {
                         let mut inner = HashSet::default();
                         self.reads_in_rhs(rhs, &mut inner);
-                        moved.extend(inner);
-                        self.walk_rhs(rhs, moved);
+                        if std::env::var_os("AXION_NO_ARM_PATH_SKIPS").is_some() {
+                            moved.extend(inner);
+                            self.walk_rhs(rhs, moved);
+                        } else {
+                            self.walk_rhs(rhs, moved);
+                            moved.extend(inner);
+                        }
                     }
                 }
                 self.walk(body, moved);
@@ -22139,6 +22403,24 @@ impl PathProjSkips<'_> {
                 }
             }
         }
+    }
+}
+
+/// `true` if `t` drops `v` (at its top level or in a branch) with `slot` skipped
+fn drops_with_skip(t: &Term, v: &str, slot: usize) -> bool {
+    fn rhs(r: &Rhs, v: &str, slot: usize) -> bool {
+        match r {
+            Rhs::Op(_) => false,
+            Rhs::If(_, a, b) => drops_with_skip(a, v, slot) || drops_with_skip(b, v, slot),
+            Rhs::Case(_, arms) => arms.iter().any(|(_, b)| drops_with_skip(b, v, slot)),
+        }
+    }
+    match t {
+        Term::Let(_, r, _, body) => rhs(r, v, slot) || drops_with_skip(body, v, slot),
+        Term::Drop(x, _, skip, _, body) => {
+            (x == v && skip.contains(&slot)) || drops_with_skip(body, v, slot)
+        }
+        Term::Ret(r, _) => rhs(r, v, slot),
     }
 }
 

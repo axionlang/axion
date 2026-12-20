@@ -194,6 +194,10 @@ NATIVE=(
   axionc/tests/fixtures/generic_lambda_capture.axi
   axionc/tests/fixtures/nested_field_found.axi
   axionc/tests/fixtures/nested_piece_freed.axi
+  axionc/tests/fixtures/let_case_binder_owned.axi
+  axionc/tests/fixtures/let_cond_dying_field.axi
+  axionc/tests/fixtures/skip_untaken_leak.axi
+  axionc/tests/fixtures/arm_field_moves.axi
   axionc/tests/fixtures/branch_param_alias.axi
   axionc/tests/fixtures/wire_dev_fds.axi
   axionc/tests/fixtures/resource_lists.axi

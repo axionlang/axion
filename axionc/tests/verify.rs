@@ -1766,7 +1766,11 @@ fn verifier_catches_each_case_field_shape_without_its_fix() {
             &["AXION_NO_WILD_FIELD_NAMES"][..],
             "Leak: `sc` in `release`",
         ),
-        (&["AXION_NO_LET_COND_ARMS"][..], "Leak: `_t"),
+        // (a value dying in the arms walks them too: `AXION_NO_LET_COND_DYING`)
+        (
+            &["AXION_NO_LET_COND_ARMS", "AXION_NO_LET_COND_DYING"][..],
+            "Leak: `_t",
+        ),
     ] {
         let knob = knobs.join("+");
         let mut cmd = axionc();
@@ -1862,4 +1866,130 @@ fn verifier_catches_a_nested_piece_used_after_its_record_is_freed() {
         ("AXION_NO_NESTED_PROJECTION_KILL", "1"),
     ]);
     assert!(s.contains("ok: no corruption findings"), "{s}");
+}
+
+/// `let_case_binder_owned.axi`: a let-bound `case` arm freeing the Maybe's shell owns `p`; without
+/// that (`AXION_NO_LET_CASE_BINDERS=1`) `p` leaks and the verifier says so.
+#[test]
+fn verifier_catches_a_let_bound_case_binder_never_freed() {
+    let path = format!(
+        "{}/tests/fixtures/let_case_binder_owned.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption findings (0 leak note(s))"),
+        "{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_LET_CASE_BINDERS", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    for want in ["Leak: `p` in `found`", "Leak: `p` in `made`"] {
+        assert!(bads.contains(want), "expected `{want}`:\n{bads}");
+    }
+}
+
+/// `let_cond_dying_field.axi`: a record dying in a let-bound conditional is taken apart on each
+/// branch; freed whole after its last mention (`AXION_NO_LET_COND_DYING=1`) the verifier refuses
+/// the list then consumed (UseAfterFree) and the one only read (Leak).
+#[test]
+fn verifier_catches_a_record_freed_whole_while_its_field_is_consumed() {
+    let path = format!(
+        "{}/tests/fixtures/let_cond_dying_field.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let ok = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let oks = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        oks.contains("no corruption findings (0 leak note(s))"),
+        "{oks}"
+    );
+    let bad = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_LET_COND_DYING", "1")
+        // (the arm-path skips alone already keep `flat`'s `else` arm from the `then` arm's skip)
+        .env("AXION_NO_ARM_PATH_SKIPS", "1")
+        .output()
+        .unwrap();
+    let bads = String::from_utf8_lossy(&bad.stdout);
+    for want in ["UseAfterFree: `_t2` in `nested`", "Leak: `_t2` in `flat`"] {
+        assert!(bads.contains(want), "expected `{want}`:\n{bads}");
+    }
+}
+
+/// `skip_untaken_leak.axi`: a skip-drop leaving a heap field nobody took on its path is a leak.
+/// The refused owning-clone version (kept by `AXION_OWNING_KEEP_REFUSED=1`) is reported; without
+/// the check (`AXION_NO_SKIP_UNTAKEN_LEAK=1`) it was not — a leak LSan found and the verifier
+/// passed (fuzz `nested_fields`).
+#[test]
+fn verifier_catches_a_skipped_field_nobody_took() {
+    let path = format!(
+        "{}/tests/fixtures/skip_untaken_leak.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let run = |env: &[(&str, &str)]| {
+        let mut c = axionc();
+        c.args(["--emit", "verify", &path]);
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
+    };
+    let s = run(&[]);
+    assert!(
+        s.contains("ok: no corruption findings (0 leak note(s))"),
+        "{s}"
+    );
+    // (with the arm-path skips on, the clone's `Nothing` arm no longer gets the skip at all)
+    let s = run(&[
+        ("AXION_OWNING_KEEP_REFUSED", "1"),
+        ("AXION_NO_ARM_PATH_SKIPS", "1"),
+    ]);
+    assert!(s.contains("Leak: `r` in `f1`"), "{s}");
+    let s = run(&[
+        ("AXION_OWNING_KEEP_REFUSED", "1"),
+        ("AXION_NO_ARM_PATH_SKIPS", "1"),
+        ("AXION_NO_SKIP_UNTAKEN_LEAK", "1"),
+    ]);
+    assert!(!s.contains("Leak: `r` in `f1`"), "{s}");
+}
+
+/// `arm_field_moves.axi`: each knob turning off one of the fixes for a field moved out inside a
+/// branch leaves code the verifier refuses (and none is refused with all on).
+#[test]
+fn verifier_catches_a_field_moved_out_in_one_branch() {
+    let path = format!(
+        "{}/tests/fixtures/arm_field_moves.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let run = |knob: Option<&str>| {
+        let mut c = axionc();
+        c.args(["--emit", "verify", &path]);
+        if let Some(k) = knob {
+            c.env(k, "1");
+        }
+        String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
+    };
+    let s = run(None);
+    assert!(
+        s.contains("ok: no corruption findings (0 leak note(s))"),
+        "{s}"
+    );
+    for (knob, want) in [
+        ("AXION_NO_ARM_PATH_SKIPS", "Leak: `r` in `pathArm`"),
+        ("AXION_NO_EVEN_ARMS", "Leak: `r` in `evenArm`"),
+        ("AXION_NO_RET_MOVED_SLOTS", "Leak: `r` in `evenArm`"),
+        ("AXION_NO_JOIN_MOVEOUT", "DropOfAlias: `_t2` in `evenArm`"),
+        (
+            "AXION_NO_JOIN_REREAD_COPY",
+            "DropOfAlias: `_t3` in `nestedArm`",
+        ),
+    ] {
+        let s = run(Some(knob));
+        assert!(s.contains(want), "{knob}: {s}");
+    }
 }

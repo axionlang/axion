@@ -2827,6 +2827,9 @@ def gen(rng):
         return gen_wm(rng)              # axrwl's shapes: a state record over a list of records
     r = (r - 0.03) / 0.97
     if r < 0.03:
+        return gen_nested_fields(rng)   # pieces read through nested fields used after the record
+    r = (r - 0.03) / 0.97
+    if r < 0.03:
         return gen_fieldupd(rng)        # axwl's shape: updates of a record read out of another
     r = (r - 0.03) / 0.97
     if r < 0.03:
@@ -4701,6 +4704,203 @@ def gen_fieldupd(rng):
                 lines.append(f"  putStrLn (showInt (f{i} {arg} {rng.randint(0, 9)}))")
     return FIELDUPD_PRE + "\n".join(funs) + "\nmain :: IO ()\nmain = do\n" + "\n".join(lines) + "\n"
 
+# `gen_nested_fields` (`--only nested_fields`): pieces of a record read through NESTED fields —
+# `ml (om r)`, `ps (om r)`, a `let m = om r` then `ml m`, `find` over `ps (om r)` — kept in `let`s
+# and used AFTER the record's last read, while a sibling field goes to a consumer (axwl's evdevIn:
+# `go (iacts (rio r)) (closeDead [1] (rdead r))`, freed natively at the record's last read, a use
+# after free the tests, the gate and the fuzzer all passed), with the record a borrowed parameter,
+# an owned local, updated by copy (nested too), on a branch, and threaded through a recursion whose
+# accumulator it feeds (axwl's `iconMade`, `surfs (cst c)`, a leak error once). Safe by
+# construction: plain value-semantics code, so a refusal is a gap and ASan/LSan is the net.
+NESTFIELD_PRE = """-- fuzz:nestfield
+data P = P { pid :: Int, pw :: String, pl :: List Int }
+data M = M { ps :: List P, mn :: Int, ml :: List Int, ms :: String }
+data O = O { om :: M, od :: List Int, ot :: String, oc :: Int }
+data W = W { wo :: O, wl :: List Int, wk :: Int }
+
+mkP :: Int -> P
+mkP k = P k ("p" ++ showInt k) [k, k * 3]
+
+mkM :: Int -> M
+mkM k = M [mkP k, mkP (k + 1), mkP (k + 5)] k [k + 2, k] ("m" ++ showInt k)
+
+mkO :: Int -> O
+mkO k = O (mkM k) [k, 2 * k, 7] ("o" ++ showInt k) k
+
+mkW :: Int -> W
+mkW k = W (mkO k) [k + 9] k
+
+sumL :: List Int -> Int
+sumL xs = foldl (\\a x -> a + x) 0 xs
+
+wP :: P -> Int
+wP p = pid p + strLen (pw p) + sumL (pl p)
+
+wM :: M -> Int
+wM m = sumL (map wP (ps m)) + mn m + 3 * sumL (ml m) + strLen (ms m)
+
+wO :: O -> Int
+wO o = wM (om o) + 5 * sumL (od o) + strLen (ot o) + oc o
+
+-- use up what they are given
+eatL :: List Int %1 -> Int
+eatL xs = case xs of
+  Nil -> 0
+  Cons x rest -> x + 2 * eatL rest
+
+eatS :: String %1 -> Int
+eatS s = 11 * strLen s
+
+-- the first consumed, the second read (evdevIn's `closeDead`)
+keepL :: List Int %1 -> List Int -> List Int
+keepL a b = a ++ b
+
+-- the first read, the second consumed (evdevIn's `go`)
+go :: List Int -> List Int %1 -> Int
+go xs ins = sumL xs + 13 * length ins
+
+findP :: Int -> List P -> Maybe P
+findP i xs = find (\\p -> pid p == i) xs
+
+mP :: Maybe P -> Int
+mP mp = case mp of
+  Just p -> wP p
+  Nothing -> 0 - 1
+
+"""
+
+def gen_nested_fields(rng):
+    def piece(rec, ty):
+        """A field read of `rec` (an O) through one or two levels, of type ty."""
+        return {
+            "L": rng.choice([f"od {rec}", f"ml (om {rec})"]),
+            "S": rng.choice([f"ot {rec}", f"ms (om {rec})"]),
+            "M": f"om {rec}",
+            "PL": f"ps (om {rec})",
+        }[ty]
+    def borrow_use(v, ty):
+        return {
+            "L": rng.choice([f"sumL {v}", f"length {v}"]),
+            "S": f"strLen {v}",
+            "M": rng.choice([f"wM {v}", f"sumL (ml {v})", f"mP (findP x (ps {v}))"]),
+            "PL": rng.choice([f"sumL (map wP {v})", f"mP (findP x {v})", f"length {v}"]),
+        }[ty]
+    def consume(rec):
+        """A sibling field of `rec` handed to a consumer (copied out, the record kept)."""
+        return rng.choice([f"eatL ({piece(rec, 'L')})", f"eatS ({piece(rec, 'S')})",
+                           f"eatL (keepL [x] ({piece(rec, 'L')}))",
+                           f"go [x] (keepL [1] ({piece(rec, 'L')}))"])
+    def update(rec, k):
+        return rng.choice([f"{rec} {{ od = [{k}] }}", f"{rec} {{ oc = {k} }}",
+                           f"{rec} {{ ot = \"u{k}\" }}",
+                           f"{rec} {{ om = (om {rec}) {{ ml = [{k}, x] }} }}",
+                           f"{rec} {{ om = (om {rec}) {{ ps = [mkP {k}] }} }}",
+                           f"{rec} {{ om = (om {rec}) {{ mn = {k} }} }}"])
+    def body():
+        k, c = rng.randint(0, 9), rng.randint(0, 6)
+        steps, ints, pieces = [], [], []
+        own = rng.random() < 0.5
+        if own:
+            steps.append(f"let r = mkO (x + {k})")
+            recs = ["r", "o"]
+        else:
+            recs = ["o"]
+        uniq = [0]
+        def fresh(p):
+            uniq[0] += 1
+            return f"{p}{uniq[0]}"
+        for _ in range(rng.randint(2, 6)):
+            rec = rng.choice(recs)
+            t = rng.random()
+            if t < 0.3:                      # a nested piece kept in a let
+                ty = rng.choice(["L", "S", "M", "PL", "L"])
+                v = fresh("a")
+                steps.append(f"let {v} = {piece(rec, ty)}")
+                pieces.append((v, ty))
+            elif t < 0.4 and any(ty == "M" for _, ty in pieces):   # a piece of a piece
+                m = rng.choice([v for v, ty in pieces if ty == "M"])
+                ty = rng.choice(["L", "PL", "S"])
+                v = fresh("a")
+                fld = {"L": "ml", "PL": "ps", "S": "ms"}[ty]
+                steps.append(f"let {v} = {fld} {m}")
+                pieces.append((v, ty))
+            elif t < 0.55:                   # a sibling consumed, the record kept
+                v = fresh("n")
+                steps.append(f"let {v} = {consume(rec)}")
+                ints.append(v)
+            elif t < 0.65:                   # the record read whole
+                v = fresh("n")
+                steps.append(f"let {v} = wO {rec}")
+                ints.append(v)
+            elif t < 0.77:                   # updated by copy, nested too; the copy read later
+                v = fresh("u")
+                steps.append(f"let {v} = {update(rec, rng.randint(0, 9))}")
+                recs.append(v)
+                ints.append(f"wO {v}")
+            elif t < 0.9:                    # a branch over pieces and consumers
+                v = fresh("n")
+                a = borrow_use(f"({piece(rec, 'L')})", "L") if rng.random() < 0.5 else consume(rec)
+                b = borrow_use(f"({piece(rec, 'PL')})", "PL")
+                steps.append(f"let {v} = if x > {c} then {a} else {b}")
+                ints.append(v)
+            else:                            # a case over a found nested element
+                v = fresh("n")
+                miss = borrow_use(f"({piece(rec, 'L')})", "L")
+                steps.append(f"let {v} = (case findP (x + {rng.randint(0, 5)}) ({piece(rec, 'PL')}) of\n"
+                             f"        Just p -> wP p + sumL (pl p)\n"
+                             f"        Nothing -> {miss})")
+                ints.append(v)
+        # the pieces used AFTER everything above — some in the very call that consumes a sibling
+        terms = list(ints)
+        for v, ty in pieces:
+            if ty == "L" and rng.random() < 0.5:
+                terms.append(f"go {v} ({rng.choice(['keepL [1] ', ''])}({piece(rng.choice(recs), 'L')}))")
+            else:
+                terms.append(borrow_use(v, ty))
+        if rng.random() < 0.4:
+            terms.append(f"wO {rng.choice(recs)}")
+        if not terms:
+            terms = ["0"]
+        rng.shuffle(terms)
+        ind = "\n  "
+        return ind + ind.join(s.replace("\n", "\n  ") + " in" for s in steps) + ind + " + ".join(
+            f"({t})" for t in terms)
+    funs = []
+    for i in range(rng.randint(2, 5)):
+        funs.append(f"f{i} :: O -> Int -> Int\nf{i} o x ={body()}\n")
+    # threaded through a recursion whose accumulator the nested reads feed (iconMade)
+    walk = rng.random() < 0.6
+    if walk:
+        pick = rng.choice(["[mP (findP k (ps (om o)))]",
+                           "case findP k (ps (om o)) of\n      Just p -> pl p\n      Nothing -> ml (om o)",
+                           "if k > oc o then od o else map (\\p -> pid p + k) (ps (om o))"])
+        funs.append("walk :: List Int -> O -> List Int %1 -> List Int\n"
+                    "walk ks o acc = case ks of\n  Nil -> acc\n"
+                    f"  Cons k rest -> walk rest o (acc ++ (pick k o))\n\n"
+                    f"pick :: Int -> O -> List Int\npick k o = {pick}\n")
+    lines = []
+    for i in range(len(funs) - (1 if walk else 0)):
+        for _ in range(rng.randint(1, 2)):
+            x = rng.randint(0, 9)
+            r = rng.random()
+            if r < 0.35:
+                v = f"v{len(lines)}"
+                lines.append(f"  let {v} = mkO {rng.randint(0, 9)}")
+                lines.append(f"  putStrLn (showInt (f{i} {v} {x} + wO {v}))")
+            elif r < 0.55:
+                v = f"w{len(lines)}"
+                lines.append(f"  let {v} = mkW {rng.randint(0, 9)}")
+                lines.append(f"  putStrLn (showInt (f{i} (wo {v}) {x} + sumL (wl {v}) + wO (wo {v})))")
+            else:
+                lines.append(f"  putStrLn (showInt (f{i} (mkO {rng.randint(0, 9)}) {x}))")
+    if walk:
+        v = f"v{len(lines)}"
+        lines.append(f"  let {v} = mkO {rng.randint(0, 9)}")
+        ks = ", ".join(str(rng.randint(0, 9)) for _ in range(rng.randint(0, 4)))
+        lines.append(f"  putStrLn (show (walk [{ks}] {v} [{rng.randint(0, 9)}]))")
+        lines.append(f"  putStrLn (showInt (wO {v}))")
+    return NESTFIELD_PRE + "\n".join(funs) + "\nmain :: IO ()\nmain = do\n" + "\n".join(lines) + "\n"
+
 # `gen_mixed_tails` (`--only mixed_tails`): a `let` bound to an `if`/`case` some arms of which
 # hand back a piece of a value the function does not own (a borrowed parameter, an element a
 # `case` brought out of one, a field of one, a getter's result) and others a fresh value — then
@@ -4996,7 +5196,7 @@ def _safe_by_construction(prog):
     `gen_nested_patterns`, `gen_local_fns`, `gen_tuple_acc`, `gen_clauses`, `gen_getters`,
     `gen_scrutinee`, `gen_reuse`, `gen_generic_dup`, `gen_hof_borrow`, `gen_user_borrowers`,
     `gen_field_embed`, `gen_field_consume`, `gen_wm`, `gen_capture_consume`, `gen_local_lambdas`,
-    `gen_local_fn_values`, `gen_bytes`, `gen_fieldupd`, `gen_closure_arity`, `gen_map` (its 309 `leak`s a night were all
+    `gen_local_fn_values`, `gen_bytes`, `gen_fieldupd`, `gen_closure_arity`, `gen_nested_fields`, `gen_map` (its 309 `leak`s a night were all
     one silent gap: a `Set String`'s keys never freed by `setToList`)."""
     return ("fuzz:sharing" in prog or "fuzz:closures" in prog or "fuzz:nested" in prog
             or "fuzz:locals" in prog or "fuzz:tuples" in prog or "fuzz:capread" in prog
@@ -5005,7 +5205,7 @@ def _safe_by_construction(prog):
             or "fuzz:userborrow" in prog or "fuzz:embed" in prog or "fuzz:consume" in prog
             or "fuzz:wm" in prog or "fuzz:capcons" in prog or "fuzz:capval" in prog or "fuzz:loclam" in prog
             or "fuzz:locfn" in prog or "fuzz:bytes" in prog or "fuzz:fieldupd" in prog
-            or "fuzz:mapset" in prog or "fuzz:arity" in prog)
+            or "fuzz:mapset" in prog or "fuzz:arity" in prog or "fuzz:nestfield" in prog)
 
 # ─── scheduler stress: session programs with an exact expected result ─────────────────────────
 # `gen_sched` (`--only sched`) builds session programs shaped to stress the M:N scheduler rather than

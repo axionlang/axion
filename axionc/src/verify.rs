@@ -1286,6 +1286,7 @@ fn run_fn(
     let mut sink = Vec::new();
     let collect = out.is_some();
     let mut v = Verifier {
+        join_moveouts: HashSet::default(),
         collect,
         f: &f.name,
         ba,
@@ -1304,6 +1305,7 @@ fn run_fn(
         field_decl_keys: HashMap::default(),
         proj_seq: HashMap::default(),
         moved_slots: HashSet::default(),
+        moved_must: HashSet::default(),
         heap_inside: HashMap::default(),
         arm_con: HashMap::default(),
         binder_of: HashMap::default(),
@@ -1416,6 +1418,9 @@ fn dropped_vars(t: &Term) -> HashSet<String> {
 }
 
 struct Verifier<'a> {
+    /// the field reads inside arms of a let-bound branch that move their field out at the join
+    /// ([`Verifier::join_moveout_reads`]), promoted when the walk reaches them
+    join_moveouts: HashSet<String>,
     /// `tuple_drop_keys` of the function checked
     tuple_drop_keys: HashMap<String, String>,
     /// every function's per-parameter container key and heap-leaf type (from its signature): a
@@ -1483,6 +1488,11 @@ struct Verifier<'a> {
     /// projection took the field, so a skip-drop of the record hands the slot to no other
     /// projection of it (an earlier read that only borrowed it stays a borrow).
     moved_slots: HashSet<(String, usize)>,
+    /// The (record, slot)s taken on EVERY path so far — a projection moved on, or freed itself
+    /// (`let f = field ot r; drop f`): `moved_slots` is any path's. What the untaken-skip leak
+    /// check in `do_drop` asks (`if c then eatS (ot r) else 0` then `drop r skip{ot}` leaked `ot`
+    /// on the `else` path, the `then` arm's move counted for both).
+    moved_must: HashSet<(String, usize)>,
     /// For a value built by MOVING owned heap resources into a fresh tuple / constructor /
     /// record (`let t = tuple s 1` with `s` an owned `String`), the slots that hold them; also
     /// for its aliases. Ownership of `s` passes to `t`, so only a DEEP (keyed) drop of `t`
@@ -1584,6 +1594,10 @@ impl Verifier<'_> {
     fn term(&mut self, t: &Term, st: &mut State, tail: bool) -> Val {
         match t {
             Term::Let(x, rhs, sp, body) => {
+                if !matches!(rhs, Rhs::Op(_)) {
+                    let reads = self.join_moveout_reads(rhs, body, st);
+                    self.join_moveouts.extend(reads);
+                }
                 self.bind(x, rhs, *sp, st);
                 // R-1/V-1 (docs/call-site-ownership.md): a call that may return an argument
                 // WHOLE (`ret_alias`) whose arg is LIVE after this call makes `x` an alias of
@@ -1640,7 +1654,13 @@ impl Verifier<'_> {
                     if update_replaces(src, name, body) {
                         self.replaced_reads.insert(x.clone());
                     }
-                    if let Some(slot) = self.early_moveout_slot(x, name, src, body, st) {
+                    let early = self.early_moveout_slot(x, name, src, body, st).or_else(|| {
+                        self.join_moveouts
+                            .remove(x.as_str())
+                            .then(|| self.recinfo.named_field_slot(name).map(|(_, i)| i))
+                            .flatten()
+                    });
+                    if let Some(slot) = early {
                         if let Some(mut v) = st.get_mut(x) {
                             if v.dead.is_none() {
                                 v.owned = true;
@@ -1689,12 +1709,64 @@ impl Verifier<'_> {
         }) {
             return None;
         }
-        self.moveout_walk(x, name, src, slot, body)
+        self.moveout_walk(x, name, src, slot, body, false)
+    }
+
+    /// The reads `let y = field n src` at the top of an arm of the let-bound `rhs` that move the
+    /// field out at the join: the arm's walk from the read reaches its end (no skip-drop in it,
+    /// nothing else of the slot), and `body` (after the join) reaches `src`'s skip-drop leaving
+    /// that slot — the move inside one branch the lowering evens out across the others
+    /// (`core::PathProjSkips::even_arms`: `if c then eatS (ot r) else 0`, then `drop r skip{ot}`).
+    /// (AXION_NO_JOIN_MOVEOUT: not seen, a false DropOfAlias.)
+    fn join_moveout_reads(&self, rhs: &Rhs, body: &Term, st: &State) -> HashSet<String> {
+        let mut out = HashSet::default();
+        if std::env::var_os("AXION_NO_JOIN_MOVEOUT").is_some() {
+            return out;
+        }
+        let arms: Vec<&Term> = match rhs {
+            Rhs::If(_, a, b) => vec![a.as_ref(), b.as_ref()],
+            Rhs::Case(_, arms) => arms.iter().map(|(_, a)| a).collect(),
+            Rhs::Op(_) => return out,
+        };
+        for arm in arms {
+            let mut t = arm;
+            while let Term::Let(y, r, _, rest) = t {
+                if let Rhs::Op(Op::Field {
+                    name,
+                    rec: Atom::Var(src),
+                }) = r
+                {
+                    if self.recinfo.named_field_is_heap(name)
+                        && st
+                            .get(src.as_str())
+                            .is_some_and(|v| v.owned && v.dead.is_none())
+                        && y != src
+                    {
+                        if let Some((_, slot)) = self.recinfo.named_field_slot(name) {
+                            let shared = self.shares.iter().any(|(r, (b, idxs))| {
+                                (b == src || r == src)
+                                    && idxs.contains(&slot)
+                                    && st.contains_key(r.as_str())
+                            });
+                            if !shared
+                                && self.moveout_walk(y, name, src, slot, rest, true) == Some(slot)
+                                && self.moveout_walk(y, name, src, slot, body, false) == Some(slot)
+                            {
+                                out.insert(y.clone());
+                            }
+                        }
+                    }
+                }
+                t = rest;
+            }
+        }
+        out
     }
 
     /// [`Self::early_moveout_slot`]'s walk from the read on: `Some(slot)` when every path of `t`
     /// reaches a skip-drop of `src` leaving `slot`, mentioning `src` before it only to read other
-    /// fields of it, and `x` nowhere in a branch.
+    /// fields of it, and `x` nowhere in a branch. `to_end`: reaching the end of `t` (a `ret` not
+    /// mentioning `src`) counts too — `t` is an arm whose join the caller walks on from.
     fn moveout_walk(
         &self,
         x: &str,
@@ -1702,6 +1774,7 @@ impl Verifier<'_> {
         src: &str,
         slot: usize,
         body: &Term,
+        to_end: bool,
     ) -> Option<usize> {
         let only = HashSet::from_iter([src.to_string()]);
         let mut t = body;
@@ -1757,7 +1830,8 @@ impl Verifier<'_> {
                                 let all = !arms.is_empty()
                                     && std::env::var_os("AXION_NO_MOVEOUT_THROUGH_DO").is_none()
                                     && arms.iter().all(|a| {
-                                        self.moveout_walk(x, name, src, slot, a) == Some(slot)
+                                        self.moveout_walk(x, name, src, slot, a, false)
+                                            == Some(slot)
                                     });
                                 return all.then_some(slot);
                             }
@@ -1790,12 +1864,15 @@ impl Verifier<'_> {
                         continue;
                     }
                     let all = !arms.is_empty()
-                        && arms
-                            .iter()
-                            .all(|a| self.moveout_walk(x, name, src, slot, a) == Some(slot));
+                        && arms.iter().all(|a| {
+                            self.moveout_walk(x, name, src, slot, a, to_end) == Some(slot)
+                        });
                     return all.then_some(slot);
                 }
-                Term::Ret(..) => return None,
+                Term::Ret(r, _) => {
+                    let only = HashSet::from_iter([src.to_string()]);
+                    return (to_end && !crate::core::rhs_mentions_any(r, &only)).then_some(slot);
+                }
             }
         }
     }
@@ -2360,6 +2437,7 @@ impl Verifier<'_> {
             if let Atom::Var(v) = a {
                 if v != x {
                     if let Some(p) = self.projections.remove(v) {
+                        self.moved_must.insert(p.clone());
                         self.moved_slots.insert(p);
                     }
                 }
@@ -2876,6 +2954,11 @@ impl Verifier<'_> {
         if self.mixed.contains_key(x) {
             self.finding(Cat::DoubleFree, x, sp);
         }
+        if key.is_some() && skip.is_empty() {
+            if let Some(p) = self.projections.get(x) {
+                self.moved_must.insert(p.clone());
+            }
+        }
         self.note_field_gone(x, st);
         // Both sides of a by-copy update skipping a shared field leak it: the base freed leaving
         // slot I to its only holder, then that holder freed leaving it back (or the other order).
@@ -3172,6 +3255,46 @@ impl Verifier<'_> {
                         })
                         .map(|(pv, _)| pv.clone())
                         .collect();
+                    // a skipped slot nobody took on this path — no read of it here (live, or freed
+                    // since), no binder of it, not moved on, not shared with an update — is freed
+                    // by nobody: a leak. (A skip copied from a sibling arm that read the field
+                    // left it in the arm that did not: `drop r : O skip{1}` beside `field od r`
+                    // on the other branch only — fuzz `nested_fields`.)
+                    if std::env::var_os("AXION_NO_SKIP_UNTAKEN_LEAK").is_none()
+                        && !self.mode.poly_elem
+                        && key.is_some()
+                        && live_owned
+                    {
+                        // (only a heap slot needs taking: a skip of a scalar one frees nothing
+                        // less; an unknown record type is not judged)
+                        let con: Option<String> = key
+                            .and_then(|k| self.recinfo.type_cons(ctor_base(k)))
+                            .and_then(|cs| (cs.len() == 1).then(|| cs[0].clone()));
+                        let taken = |slot: usize| {
+                            con.as_deref()
+                                .is_none_or(|c| !self.recinfo.field_transfers_heap(c, slot))
+                                || shared_slots.contains(&slot)
+                                || self
+                                    .foreign_shares
+                                    .get(x)
+                                    .is_some_and(|v| v.contains(&slot))
+                                || (if std::env::var_os("AXION_NO_MOVED_MUST").is_none() {
+                                    self.moved_must.contains(&(x.to_string(), slot))
+                                } else {
+                                    self.moved_slots.contains(&(x.to_string(), slot))
+                                })
+                                || self.projections.iter().any(|(pv, (src, sl))| {
+                                    src == x && *sl == slot && st.contains_key(pv.as_str())
+                                })
+                                || self.children.get(x).is_some_and(|cs| {
+                                    cs.iter()
+                                        .any(|(c, sl)| *sl == slot && st.contains_key(c.as_str()))
+                                })
+                        };
+                        if skip.iter().any(|&i| !taken(i)) {
+                            self.finding(Cat::Leak, x, sp);
+                        }
+                    }
                     // one owner per slot: the latest projection of it (the drop pass reads the field
                     // again right before the skip-drop, the read that is freed later); an earlier
                     // read of the same slot becomes a borrow of that owner. Promoting every one
@@ -3280,6 +3403,19 @@ impl Verifier<'_> {
                 // moved operands (an indirect call only borrows its closure).
                 // `consume` also flags consuming an interior alias of a borrowed resource.
                 self.consume(op, sp, st);
+                // a field projection moved into the returned call or value took its slot, as in
+                // `bind_op` (an arm's `ret eatS (ot r)` before `drop r skip{ot}` after the join:
+                // not recorded, the skip read as a leak). AXION_NO_RET_MOVED_SLOTS: as before.
+                if std::env::var_os("AXION_NO_RET_MOVED_SLOTS").is_none() {
+                    for a in &e.moves {
+                        if let Atom::Var(v) = a {
+                            if let Some(p) = self.projections.remove(v) {
+                                self.moved_must.insert(p.clone());
+                                self.moved_slots.insert(p);
+                            }
+                        }
+                    }
+                }
                 // a value owned on some paths and an interior alias on others, handed to the
                 // caller (who frees it)
                 if tail {
@@ -3318,16 +3454,25 @@ impl Verifier<'_> {
         // view: fewer slots handed over at a later skip-drop)
         let moved_before = self.moved_slots.clone();
         let mut moved_after = moved_before.clone();
+        let must_before = self.moved_must.clone();
+        let mut must_after: Option<HashSet<(String, usize)>> = None;
         for a in arms {
             let mut s = st.clone();
             self.moved_slots = moved_before.clone();
+            self.moved_must = must_before.clone();
             let r = self.term(a, &mut s, tail);
             rets.push(resolve_arm_borrows(r, &s, &base));
             exits.push(s);
             added.extend(self.take_arm_slots(mark));
             moved_after.extend(self.moved_slots.drain());
+            let m = std::mem::take(&mut self.moved_must);
+            must_after = Some(match must_after {
+                None => m,
+                Some(prev) => prev.intersection(&m).cloned().collect(),
+            });
         }
         self.moved_slots = moved_after;
+        self.moved_must = must_after.unwrap_or(must_before);
         for (p, i) in added {
             self.add_slot(p, i);
         }
@@ -3447,9 +3592,12 @@ impl Verifier<'_> {
         // per arm, as in `branches`
         let moved_before = self.moved_slots.clone();
         let mut moved_after = moved_before.clone();
+        let must_before = self.moved_must.clone();
+        let mut must_after: Option<HashSet<(String, usize)>> = None;
         for (pat, body) in arms {
             let mut s = st.clone();
             self.moved_slots = moved_before.clone();
+            self.moved_must = must_before.clone();
             let r = self.arm(
                 scrut,
                 pat,
@@ -3463,8 +3611,14 @@ impl Verifier<'_> {
             added.extend(self.take_arm_slots(mark));
             exits.push(s);
             moved_after.extend(self.moved_slots.drain());
+            let m = std::mem::take(&mut self.moved_must);
+            must_after = Some(match must_after {
+                None => m,
+                Some(prev) => prev.intersection(&m).cloned().collect(),
+            });
         }
         self.moved_slots = moved_after;
+        self.moved_must = must_after.unwrap_or(must_before);
         for (p, i) in added {
             self.add_slot(p, i);
         }
