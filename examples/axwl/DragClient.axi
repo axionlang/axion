@@ -4,7 +4,8 @@
 --   DragClient SOCKET source TEXT [icon]
 --                                   starts a drag of TEXT (text/plain;charset=utf-8, to copy) at
 --                                   the first button press on it (with `icon`, a 16x16 green icon
---                                   surface), writes TEXT into each pipe it is asked to fill, and
+--                                   surface attached at -8, -8: centred on the pointer), writes TEXT
+--                                   into each pipe it is asked to fill, and
 --                                   leaves when the drag finishes or is cancelled
 --   DragClient SOCKET target [SECS] accepts that type and copying when a drag enters it, reads what
 --                                   is dropped through a pipe, says it is done, and leaves (or
@@ -159,7 +160,7 @@ sourceEvent s text withIcon state m =
     -- the press: a source of the type, allowing copy, and the drag from the window (with an icon:
     -- surface 19 showing buffer 20, the pool's last 16x16 pixels)
     let iconMsgs = if withIcon then msg compositor 0 [icon] ++ msg pool 0 [20, 120000, 16, 16, 64, 1]
-                                    ++ msg icon 1 [20, 0, 0] ++ msg icon 9 [0, 0, 16, 16]
+                                    ++ msg icon 1 [20, -8, -8] ++ msg icon 9 [0, 0, 16, 16]
                                     ++ msg icon 6 Nil
                    else Nil
     _ <- sendWords s (iconMsgs ++ msg ddm 0 [source] ++ msg source 0 (strWords mime) ++ msg source 2 [1]

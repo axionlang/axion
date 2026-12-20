@@ -24,7 +24,7 @@
 #      (AXWL_SEAT, the private seatd) handed to another session with Ctrl+Alt+F2 and back;
 #  10. the clipboard and the primary selection (wl-copy, wl-paste; only the focused client's), and
 #      drag and drop: DragClient dragging text onto another DragClient with the evdev pointer,
-#      dropped there, or cancelled when let go over nothing; nested, with an icon (drawn at the
+#      dropped there, or cancelled when let go over nothing; nested, with an icon (drawn centred on the
 #      pointer on top of the windows while the drag goes on).
 # The server runs on a socket in a fresh temporary directory and stops when its client leaves.
 #
@@ -855,10 +855,10 @@ dnd() {
 }
 
 # the same drag nested in another axwl (whose script moves the pointer, in the nested window's
-# coordinates), the source giving a 16x16 green icon: while the drag is over the target, the
-# nested window shows the icon with its top left corner at the pointer (230, 180), on top of the
-# target. (The source is raised by the press: the target's part it does not cover is 217–247
-# across, 167–197 down.)
+# coordinates), the source giving a 16x16 green icon attached at -8, -8 (centred on the pointer,
+# as GTK does): while the drag is over the target, the nested window shows the icon centred on the
+# pointer (230, 180): from 222, 172, on top of the target. (The source is raised by the press: the
+# target's part it does not cover is 217–247 across, 167–197 down.)
 dnd_icon() {
   local name=$1; shift
   rm -f "$W/outer" "$W/sock" "$W/outer.ppm" "$W/during.ppm"
@@ -903,7 +903,7 @@ t = open(sys.argv[1]).read().split()
 w, h = int(t[1]), int(t[2])
 px = list(map(int, t[4:]))
 green = [(i % w, i // w) for i in range(w * h) if px[3 * i:3 * i + 3] == [0, 255, 0]]
-want = [(x, y) for y in range(180, 196) for x in range(230, 246)]
+want = [(x, y) for y in range(172, 188) for x in range(222, 238)]
 sys.exit(0 if sorted(green) == sorted(want) else 1)
 PY
 }

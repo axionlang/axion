@@ -221,15 +221,19 @@ data Buf = Buf { bid :: Int, bpool :: Int, boff :: Int, bw :: Int, bh :: Int, bs
 -- surface `par` and a position `rx`, `ry`: a popup's from its positioner, relative to the parent's
 -- window geometry, with its size `popW`x`popH`; a subsurface's from set_position, relative to the
 -- parent surface. `geoX`, `geoY`: where its window geometry starts in it; `grabbed`: a popup with
--- the grab (dismissed by a click outside the client's popups)
+-- the grab (dismissed by a click outside the client's popups). `attX`, `attY`: the offset given
+-- with the buffer attached since the last commit; `hotX`, `hotY`: those offsets added up over its
+-- commits — where its content is drawn from the point it is placed at (a drag icon's: from the
+-- pointer, so a client centres its icon on it)
 data Surf = Surf { sid :: Int, attached :: Int, frames :: List Int, xdg :: Int, top :: Int,
                    configured :: Bool, current :: Int, pdamage :: List Int, damage :: List Int,
                    pop :: Int, sub :: Int, par :: Int, rx :: Int, ry :: Int, popW :: Int,
-                   popH :: Int, geoX :: Int, geoY :: Int, grabbed :: Bool }
+                   popH :: Int, geoX :: Int, geoY :: Int, grabbed :: Bool, attX :: Int,
+                   attY :: Int, hotX :: Int, hotY :: Int }
 
 -- a new surface: no buffer, no role
 newSurf :: Int -> Surf
-newSurf o = Surf o (-1) Nil 0 0 False 0 Nil Nil 0 0 0 0 0 0 0 0 0 False
+newSurf o = Surf o (-1) Nil 0 0 False 0 Nil Nil 0 0 0 0 0 0 0 0 0 False 0 0 0 0
 
 -- an xdg_positioner: the popup's size, the anchor rectangle (in the parent's window geometry), the
 -- anchor (the point of that rectangle the popup goes from) and the gravity (the way it extends from
@@ -533,7 +537,7 @@ handle s m =
     if o == 0 then destroyed (obj m) s else quiet s
   else quiet s
 
--- wl_surface: destroy, attach(buffer, x, y), damage(x, y, w, h) 2, frame(callback), commit,
+-- wl_surface: destroy, attach(buffer, x, y: the new buffer's offset), damage(x, y, w, h) 2, frame(callback), commit,
 -- damage_buffer(x, y, w, h) 9; the rest (regions, scale, …) does not change what this server shows.
 -- Surface and buffer coordinates are the same here (scale 1, no transform).
 surfaceRequest :: St -> Msg -> Out
@@ -544,7 +548,10 @@ surfaceRequest s m =
     Nothing -> quiet s
     Just x ->
       if o == 0 then destroyed (obj m) s
-      else if o == 1 then quiet (s { surfs = putSurf (x { attached = a0 }) (surfs s) })
+      else if o == 1 then
+        let a = args m in
+        quiet (s { surfs = putSurf (x { attached = a0, attX = signed (argAt 1 a),
+                                        attY = signed (argAt 2 a) }) (surfs s) })
       else if o == 3 then
         quiet ((added a0 ifCallback s) { surfs = putSurf (x { frames = frames x ++ [a0] }) (surfs s) })
       else if o == 6 then commit s x
@@ -586,9 +593,12 @@ commit s x =
         else if top x /= 0 then msg (top x) 0 (sizeArgs s) ++ msg (xdg x) 0 [serial s]
         else msg (pop x) 0 [rx x, ry x, popW x, popH x] ++ msg (xdg x) 0 [serial s] in
   -- the damage goes with the buffer it describes; a commit without one shows nothing new
+  -- (a buffer attached with an offset moves the content by it: wl_surface.attach's x, y)
   let x2 = x { attached = -1, frames = Nil, configured = configured x || first,
                current = if b > 0 then b else if b == 0 then 0 else current x,
-               damage = if b > 0 then pdamage x else damage x, pdamage = Nil } in
+               damage = if b > 0 then pdamage x else damage x, pdamage = Nil,
+               hotX = if b >= 0 then hotX x + attX x else hotX x,
+               hotY = if b >= 0 then hotY x + attY x else hotY x, attX = 0, attY = 0 } in
   let objs2 = if paced s then objs s else filter (\p -> not (elem (fst p) (frames x))) (objs s) in
   let s2 = s { objs = objs2, surfs = putSurf x2 (surfs s), serial = serial s + 1,
                held = if paced s then held s ++ frames x else held s } in

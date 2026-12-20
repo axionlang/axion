@@ -58,9 +58,9 @@
 -- choosing an action tells the source (target, action). Let go over a target that accepted a type
 -- (and an action, when the source offers any), it is dropped: the target reads the data through a
 -- pipe as for the clipboard and says it is finished, and the source is told; else it is
--- cancelled. The drag's icon surface is drawn on top of every window with its top left corner at
--- the pointer while the drag goes on (it takes no input), and each client's first data device is
--- the one told.
+-- cancelled. The drag's icon surface is drawn on top of every window while the drag goes on, at
+-- the pointer moved by the offsets its buffers were attached with (a client centres its icon so);
+-- it takes no input. Each client's first data device is the one told.
 import Wire
 import Proto
 import Input
@@ -1546,7 +1546,8 @@ tidy host hs cs sc = case sc of
 
 -- the drag icon's window: while a drag with an icon goes on, made from the icon surface's buffer
 -- when missing (a client may commit it before the drag is known), and put at the pointer (`px`,
--- `py`) on top of every window; else gone. The windows and the rectangles that changed.
+-- `py`) moved by the icon's offset (`iconHot`), on top of every window; else gone. The windows and
+-- the rectangles that changed.
 iconSync :: HostSt -> List Client -> Int -> Int -> Int -> List Win %1 -> Drawn
 iconSync hs cs px py k vs = do
   let d = dnd hs
@@ -1556,13 +1557,16 @@ iconSync hs cs px py k vs = do
     case made of
       Drawn vs2 rs _ -> do
         let onTop = topIsIcon vs2
+        let hot = iconHot (dc d) (dicon d) cs
+        let ix = px + fromMaybe 0 (head hot)
+        let iy = py + fromMaybe 0 (head (drop 1 hot))
         case splitIcon vs2 of
          Split others icon -> case icon of
           Cons v Nil ->
-            if wx v == px && wy v == py && onTop then Drawn (others ++ [v]) rs False
+            if wx v == ix && wy v == iy && onTop then Drawn (others ++ [v]) rs False
             else case v of
               Win c sf r ox oy x y w h m ->
-                Drawn (others ++ [Win c sf r ox oy px py w h m]) (rs ++ [x, y, w, h, px, py, w, h])
+                Drawn (others ++ [Win c sf r ox oy ix iy w h m]) (rs ++ [x, y, w, h, ix, iy, w, h])
                       False
           _ -> Drawn (others ++ icon) rs False
   else case splitIcon vs of
@@ -1573,9 +1577,7 @@ iconSync hs cs px py k vs = do
 
 -- the windows' rectangles
 winRects :: List Win -> List Int
-winRects vs = case vs of
-  Nil -> Nil
-  Cons v rest -> [wx v, wy v, ww v, wh v] ++ winRects rest
+winRects vs = concatMap (\v -> [wx v, wy v, ww v, wh v]) vs
 
 -- whether the top window is the drag icon's
 topIsIcon :: List Win -> Bool
@@ -1594,15 +1596,22 @@ splitIcon vs = case vs of
 
 -- the icon window made from client `i`'s surface `sf`'s buffer (none shown yet: nothing)
 iconMade :: Int -> Int -> List Client -> Int -> List Win %1 -> Drawn
-iconMade i sf cs k vs = case cs of
-  Nil -> Drawn vs Nil False
-  Cons c rest ->
-    if cid c /= i then iconMade i sf rest k vs
-    else case surfOf sf (surfs (cst c)) of
+iconMade i sf cs k vs = case find (\c -> cid c == i) cs of
+  Nothing -> Drawn vs Nil False
+  Just c -> case surfOf sf (surfs (cst c)) of
+    Nothing -> Drawn vs Nil False
+    Just x -> case bufOf (current x) (bufs (cst c)) of
       Nothing -> Drawn vs Nil False
-      Just x -> case bufOf (current x) (bufs (cst c)) of
-        Nothing -> Drawn vs Nil False
-        Just f -> frameFrom i sf iconRoot 0 0 f wholeDamage (pools c) k vs
+      Just f -> frameFrom i sf iconRoot 0 0 f wholeDamage (pools c) k vs
+
+-- where client `i`'s drag icon `sf` is drawn from the pointer: the offsets its buffers were
+-- attached with, added up (GTK centres its icon on the pointer that way)
+iconHot :: Int -> Int -> List Client -> List Int
+iconHot i sf cs = case find (\c -> cid c == i) cs of
+  Nothing -> [0, 0]
+  Just c -> case surfOf sf (surfs (cst c)) of
+    Nothing -> [0, 0]
+    Just x -> [hotX x, hotY x]
 
 -- [client, toplevel surface] of the top window (Nil: none)
 topWin :: List Win -> List Int
