@@ -49,10 +49,10 @@ noSel = Sel 0 0 Nil 0
 -- `dacts`; over client `tc`'s surface `tsf` (0: none), which accepted type `tmime` ("": none) and
 -- action `tact`; `dropped` once let go on it (until it finishes). `dc` 0: no drag.
 data Dnd = Dnd { dc :: Int, dsrc :: Int, dmimes :: List String, dacts :: Int, tc :: Int, tsf :: Int,
-                 tmime :: String, tact :: Int, dropped :: Bool }
+                 tmime :: String, tact :: Int, dropped :: Bool, dicon :: Int }
 
 noDnd :: Dnd
-noDnd = Dnd 0 0 Nil 0 0 0 "" 0 False
+noDnd = Dnd 0 0 Nil 0 0 0 "" 0 False 0
 
 -- what the server must do for an event
 data HAct = HBuffer Int Int | HKeymap Int | HInput Act | HClose | HFail String

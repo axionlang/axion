@@ -270,10 +270,10 @@ data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, se
 -- a request about selection `kind` (0: the clipboard, 1: the primary selection — text selected,
 -- pasted with the middle button): a source made it (`SetSel kind src`), the client cleared it
 -- (`ClearSel kind`), or a source was destroyed (`SrcGone kind src`)
--- …or about a drag (kind 2): one started with source `src` (`DragStart src`; 0: within the
--- client), the target accepting a mime type ("": none), choosing actions (`DragActs` actions,
+-- …or about a drag (kind 2): one started with source `src` and icon surface `icon` (`DragStart src
+-- icon`; a source 0: within the client, an icon 0: none), the target accepting a mime type ("": none), choosing actions (`DragActs` actions,
 -- preferred), done with it (`DragDone`: finish), or its offer destroyed (`DragGone`)
-data Clip = SetSel Int Int | ClearSel Int | SrcGone Int Int | DragStart Int | DragAccept String
+data Clip = SetSel Int Int | ClearSel Int | SrcGone Int Int | DragStart Int Int | DragAccept String
           | DragActs Int Int | DragDone | DragGone
 
 -- the selection a request is about (2: a drag)
@@ -477,10 +477,10 @@ handle s m =
   else if i == ifDataDevice then
     -- start_drag(source, origin, icon, serial), set_selection(source, serial), release (2). Only a
     -- client with the keyboard focus sets the selection, with a serial given since it got it; a
-    -- source refused is cancelled. A drag starts from a surface under the pointer (the icon is not
-    -- drawn).
+    -- source refused is cancelled. A drag starts from a surface under the pointer; its icon surface
+    -- (0: none) is drawn at the pointer while it goes on.
     if o == 0 then
-      if pfocus s /= 0 then quiet (s { clips = clips s ++ [DragStart a0] })
+      if pfocus s /= 0 then quiet (s { clips = clips s ++ [DragStart a0 (argAt 2 a)] })
       else if a0 /= 0 then cancelSource a0 s
       else quiet s
     else if o == 1 then

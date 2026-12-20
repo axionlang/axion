@@ -58,8 +58,9 @@
 -- choosing an action tells the source (target, action). Let go over a target that accepted a type
 -- (and an action, when the source offers any), it is dropped: the target reads the data through a
 -- pipe as for the clipboard and says it is finished, and the source is told; else it is
--- cancelled. The drag's icon surface is not drawn, and each client's first data device is the one
--- told.
+-- cancelled. The drag's icon surface is drawn on top of every window with its top left corner at
+-- the pointer while the drag goes on (it takes no input), and each client's first data device is
+-- the one told.
 import Wire
 import Proto
 import Input
@@ -259,6 +260,10 @@ data Win = Win { wcid :: Int, wsurf :: Int, wroot :: Int, wrx :: Int, wry :: Int
 -- where a child window waits for its toplevel's
 offscreen :: Int
 offscreen = -1000000
+
+-- the `wroot` of the drag icon's window: no toplevel's (`iconSync` places it)
+iconRoot :: Int
+iconRoot = -2
 
 -- a window's place: its client, surface, x and y
 data WPos = WPos Int Int Int Int
@@ -631,7 +636,18 @@ present host hs i t ps b sc = case placeShowing b t of
                   let up = if n then groupRects i root vs4 else Nil
                   redraw host (Scene cd m dm ins vs4 x y (if n && sf == root then k + 1 else k) md g) hs
                          (rs ++ rs2 ++ up)
-  _ -> sc
+  _ -> do
+    -- the drag icon's surface: its window brought up to date (`iconSync` makes and places it)
+    let d = dnd hs
+    let sf = surfShowing b t
+    if not (dndOn hs) || dc d /= i || dicon d == 0 || sf /= dicon d then sc
+    else case bufOf b (bufs t) of
+      Nothing -> sc
+      Just f -> case sc of
+        Scene cd m dm ins vs x y k md g ->
+          if not (any (\v -> wroot v == iconRoot) vs) then Scene cd m dm ins vs x y k md g
+          else case frameFrom i sf iconRoot 0 0 f (damageShowing b t) ps k vs of
+            Drawn vs2 rs _ -> redraw host (Scene cd m dm ins vs2 x y k md g) hs rs
 
 presentAll :: Sock -> HostSt -> Int -> St -> List Pool -> List Int -> Scene %1 -> Scene
 presentAll host hs i t ps bs sc = foldl (\s b -> present host hs i t ps b s) sc bs
@@ -644,7 +660,7 @@ hit x y vs = case vs of
   Cons v rest ->
     let above = hit x y rest in
     if above /= Nil then above
-    else if x >= wx v && x < wx v + ww v && y >= wy v && y < wy v + wh v then
+    else if wroot v /= iconRoot && x >= wx v && x < wx v + ww v && y >= wy v && y < wy v + wh v then
       [wcid v, wsurf v, x - wx v, y - wy v, wx v, wy v, ww v, wh v, wroot v]
     else Nil
 
@@ -706,7 +722,7 @@ prune cs vs = case vs of
   Nil -> Drawn Nil Nil False
   Cons v rest -> case prune cs rest of
     Drawn ws rs n ->
-      if alive cs (wcid v) (wsurf v) then Drawn (Cons v ws) rs n
+      if wroot v == iconRoot || alive cs (wcid v) (wsurf v) then Drawn (Cons v ws) rs n
       else case v of
         Win _ _ _ _ _ x y w h m -> do
           _ <- mapUnmap m
@@ -830,7 +846,7 @@ clipReqs cs = case cs of
 clipReq :: Int -> St -> Clip -> ClipReq
 clipReq i t q = case q of
   SetSel _ src -> ClipReq i q (mimesOf src t) 0
-  DragStart src -> ClipReq i q (mimesOf src t) (actsOf src t)
+  DragStart src _ -> ClipReq i q (mimesOf src t) (actsOf src t)
   _ -> ClipReq i q Nil 0
 
 -- the selection after a request: a client's new source takes it; its owner clearing it or
@@ -966,9 +982,10 @@ dndReqs qs d cs = case qs of
 -- gone after the drop: the drag over
 dndReq :: ClipReq -> Dnd -> List Client %1 -> Dragged
 dndReq q d cs = case qclip q of
-  DragStart src ->
+  DragStart src icon ->
     if dc d /= 0 then Dragged d (applyTo (qc q) (cancelSource src) cs)
-    else Dragged (Dnd (qc q) src (qm q) (qa q) 0 0 "" 0 False) (applyTo (qc q) (\t -> pointerAt t 0 0 0) cs)
+    else Dragged (Dnd (qc q) src (qm q) (qa q) 0 0 "" 0 False icon)
+                 (applyTo (qc q) (\t -> pointerAt t 0 0 0) cs)
   DragAccept mime ->
     if dc d /= 0 && qc q == tc d then do
       -- (the source told before the type is kept: the call lends it, the drag keeps it)
@@ -1012,6 +1029,10 @@ dndMove x y wd = case wd of
       let ok = i /= 0 && (dsrc d /= 0 || i == dc d)
       let cs2 = dndOver same ok d i sf lx ly cs
       let d2 = if same then d else if ok then over i sf d else overNothing d
+      _ <- if debug 0 && not same then
+             ePutStrLn ("axwl: drag at " ++ showInt x ++ "," ++ showInt y ++ " over client "
+                        ++ showInt (tc d2) ++ " surface " ++ showInt (tsf d2))
+           else putStr ""
       World km kms (Scene cd m dm ins vs x y k md g) (hs { dnd = d2 }) cs2 active stop
 
 over :: Int -> Int -> Dnd -> Dnd
@@ -1038,6 +1059,9 @@ dndRelease wd = case wd of
     let to = tc d
     let drops = to /= 0 && (src == 0 || (tmime d /= "" && (tact d /= 0 || dacts d == 0)))
     let d2 = if drops && src /= 0 then droppedNow d else noDnd
+    _ <- if debug 0 then ePutStrLn (if drops then "axwl: drag dropped on client " ++ showInt to
+                                    else "axwl: drag cancelled")
+         else putStr ""
     let cs2 = if drops then applyTo from (srcDropped src) (applyTo to dndDrop cs)
               else applyTo from (cancelSource src) (applyTo to dndLeave cs)
     let h = hit (spx sc) (spy sc) (wins sc)
@@ -1517,15 +1541,76 @@ afterHost l wd next2 idle steps host hp ready = case wd of
 tidy :: Sock -> HostSt -> List Client -> Scene %1 -> Scene
 tidy host hs cs sc = case sc of
   Scene cd m dm ins vs px py k md g -> case prune cs vs of
-    Drawn vs2 rs _ -> redraw host (Scene cd m dm ins vs2 px py k md g) hs rs
+    Drawn vs2 rs _ -> case iconSync hs cs px py k vs2 of
+      Drawn vs3 rs2 _ -> redraw host (Scene cd m dm ins vs3 px py k md g) hs (rs ++ rs2)
+
+-- the drag icon's window: while a drag with an icon goes on, made from the icon surface's buffer
+-- when missing (a client may commit it before the drag is known), and put at the pointer (`px`,
+-- `py`) on top of every window; else gone. The windows and the rectangles that changed.
+iconSync :: HostSt -> List Client -> Int -> Int -> Int -> List Win %1 -> Drawn
+iconSync hs cs px py k vs = do
+  let d = dnd hs
+  if dndOn hs && dicon d /= 0 then do
+    let made = if any (\v -> wroot v == iconRoot) vs then Drawn vs Nil False
+               else iconMade (dc d) (dicon d) cs k vs
+    case made of
+      Drawn vs2 rs _ -> do
+        let onTop = topIsIcon vs2
+        case splitIcon vs2 of
+         Split others icon -> case icon of
+          Cons v Nil ->
+            if wx v == px && wy v == py && onTop then Drawn (others ++ [v]) rs False
+            else case v of
+              Win c sf r ox oy x y w h m ->
+                Drawn (others ++ [Win c sf r ox oy px py w h m]) (rs ++ [x, y, w, h, px, py, w, h])
+                      False
+          _ -> Drawn (others ++ icon) rs False
+  else case splitIcon vs of
+    Split others icon -> do
+      let rs = winRects icon
+      _ <- dropWins icon
+      Drawn others rs False
+
+-- the windows' rectangles
+winRects :: List Win -> List Int
+winRects vs = case vs of
+  Nil -> Nil
+  Cons v rest -> [wx v, wy v, ww v, wh v] ++ winRects rest
+
+-- whether the top window is the drag icon's
+topIsIcon :: List Win -> Bool
+topIsIcon vs = case vs of
+  Nil -> False
+  Cons v rest -> case rest of
+    Nil -> wroot v == iconRoot
+    _ -> topIsIcon rest
+
+-- the windows split: the others, and the drag icon's
+splitIcon :: List Win %1 -> Split
+splitIcon vs = case vs of
+  Nil -> Split Nil Nil
+  Cons v rest -> case splitIcon rest of
+    Split b p -> if wroot v == iconRoot then Split b (Cons v p) else Split (Cons v b) p
+
+-- the icon window made from client `i`'s surface `sf`'s buffer (none shown yet: nothing)
+iconMade :: Int -> Int -> List Client -> Int -> List Win %1 -> Drawn
+iconMade i sf cs k vs = case cs of
+  Nil -> Drawn vs Nil False
+  Cons c rest ->
+    if cid c /= i then iconMade i sf rest k vs
+    else case surfOf sf (surfs (cst c)) of
+      Nothing -> Drawn vs Nil False
+      Just x -> case bufOf (current x) (bufs (cst c)) of
+        Nothing -> Drawn vs Nil False
+        Just f -> frameFrom i sf iconRoot 0 0 f wholeDamage (pools c) k vs
 
 -- [client, toplevel surface] of the top window (Nil: none)
 topWin :: List Win -> List Int
-topWin vs = case vs of
+topWin vs = case filter (\v -> wroot v /= iconRoot) vs of
   Nil -> Nil
-  Cons v rest -> case rest of
-    Nil -> [wcid v, wroot v]
-    _ -> topWin rest
+  ws -> case last ws of
+    Just v -> [wcid v, wroot v]
+    Nothing -> Nil
 
 turn :: Listener %1 -> Fd %1 -> Int -> List Client %1 -> Int -> Int -> Int -> List (List Act)
      -> Sock %1 -> Scene %1 -> HostSt -> List Int -> List Int -> String -> IO ()

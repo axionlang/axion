@@ -1,9 +1,11 @@
 -- axwl DragClient — a Wayland client in Axión for the server's drag-and-drop test. It shows a
 -- 200x150 window and, as
 --
---   DragClient SOCKET source TEXT   starts a drag of TEXT (text/plain;charset=utf-8, to copy) at
---                                   the first button press on it, writes TEXT into each pipe it is
---                                   asked to fill, and leaves when the drag finishes or is cancelled
+--   DragClient SOCKET source TEXT [icon]
+--                                   starts a drag of TEXT (text/plain;charset=utf-8, to copy) at
+--                                   the first button press on it (with `icon`, a 16x16 green icon
+--                                   surface), writes TEXT into each pipe it is asked to fill, and
+--                                   leaves when the drag finishes or is cancelled
 --   DragClient SOCKET target [SECS] accepts that type and copying when a drag enters it, reads what
 --                                   is dropped through a pipe, says it is done, and leaves (or
 --                                   gives up after SECS seconds, 30 by default)
@@ -57,6 +59,12 @@ device :: Int
 device = 15
 source :: Int
 source = 16
+icon :: Int
+icon = 19
+
+-- the icon's colour (xrgb)
+green :: Int
+green = 65280
 
 mime :: String
 mime = "text/plain;charset=utf-8"
@@ -96,10 +104,12 @@ setUp s rgb = do
                     ++ msg 2 0 (Cons 3 (strWords "xdg_wm_base" ++ [1, wmBase]))
                     ++ msg 2 0 (Cons 4 (strWords "wl_seat" ++ [5, seat]))
                     ++ msg 2 0 (Cons 6 (strWords "wl_data_device_manager" ++ [3, ddm])))
-  let size = 120000
+  -- (the window's 200x150 pixels, then the icon's 16x16)
+  let size = 121024
   let f = fdMemfd size
   let mp = fdMap (fdDup f) size
   _ <- mapFill32 mp 0 30000 rgb
+  _ <- mapFill32 mp 120000 256 green
   _ <- mapUnmap mp
   _ <- netSendFd s f
   -- pool 9, buffer 10; the pointer, the data device; surface 11, xdg_surface 12, toplevel 13
@@ -142,13 +152,18 @@ each f state ms = case ms of
 
 -- ─── the source ──────────────────────────────────────────────────────────────────────────────────
 -- (state: 0 before the press, 1 dragging)
-sourceEvent :: Sock -> String -> Int -> Msg -> Run
-sourceEvent s text state m =
+sourceEvent :: Sock -> String -> Bool -> Int -> Msg -> Run
+sourceEvent s text withIcon state m =
   let a = args m in
   if state == 0 && is pointer 3 m && argAt 3 a == 1 then do
-    -- the press: a source of the type, allowing copy, and the drag from the window
-    _ <- sendWords s (msg ddm 0 [source] ++ msg source 0 (strWords mime) ++ msg source 2 [1]
-                      ++ msg device 0 [source, surface, 0, argAt 0 a])
+    -- the press: a source of the type, allowing copy, and the drag from the window (with an icon:
+    -- surface 19 showing buffer 20, the pool's last 16x16 pixels)
+    let iconMsgs = if withIcon then msg compositor 0 [icon] ++ msg pool 0 [20, 120000, 16, 16, 64, 1]
+                                    ++ msg icon 1 [20, 0, 0] ++ msg icon 9 [0, 0, 16, 16]
+                                    ++ msg icon 6 Nil
+                   else Nil
+    _ <- sendWords s (iconMsgs ++ msg ddm 0 [source] ++ msg source 0 (strWords mime) ++ msg source 2 [1]
+                      ++ msg device 0 [source, surface, if withIcon then icon else 0, argAt 0 a])
     _ <- putStrLn "pressed"
     Run False 1
   else if is source 0 m then do
@@ -248,7 +263,7 @@ main = do
   _ <- putStrLn (case found g of
     Just _ -> "mapped"
     Nothing -> "not mapped")
-  let st = if role == "source" then loop s (left g) 300 (\st0 m -> sourceEvent s (getArg 2) st0 m) 0
+  let st = if role == "source" then loop s (left g) 300 (\st0 m -> sourceEvent s (getArg 2) (getArg 3 == "icon") st0 m) 0
            else loop s (left g) (10 * fromMaybe 30 (readInt (getArg 2))) (\st0 m -> targetEvent s st0 m) 0
   _ <- netClose s
   putStrLn (if st == 0 then "nothing happened" else "bye")

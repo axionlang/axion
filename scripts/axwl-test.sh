@@ -24,7 +24,8 @@
 #      (AXWL_SEAT, the private seatd) handed to another session with Ctrl+Alt+F2 and back;
 #  10. the clipboard and the primary selection (wl-copy, wl-paste; only the focused client's), and
 #      drag and drop: DragClient dragging text onto another DragClient with the evdev pointer,
-#      dropped there, or cancelled when let go over nothing.
+#      dropped there, or cancelled when let go over nothing; nested, with an icon (drawn at the
+#      pointer on top of the windows while the drag goes on).
 # The server runs on a socket in a fresh temporary directory and stops when its client leaves.
 #
 #   ./scripts/axwl-test.sh
@@ -853,6 +854,60 @@ dnd() {
   [ "$(cat "$W/tgt.out")" = "$want_tgt" ] || { cat "$W/tgt.out"; bad "$name: the drag's target"; }
 }
 
+# the same drag nested in another axwl (whose script moves the pointer, in the nested window's
+# coordinates), the source giving a 16x16 green icon: while the drag is over the target, the
+# nested window shows the icon with its top left corner at the pointer (230, 180), on top of the
+# target. (The source is raised by the press: the target's part it does not cover is 217–247
+# across, 167–197 down.)
+dnd_icon() {
+  local name=$1; shift
+  rm -f "$W/outer" "$W/sock" "$W/outer.ppm" "$W/during.ppm"
+  AXWL_ONCE=1 AXWL_IDLE=20 AXWL_SHOT="$W/outer.ppm" AXWL_INPUT="wait 100
+move 40 40
+wait 5
+down
+wait 10
+move 120 120
+wait 5
+move 230 180
+wait 40
+up
+wait 20" timeout 120 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
+  local opid=$! i=0
+  while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=20 ASAN_OPTIONS=detect_leaks=1 timeout 110 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  timeout 90 "$W/dragclient" "$W/sock" source "dragged words" icon >"$W/src.out" 2>&1 &
+  local sp=$!
+  sleep 1
+  timeout 90 "$W/dragclient" "$W/sock" target 60 >"$W/tgt.out" 2>&1 &
+  local tp=$!
+  # the window as it is once the target has taken the type (the drag over it)
+  i=0
+  while ! grep -q '^target text' "$W/src.out" 2>/dev/null && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+  sleep 0.7
+  cp "$W/outer.ppm" "$W/during.ppm" 2>/dev/null
+  wait $sp; wait $tp
+  wait "$pid"
+  local sst=$?
+  wait "$opid"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  grep -q '^dropped: dragged words$' "$W/tgt.out" || { cat "$W/tgt.out"; bad "$name: not dropped"; }
+  { [ -s "$W/during.ppm" ] && python3 -I - "$W/during.ppm"; } <<'PY' || bad "$name: the icon not drawn at the pointer"
+import sys
+t = open(sys.argv[1]).read().split()
+w, h = int(t[1]), int(t[2])
+px = list(map(int, t[4:]))
+green = [(i % w, i // w) for i in range(w * h) if px[3 * i:3 * i + 3] == [0, 255, 0]]
+want = [(x, y) for y in range(180, 196) for x in range(230, 246)]
+sys.exit(0 if sorted(green) == sorted(want) else 1)
+PY
+}
+
 servers=("interp" "cranelift" "release")
 if [ $asan -eq 1 ]; then servers+=("asan")
 elif command -v clang >/dev/null 2>&1; then bad "the ASan build of axwl failed (axion-rt/target/release/libaxion_rt.a stale?)"
@@ -875,6 +930,7 @@ for s in "${servers[@]}"; do
     AXWL_INPUT="$input_script" serve input "$s input" "${run[@]}"
     nested "$s nested" "${run[@]}"
     case $s in release | asan) windows "$s windows" "${run[@]}"; decorations "$s decorations" "${run[@]}"
+                               dnd_icon "$s drag icon" "${run[@]}"
                                drm "$s drm" "${run[@]}" ;; esac
   fi
   [ -n "$FOOT" ] && evdev "$s evdev" "${run[@]}"
@@ -891,7 +947,7 @@ done
 [ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard and the primary selection (wl-copy, wl-paste, only with the focus), drag and drop (dropped, cancelled) on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard and the primary selection (wl-copy, wl-paste, only with the focus), drag and drop (dropped, cancelled, nested with its icon drawn) on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1
