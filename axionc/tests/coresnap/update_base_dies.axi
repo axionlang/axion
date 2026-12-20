@@ -131,9 +131,10 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  drop _t10 : List$Int
   drop _t5 : String
   drop b1 : R skip{0 1 2}
-  drop b2 : R skip{1 2}
+  drop b2 : R skip{0 1 2}
   drop r : R
   drop r : R skip{3}
   else

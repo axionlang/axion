@@ -1517,6 +1517,27 @@ fn dropped_vars(t: &Term) -> HashSet<String> {
 /// For a share between update result `r` and its base `b`, seen from `x` (one of them): the
 /// other one is already FREED — its skip-drop left the shared slots to `x`, which holds them
 /// alone now (one moved away, into a list, still shares them)
+impl Verifier<'_> {
+    /// Does `party` (freed) reach, through the by-copy updates it was made from, a live record
+    /// still sharing slot `i` with it?
+    fn share_chain_live(&self, st: &State, party: &str, i: usize) -> bool {
+        let mut cur = party.to_string();
+        for _ in 0..16 {
+            let Some((b, idxs)) = self.shares.get(cur.as_str()) else {
+                return false;
+            };
+            if !idxs.contains(&i) {
+                return false;
+            }
+            if st.get(b.as_str()).is_some_and(|v| v.dead.is_none()) {
+                return true;
+            }
+            cur = b.clone();
+        }
+        false
+    }
+}
+
 fn freed_other(st: &State, x: &str, r: &str, b: &str) -> bool {
     let other = if r == x { b } else { r };
     other != x && matches!(st.get(other).and_then(|v| v.dead), Some(Cat::DoubleFree))
@@ -1818,6 +1839,18 @@ impl Verifier<'_> {
                 && !(dead_ok && freed_other(st, src, r, b))
         }) {
             return None;
+        }
+        // (a freed base still sharing the slot on down its own chain: not `src`'s to give —
+        // AXION_NO_SHARE_CHAIN, as at the skip-drop)
+        if std::env::var_os("AXION_NO_SHARE_CHAIN").is_none() {
+            if let Some((b, idxs)) = self.shares.get(src) {
+                if idxs.contains(&slot)
+                    && freed_other(st, src, src, b)
+                    && self.share_chain_live(st, b, slot)
+                {
+                    return None;
+                }
+            }
         }
         self.moveout_walk(x, name, src, slot, body, false)
     }
@@ -3378,7 +3411,7 @@ impl Verifier<'_> {
                     // update of `s` in a sibling branch kept a projection of `s` here from taking
                     // its skipped slot — a false use after free)
                     let path_only = std::env::var_os("AXION_NO_PATH_SHARES").is_none();
-                    let shared_slots: Vec<usize> = self
+                    let mut shared_slots: Vec<usize> = self
                         .shares
                         .iter()
                         // (a result already freed, its shared slots left to `x`, shares nothing
@@ -3391,6 +3424,21 @@ impl Verifier<'_> {
                         })
                         .flat_map(|(_, (_, idxs))| idxs.iter().copied())
                         .collect();
+                    // (…unless the freed base itself still shared the slot with a live record of
+                    // its own: `b2 = b1 { n }` after `b1 = b0 { t, s }`, `b1` freed — `xs` is
+                    // still `b0`'s, so `xs b2` does not take it; AXION_NO_SHARE_CHAIN)
+                    if std::env::var_os("AXION_NO_SHARE_CHAIN").is_none() {
+                        if let Some((b, idxs)) = self.shares.get(x) {
+                            if freed_other(st, x, x, b) {
+                                for &i in idxs {
+                                    if !shared_slots.contains(&i) && self.share_chain_live(st, b, i)
+                                    {
+                                        shared_slots.push(i);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // (for the untaken-skip leak check: every share on this path, freed or not —
                     // a slot a freed update left to `x` may still be shared on down a chain of
                     // updates, `b2 = b1 { … }` keeping `b0`'s `t`)
@@ -3504,13 +3552,24 @@ impl Verifier<'_> {
         // `rio`): the inner read points into freed memory, so a use of it after is a use after
         // free. (The direct read of the slot is followed as before; the reads out of it, at any
         // depth, were not tracked to `x` at all.)
+        // (…and a slot `x` skips because a by-copy update shares it: the direct read of it is a
+        // borrow of the freed `x` as before, and so are the reads out of it — `ml (om r)` handed
+        // to a consumer after `r`'s drop left `om` to `u1` was freed again by `u1`, unseen;
+        // fuzz `nested_fields` seed 20261221; AXION_NO_SHARED_NESTED_KILL)
         if std::env::var_os("AXION_NO_NESTED_PROJECTION_KILL").is_none() {
+            let shared_kill = std::env::var_os("AXION_NO_SHARED_NESTED_KILL").is_none();
+            let shared_here: HashSet<usize> = self
+                .shares
+                .iter()
+                .filter(|(r, (b, _))| (r.as_str() == x || b == x) && st.contains_key(r.as_str()))
+                .flat_map(|(_, (_, idxs))| idxs.iter().copied())
+                .collect();
             let freed: Vec<String> = self
                 .projections
                 .iter()
                 .filter(|(_, (src, slot))| {
                     src == x
-                        && !skip.contains(slot)
+                        && (!skip.contains(slot) || (shared_kill && shared_here.contains(slot)))
                         && !self.moved_slots.contains(&(x.to_string(), *slot))
                 })
                 .map(|(pv, _)| pv.clone())

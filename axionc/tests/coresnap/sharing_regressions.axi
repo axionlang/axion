@@ -249,8 +249,8 @@
   drop b1 : P skip{1 2 3}
   drop b1 : P skip{1 3}
   drop b1 : P skip{1}
+  drop b2 : P
   drop b2 : P skip{2 3}
-  drop b2 : P skip{2}
   drop b2 : P skip{2}
   drop b2 : P skip{2}
   drop p : P
@@ -429,7 +429,7 @@
   let _t7 = field xs b2  ; Δ{b0 b1 b2}
   let _t8 = call keepS _t7 0  ; Δ{_t3 _t6 _t7}
   let _t8 = call sumL _t7  ; Δ{b0 b1 b2}
-  let _t8 = call sumL$own0 _t7  ; Δ{b0 b1 b2}
+  let _t8 = call sumL _t7  ; Δ{b0 b1 b2}
   let _t8 = rtcall axion_str_len _t7  ; Δ{}
   let _t8 = rtcall axion_str_len _t7  ; Δ{}
   let _t9 = showInt _t8  ; Δ{_t3 _t6} · makes String
@@ -452,7 +452,7 @@
   ret + _t1 _t3  ; Δ{b1 b2}
   ret + _t3 _t4  ; Δ{b0 b2}
   ret + _t6 _t8  ; Δ{b0 b1 b2}
-  ret + _t6 _t8  ; Δ{b0 b1 b2}
+  ret + _t6 _t8  ; Δ{b0 b1}
   ret + _t6 _t8  ; Δ{}
   ret + _t6 _t8  ; Δ{}
   ret 0  ; Δ{}

@@ -202,6 +202,7 @@ NATIVE=(
   axionc/tests/fixtures/let_bound_pieces.axi
   axionc/tests/fixtures/hof_elem_clones.axi
   axionc/tests/fixtures/field_piece_moves.axi
+  axionc/tests/fixtures/update_share_chain.axi
   axionc/tests/fixtures/branch_param_alias.axi
   axionc/tests/fixtures/wire_dev_fds.axi
   axionc/tests/fixtures/resource_lists.axi

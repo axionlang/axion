@@ -1980,6 +1980,7 @@ fn verifier_catches_a_field_moved_out_in_one_branch() {
             c.env(k, "1");
             // (the earlier-read copy covers several of these shapes too)
             c.env("AXION_NO_EARLIER_READ_COPY", "1");
+            c.env("AXION_NO_LIVE_ROOT_PIECE", "1");
         }
         String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
     };
@@ -2110,4 +2111,65 @@ fn verifier_refuses_update_moves_without_their_fixes() {
         let s = run(Some(knob));
         assert!(s.contains(want) && s.contains("FAIL"), "{knob}: {s}");
     }
+}
+
+/// A part of a field that a record shares with its by-copy update (`ml (om r)` after `u1 = r {
+/// ot = … }`), handed to a consumer while the update is used on, was a double free natively that
+/// the verifier passed (fuzz `nested_fields` seed 20261221): the read out of the shared slot of
+/// the freed base is now a borrow of freed memory too. With the copy off, `sharedPart` is refused;
+/// with the verifier's rule off as well, it passes again (the hole this closes).
+#[test]
+fn verifier_refuses_a_part_of_a_shared_field_given_away() {
+    let path = format!(
+        "{}/tests/fixtures/field_piece_moves.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let run = |knobs: &[&str]| {
+        let mut c = axionc();
+        c.args(["--emit", "verify", &path]);
+        for k in knobs {
+            c.env(k, "1");
+        }
+        String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
+    };
+    let s = run(&[]);
+    assert!(
+        s.contains("ok: no corruption findings (0 leak note(s))"),
+        "{s}"
+    );
+    let s = run(&["AXION_NO_SHARER_COPY"]);
+    assert!(s.contains("UseAfterFree: `_t3` in `sharedPart`"), "{s}");
+    let s = run(&["AXION_NO_SHARER_COPY", "AXION_NO_SHARED_NESTED_KILL"]);
+    assert!(!s.contains("in `sharedPart`"), "{s}");
+}
+
+/// `update_share_chain.axi`: without the lowering fix the update in the middle of the chain
+/// hands over a field it only shares, and the verifier refuses the double free; with the
+/// verifier's chain rule off as well it passes it (the hole: fuzz `sharing` seed 20261222).
+#[test]
+fn verifier_refuses_a_field_handed_over_down_an_update_chain() {
+    let path = format!(
+        "{}/tests/fixtures/update_share_chain.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let run = |knobs: &[&str]| {
+        let mut c = axionc();
+        c.args(["--emit", "verify", &path]);
+        for k in knobs {
+            c.env(k, "1");
+        }
+        String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
+    };
+    let s = run(&[]);
+    assert!(
+        s.contains("ok: no corruption findings (0 leak note(s))"),
+        "{s}"
+    );
+    let s = run(&["AXION_NO_HANDED_OVER_CHAIN"]);
+    assert!(
+        s.contains("in `two`") && s.contains("in `shellFirst`") && s.contains("FAIL"),
+        "{s}"
+    );
+    let s = run(&["AXION_NO_HANDED_OVER_CHAIN", "AXION_NO_SHARE_CHAIN"]);
+    assert!(s.contains("ok: no corruption findings"), "{s}");
 }

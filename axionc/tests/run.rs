@@ -540,6 +540,13 @@ fn let_bound_pieces_are_copied_where_they_are_built_in() {
     agree_across_backends("let_bound_pieces.axi", "4\n7\n5\n9\n");
 }
 
+/// A chain of by-copy updates all read after (`update_share_chain.axi`; ASan/LSan in
+/// sanitize.sh): natively `xs` was freed twice (fuzz `sharing` seed 20261222).
+#[test]
+fn a_chain_of_updates_frees_each_shared_field_once() {
+    agree_across_backends("update_share_chain.axi", "31\n41\n");
+}
+
 /// Fields moved out of a record while another piece of it is still used (`field_piece_moves.axi`;
 /// ASan/LSan in sanitize.sh; fuzz `nested_fields` seed 20261220): each shape was refused
 /// natively, and comes back refused with its rule turned off.
@@ -547,7 +554,7 @@ fn let_bound_pieces_are_copied_where_they_are_built_in() {
 fn fields_move_out_while_other_pieces_live() {
     agree_across_backends(
         "field_piece_moves.axi",
-        "15\n17\n15 9\n17\n26\n26 5\n20 13\n",
+        "15\n17\n15 9\n17\n26\n26 5\n20 13\n42 42\n22 6\n",
     );
     let fx = fixture("field_piece_moves.axi");
     for (knob, fun) in [
@@ -559,6 +566,9 @@ fn fields_move_out_while_other_pieces_live() {
         ("AXION_NO_DEAD_HEIR", "shared"),
         ("AXION_NO_EARLIER_READ_COPY", "inArm"),
         ("AXION_NO_LIVE_ROOT_PIECE", "liveRoot"),
+        ("AXION_NO_LIVE_ROOT_PIECE", "armPiece"),
+        ("AXION_NO_SHARER_COPY", "sharedPart"),
+        ("AXION_NO_SHARER_COPY", "sharedField"),
     ] {
         let out = axionc()
             .env(knob, "1")

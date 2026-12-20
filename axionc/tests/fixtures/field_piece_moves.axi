@@ -17,6 +17,12 @@
 --             an arm: the arm's is a copy (AXION_NO_EARLIER_READ_COPY)
 --   liveRoot  a part of a piece given away while the piece's record is still used: a copy
 --             (AXION_NO_LIVE_ROOT_PIECE)
+--   sharedPart a part of a field the base of a by-copy update shares with it, given away
+--             while the update is used on: natively it was freed twice, and the verifier passed
+--             it (AXION_NO_SHARER_COPY: copied no more; AXION_NO_SHARED_NESTED_KILL: unseen)
+--   sharedField the field itself (AXION_NO_SHARER_COPY: refused)
+--   armPiece  a part of a piece given away in an arm, its record read after the join
+--             (AXION_NO_LIVE_ROOT_PIECE)
 data M2 = M2 { qs :: List Int, ql :: List Int }
 data O2 = O2 { qm :: M2, qd :: List Int }
 data M = M { ps :: List Int, ms :: String }
@@ -93,6 +99,32 @@ liveRoot x =
   let n3 = eatL (ql (qm r)) in
   length (qd r) + n3 + n2
 
+eatS :: String %1 -> Int
+eatS s = 11 * strLen s
+
+goL :: List Int -> List Int %1 -> Int
+goL xs ins = sumL xs + 13 * length ins
+
+sharedPart :: Int -> Int
+sharedPart x =
+  let r = mk x in
+  let u1 = r { ot = "u6" } in
+  let n4 = goL [x] (ps (om r)) in
+  n4 + wO u1
+
+sharedField :: Int -> Int
+sharedField x =
+  let r = mk x in
+  let u1 = r { ot = "u6" } in
+  let n4 = goL [x] (od r) in
+  n4 + wO u1
+
+armPiece :: Int -> Int
+armPiece x =
+  let r = mk x in
+  let n5 = if x > 5 then eatS (ms (om r)) else length (ps (om r)) in
+  n5 + sumL (od r)
+
 main :: IO ()
 main = do
   putStrLn (showInt (earlier 4))
@@ -102,3 +134,5 @@ main = do
   putStrLn (showInt (shared 1))
   putStrLn (showInt (inArm 8) ++ " " ++ showInt (inArm 2))
   putStrLn (showInt (liveRoot 9) ++ " " ++ showInt (liveRoot 2))
+  putStrLn (showInt (sharedPart 3) ++ " " ++ showInt (sharedField 3))
+  putStrLn (showInt (armPiece 8) ++ " " ++ showInt (armPiece 1))
