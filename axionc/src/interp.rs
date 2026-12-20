@@ -2078,10 +2078,46 @@ fn net_call_foreign(name: &str, args: &[Value]) -> Option<Value> {
     }
 }
 
+/// What `bufPtr`/`bufPtrN` give in the interpreter, whose buffers have no C address: a
+/// non-canonical x86-64 address (no real pointer is one), so arithmetic on it (`p + 4`, `p - p`)
+/// works as natively while a C call handed anything within 4 GiB of it is refused — C would
+/// otherwise write through a null or wild pointer and crash the interpreter.
+const INTERP_BUF_PTR: i64 = 0x7ab0_0000_0000_0000;
+
+#[cfg(feature = "native")]
+fn is_interp_buf_ptr(n: i64) -> bool {
+    n.wrapping_sub(INTERP_BUF_PTR) as u64 <= u32::MAX as u64
+        || INTERP_BUF_PTR.wrapping_sub(n) as u64 <= u32::MAX as u64
+}
+
 // FFI (§18): resolves the C symbol via dlsym and calls it with the Int ABI (i64).
 #[cfg(feature = "native")]
 #[allow(unsafe_code)]
 fn call_foreign(name: &str, args: &[Value], sig: &ForeignSig) -> Result<Value, RunError> {
+    // A buffer's address (the interpreter's buffers have none): C is not called, so it cannot
+    // read or write through a pointer to nothing; the call fails as C reports a failure (-1, as
+    // `bind`/`open`/`clock_gettime` do with a bad pointer), so a program that checks it goes on
+    // without what it asked (axwl's hotplug socket), and stderr says why, once per function.
+    if args
+        .iter()
+        .any(|v| matches!(v, Value::Int(n) if is_interp_buf_ptr(*n)))
+    {
+        thread_local! {
+            static WARNED: std::cell::RefCell<std::collections::BTreeSet<String>> =
+                const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+        }
+        if WARNED.with(|w| w.borrow_mut().insert(name.to_string())) {
+            eprintln!(
+                "axion: FFI '{name}' was handed a buffer's address (bufPtr/bufPtrN), which the \
+                 interpreter's buffers do not have: not called, it fails (-1). Run it with \
+                 `--backend cranelift` or `--backend llvm` (`--release`) for C to see the buffer."
+            );
+        }
+        return Ok(match sig.cret {
+            crate::ast::CTy::Void => Value::Unit,
+            t => Value::Int(t.extend(-1)),
+        });
+    }
     let cname = std::ffi::CString::new(name).map_err(|_| "invalid FFI name".to_string())?;
     // SAFETY: `dlsym` with RTLD_DEFAULT searches the process symbol table;
     // the result is either a valid function pointer or NULL. (`RTLD_DEFAULT` is OS-specific:
@@ -2813,10 +2849,10 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
                 len
             ]))))
         }
-        ("bufPtr", [Value::Array(_)]) => Ok(Value::Int(0)),
+        ("bufPtr", [Value::Array(_)]) => Ok(Value::Int(INTERP_BUF_PTR)),
         ("free", [Value::Array(_)]) => Ok(Value::Int(0)),
-        // bufPtrN mirrors the native bounds check (the buffer must hold >= minLen bytes); off-FFI
-        // the pointer itself is meaningless (0), but the check still catches an under-sized buffer.
+        // bufPtrN mirrors the native bounds check (the buffer must hold >= minLen bytes); the
+        // pointer itself is a stand-in (`INTERP_BUF_PTR`): fine in arithmetic, refused by a C call.
         ("bufPtrN", [Value::Array(a), Value::Int(min_len)]) => {
             let n = a.borrow().len() as i64;
             if n < *min_len {
@@ -2824,7 +2860,7 @@ fn run_builtin(name: &str, args: Vec<Value>) -> Result<Value, RunError> {
                     "axion: buffer too small for FFI — {n} bytes, need {min_len} (bufPtrN)"
                 ));
             }
-            Ok(Value::Int(0))
+            Ok(Value::Int(INTERP_BUF_PTR))
         }
         // raw C memory (§18) is native-only: the interpreter's buffers have no C address
         // (`bufPtrN` is 0 here), so a read or write through one cannot mean what it means natively

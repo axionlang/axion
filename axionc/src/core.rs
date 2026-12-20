@@ -1393,7 +1393,7 @@ impl RecordInfo {
     /// ("List", ["tuple$Int$Int"]). Arity 1 takes the whole remainder (so a tuple arg is kept
     /// intact); arity ≥ 2 segments arg-by-arg (bailing `None` on a nested tuple arg, whose arity
     /// is not encoded — conservative). `None` if the key has no `$` (a nullary/scalar type).
-    fn split_mono_key(&self, key: &str) -> Option<(String, Vec<String>)> {
+    pub fn split_mono_key(&self, key: &str) -> Option<(String, Vec<String>)> {
         let (head, rest) = key.split_once('$')?;
         let n = self.type_arity.get(head).copied().unwrap_or(0);
         if n <= 1 {
@@ -17566,12 +17566,49 @@ fn interior_binder_types(t: &Term, datas: &[ast::DataDecl], tys: &mut HashMap<St
             }
             interior_binder_types(b, datas, tys);
         }
-        Term::Let(_, rhs, _, b) => {
+        Term::Let(x, rhs, _, b) => {
             interior_rhs(rhs, datas, tys);
+            // an `if`/`case` every branch of which ends in a piece of the borrowed value (`let a =
+            // case p of Box _ x -> x`, `let a = if c then fst p else snd p`) is such a piece: what
+            // a `case` on it binds is the borrowed value's too (marked `field~`, as a field read)
+            if !matches!(rhs, Rhs::Op(_)) && std::env::var_os("AXION_NO_LET_PIECE_COPY").is_none() {
+                let mut vs = Vec::new();
+                if rhs_tail_vars(rhs, &mut vs) {
+                    let ty_of = |v: &String| {
+                        tys.get(v)
+                            .or_else(|| tys.get(&format!("field~{v}")))
+                            .cloned()
+                    };
+                    let all: Option<Vec<Type>> = vs.iter().map(ty_of).collect();
+                    if let Some(t) = all.and_then(|ts| ts.into_iter().next()) {
+                        tys.insert(format!("field~{x}"), t);
+                    }
+                }
+            }
             interior_binder_types(b, datas, tys);
         }
         Term::Drop(_, _, _, _, b) => interior_binder_types(b, datas, tys),
         Term::Ret(rhs, _) => interior_rhs(rhs, datas, tys),
+    }
+    // the variables the branches of `rhs` end in; false when one ends in anything else
+    fn rhs_tail_vars(rhs: &Rhs, out: &mut Vec<String>) -> bool {
+        match rhs {
+            Rhs::Op(Op::Atom(Atom::Var(v))) => {
+                out.push(v.clone());
+                true
+            }
+            Rhs::Op(_) => false,
+            Rhs::If(_, a, b) => term_tail_vars(a, out) && term_tail_vars(b, out),
+            Rhs::Case(_, arms) => {
+                !arms.is_empty() && arms.iter().all(|(_, b)| term_tail_vars(b, out))
+            }
+        }
+    }
+    fn term_tail_vars(t: &Term, out: &mut Vec<String>) -> bool {
+        match t {
+            Term::Let(_, _, _, b) | Term::Drop(_, _, _, _, b) => term_tail_vars(b, out),
+            Term::Ret(r, _) => rhs_tail_vars(r, out),
+        }
     }
     fn interior_rhs(rhs: &Rhs, datas: &[ast::DataDecl], tys: &mut HashMap<String, Type>) {
         match rhs {

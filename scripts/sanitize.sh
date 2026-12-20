@@ -199,6 +199,8 @@ NATIVE=(
   axionc/tests/fixtures/skip_untaken_leak.axi
   axionc/tests/fixtures/arm_field_moves.axi
   axionc/tests/fixtures/update_shared_moves.axi
+  axionc/tests/fixtures/let_bound_pieces.axi
+  axionc/tests/fixtures/hof_elem_clones.axi
   axionc/tests/fixtures/branch_param_alias.axi
   axionc/tests/fixtures/wire_dev_fds.axi
   axionc/tests/fixtures/resource_lists.axi

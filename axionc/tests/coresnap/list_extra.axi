@@ -22,8 +22,20 @@
 
 
 
+
+
+
+
+
+
           drop as_ : List$Int
           drop as_ : List$Int
+          drop as_ : List$Int
+          drop as_ : List$Int
+          drop ys
+          drop ys
+          drop ys
+          drop ys
           drop ys
           drop ys
           drop ys
@@ -32,27 +44,45 @@
           let _t0 = call hoflam11 a b  ; Δ{a as_}
           let _t0 = call hoflam11 a b  ; Δ{b bs}
           let _t0 = call hoflam11 a b  ; Δ{}
-          let _t0 = callclo f a b  ; Δ{}
-          let _t1 = call zipWith f as_ bs  ; Δ{} · makes List
+          let _t0 = callclo f a b  ; Δ{a as_ b bs} · moves{a b} · makes tuple2$Int$Int
+          let _t0 = callclo f a b  ; Δ{a as_} · moves{a} · makes tuple2$Int$Int
+          let _t0 = callclo f a b  ; Δ{b bs} · moves{b} · makes tuple2$Int$Int
+          let _t0 = callclo f a b  ; Δ{} · makes tuple2$Int$Int
           let _t1 = call zipWith$$hoflam11 as_ bs  ; Δ{} · makes List$Int
           let _t1 = call zipWith$$hoflam11$own0 as_ bs  ; Δ{a as_} · moves{as_} · makes List$Int
           let _t1 = call zipWith$$hoflam11$own0_1 as_ bs  ; Δ{a as_ b bs} · moves{as_ bs} · makes List$Int
           let _t1 = call zipWith$$hoflam11$own1 as_ bs  ; Δ{b bs} · moves{bs} · makes List$Int
+          let _t1 = call zipWith$Int$Int$(Int,Int) f as_ bs  ; Δ{_t0} · makes List$tuple2$Int$Int
+          let _t1 = call zipWith$Int$Int$(Int,Int)$own1 f as_ bs  ; Δ{_t0 as_} · moves{as_} · makes List$tuple2$Int$Int
+          let _t1 = call zipWith$Int$Int$(Int,Int)$own1_2 f as_ bs  ; Δ{_t0 as_ bs} · moves{as_ bs} · makes List$tuple2$Int$Int
+          let _t1 = call zipWith$Int$Int$(Int,Int)$own2 f as_ bs  ; Δ{_t0 bs} · moves{bs} · makes List$tuple2$Int$Int
+          ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$tuple2$Int$Int
+          ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$tuple2$Int$Int
+          ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$tuple2$Int$Int
+          ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$tuple2$Int$Int
           ret con Cons _t0 _t1  ; Δ{_t1 a b} · moves{_t1} · makes List$Int
           ret con Cons _t0 _t1  ; Δ{_t1 a} · moves{_t1} · makes List$Int
           ret con Cons _t0 _t1  ; Δ{_t1 b} · moves{_t1} · makes List$Int
-          ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1}
           ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
           ret con Nil  ; Δ{a} · makes List$Int
           ret con Nil  ; Δ{a} · makes List$Int
-          ret con Nil  ; Δ{}
+          ret con Nil  ; Δ{a} · makes List$tuple2$Int$Int
+          ret con Nil  ; Δ{a} · makes List$tuple2$Int$Int
           ret con Nil  ; Δ{} · makes List$Int
           ret con Nil  ; Δ{} · makes List$Int
+          ret con Nil  ; Δ{} · makes List$tuple2$Int$Int
+          ret con Nil  ; Δ{} · makes List$tuple2$Int$Int
         Cons b bs ->
         Cons b bs ->
         Cons b bs ->
         Cons b bs ->
         Cons b bs ->
+        Cons b bs ->
+        Cons b bs ->
+        Cons b bs ->
+        Nil ->
+        Nil ->
+        Nil ->
         Nil ->
         Nil ->
         Nil ->
@@ -72,7 +102,13 @@
       drop xs
       drop xs
       drop xs
+      drop xs
+      drop xs
+      drop xs
+      drop xs
       drop xs : List$Int
+      drop ys : List$Int
+      drop ys : List$Int
       drop ys : List$Int
       drop ys : List$Int
       let _t0 = call append zs ys  ; Δ{z zs} · moves{zs} · makes List
@@ -96,11 +132,13 @@
       ret case ys of
       ret case ys of
       ret case ys of
+      ret case ys of
+      ret case ys of
+      ret case ys of
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Cons _t0 _t1  ; Δ{_t1} · moves{_t1} · makes List$Int
       ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z}
       ret con Cons z _t0  ; Δ{_t0 z} · moves{_t0 z} · makes List$Int
-      ret con Nil  ; Δ{}
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
@@ -108,10 +146,17 @@
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
       ret con Nil  ; Δ{} · makes List$Int
+      ret con Nil  ; Δ{} · makes List$tuple2$Int$Int
+      ret con Nil  ; Δ{} · makes List$tuple2$Int$Int
+      ret con Nil  ; Δ{} · makes List$tuple2$Int$Int
+      ret con Nil  ; Δ{} · makes List$tuple2$Int$Int
       ret ys  ; Δ{}
       ret ys  ; Δ{}
     (a, b) ->
     (a, b) ->
+    Cons a as_ ->
+    Cons a as_ ->
+    Cons a as_ ->
     Cons a as_ ->
     Cons a as_ ->
     Cons a as_ ->
@@ -124,6 +169,9 @@
     Cons y ys ->
     Cons z zs ->
     Cons z zs ->
+    Nil ->
+    Nil ->
+    Nil ->
     Nil ->
     Nil ->
     Nil ->
@@ -158,6 +206,12 @@
     ret call axion_drop_List$tuple2$Int$Int _dd1  ; Δ{}
   ; Δ{a as_}
   ; Δ{a as_}
+  ; Δ{a as_}
+  ; Δ{a as_}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -180,18 +234,25 @@
   ; Δ{}
   ; Δ{}
   drop _t0
-  drop _t36 : List$Int
-  drop _t39 : List$Int
+  drop _t0
+  drop _t0
+  drop _t0
   else
   else
   else
   else
-  let _d1000000 = call zipWith _t0 xs ys  ; Δ{_t0} · makes List
+  let _d1000000 = call zipWith$Int$Int$(Int,Int) _t0 xs ys  ; Δ{_t0} · makes List$tuple2$Int$Int
+  let _d1000000 = call zipWith$Int$Int$(Int,Int)$own1 _t0 xs ys  ; Δ{_t0} · makes List$tuple2$Int$Int
+  let _d1000000 = call zipWith$Int$Int$(Int,Int)$own1_2 _t0 xs ys  ; Δ{_t0} · makes List$tuple2$Int$Int
+  let _d1000000 = call zipWith$Int$Int$(Int,Int)$own2 _t0 xs ys  ; Δ{_t0} · makes List$tuple2$Int$Int
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
+  let _t0 = closure lam$0  ; Δ{} · makes Closure
+  let _t0 = closure lam$0  ; Δ{} · makes Closure
+  let _t0 = closure lam$0  ; Δ{} · makes Closure
   let _t0 = closure lam$0  ; Δ{} · makes Closure
   let _t0 = con Nil  ; Δ{} · makes List$Int
   let _t1 = con Cons 2 _t0  ; Δ{_t0} · moves{_t0} · makes List$Int
@@ -228,7 +289,7 @@
   let _t38 = con Cons 6 _t37  ; Δ{_t36 _t37} · moves{_t37} · makes List$Int
   let _t39 = con Cons 5 _t38  ; Δ{_t36 _t38} · moves{_t38} · makes List$Int
   let _t4 = con Cons 4 _t3  ; Δ{_t2 _t3} · moves{_t3} · makes List$Int
-  let _t40 = call zip _t36 _t39  ; Δ{_t36 _t39} · makes List$tuple2$Int$Int
+  let _t40 = call zip$Int$Int$own0_1 _t36 _t39  ; Δ{_t36 _t39} · moves{_t36 _t39} · makes List$tuple2$Int$Int
   let _t41 = call map$$snd$own0 _t40  ; Δ{_t40} · moves{_t40} · makes List$Int
   let _t42 = call sum$own0 _t41  ; Δ{_t41} · moves{_t41}
   let _t5 = con Cons 3 _t4  ; Δ{_t2 _t4} · moves{_t4} · makes List$Int
@@ -240,8 +301,14 @@
   ret + _t33 _t42  ; Δ{}
   ret 0  ; Δ{}
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
+  ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret case p of
   ret case p of
+  ret case xs of
+  ret case xs of
+  ret case xs of
   ret case xs of
   ret case xs of
   ret case xs of
@@ -278,9 +345,15 @@ snd p  =
 snd$own0 p  =
 sum xs  =
 sum$own0 xs  =
-zip xs ys  =
-zipWith f xs ys  =
+zip$Int$Int xs ys  =
+zip$Int$Int$own0 xs ys  =
+zip$Int$Int$own0_1 xs ys  =
+zip$Int$Int$own1 xs ys  =
 zipWith$$hoflam11 xs ys  =
 zipWith$$hoflam11$own0 xs ys  =
 zipWith$$hoflam11$own0_1 xs ys  =
 zipWith$$hoflam11$own1 xs ys  =
+zipWith$Int$Int$(Int,Int) f xs ys  =
+zipWith$Int$Int$(Int,Int)$own1 f xs ys  =
+zipWith$Int$Int$(Int,Int)$own1_2 f xs ys  =
+zipWith$Int$Int$(Int,Int)$own2 f xs ys  =

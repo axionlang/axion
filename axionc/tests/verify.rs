@@ -1997,6 +1997,79 @@ fn verifier_catches_a_field_moved_out_in_one_branch() {
 /// `update_shared_moves.axi`: each knob turning off one of the lowering fixes for fields moved
 /// out of by-copy updates leaves code the verifier refuses (none refused with all on).
 #[test]
+fn verifier_refuses_closure_lent_elements_without_their_clones() {
+    // a higher-order function borrowing its lists hands their elements to a closure
+    // (`hof_elem_clones.axi`): it is cloned at their types, where they are copied first; without
+    // those clones the generic body is reached with heap elements, and the verifier must refuse
+    // the calls (it used to accept them all: shipped double frees in `zip`, `mapMaybe`, …)
+    let path = format!(
+        "{}/tests/fixtures/hof_elem_clones.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let run = |knobs: &[&str]| {
+        let mut c = axionc();
+        c.args(["--emit", "verify", &path]);
+        for k in knobs {
+            c.env(k, "1");
+        }
+        String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
+    };
+    let s = run(&[]);
+    assert!(
+        s.contains("ok: no corruption findings (0 leak note(s))"),
+        "{s}"
+    );
+    let s = run(&["AXION_NO_HOF_ELEM_CLONES"]);
+    for f in [
+        "main",
+        "anyOf$String",
+        "sizes$String",
+        "zip$(Int,Int)$String",
+    ] {
+        assert!(s.contains(&format!("in `{f}`")), "{f}: {s}");
+    }
+    let s = run(&["AXION_NO_HOF_ELEM_CLONES", "AXION_NO_CLOSURE_LENT_CHECK"]);
+    assert!(s.contains("ok: no corruption findings"), "{s}");
+}
+
+#[test]
+fn verifier_refuses_let_bound_pieces_built_into_new_values() {
+    // a piece of a borrowed value bound by a `let` and taken apart (`let_bound_pieces.axi`): the
+    // lowering copies the field it builds into a new value; without that copy the verifier must
+    // refuse each function itself (it used to accept them all: a shipped double free), and it is
+    // the embedded-interior rule that does
+    let path = format!(
+        "{}/tests/fixtures/let_bound_pieces.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let run = |knobs: &[&str]| {
+        let mut c = axionc();
+        c.args(["--emit", "verify", &path]);
+        for k in knobs {
+            c.env(k, "1");
+        }
+        String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
+    };
+    let s = run(&[]);
+    assert!(
+        s.contains("ok: no corruption findings (0 leak note(s))"),
+        "{s}"
+    );
+    let s = run(&["AXION_NO_LET_PIECE_COPY"]);
+    for f in ["boxed", "eitherHalf", "sndTaken", "hoflamcap1"] {
+        assert!(
+            s.contains(&format!("EmbeddedBorrow: `tok` in `{f}`")),
+            "{f}: {s}"
+        );
+    }
+    let s = run(&["AXION_NO_LET_PIECE_COPY", "AXION_NO_EMBEDDED_INTERIOR"]);
+    assert!(
+        !s.contains("in `boxed`") && !s.contains("in `eitherHalf`"),
+        "{s}"
+    );
+}
+
+#[test]
 fn verifier_refuses_update_moves_without_their_fixes() {
     let path = format!(
         "{}/tests/fixtures/update_shared_moves.axi",

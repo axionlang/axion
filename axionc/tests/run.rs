@@ -521,6 +521,25 @@ fn a_field_moved_out_in_one_branch_is_freed_on_every_path() {
 
 /// Fields moved out of by-copy updates and the records they share fields with
 /// (`update_shared_moves.axi`, all refused before; ASan/LSan in sanitize.sh).
+/// Higher-order functions borrowing their lists hand elements to closures they could not be
+/// specialized for (`hof_elem_clones.axi`; ASan/LSan in sanitize.sh): `zip` over Strings or
+/// tuples, `mapMaybe (\s -> Just s)`, … freed the caller's elements twice natively.
+#[test]
+fn closure_lent_elements_are_copied_in_element_clones() {
+    agree_across_backends(
+        "hof_elem_clones.axi",
+        "1 ax\n2 by\naxax\nbyby\n6\nnone\n6\n20 t-0\n21 t-1\nend\n",
+    );
+}
+
+/// A piece of a borrowed value bound by a `let` and taken apart, a field of it built into a new
+/// value (`let_bound_pieces.axi`; ASan/LSan in sanitize.sh): natively the caller's String was
+/// freed twice.
+#[test]
+fn let_bound_pieces_are_copied_where_they_are_built_in() {
+    agree_across_backends("let_bound_pieces.axi", "4\n7\n5\n9\n");
+}
+
 #[test]
 fn fields_move_out_of_updates_sharing_with_their_base() {
     agree_across_backends("update_shared_moves.axi", "27\n70\n112\n95\n68\n77\n48\n");
@@ -1168,6 +1187,44 @@ fn buffer_borrow_scope_runs_on_all_backends() {
             "{backend}: borrow scope"
         );
     }
+}
+
+#[test]
+fn a_buffer_address_reaches_c_natively_and_is_refused_by_the_interpreter() {
+    // `bufPtrN` handed to a C function that writes through it: natively C fills the buffer; the
+    // interpreter has no C address for its buffers and does not call C (it passed 0, and libc
+    // crashed the whole interpreter with SIGSEGV — axwl's clock, found by its interpreted server):
+    // the call fails (-1) and says why on stderr, once
+    let fx = fixture("ffi_buffer_to_c.axi");
+    let out = axionc()
+        .args(["run", "--backend", "cranelift", &fx])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "cranelift: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "8\nclock read\nclock read\n"
+    );
+    let out = axionc()
+        .args(["run", "--backend", "interp", &fx])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "interp: a failed call, not a crash");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "8\nno clock (-1)\nno clock (-1)\n"
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("'clock_gettime' was handed a buffer's address")
+            && err.contains("--backend cranelift"),
+        "interp: {err}"
+    );
+    assert_eq!(err.matches("was handed").count(), 1, "said once: {err}");
 }
 
 #[test]

@@ -1002,6 +1002,48 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
     // unresolvable at lowering (the element is a var), so the function is
     // monomorphized per concrete call-site type (`dropList$P`). Multi-var
     // params and constrained functions are excluded (see `owned_meta`).
+    // The unconstrained functions whose generic body may hand a borrowed element to a closure: one
+    // taking a closure, and (transitively) one calling such a function (`pairUp xs ys = length
+    // (zip xs ys)`, where `zip` calls `zipWith` with a lambda). See `hands_to_closure` below.
+    let closure_reach: HashSet<String> = {
+        let unconstrained = |f: &&Func| f.constraints.is_empty() && f.sig.is_some();
+        let mut reach: HashSet<String> = module
+            .funcs
+            .iter()
+            .filter(unconstrained)
+            .filter(|f| {
+                f.sig.as_ref().is_some_and(|t| {
+                    t.param_types()
+                        .iter()
+                        .any(|p| matches!(p, Type::Arrow { .. }))
+                })
+            })
+            .map(|f| f.name.clone())
+            .collect();
+        let refs: Vec<(String, HashSet<String>)> = module
+            .funcs
+            .iter()
+            .filter(unconstrained)
+            .map(|f| {
+                let mut ns = HashSet::default();
+                f.clauses.iter().for_each(|c| clause_names(c, &mut ns));
+                ns.remove(&f.name);
+                (f.name.clone(), ns)
+            })
+            .collect();
+        loop {
+            let mut changed = false;
+            for (n, ns) in &refs {
+                if !reach.contains(n) && ns.iter().any(|m| reach.contains(m)) {
+                    reach.insert(n.clone());
+                    changed = true;
+                }
+            }
+            if !changed {
+                break reach;
+            }
+        }
+    };
     for f in &module.funcs {
         let Some(sig) = &f.sig else { continue };
         let mut sv = HashSet::default();
@@ -1015,6 +1057,18 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         let mut res_vars = HashSet::default();
         type_vars(sig_result(sig), &mut res_vars);
         let has_lambda = f.clauses.iter().any(clause_has_lambda);
+        // a function taking a closure (`zipWith`, `any`, `mapMaybe`) whose container params it
+        // only borrows: its generic body hands their elements to the closure, which takes what
+        // it is given (`\\a b -> (a, b)` keeps both, `\\s -> length (Cons s Nil) > 5` frees
+        // it), so the element must be a copy, which only a clone at the element's type can make
+        // (`copy_closure_call_params`). Where the call's closure is known the higher-order
+        // specialization already compiled it (`any$$hoflam3`); this is for the rest (a lambda in
+        // a generic function, a closure keeping its argument, a closure parameter).
+        // A function calling one of these on its own containers hands their elements on too, so
+        // it is cloned the same way (`closure_reach`). (A constrained function keeps its class
+        // clones' rules.)
+        let hands_to_closure = std::env::var_os("AXION_NO_HOF_ELEM_CLONES").is_none()
+            && closure_reach.contains(&f.name);
         // a param that is a container the function only BORROWS (not `%1`, not a bare var) whose
         // type variable is also in the result: the generic body can return the container's own
         // element (`Just b`), which the caller then frees along with the container
@@ -1025,11 +1079,34 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
             .filter_map(|(i, p)| {
                 let vs: Vec<_> = var_paths(p)
                     .into_iter()
-                    .filter(|(v, _)| res_vars.contains(v))
+                    .filter(|(v, _)| hands_to_closure || res_vars.contains(v))
                     .collect();
                 (!vs.is_empty()).then_some((i, vs))
             })
             .collect();
+        // …and a variable only the closure's type holds (`b` of `mapMaybe :: (a -> Maybe b) -> List
+        // a -> List b`, `c` of `zipWith`): the clone substitutes it too, through the closure
+        // parameter (a generic body could not free the `Just` it takes `z` out of)
+        let mut interior = interior;
+        if hands_to_closure && !interior.is_empty() {
+            let held: HashSet<String> = interior
+                .iter()
+                .flat_map(|(_, vs)| vs.iter().map(|(v, _)| v.clone()))
+                .collect();
+            for (i, p) in ptypes.iter().enumerate() {
+                if !matches!(p, Type::Arrow { .. }) {
+                    continue;
+                }
+                let vs: Vec<_> = var_paths_in(p, true)
+                    .into_iter()
+                    .filter(|(v, _)| !held.contains(v))
+                    .collect();
+                if !vs.is_empty() {
+                    interior.push((i, vs));
+                }
+            }
+            interior.sort_by_key(|(i, _)| *i);
+        }
         if !f.constraints.is_empty() {
             // constrained: its class clone fixes only the constraint variables. When exactly one
             // other variable sits in an owned (`%1`) param (`insertT :: Ord k => … Tree k v %1
@@ -1618,9 +1695,12 @@ impl Infer<'_> {
         let mut out: Vec<Ty> = Vec::new();
         for (_, path) in &o.vars {
             let cut = &path[..path.len().min(depth)];
-            if let Some(t) = self.ty_at_path(&o.param_ty, cut) {
-                out.push(t);
-            }
+            // a variable a closure parameter holds (its path goes through a function type): the
+            // variable's own type (`b` of `a -> IO b`, not the `IO b` around it)
+            let through_fun = (0..path.len())
+                .any(|n| matches!(self.ty_at_path(&o.param_ty, &path[..n]), Some(Ty::Fun(..))));
+            let at = if through_fun { &path[..] } else { cut };
+            out.extend(self.ty_at_path(&o.param_ty, at));
         }
         out
     }
@@ -1632,6 +1712,7 @@ impl Infer<'_> {
             sub = match sub {
                 Some(Ty::Con(_, args)) => args.get(*idx).cloned(),
                 Some(Ty::Tuple(ts)) => ts.get(*idx).cloned(),
+                Some(Ty::Fun(a, r)) => fun_side(*a, *r, *idx),
                 _ => None,
             };
         }
@@ -2280,6 +2361,55 @@ fn default_free_vars(t: &Ty, keep: &HashSet<u32>) -> Ty {
     }
 }
 
+/// The names a clause refers to (its `where` locals' bodies too)
+fn clause_names(c: &Clause, out: &mut HashSet<String>) {
+    fn ex(e: &Expr, out: &mut HashSet<String>) {
+        match e {
+            Expr::Var(n, _) => {
+                out.insert(n.clone());
+            }
+            Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Con(..) => {}
+            Expr::Lam(_, b, _) => ex(b, out),
+            Expr::App(a, b, _) | Expr::BinOp(_, a, b, _) => {
+                ex(a, out);
+                ex(b, out);
+            }
+            Expr::If(a, b, c, _) => {
+                ex(a, out);
+                ex(b, out);
+                ex(c, out);
+            }
+            Expr::Let(fs, b, _) => {
+                fs.iter()
+                    .flat_map(|f| &f.clauses)
+                    .for_each(|c| clause_names(c, out));
+                ex(b, out);
+            }
+            Expr::Case(sc, arms, _) => {
+                ex(sc, out);
+                arms.iter().for_each(|(_, a)| ex(a, out));
+            }
+            Expr::Tuple(es, _) => es.iter().for_each(|e| ex(e, out)),
+            Expr::RecordCon(_, fs, _) => fs.iter().for_each(|(_, e)| ex(e, out)),
+            Expr::RecordUpd(b, fs, _) => {
+                ex(b, out);
+                fs.iter().for_each(|(_, e)| ex(e, out));
+            }
+        }
+    }
+    match &c.body {
+        Body::Plain(e) => ex(e, out),
+        Body::Guarded(arms) => arms.iter().for_each(|(g, r)| {
+            ex(g, out);
+            ex(r, out);
+        }),
+    }
+    c.wher
+        .iter()
+        .flat_map(|w| &w.clauses)
+        .for_each(|c| clause_names(c, out));
+}
+
 fn clause_has_lambda(c: &Clause) -> bool {
     fn ex(e: &Expr) -> bool {
         match e {
@@ -2317,8 +2447,34 @@ fn sig_result(mut t: &Type) -> &Type {
 }
 
 fn var_paths(t: &Type) -> Vec<(String, Vec<usize>)> {
-    fn walk(t: &Type, var: &str, acc: &mut Vec<usize>) -> Option<Vec<usize>> {
+    var_paths_in(t, false)
+}
+
+/// The argument (`0`) or the result (`1`) of a function type, for a path through a closure
+/// parameter's type ([`var_paths_in`])
+fn fun_side(a: Ty, r: Ty, idx: usize) -> Option<Ty> {
+    match idx {
+        0 => Some(a),
+        1 => Some(r),
+        _ => None,
+    }
+}
+
+/// [`var_paths`], also through function types when `arrows` (`0` the argument, `1` the result:
+/// `c` of `a -> b -> c` at `[1, 1]`): the variables only a closure parameter's type holds
+fn var_paths_in(t: &Type, arrows: bool) -> Vec<(String, Vec<usize>)> {
+    fn walk(t: &Type, var: &str, acc: &mut Vec<usize>, arrows: bool) -> Option<Vec<usize>> {
         match t {
+            Type::Arrow { from, to, .. } if arrows => {
+                for (i, x) in [from, to].into_iter().enumerate() {
+                    acc.push(i);
+                    if let Some(r) = walk(x, var, acc, arrows) {
+                        return Some(r);
+                    }
+                    acc.pop();
+                }
+                None
+            }
             Type::Var(v) if v == var => Some(acc.clone()),
             Type::App(..) => {
                 // `T a b` is `App(App(T, a), b)`: flatten the spine so each argument gets its
@@ -2333,7 +2489,7 @@ fn var_paths(t: &Type) -> Vec<(String, Vec<usize>)> {
                 args.reverse();
                 for (i, a) in args.into_iter().enumerate() {
                     acc.push(i);
-                    if let Some(r) = walk(a, var, acc) {
+                    if let Some(r) = walk(a, var, acc, arrows) {
                         acc.pop();
                         return Some(r);
                     }
@@ -2344,7 +2500,7 @@ fn var_paths(t: &Type) -> Vec<(String, Vec<usize>)> {
             Type::Tuple(ts) => {
                 for (i, x) in ts.iter().enumerate() {
                     acc.push(i);
-                    if let Some(r) = walk(x, var, acc) {
+                    if let Some(r) = walk(x, var, acc, arrows) {
                         return Some(r);
                     }
                     acc.pop();
@@ -2358,7 +2514,7 @@ fn var_paths(t: &Type) -> Vec<(String, Vec<usize>)> {
     type_vars(t, &mut vars);
     let mut out = Vec::new();
     for var in &vars {
-        if let Some(path) = walk(t, var, &mut Vec::new()) {
+        if let Some(path) = walk(t, var, &mut Vec::new(), arrows) {
             out.push((var.clone(), path));
         }
     }
@@ -5663,6 +5819,7 @@ impl<'a> Infer<'a> {
                     sub = match sub {
                         Some(Ty::Con(_, args)) => args.get(*idx).cloned(),
                         Some(Ty::Tuple(ts)) => ts.get(*idx).cloned(),
+                        Some(Ty::Fun(a, r)) => fun_side(*a, *r, *idx),
                         _ => None,
                     };
                 }
@@ -5839,6 +5996,7 @@ impl<'a> Infer<'a> {
                         sub = match sub {
                             Some(Ty::Con(_, args)) => args.get(*idx).cloned(),
                             Some(Ty::Tuple(ts)) => ts.get(*idx).cloned(),
+                            Some(Ty::Fun(a, r)) => fun_side(*a, *r, *idx),
                             _ => None,
                         };
                     }

@@ -438,6 +438,91 @@ pub fn frees_heap_params(fns: &[CoreFn]) -> HashMap<String, HashSet<usize>> {
     out
 }
 
+/// Per function, its BORROWED parameters whose pieces (what a `case` takes out of one, at any
+/// depth, or a `let` alias of one) it hands to a closure call, directly or through a callee's
+/// such position (`zip xs ys = zipWith (\\a b -> (a, b)) xs ys`). A closure owns what it is
+/// given (the closure ABI), and the generic body cannot copy a value of unknown type: at a heap
+/// element type the closure frees, or keeps, a piece its owner frees too. A clone at the
+/// element's type copies it first (`copy_closure_call_params`), so it never appears here.
+pub fn closure_lent_params(fns: &[CoreFn], ba: &BorrowArgs) -> HashMap<String, HashSet<usize>> {
+    use crate::core::{CPat, Rhs, Term};
+    fn bind(p: &CPat, d: &mut HashSet<String>) {
+        match p {
+            CPat::Var(n) => {
+                d.insert(n.clone());
+            }
+            CPat::Tuple(ps) | CPat::Con(_, ps) => ps.iter().for_each(|q| bind(q, d)),
+            CPat::Int(_) | CPat::Wild => {}
+        }
+    }
+    fn op_lends(op: &Op, d: &HashSet<String>, out: &HashMap<String, HashSet<usize>>) -> bool {
+        let given = |a: &Atom| matches!(a, Atom::Var(v) if d.contains(v));
+        match op {
+            Op::CallClosure(_, args, _) => args.iter().any(given),
+            Op::CallDirect(g, args, _) => out.get(g).is_some_and(|ps| {
+                args.iter()
+                    .enumerate()
+                    .any(|(j, a)| ps.contains(&j) && given(a))
+            }),
+            _ => false,
+        }
+    }
+    fn rhs_lends(r: &Rhs, d: &mut HashSet<String>, out: &HashMap<String, HashSet<usize>>) -> bool {
+        match r {
+            Rhs::Op(op) => op_lends(op, d, out),
+            Rhs::If(_, a, b) => lends(a, d, out) | lends(b, d, out),
+            Rhs::Case(sc, arms) => {
+                let piece = matches!(sc, Atom::Var(v) if d.contains(v));
+                let mut hit = false;
+                for (p, b) in arms {
+                    if piece {
+                        bind(p, d);
+                    }
+                    hit |= lends(b, d, out);
+                }
+                hit
+            }
+        }
+    }
+    fn lends(t: &Term, d: &mut HashSet<String>, out: &HashMap<String, HashSet<usize>>) -> bool {
+        match t {
+            Term::Let(x, r, _, b) => {
+                if let Rhs::Op(Op::Atom(Atom::Var(v))) = r {
+                    if d.contains(v) {
+                        d.insert(x.clone());
+                    }
+                }
+                rhs_lends(r, d, out) | lends(b, d, out)
+            }
+            Term::Drop(_, _, _, _, b) => lends(b, d, out),
+            Term::Ret(r, _) => rhs_lends(r, d, out),
+        }
+    }
+    let mut out: HashMap<String, HashSet<usize>> = HashMap::default();
+    loop {
+        let mut changed = false;
+        for f in fns {
+            let Some(borrowed) = ba.get(&f.name) else {
+                continue;
+            };
+            for (i, p) in f.params.iter().enumerate() {
+                if !borrowed.contains(&i) || out.get(&f.name).is_some_and(|s| s.contains(&i)) {
+                    continue;
+                }
+                let mut d: HashSet<String> = HashSet::default();
+                d.insert(p.clone());
+                if lends(&f.body, &mut d, &out) {
+                    out.entry(f.name.clone()).or_default().insert(i);
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            return out;
+        }
+    }
+}
+
 /// The borrow name of the heap fields a by-copy update shares with its base `b`.
 /// Is the next whole use of `src` in the straight run `t` an update of it replacing the field
 /// `name` (`let a = Cons k (xs s2); ret s2 { xs = a }`)? Field reads of it may come between.
@@ -547,6 +632,12 @@ pub fn verify_some(lowered: &Lowered, check: &dyn Fn(&str) -> bool) -> Vec<Findi
     // verifier catches the conditional-param-return alias on its own (a sound net).
     let ret_alias = ret_alias_summary(&lowered.fns);
     let frees_heap = frees_heap_params(&lowered.fns);
+    let lent = if std::env::var_os("AXION_NO_CLOSURE_LENT_CHECK").is_none() {
+        closure_lent_params(&lowered.fns, &lowered.borrow_args)
+    } else {
+        HashMap::default()
+    };
+    CLOSURE_LENT.with(|c| *c.borrow_mut() = lent);
     let mut out = type_mismatches(lowered, check);
     out.extend(returned_captures(lowered, check));
     for f in &lowered.fns {
@@ -826,6 +917,12 @@ fn ra_rhs(
             out
         }
     }
+}
+
+thread_local! {
+    /// [`closure_lent_params`] of the compilation being checked (set by `verify_some`)
+    static CLOSURE_LENT: std::cell::RefCell<HashMap<String, HashSet<usize>>> =
+        std::cell::RefCell::new(HashMap::default());
 }
 
 thread_local! {
@@ -1998,7 +2095,17 @@ impl Verifier<'_> {
         };
         for a in embedded {
             if let Atom::Var(v) = a {
-                if self.param_field_reads.contains(v) {
+                // a piece of a borrowed parameter bound by a `case` on it (or on a piece of it:
+                // `let a = case p of Box _ x -> x` then `case a of C s -> (1, s)`) shares the
+                // caller's memory just the same: the new value and the caller both free it
+                let interior = std::env::var_os("AXION_NO_EMBEDDED_INTERIOR").is_none()
+                    && !self.poly_borrowed.contains(v)
+                    && st.get(v).is_some_and(|val| {
+                        !val.owned
+                            && val.dead.is_none()
+                            && val.borrows.iter().any(|b| self.borrowed_params.contains(b))
+                    });
+                if self.param_field_reads.contains(v) || interior {
                     let v = v.clone();
                     self.finding(Cat::EmbeddedBorrow, &v, sp);
                 }
@@ -2077,6 +2184,29 @@ impl Verifier<'_> {
                     if captured && owns {
                         self.finding(Cat::DropOfAlias, v, sp);
                     }
+                }
+            }
+        }
+        // a container handed to a callee that gives its elements, borrowed, to a closure
+        // (`closure_lent_params`): at a heap element type the closure frees or keeps an element
+        // the container's owner frees too (a generic `zipWith`/`any` reached with no clone at
+        // the element's type)
+        if let (Some((g, args)), true) = (direct, self.collect) {
+            let lent = CLOSURE_LENT.with(|c| c.borrow().get(g.as_str()).cloned());
+            for j in lent.into_iter().flatten() {
+                let Some(Atom::Var(v)) = args.get(j) else {
+                    continue;
+                };
+                let heap_elems = st.get(v).is_some_and(|val| {
+                    let key = val.share_key.as_deref().or(val.key.as_deref());
+                    key.and_then(|k| self.recinfo.split_mono_key(k))
+                        .is_some_and(|(_, es)| {
+                            es.iter()
+                                .any(|e| self.recinfo.classify_tuple_elem(e).is_some())
+                        })
+                });
+                if heap_elems {
+                    self.finding(Cat::DropOfAlias, v, sp);
                 }
             }
         }

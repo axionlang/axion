@@ -11,19 +11,29 @@
 
 
 
-          ret call mapM_ f ys  ; Δ{}
+
+          ret call mapM_$Int f ys  ; Δ{}
+          ret call mapM_$Int$own1 f ys  ; Δ{ys} · moves{ys}
+        _ ->
         _ ->
         ret "Buzz"  ; Δ{}
         ret call show$Int n  ; Δ{} · makes String
+      drop xs
+      drop xs : List$Int
       else
+      let _t0 = callclo f y  ; Δ{y ys} · moves{y}
       let _t0 = callclo f y  ; Δ{}
       let _t0 = mod n 5  ; Δ{}
       let _t1 = == _t0 0  ; Δ{}
       ret "Fizz"  ; Δ{}
       ret case _t0 of
+      ret case _t0 of
       ret if _t1 then
       ret putStr ""  ; Δ{}
+      ret putStr ""  ; Δ{}
     Cons y ys ->
+    Cons y ys ->
+    Nil ->
     Nil ->
     else
     let _dd0 = loadraw _p+8  ; Δ{}
@@ -50,6 +60,8 @@
     ret con Nil  ; Δ{} · makes List$Int
     ret if _t3 then
     ret n  ; Δ{}
+  ; Δ{ys}
+  ; Δ{}
   ; Δ{}
   ; Δ{}
   ; Δ{}
@@ -62,14 +74,13 @@
   ; Δ{}
   drop _t0
   drop _t0 : String
-  drop _t1 : List$Int
   else
   else
   else
   else
   else
   else
-  let _d1000000 = call mapM_ _t0 _t1  ; Δ{_t0 _t1}
+  let _d1000000 = call mapM_$Int$own1 _t0 _t1  ; Δ{_t0 _t1} · moves{_t1}
   let _d1000000 = call putStrLn$fn _t0  ; Δ{_t0}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
@@ -84,6 +95,7 @@
   ret _d1000000  ; Δ{}
   ret _d1000000  ; Δ{}
   ret call compose$$putStrLn$fn$$fizzbuzz eta$1  ; Δ{}
+  ret case xs of
   ret case xs of
   ret if _dd1 then
   ret if _dd1 then
@@ -101,7 +113,8 @@ compose$$putStrLn$fn$$fizzbuzz x  =
 fizzbuzz n  =
 lam$0 [env ]eta$1  =
 main  =
-mapM_ f xs  =
+mapM_$Int f xs  =
+mapM_$Int$own1 f xs  =
 putStrLn$fn x0  =
 range lo hi  =
 rangeFused lo hi c n  =

@@ -2996,7 +2996,10 @@ fn specialize_hofs(
     // extension — a whole heap param embedded into the result is `%1` — would lift this guard.)
     let unsafe_clos: HashSet<String> = by_name
         .values()
-        .filter(|f| closure_unsafe_to_specialize(f))
+        .filter(|f| {
+            std::env::var_os("AXION_SPECIALIZE_EMBEDDING_CLOSURES").is_none()
+                && closure_unsafe_to_specialize(f)
+        })
         .map(|f| f.name.clone())
         .collect();
 

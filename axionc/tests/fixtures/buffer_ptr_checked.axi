@@ -3,7 +3,7 @@
 -- silent out-of-bounds access; `bufPtrN` aborts first if the buffer holds fewer than `minBytes`,
 -- turning heap corruption into a clean failure. Here every request is in-bounds (buffer is 16, asks
 -- for ≤ 16), so it returns the data address; `p - p` nets it to 0 so output is backend-stable (the
--- pointer value itself differs by backend — interp models it as 0, native is a real address).
+-- pointer value itself differs by backend — the interpreter gives a stand-in C is never given, native a real address).
 
 main :: IO ()
 main = do
