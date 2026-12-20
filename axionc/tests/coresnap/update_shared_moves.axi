@@ -110,6 +110,7 @@
   ; Δ{}
   ; Δ{}
   ; Δ{}
+  drop $embedfield0 : List$Int
   drop _t1 : String
   drop _t10 : String
   drop _t3 : M skip{2}
@@ -132,6 +133,7 @@
   else
   else
   let $embedfield0 = field ml _t3  ; Δ{_t2 r u3}
+  let $embedfield0 = field od r  ; Δ{r u5}
   let $embedfield0 = field od u3  ; Δ{_t2 r u3}
   let $updfield1 = field ml _t0  ; Δ{_t3 u2}
   let $updfield1 = field ml _t0  ; Δ{_t3 u2}
@@ -293,14 +295,14 @@
   let _t5 = con Cons _t0 _t4  ; Δ{_t0 _t4} · moves{_t0 _t4} · makes List$P
   let _t5 = con Cons k _t4  ; Δ{_t0 _t4} · moves{_t4} · makes List$Int
   let _t6 = + k 2  ; Δ{_t5}
+  let _t6 = call axion_copy_List$Int $embedfield0  ; Δ{r u5} · makes List$Int
   let _t6 = con Nil  ; Δ{r u3} · makes List$Int
   let _t6 = con Nil  ; Δ{u2 u5} · makes List$Int
   let _t6 = con Nil  ; Δ{u2 u5} · makes List$Int
-  let _t6 = field od r  ; Δ{r u5}
   let _t6 = field om o  ; Δ{}
   let _t6 = field om o  ; Δ{}
   let _t6 = showInt k  ; Δ{_t0 _t5} · makes String
-  let _t7 = call go a3 _t6  ; Δ{r u5}
+  let _t7 = call go a3 _t6  ; Δ{_t6 r u5} · moves{_t6}
   let _t7 = con Cons 1 _t6  ; Δ{_t6 u2 u5} · moves{_t6} · makes List$Int
   let _t7 = con Cons 1 _t6  ; Δ{_t6 u2 u5} · moves{_t6} · makes List$Int
   let _t7 = con Cons 2 _t6  ; Δ{_t6 r u3} · moves{_t6} · makes List$Int

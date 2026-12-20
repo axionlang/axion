@@ -9539,6 +9539,7 @@ pub fn lower_with(
             let kept = Kept {
                 pieces: std::rc::Rc::new(case_binders(&f.body)),
                 upd_base: std::rc::Rc::new(update_bases(&f.body)),
+                reads: std::rc::Rc::new(field_read_binders(&f.body)),
                 ..Kept::default()
             };
             let mut ctr = 0usize;
@@ -9749,7 +9750,10 @@ pub fn lower_with(
                 Term::Ret(Rhs::Op(Op::Atom(Atom::Int(0))), NO_SPAN),
             );
             READ_ALIASES.with(|a| a.borrow_mut().clear());
+            let pieces = field_read_binders(&body);
+            FIELD_PIECES.with(|p| *p.borrow_mut() = pieces);
             f.body = reclaim_cond_escape(body, owned, ba, br, &recinfo, dty);
+            FIELD_PIECES.with(|p| p.borrow_mut().clear());
         }
         // the skip drops it emitted (a field move-out) need their skip destructors too
         let mut seeds = seeds;
@@ -16598,13 +16602,19 @@ struct Kept {
     /// a by-copy update's result → its base and the fields it sets ([`update_bases`]): a field
     /// it did not set is the base's too
     upd_base: std::rc::Rc<HashMap<String, (String, Vec<String>)>>,
+    /// (record, field) → every binder of a read of it in the function ([`field_read_binders`]):
+    /// a read given away while another read of the same field is still used needs a copy
+    reads: std::rc::Rc<HashMap<(String, String), Vec<String>>>,
+    /// reads of those fields still used after the join of the `if`/`case` being walked
+    /// ([`Kept::joined`]): an arm's own rest does not mention them
+    later: HashSet<String>,
 }
 
 impl Kept {
     /// A heap field `name` read out of `r` (going on to be built into a value or consumed),
     /// with `body` the rest of its path: copy it when `r` is still used whole on that path (an
     /// update replacing that very field is not such a use: the field is moved out and replaced).
-    fn wants_copy(&self, r: &str, name: &str, body: &Term) -> bool {
+    fn wants_copy(&self, x: &str, r: &str, name: &str, body: &Term) -> bool {
         self.after.contains(r)
             || used_whole(r, body, Some(name))
             // a field of a piece of an owned scrutinee given away while the piece is still read
@@ -16616,6 +16626,25 @@ impl Kept {
                 && reads_field(r, name, body))
             || self.reread.contains(&(r.to_string(), name.to_string()))
             || self.base_still_used(r, name, body)
+            || self.earlier_read_used(x, r, name, body)
+    }
+
+    /// The same field read before under another name that is still used on this path
+    /// (`let a1 = od r; …; keepL [1] (od r); …; sumL a1`): the second read is the last mention
+    /// of `r`, so the field moves out of it to the consumer, and `a1` reads it freed (fuzz
+    /// `nested_fields`; AXION_NO_EARLIER_READ_COPY: not copied, refused natively)
+    fn earlier_read_used(&self, x: &str, r: &str, name: &str, body: &Term) -> bool {
+        if std::env::var_os("AXION_NO_EARLIER_READ_COPY").is_some() {
+            return false;
+        }
+        self.reads
+            .get(&(r.to_string(), name.to_string()))
+            .is_some_and(|ys| {
+                let others: HashSet<String> = ys.iter().filter(|y| *y != x).cloned().collect();
+                !others.is_empty()
+                    && (others.iter().any(|y| self.later.contains(y))
+                        || term_mentions_any(body, &others))
+            })
     }
 
     /// A field `name` of an update's result `r` that the update did not set is its base's too:
@@ -16653,6 +16682,22 @@ impl Kept {
                 after.insert(r);
             }
         }
+        let mut later = self.later.clone();
+        {
+            let mut reads = HashSet::default();
+            rhs_field_reads(rhs, &mut reads);
+            for key in reads {
+                if let Some(ys) = self.reads.get(&key) {
+                    for y in ys {
+                        if !later.contains(y)
+                            && term_mentions_any(body, &HashSet::from_iter([y.clone()]))
+                        {
+                            later.insert(y.clone());
+                        }
+                    }
+                }
+            }
+        }
         let mut reread = self.reread.clone();
         if std::env::var_os("AXION_NO_JOIN_REREAD_COPY").is_none() {
             let mut reads = HashSet::default();
@@ -16668,8 +16713,21 @@ impl Kept {
             reread,
             pieces: self.pieces.clone(),
             upd_base: self.upd_base.clone(),
+            reads: self.reads.clone(),
+            later,
         }
     }
+}
+
+/// A piece `x = field name r` (not itself given away) while `r` is still used on this path, or
+/// after the join: `r` frees the piece whole later, so a part of it given away (`eatL (ml (om
+/// r))` before `od r`) must be a copy (fuzz `nested_fields`; AXION_NO_LIVE_ROOT_PIECE: refused)
+fn piece_of_live_root(x: &str, r: &str, name: &str, body: &Term, kept: &Kept) -> bool {
+    if std::env::var_os("AXION_NO_LIVE_ROOT_PIECE").is_some() {
+        return false;
+    }
+    let _ = (x, name);
+    term_mentions_any(body, &HashSet::from_iter([r.to_string()])) || kept.after.contains(r)
 }
 
 /// Is field `name` of `r` read anywhere in `t`? Read again after it was given away (`step (st o)`
@@ -16898,7 +16956,9 @@ fn copy_embedded_field_reads(
             }),
             _,
             body,
-        ) if (borrowed.contains(r.as_str()) || kept.wants_copy(r, name, body))
+        ) if (borrowed.contains(r.as_str())
+            || kept.wants_copy(x, r, name, body)
+            || piece_of_live_root(x, r, name, body, kept))
             && !built_into(x, body, ba) =>
         {
             let mut more = borrowed.clone();
@@ -16913,7 +16973,7 @@ fn copy_embedded_field_reads(
             }),
             sp,
             body,
-        ) if (borrowed.contains(r.as_str()) || kept.wants_copy(r, name, body))
+        ) if (borrowed.contains(r.as_str()) || kept.wants_copy(x, r, name, body))
             && built_into(x, body, ba) =>
         {
             let ty = fields_of
@@ -16969,6 +17029,8 @@ fn copy_embedded_field_reads(
                     reread: kept.reread.clone(),
                     pieces: kept.pieces.clone(),
                     upd_base: kept.upd_base.clone(),
+                    reads: kept.reads.clone(),
+                    later: kept.later.clone(),
                 }
             } else {
                 kept.joined(r, body)
@@ -17005,6 +17067,63 @@ fn update_bases(t: &Term) -> HashMap<String, (String, Vec<String>)> {
                                 x.clone(),
                                 (b.clone(), fields.iter().map(|(n, _)| n.clone()).collect()),
                             );
+                        }
+                        Rhs::Op(_) => {}
+                        Rhs::If(_, a, b) => {
+                            go(a, out);
+                            go(b, out);
+                        }
+                        Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| go(a, out)),
+                    }
+                    t = rest;
+                }
+                Term::Drop(_, _, _, _, rest) => t = rest,
+                Term::Ret(r, _) => {
+                    match r {
+                        Rhs::If(_, a, b) => {
+                            go(a, out);
+                            go(b, out);
+                        }
+                        Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| go(a, out)),
+                        Rhs::Op(_) => {}
+                    }
+                    return;
+                }
+            }
+        }
+    }
+    let mut out = HashMap::default();
+    go(t, &mut out);
+    out
+}
+
+/// Every `let y = field f r` in `t` (in branches too): (`r`, `f`) → the binders `y`; and every
+/// by-copy update `let y = update r { f, g… }` under (`r`, "\0f,g…") (it shares `r`'s other
+/// fields).
+fn field_read_binders(t: &Term) -> HashMap<(String, String), Vec<String>> {
+    fn go(t: &Term, out: &mut HashMap<(String, String), Vec<String>>) {
+        let mut t = t;
+        loop {
+            match t {
+                Term::Let(x, r, _, rest) => {
+                    match r {
+                        Rhs::Op(Op::Field {
+                            rec: Atom::Var(v),
+                            name,
+                        }) => out
+                            .entry((v.clone(), name.clone()))
+                            .or_default()
+                            .push(x.clone()),
+                        Rhs::Op(Op::UpdateRecord {
+                            base: Atom::Var(v),
+                            inplace: false,
+                            fields,
+                            ..
+                        }) => {
+                            let set: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+                            out.entry((v.clone(), format!("\0{}", set.join(","))))
+                                .or_default()
+                                .push(x.clone());
                         }
                         Rhs::Op(_) => {}
                         Rhs::If(_, a, b) => {
@@ -19722,12 +19841,56 @@ fn reclaim_cond_escape(
                 None => b,
             };
             if let Some((src, ty, slot, fkey)) = field_moveout {
+                // (another heap field read out of `src` before, still used: `src` frees it, so
+                // its drop goes after that piece's last use — `let a1 = od r; …; ml (om r); …
+                // go a1 …`: freed at the `om` read, `a1` was read freed; fuzz `nested_fields`;
+                // AXION_NO_PIECE_LIVE_DROP: refused natively)
+                // (an update of `src` sharing a heap field with it is such a piece; a read of the
+                // same field is `x`'s, not `src`'s)
+                let moved_name = match &rhs {
+                    Rhs::Op(Op::Field { name, .. }) => name.clone(),
+                    _ => String::new(),
+                };
+                let shares_heap = |set: &str| {
+                    let names: Vec<&str> = set.split(',').collect();
+                    let heap = recinfo.record_heap_fields(names[0]);
+                    recinfo
+                        .update_shared_fields(&names)
+                        .iter()
+                        .any(|i| heap.contains(i))
+                };
+                let pieces: HashSet<String> = if std::env::var_os("AXION_NO_PIECE_LIVE_DROP")
+                    .is_none()
+                {
+                    FIELD_PIECES.with(|p| {
+                        p.borrow()
+                            .iter()
+                            .filter(|((r, name), _)| {
+                                r == &src
+                                    && match name.strip_prefix('\0') {
+                                        Some(set) => shares_heap(set),
+                                        None => {
+                                            *name != moved_name && recinfo.named_field_is_heap(name)
+                                        }
+                                    }
+                            })
+                            .flat_map(|(_, ys)| ys.iter().filter(|y| **y != x).cloned())
+                            .collect()
+                    })
+                } else {
+                    HashSet::default()
+                };
                 let owned: Vec<_> = owned
                     .into_iter()
                     .filter(|(v, _)| v != &src && v != &x)
                     .chain(std::iter::once((x.clone(), Some(fkey))))
                     .collect();
                 let rest = reclaim_cond_escape(*b, owned, ba, br, recinfo, dty);
+                if !pieces.is_empty() && term_mentions_any(&rest, &pieces) {
+                    if let Some(t) = drop_after_pieces(&rest, &src, &ty, slot, sp, pieces) {
+                        return Term::Let(x, rhs, sp, Box::new(t));
+                    }
+                }
                 return Term::Let(
                     x,
                     rhs,
@@ -21515,10 +21678,42 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo, owned: &HashSet<St
                                                                  // last holder — the result, dropped later, is. (Only what the function owns: a borrowed base,
                                                                  // a getter's result, is never freed here, and the result must leave it the shared fields.)
     let mut die_at_update: HashSet<String> = HashSet::default();
+    // drops inside the arms of a conditional on this path: (name, straight drops before it,
+    // keyed, skip) — a holder freed in the arms (`if c then length (od u2) else …`, `u2` dead
+    // after) is not escaping: it ranks at its conditional, and its arms' drops are rewritten
+    let arms_on = std::env::var_os("AXION_NO_SWAP_ARM_DROPS").is_none();
+    let mut arm_drops: Vec<(String, usize, bool, Vec<usize>)> = Vec::new();
+    fn nested_drops(r: &Rhs, at: usize, out: &mut Vec<(String, usize, bool, Vec<usize>)>) {
+        fn term(t: &Term, at: usize, out: &mut Vec<(String, usize, bool, Vec<usize>)>) {
+            let mut t = t;
+            loop {
+                match t {
+                    Term::Let(_, r, _, b) => {
+                        nested_drops(r, at, out);
+                        t = b;
+                    }
+                    Term::Drop(x, k, skip, _, b) => {
+                        out.push((x.clone(), at, k.is_some(), skip.clone()));
+                        t = b;
+                    }
+                    Term::Ret(r, _) => return nested_drops(r, at, out),
+                }
+            }
+        }
+        match r {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                term(a, at, out);
+                term(b, at, out);
+            }
+            Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| term(a, at, out)),
+        }
+    }
     let mut cur: &Term = t;
     loop {
         match cur {
             Term::Let(r, rhs, _, body) => {
+                nested_drops(rhs, drops.len(), &mut arm_drops);
                 if let Rhs::Op(Op::UpdateRecord {
                     base: Atom::Var(b),
                     fields,
@@ -21549,10 +21744,19 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo, owned: &HashSet<St
                 drops.push((x.clone(), k.is_some(), skip.clone()));
                 cur = body;
             }
-            Term::Ret(..) => break,
+            Term::Ret(rhs, _) => {
+                nested_drops(rhs, drops.len(), &mut arm_drops);
+                break;
+            }
         }
     }
+    if !arms_on {
+        arm_drops.clear();
+    }
     let mut new_skips: HashMap<String, Vec<usize>> = HashMap::default();
+    // the holders freed in arms: their new shared skips (each arm drop keeps its moved slots)
+    let mut arm_new: HashMap<String, Vec<usize>> = HashMap::default();
+    let mut all_shared_out: HashSet<usize> = HashSet::default();
     if !updates.is_empty() {
         // every holder: its shared slots, and its (single, keyed) drop on this path
         let mut slots_of: HashMap<&str, HashSet<usize>> = HashMap::default();
@@ -21570,18 +21774,35 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo, owned: &HashSet<St
         // the heap entries of a skip have to come from the sharing)
         // A holder not dropped on this path escapes (moved into a call, a structure, returned):
         // whoever receives it frees all it holds, so for every field it shares it is the LAST
-        // holder. Holders dropped here must be dropped once, keyed, skipping only shared slots.
+        // holder. Holders dropped here must be dropped once, keyed, skipping only shared slots
+        // — or slots no other holder shares, kept skipped as they are: a field moved out of the
+        // holder (`eatL (od r)` before `u2 = r { od = … }`, then `ps (om u2)` read after `r`'s
+        // drop: `r` kept `om`; fuzz `nested_fields`; AXION_NO_SWAP_KEEPS_MOVED: as before)
+        let keeps_moved = std::env::var_os("AXION_NO_SWAP_KEEPS_MOVED").is_none();
+        let all_shared: HashSet<usize> = slots_of.values().flatten().copied().collect();
+        all_shared_out.clone_from(&all_shared);
         let applicable = drop_at.keys().any(|x| slots_of.contains_key(x))
             && slots_of.iter().all(|(x, slots)| {
                 let heap = heap_of.get(*x);
+                let skip_ok = |sk: &[usize]| {
+                    sk.iter().all(|i| {
+                        slots.contains(i)
+                            || heap.is_some_and(|h| !h.contains(i))
+                            || (keeps_moved && !all_shared.contains(i))
+                    })
+                };
                 match drops.iter().filter(|(d, _, _)| d == x).count() {
-                    0 => true,
+                    0 => arm_drops
+                        .iter()
+                        .filter(|(d, ..)| d == x)
+                        .all(|(_, _, keyed, sk)| *keyed && skip_ok(sk)),
                     1 => {
                         drop_at.contains_key(x)
-                            && drops[drop_at[x]]
-                                .2
-                                .iter()
-                                .all(|i| slots.contains(i) || heap.is_some_and(|h| !h.contains(i)))
+                            && drops[drop_at[x]].2.iter().all(|i| {
+                                slots.contains(i)
+                                    || heap.is_some_and(|h| !h.contains(i))
+                                    || (keeps_moved && !all_shared.contains(i))
+                            })
                     }
                     _ => false,
                 }
@@ -21617,11 +21838,18 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo, owned: &HashSet<St
             for (x, slots) in &slots_of {
                 for &i in slots {
                     let root = find(&mut parent, (x.to_string(), i));
-                    // (a base dying at its update ranks before every drop on the path)
-                    let at = match drop_at.get(x) {
-                        Some(&i) => i + 1,
-                        None if die_at_update.contains(*x) => 0,
-                        None => usize::MAX,
+                    // (a base dying at its update ranks before every drop on the path; one
+                    // freed in a conditional's arms, between the drops around it)
+                    let in_arms = arm_drops
+                        .iter()
+                        .filter(|(d, ..)| d == x)
+                        .map(|(_, p, ..)| 2 * p + 1)
+                        .max();
+                    let at = match (drop_at.get(x), in_arms) {
+                        (Some(&i), _) => 2 * (i + 1),
+                        (None, Some(a)) => a,
+                        (None, None) if die_at_update.contains(*x) => 0,
+                        (None, None) => usize::MAX,
                     };
                     let e = owner.entry(root).or_insert((at, x.to_string()));
                     if at > e.0 {
@@ -21630,7 +21858,8 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo, owned: &HashSet<St
                 }
             }
             for (x, slots) in &slots_of {
-                if !drop_at.contains_key(x) {
+                let armed = !drop_at.contains_key(x) && arm_drops.iter().any(|(d, ..)| d == x);
+                if !drop_at.contains_key(x) && !armed {
                     continue; // an escaping holder: no drop here to rewrite
                 }
                 let mut skip: Vec<usize> = slots
@@ -21641,12 +21870,94 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo, owned: &HashSet<St
                         owner.get(&root).is_some_and(|(_, o)| o != x)
                     })
                     .collect();
+                if keeps_moved && !armed {
+                    // (heap slots only: a scalar one skipped frees nothing less)
+                    let heap = heap_of.get(*x);
+                    skip.extend(drops[drop_at[x]].2.iter().filter(|i| {
+                        !slots.contains(i)
+                            && !all_shared.contains(i)
+                            && heap.is_some_and(|h| h.contains(i))
+                    }));
+                }
                 skip.sort_unstable();
-                new_skips.insert(x.to_string(), skip);
+                skip.dedup();
+                if armed {
+                    arm_new.insert(x.to_string(), skip);
+                } else {
+                    new_skips.insert(x.to_string(), skip);
+                }
             }
         }
     }
     // apply, and recurse into the nested chains of the branches
+    fn rewrite_arm_drops(t: &mut Term, new: &HashMap<String, Vec<usize>>, shared: &HashSet<usize>) {
+        let rhs = |r: &mut Rhs| match r {
+            Rhs::Op(_) => {}
+            Rhs::If(_, a, b) => {
+                rewrite_arm_drops(a, new, shared);
+                rewrite_arm_drops(b, new, shared);
+            }
+            Rhs::Case(_, arms) => arms
+                .iter_mut()
+                .for_each(|(_, a)| rewrite_arm_drops(a, new, shared)),
+        };
+        let mut t = t;
+        loop {
+            match t {
+                Term::Let(_, r, _, b) => {
+                    rhs(r);
+                    t = b;
+                }
+                Term::Drop(x, _, skip, _, b) => {
+                    if let Some(n) = new.get(x.as_str()) {
+                        let mut s2: Vec<usize> = skip
+                            .iter()
+                            .copied()
+                            .filter(|i| !shared.contains(i))
+                            .chain(n.iter().copied())
+                            .collect();
+                        s2.sort_unstable();
+                        s2.dedup();
+                        *skip = s2;
+                    }
+                    t = b;
+                }
+                Term::Ret(r, _) => return rhs(r),
+            }
+        }
+    }
+    if !arm_new.is_empty() {
+        let mut cur: &mut Term = t;
+        loop {
+            match cur {
+                Term::Let(_, rhs, _, body) => {
+                    let mut probe = Term::Ret(
+                        std::mem::replace(rhs, Rhs::Op(Op::Atom(Atom::Int(0)))),
+                        NO_SPAN,
+                    );
+                    rewrite_arm_drops(&mut probe, &arm_new, &all_shared_out);
+                    let Term::Ret(back, _) = probe else {
+                        unreachable!("a ret stays one")
+                    };
+                    *rhs = back;
+                    cur = body;
+                }
+                Term::Drop(_, _, _, _, body) => cur = body,
+                Term::Ret(rhs, _) => {
+                    let mut probe = Term::Ret(
+                        std::mem::replace(rhs, Rhs::Op(Op::Atom(Atom::Int(0)))),
+                        NO_SPAN,
+                    );
+                    rewrite_arm_drops(&mut probe, &arm_new, &all_shared_out);
+                    let Term::Ret(back, _) = probe else {
+                        unreachable!("a ret stays one")
+                    };
+                    *rhs = back;
+                    break;
+                }
+            }
+        }
+    }
     let recurse = |rhs: &mut Rhs| match rhs {
         Rhs::If(_, a, b) => {
             swap_update_skip_owner(a, recinfo, owned);
@@ -22978,6 +23289,53 @@ fn only_dropped_leaving(t: &Term, v: &str, allowed: &[usize]) -> bool {
                 && only_dropped_leaving(b, v, allowed)
         }
         Term::Ret(r, _) => rhs_ok(r),
+    }
+}
+
+thread_local! {
+    /// [`field_read_binders`] of the function [`reclaim_cond_escape`] is walking
+    static FIELD_PIECES: std::cell::RefCell<HashMap<(String, String), Vec<String>>> =
+        std::cell::RefCell::new(HashMap::default());
+}
+
+/// `t` with `drop v : key skip{slot}` placed on its straight run just after the last mention of
+/// `names` (pieces read out of `v`, and pieces read out of them): None when that is the `ret`.
+fn drop_after_pieces(
+    t: &Term,
+    v: &str,
+    key: &str,
+    slot: usize,
+    sp: Span,
+    mut names: HashSet<String>,
+) -> Option<Term> {
+    if !term_mentions_any(t, &names) {
+        return Some(Term::Drop(
+            v.to_string(),
+            Some(key.to_string()),
+            vec![slot],
+            sp,
+            Box::new(t.clone()),
+        ));
+    }
+    match t {
+        Term::Let(y, r, s2, rest) => {
+            if matches!(r, Rhs::Op(Op::Field { rec: Atom::Var(src), .. }) if names.contains(src)) {
+                names.insert(y.clone());
+            }
+            let rest = drop_after_pieces(rest, v, key, slot, sp, names)?;
+            Some(Term::Let(y.clone(), r.clone(), *s2, Box::new(rest)))
+        }
+        Term::Drop(d, k, sk, s2, rest) => {
+            let rest = drop_after_pieces(rest, v, key, slot, sp, names)?;
+            Some(Term::Drop(
+                d.clone(),
+                k.clone(),
+                sk.clone(),
+                *s2,
+                Box::new(rest),
+            ))
+        }
+        Term::Ret(..) => None,
     }
 }
 

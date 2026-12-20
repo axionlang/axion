@@ -241,7 +241,6 @@
   drop _t4 : P skip{2}
   drop _t6 : String
   drop _t7 : List$Int
-  drop _t7 : List$Int
   drop _t7 : P
   drop _t9 : String
   drop b0 : P skip{1}
@@ -255,8 +254,8 @@
   drop b2 : P skip{2}
   drop b2 : P skip{2}
   drop p : P
-  drop p : P skip{0 1 2 3}
   drop p : P skip{0}
+  drop p : P skip{1 2 3}
   else
   else
   else
@@ -430,7 +429,7 @@
   let _t7 = field xs b2  ; Δ{b0 b1 b2}
   let _t8 = call keepS _t7 0  ; Δ{_t3 _t6 _t7}
   let _t8 = call sumL _t7  ; Δ{b0 b1 b2}
-  let _t8 = call sumL _t7  ; Δ{b0 b1 b2}
+  let _t8 = call sumL$own0 _t7  ; Δ{b0 b1 b2}
   let _t8 = rtcall axion_str_len _t7  ; Δ{}
   let _t8 = rtcall axion_str_len _t7  ; Δ{}
   let _t9 = showInt _t8  ; Δ{_t3 _t6} · makes String

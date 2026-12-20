@@ -3459,9 +3459,16 @@ impl Verifier<'_> {
                     // read of the same slot becomes a borrow of that owner. Promoting every one
                     // made an early, dead read look owned and alive on this path only (a false
                     // `Unbalanced` against a branch that keeps the record whole).
+                    // (the latest one already owned and gone — it took the slot at its read,
+                    // `early_moveout_slot`, and was freed before this drop — is still the owner:
+                    // an earlier read is a borrow of it, not left the slot, a false leak when
+                    // the record's drop waited for a sharing update; AXION_NO_DEAD_HEIR)
+                    let dead_heir = std::env::var_os("AXION_NO_DEAD_HEIR").is_none();
                     let mut owner: HashMap<usize, (usize, String)> = HashMap::default();
                     for pv in &promote {
-                        let live = st.get(pv).is_some_and(|v| v.dead.is_none());
+                        let live = st.get(pv).is_some_and(|v| {
+                            v.dead.is_none() || (dead_heir && v.owned && !v.borrows.contains(x))
+                        });
                         let (Some((_, slot)), true) = (self.projections.get(pv), live) else {
                             continue;
                         };

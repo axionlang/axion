@@ -52,10 +52,10 @@
     Nil ->
     _ ->
     drop w : W
-    drop w1 : W skip{0 1 2 3}
-    drop w1 : W skip{0 1 2 3}
-    drop w1 : W skip{0 1 2 3}
-    drop w1 : W skip{0 1 2 3}
+    drop w1 : W skip{0 1}
+    drop w1 : W skip{0 1}
+    drop w1 : W skip{0 1}
+    drop w1 : W skip{0 1}
     drop w3 : W skip{0 1}
     drop w3 : W skip{0 1}
     let $updfield1 = field cs w  ; Δ{}

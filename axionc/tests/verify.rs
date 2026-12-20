@@ -1377,6 +1377,8 @@ fn verifier_catches_a_field_read_given_away_then_read_again() {
     let bad = axionc()
         .args(["--emit", "verify", &path])
         .env("AXION_NO_FIELD_REREAD_COPY", "1")
+        // (the earlier-read copy covers this shape too)
+        .env("AXION_NO_EARLIER_READ_COPY", "1")
         .output()
         .unwrap();
     let bads = String::from_utf8_lossy(&bad.stdout);
@@ -1590,6 +1592,9 @@ fn verifier_catches_each_field_read_branch_shape_without_its_fix() {
             .args(["--emit", "verify", &path])
             .env(knob, "1")
             .env("AXION_NO_NESTED_FIELD_FRESH", "1")
+            // (the owner swap's newer rules cover the skip-conflict shapes too)
+            .env("AXION_NO_SWAP_KEEPS_MOVED", "1")
+            .env("AXION_NO_SWAP_ARM_DROPS", "1")
             .output()
             .unwrap();
         let bads = String::from_utf8_lossy(&bad.stdout);
@@ -1913,6 +1918,8 @@ fn verifier_catches_a_record_freed_whole_while_its_field_is_consumed() {
         .env("AXION_NO_LET_COND_DYING", "1")
         // (the arm-path skips alone already keep `flat`'s `else` arm from the `then` arm's skip)
         .env("AXION_NO_ARM_PATH_SKIPS", "1")
+        // (the earlier-read copy covers `nested` too)
+        .env("AXION_NO_EARLIER_READ_COPY", "1")
         .output()
         .unwrap();
     let bads = String::from_utf8_lossy(&bad.stdout);
@@ -1971,6 +1978,8 @@ fn verifier_catches_a_field_moved_out_in_one_branch() {
         c.args(["--emit", "verify", &path]);
         if let Some(k) = knob {
             c.env(k, "1");
+            // (the earlier-read copy covers several of these shapes too)
+            c.env("AXION_NO_EARLIER_READ_COPY", "1");
         }
         String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
     };
@@ -2080,6 +2089,8 @@ fn verifier_refuses_update_moves_without_their_fixes() {
         c.args(["--emit", "verify", &path]);
         if let Some(k) = knob {
             c.env(k, "1");
+            // (the earlier-read copy covers several of these shapes too)
+            c.env("AXION_NO_EARLIER_READ_COPY", "1");
         }
         String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
     };

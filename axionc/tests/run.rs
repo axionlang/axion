@@ -540,6 +540,39 @@ fn let_bound_pieces_are_copied_where_they_are_built_in() {
     agree_across_backends("let_bound_pieces.axi", "4\n7\n5\n9\n");
 }
 
+/// Fields moved out of a record while another piece of it is still used (`field_piece_moves.axi`;
+/// ASan/LSan in sanitize.sh; fuzz `nested_fields` seed 20261220): each shape was refused
+/// natively, and comes back refused with its rule turned off.
+#[test]
+fn fields_move_out_while_other_pieces_live() {
+    agree_across_backends(
+        "field_piece_moves.axi",
+        "15\n17\n15 9\n17\n26\n26 5\n20 13\n",
+    );
+    let fx = fixture("field_piece_moves.axi");
+    for (knob, fun) in [
+        ("AXION_NO_EARLIER_READ_COPY", "earlier"),
+        ("AXION_NO_SWAP_KEEPS_MOVED", "moved"),
+        ("AXION_NO_SWAP_ARM_DROPS", "movedArms"),
+        ("AXION_NO_PIECE_LIVE_DROP", "sibling"),
+        ("AXION_NO_PIECE_LIVE_DROP", "shared"),
+        ("AXION_NO_DEAD_HEIR", "shared"),
+        ("AXION_NO_EARLIER_READ_COPY", "inArm"),
+        ("AXION_NO_LIVE_ROOT_PIECE", "liveRoot"),
+    ] {
+        let out = axionc()
+            .env(knob, "1")
+            .args(["run", "--backend", "cranelift", &fx])
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains(&format!("in `{fun}`")),
+            "{knob}: expected `{fun}` refused, got {err}"
+        );
+    }
+}
+
 #[test]
 fn fields_move_out_of_updates_sharing_with_their_base() {
     agree_across_backends("update_shared_moves.axi", "27\n70\n112\n95\n68\n77\n48\n");
