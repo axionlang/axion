@@ -1827,7 +1827,12 @@ pub fn analyze_module(
     lint::warn_simpler_forms(&module, &own_fns, diags);
     rewrite_int_lits(&mut module, &mono.integer_lits, &mono.user_lits);
     let mut mono = mono;
-    materialize_specs(&mut module, &mono.specs, &mut mono.makecon_tys);
+    materialize_specs(
+        &mut module,
+        &mono.specs,
+        &mut mono.makecon_tys,
+        &mut mono.arrows.spans,
+    );
     phase_mark("method resolution + specs");
     // Monomorphic `show`/`showArg` synthesized for tuples and multi-param derived
     // data (no usable nominal instance to specialize). Injected after
@@ -2447,6 +2452,7 @@ fn materialize_specs(
     module: &mut ast::Module,
     specs: &[infer::SpecPlan],
     makecon_tys: &mut crate::fxhash::HashMap<ast::Span, ast::Type>,
+    arrows: &mut crate::fxhash::HashMap<ast::Span, usize>,
 ) {
     if specs.is_empty() {
         return;
@@ -2488,6 +2494,40 @@ fn materialize_specs(
             res.insert((plan.name.clone(), *span), name.clone());
         }
         rewrite_func(&mut clone, &plan.name.clone(), &res);
+        // its closures take the arrows of its types where they differ from the source's: each
+        // such lambda or application moves to a span of its own holding them (a constructor's
+        // application keeps its type there too)
+        if !plan.arrows.is_empty() {
+            let d = lam_band * diag::CLONE_SPAN_STRIDE;
+            lam_band -= 1;
+            let ks: crate::fxhash::HashMap<ast::Span, usize> =
+                plan.arrows.iter().copied().collect();
+            let cons: crate::fxhash::HashMap<ast::Span, &ast::Type> =
+                plan.con_tys.iter().map(|(sp, t)| (*sp, t)).collect();
+            fn walk_arrows(
+                e: &mut ast::Expr,
+                d: usize,
+                ks: &crate::fxhash::HashMap<ast::Span, usize>,
+                cons: &crate::fxhash::HashMap<ast::Span, &ast::Type>,
+                arrows: &mut crate::fxhash::HashMap<ast::Span, usize>,
+                tys: &mut crate::fxhash::HashMap<ast::Span, ast::Type>,
+            ) {
+                if let ast::Expr::Lam(_, _, sp) | ast::Expr::App(_, _, sp) = e {
+                    if let Some(&k) = ks.get(sp) {
+                        let old = *sp;
+                        offset_span(sp, d);
+                        arrows.insert(*sp, k);
+                        if let Some(t) = cons.get(&old) {
+                            tys.insert(*sp, (*t).clone());
+                        }
+                    }
+                }
+                for_each_subexpr_mut(e, &mut |x| walk_arrows(x, d, ks, cons, arrows, tys));
+            }
+            for_each_func_expr_mut(&mut clone, &mut |e| {
+                walk_arrows(e, d, &ks, &cons, arrows, makecon_tys);
+            });
+        }
         // its lambdas take the clone's types: each parameter moves to a span of its own, which
         // holds its type here (the source's span holds the generic one), so the lifted lambda
         // owns and frees a `List String`, not a `List a` it has no destructor for
@@ -2826,6 +2866,7 @@ fn specialize_hofs(
             f,
             &hof_arrow,
             &fn_names,
+            &CapArity::default(),
             &HashSet::default(),
             &mut demand_pairs,
         );
@@ -2915,11 +2956,19 @@ fn specialize_hofs(
     }));
     lends.fns.sort();
     loop {
+        let ar = CapArity::of(module, &hof_arrow);
         let mut demands: HashSet<(String, String)> = HashSet::default();
         for f in module.funcs.iter().filter(|f| !skip.contains(&f.name)) {
-            collect_func_demands(f, &hof_arrow, &fn_names, &HashSet::default(), &mut demands);
+            collect_func_demands(
+                f,
+                &hof_arrow,
+                &fn_names,
+                &ar,
+                &HashSet::default(),
+                &mut demands,
+            );
         }
-        demands.retain(|(_, clos)| !unsafe_clos.contains(clos));
+        demands.retain(|(_, clos)| !unsafe_clos.contains(CapArity::base(clos)));
         // A clone of a clone of … is made when a recursion wraps a closure it got in a lambda that
         // also captures another closure parameter (`go k0 (n - 1) (\r -> k (k0 r))`): replacing
         // `k0` changes the lambda's body, which is then lifted under a new name, and asks for a
@@ -2935,6 +2984,10 @@ fn specialize_hofs(
         }
         for (hof, clos) in &fresh {
             generated.insert((hof.clone(), clos.clone()));
+            // (`clos` is the clone's key: the closure's name, with how many arguments the calls
+            // apply to it first when that is not what the arities imply — `CapArity`)
+            let key = clos;
+            let (clos, pre) = CapArity::split(key);
             if let Some(src) = clone_src.get(hof) {
                 let clos_sig = by_name.get(clos).and_then(|f| f.sig.as_ref());
                 let clos_cs = by_name
@@ -2945,7 +2998,7 @@ fn specialize_hofs(
                 if let Some((clone, view)) = make_hof_spec(
                     src,
                     hof_arrow[hof],
-                    clos,
+                    (key, clos, pre),
                     clos_sig,
                     clos_cs,
                     delta,
@@ -2998,7 +3051,14 @@ fn specialize_hofs(
         }
         // rewrite ALL call sites (generic bodies + clones) to the specialized names.
         for f in module.funcs.iter_mut().filter(|f| !skip.contains(&f.name)) {
-            rewrite_func_calls(f, &generated, &hof_arrow, &fn_names, &HashSet::default());
+            rewrite_func_calls(
+                f,
+                &generated,
+                &hof_arrow,
+                &fn_names,
+                &ar,
+                &HashSet::default(),
+            );
         }
     }
     caller_view
@@ -3907,6 +3967,7 @@ fn collect_func_demands(
     f: &ast::Func,
     hof_arrow: &crate::fxhash::HashMap<String, usize>,
     fn_names: &crate::fxhash::HashSet<String>,
+    ar: &CapArity,
     outer_bound: &crate::fxhash::HashSet<String>,
     out: &mut crate::fxhash::HashSet<(String, String)>,
 ) {
@@ -3914,14 +3975,14 @@ fn collect_func_demands(
         let mut b = outer_bound.clone();
         c.pats.iter().for_each(|p| pat_bound(p, &mut b));
         match &c.body {
-            ast::Body::Plain(e) => collect_hof_demands(e, hof_arrow, fn_names, &mut b, out),
+            ast::Body::Plain(e) => collect_hof_demands(e, hof_arrow, fn_names, ar, &mut b, out),
             ast::Body::Guarded(arms) => arms.iter().for_each(|(g, r)| {
-                collect_hof_demands(g, hof_arrow, fn_names, &mut b, out);
-                collect_hof_demands(r, hof_arrow, fn_names, &mut b, out);
+                collect_hof_demands(g, hof_arrow, fn_names, ar, &mut b, out);
+                collect_hof_demands(r, hof_arrow, fn_names, ar, &mut b, out);
             }),
         }
         for w in &c.wher {
-            collect_func_demands(w, hof_arrow, fn_names, &b, out);
+            collect_func_demands(w, hof_arrow, fn_names, ar, &b, out);
         }
     }
 }
@@ -3932,20 +3993,21 @@ fn rewrite_func_calls(
     generated: &crate::fxhash::HashSet<(String, String)>,
     hof_arrow: &crate::fxhash::HashMap<String, usize>,
     fn_names: &crate::fxhash::HashSet<String>,
+    ar: &CapArity,
     outer_bound: &crate::fxhash::HashSet<String>,
 ) {
     for c in &mut f.clauses {
         let mut b = outer_bound.clone();
         c.pats.iter().for_each(|p| pat_bound(p, &mut b));
         match &mut c.body {
-            ast::Body::Plain(e) => rewrite_hof_calls(e, generated, hof_arrow, fn_names, &mut b),
+            ast::Body::Plain(e) => rewrite_hof_calls(e, generated, hof_arrow, fn_names, ar, &mut b),
             ast::Body::Guarded(arms) => arms.iter_mut().for_each(|(g, r)| {
-                rewrite_hof_calls(g, generated, hof_arrow, fn_names, &mut b);
-                rewrite_hof_calls(r, generated, hof_arrow, fn_names, &mut b);
+                rewrite_hof_calls(g, generated, hof_arrow, fn_names, ar, &mut b);
+                rewrite_hof_calls(r, generated, hof_arrow, fn_names, ar, &mut b);
             }),
         }
         for w in &mut c.wher {
-            rewrite_func_calls(w, generated, hof_arrow, fn_names, &b);
+            rewrite_func_calls(w, generated, hof_arrow, fn_names, ar, &b);
         }
     }
 }
@@ -4240,10 +4302,67 @@ fn pat_bound(pat: &ast::Pat, out: &mut crate::fxhash::HashSet<String>) {
 /// the `bound` set a local predicate parameter named `p` (the prelude's `any p …`, `filter p …`)
 /// would be mis-resolved to a same-named top-level CAF (`rsa_modexp`'s prime `p`) → a nonsense
 /// `any$$p` clone that binds an `Integer` where a function is expected.
+/// How many arguments a higher-order call applies to its closure first (`filter (gt n)`: one,
+/// `n`) is what the clone takes as leading parameters. It was worked out from the arities alone —
+/// the closure's minus its slot's (`gt :: Int -> Int -> Bool` in `a -> Bool`: one) — which is
+/// wrong when the slot's result is itself a function: `map max3 xs` applies `max3` to nothing,
+/// its `b` being `Int -> Int`, and the clone made for one capture was called with none (a type
+/// error on a correct program). A clone is keyed by the closure's name, with the count of
+/// arguments applied first when that is not what the arities imply (`map$$max3$a0`), so the
+/// names of every other clone stay as they were.
+#[derive(Default)]
+struct CapArity {
+    /// a closure function → the arrows of its signature
+    clos: crate::fxhash::HashMap<String, usize>,
+    /// a higher-order function → the arrows of its closure slot's type
+    slot: crate::fxhash::HashMap<String, usize>,
+}
+
+impl CapArity {
+    fn of(module: &ast::Module, hof_arrow: &crate::fxhash::HashMap<String, usize>) -> Self {
+        if std::env::var_os("AXION_NO_HOF_PREAPPLIED").is_some() {
+            return Self::default();
+        }
+        let mut ar = Self::default();
+        for f in &module.funcs {
+            let Some(sig) = &f.sig else { continue };
+            ar.clos.insert(f.name.clone(), sig.param_types().len());
+            if let Some(&k) = hof_arrow.get(&f.name) {
+                if let Some(t) = sig.param_types().get(k) {
+                    ar.slot.insert(f.name.clone(), t.param_types().len());
+                }
+            }
+        }
+        ar
+    }
+
+    fn key(&self, hof: &str, clos: &str, applied: usize) -> String {
+        match (self.clos.get(clos), self.slot.get(hof)) {
+            (Some(&g), Some(&s)) if g.saturating_sub(s) != applied => format!("{clos}$a{applied}"),
+            _ => clos.to_string(),
+        }
+    }
+
+    /// a key → the closure's name, and the count of arguments applied first if it says one
+    fn split(key: &str) -> (&str, Option<usize>) {
+        if let Some((c, n)) = key.rsplit_once("$a") {
+            if let Ok(n) = n.parse() {
+                return (c, Some(n));
+            }
+        }
+        (key, None)
+    }
+
+    fn base(key: &str) -> &str {
+        Self::split(key).0
+    }
+}
+
 fn collect_hof_demands(
     e: &ast::Expr,
     hof_arrow: &crate::fxhash::HashMap<String, usize>,
     fn_names: &crate::fxhash::HashSet<String>,
+    ar: &CapArity,
     bound: &mut crate::fxhash::HashSet<String>,
     out: &mut crate::fxhash::HashSet<(String, String)>,
 ) {
@@ -4256,10 +4375,10 @@ fn collect_hof_demands(
                     // (`filter (gt n)`) — spine its head to the concrete function; the
                     // captures are the pre-applied args, threaded at the clone's leading params.
                     if let Some(arg_k) = args.get(k) {
-                        let (chead, _caps) = app_spine(arg_k);
+                        let (chead, caps) = app_spine(arg_k);
                         if let ast::Expr::Var(g, _) = chead {
                             if fn_names.contains(g) && !bound.contains(g) {
-                                out.insert((h.clone(), g.clone()));
+                                out.insert((h.clone(), ar.key(h, g, caps.len())));
                             }
                         }
                     }
@@ -4268,7 +4387,7 @@ fn collect_hof_demands(
         }
     }
     for_each_subexpr_scoped(e, bound, &mut |c, b| {
-        collect_hof_demands(c, hof_arrow, fn_names, b, out);
+        collect_hof_demands(c, hof_arrow, fn_names, ar, b, out);
     });
 }
 
@@ -4427,10 +4546,11 @@ fn rewrite_hof_calls(
     generated: &crate::fxhash::HashSet<(String, String)>,
     hof_arrow: &crate::fxhash::HashMap<String, usize>,
     fn_names: &crate::fxhash::HashSet<String>,
+    ar: &CapArity,
     bound: &mut crate::fxhash::HashSet<String>,
 ) {
     for_each_subexpr_scoped_mut(e, bound, &mut |c, b| {
-        rewrite_hof_calls(c, generated, hof_arrow, fn_names, b);
+        rewrite_hof_calls(c, generated, hof_arrow, fn_names, ar, b);
     });
     if !matches!(e, ast::Expr::App(..)) {
         return;
@@ -4454,10 +4574,12 @@ fn rewrite_hof_calls(
     let ast::Expr::Var(g, _) = chead else {
         return;
     };
-    if !fn_names.contains(g) || bound.contains(g) || !generated.contains(&(h.clone(), g.clone())) {
+    let key = ar.key(&h, g, caps.len());
+    if !fn_names.contains(g) || bound.contains(g) || !generated.contains(&(h.clone(), key.clone()))
+    {
         return;
     }
-    let mangled = format!("{h}$${g}");
+    let mangled = format!("{h}$${key}");
     let span = e.span();
     // clone the pre-applied captures (leading), then the HOF args other than the arrow slot.
     let mut new_args: Vec<ast::Expr> = caps.iter().map(|c| (*c).clone()).collect();
@@ -4533,7 +4655,7 @@ fn replace_var_with_expr(e: &mut ast::Expr, from: &str, repl: &ast::Expr) {
 fn make_hof_spec(
     src: &ast::Func,
     k: usize,
-    clos: &str,
+    (key, clos, pre): (&str, &str, Option<usize>),
     clos_sig: Option<&ast::Type>,
     clos_constraints: &[(String, String)],
     delta: usize,
@@ -4543,7 +4665,7 @@ fn make_hof_spec(
 ) -> Option<(ast::Func, Option<Vec<ast::Mult>>)> {
     let mut clone = src.clone();
     let mut inherited = None;
-    clone.name = format!("{}$${clos}", src.name);
+    clone.name = format!("{}$${key}", src.name);
     // shift the clone's spans into a unique (deterministic) range so its inference keys don't
     // collide with the source's or another clone's (see `span_base` in `specialize_hofs`).
     offset_func_spans(&mut clone, delta);
@@ -4569,7 +4691,9 @@ fn make_hof_spec(
     let g_arity = clos_sig
         .map(|s| s.param_types().len())
         .unwrap_or(arrow_arity);
-    let captures = g_arity.saturating_sub(arrow_arity);
+    // (unless the calls say otherwise: `map max3 xs` applies `max3` to nothing first, its result
+    // `b` being a function — `CapArity`)
+    let captures = pre.unwrap_or(g_arity.saturating_sub(arrow_arity));
     // the closure's RESIDUAL type after its captured args (for the type-var match below), and
     // the captured params' types (for the clone's leading params).
     let (cap_tys, residual_clos_sig) = match clos_sig {
@@ -5960,6 +6084,17 @@ fn native_entry_problem(
              type it has no way to free it",
             base(last),
             ffi_audit::fmt_type(t)
+        ),
+        Some(NotNative::FunctionAtGeneric(g, t)) => format!(
+            "`{}` hands `{}` a function of type `{t}` where `{}` sees only a type variable as \
+             what a function returns: `{}` calls it with fewer arguments than native code built it \
+             to take. Pass a top-level function by name or a lambda (`{} (\\x -> …)`), which \
+             native code specializes, rather than a function kept in a variable",
+            base(last),
+            base(g),
+            base(g),
+            base(g),
+            base(g)
         ),
         Some(NotNative::NestedWhere) => format!(
             "`{}` has a `where` inside a local function's `where` that binds a value (or follows \

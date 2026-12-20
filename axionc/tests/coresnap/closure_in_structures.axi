@@ -69,6 +69,7 @@
 
 
 
+
                                                               drop _t85 : Closure
                                                               drop _t88 : Closure
                                                               drop _t91 : String
@@ -281,12 +282,12 @@
       let _t0 = callclo f x  ; Δ{f r}
       let _t0 = callclo f x  ; Δ{}
       let _t0 = callclo f x  ; Δ{}
-      let _t0 = closure lam$2 n  ; Δ{n r} · makes Closure
-      let _t0 = closure lam$2 n  ; Δ{} · makes Closure
+      let _t0 = closure lam$2 n owning  ; Δ{n r} · moves{n} · makes Closure
+      let _t0 = closure lam$2 n owning  ; Δ{} · makes Closure
       let _t0 = closure lam$3 $clocopy1 owning  ; Δ{r} · makes Closure
       let _t0 = closure lam$3 $clocopy1 owning  ; Δ{} · makes Closure
       let _t1 = call adders r  ; Δ{_t0} · makes List$Closure
-      let _t1 = call adders$own0 r  ; Δ{_t0 n r} · moves{r} · makes List$Closure
+      let _t1 = call adders$own0 r  ; Δ{_t0 r} · moves{r} · makes List$Closure
       let _t1 = call callAll r x  ; Δ{}
       let _t1 = call callAll$own0 r x  ; Δ{r} · moves{r}
       let _t1 = call labels r  ; Δ{_t0} · makes List$Closure
@@ -323,7 +324,7 @@
       ret case _t0 of
       ret case _t9 of
       ret closure lam$4  ; Δ{} · makes Closure
-      ret con Cons _t0 _t1  ; Δ{_t0 _t1 n} · moves{_t0 _t1} · makes List$Closure
+      ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Closure
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Closure
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Closure
       ret con Cons _t0 _t1  ; Δ{_t0 _t1} · moves{_t0 _t1} · makes List$Closure
@@ -573,6 +574,7 @@
   ret rtcall axion_free _p  ; Δ{}
   ret rtcall axion_free _p  ; Δ{}
   ret rtcall axion_free _p  ; Δ{}
+  ret rtcall axion_free _p  ; Δ{}
   ret showInt x  ; Δ{} · makes String
   ret tuple $clocp0 $clocp1  ; Δ{$clocp0 $clocp1} · moves{$clocp0 $clocp1} · makes heap
   ret tuple $clocp0 y  ; Δ{$clocp0} · moves{$clocp0} · makes heap
@@ -599,6 +601,7 @@ axion_drop_clo$lam$10 _p  =
 axion_drop_clo$lam$11 _p  =
 axion_drop_clo$lam$15 _p  =
 axion_drop_clo$lam$18 _p  =
+axion_drop_clo$lam$2 _p  =
 axion_drop_clo$lam$3 _p  =
 axion_drop_clo$lam$5 _p  =
 axion_drop_clo$lam$6 _p  =

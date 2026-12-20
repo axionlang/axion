@@ -2740,7 +2740,14 @@ impl Verifier<'_> {
             // a generic wrapper (`both xs ys = grabHeads xs ys`) has no concrete key, yet it hands
             // its caller the same shared elements — without this its summary was empty and the
             // caller's double free went unseen. Concrete call sites still apply the heap gate.
-            if heap_elem || self.mode.poly_elem {
+            // A returned CLOSURE holds what it captured: any piece of an argument, the spine of a
+            // list included (`mk z xs = case xs of Cons y ys -> \v -> … ys …` — the caller freed
+            // its list while the closure still read `ys`), not just heap elements.
+            let closure_res = std::env::var_os("AXION_NO_VERIFY_CLOSURE_SHARE").is_none()
+                && e.produces
+                    .as_ref()
+                    .is_some_and(|r| r.key.as_deref() == Some("Closure"));
+            if heap_elem || closure_res || self.mode.poly_elem {
                 if let Some(params) = self.elem_aliases.get(g) {
                     for &i in params {
                         if let Some(Atom::Var(v)) = args.get(i) {
@@ -2748,7 +2755,7 @@ impl Verifier<'_> {
                             // the result: an argument whose elements hold no heap type the result
                             // has (`List$Int` into `map mkP`; `unzip` over `List$tuple2$Int$Int`,
                             // whose result shares only the `Int`s) shares nothing with it
-                            if !self.mode.poly_elem {
+                            if !self.mode.poly_elem && !closure_res {
                                 let arg_heap = st
                                     .get(v)
                                     .and_then(|val| val.key.as_deref())

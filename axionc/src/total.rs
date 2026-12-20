@@ -708,7 +708,12 @@ pub fn check(module: &Module, diags: &mut Diagnostics) {
     }
     let mut m = module.clone();
     crate::resolve_methods(&mut m, &mono.resolutions);
-    crate::materialize_specs(&mut m, &mono.specs, &mut mono.makecon_tys);
+    crate::materialize_specs(
+        &mut m,
+        &mono.specs,
+        &mut mono.makecon_tys,
+        &mut mono.arrows.spans,
+    );
     for f in &mut m.funcs {
         restore_comparisons_fn(f);
     }

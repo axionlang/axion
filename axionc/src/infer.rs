@@ -252,6 +252,10 @@ struct Infer<'a> {
     /// span). Traces an element type that is still a type variable at `newArray`/`setArray`
     /// out to the call sites that fix it.
     inst_uses: Vec<(HashMap<u32, u32>, Span)>,
+    /// Each use of a generic binding by name: (the function using it, the name, the scheme's
+    /// type, its instantiation) — checked for function types at a type variable an arrow ends
+    /// in (`Arity::generic_fn`).
+    fn_var_sites: Vec<(String, String, Ty, HashMap<u32, u32>)>,
     /// For each signed top-level function, its scheme var → the fresh var its BODY was checked
     /// against (`check_body`).
     body_insts: Vec<HashMap<u32, u32>>,
@@ -266,6 +270,9 @@ struct Infer<'a> {
     /// each function's lambda parameter spans (`lam_param_tys` keys), so a specialization clone
     /// of it can give its lambdas the clone's types (`SpecPlan::lam_tys`)
     lam_params_of: HashMap<String, Vec<Span>>,
+    /// each function's lambda spans (`lam_full_tys` keys), so a specialization clone of it can
+    /// give its lambdas the arrows of the clone's types (`SpecPlan::arrows`)
+    lams_of: HashMap<String, Vec<Span>>,
     /// each function's constructor/tuple/record and application spans (`con_ret_tys` and
     /// `call_ret_tys` keys), so a specialization clone of it can give the values it builds and
     /// the calls it makes the clone's types (`SpecPlan::con_tys`)
@@ -373,7 +380,7 @@ pub struct Mono {
     /// The number of arrows of the type at each lambda (its own span) and of the result of each
     /// application whose result is a function: a native closure takes exactly as many arguments
     /// as its type has arrows (`core::eta_expand` makes every lambda and call agree)
-    pub arrows: HashMap<Span, usize>,
+    pub arrows: Arity,
     /// Spans where a HEAP value is put into an `Array` (directly, or through a generic function
     /// instantiated at a heap type), with the element type shown: rejected natively (AX0914).
     pub heap_array_elems: Vec<(Span, String)>,
@@ -430,6 +437,12 @@ pub struct SpecPlan {
     /// a `[x]` in `g$String` is a `List$String` its destructor frees, not a `List a` (no key: the
     /// cell and its String leaked)
     pub con_tys: Vec<(Span, Type)>,
+    /// the lambdas and function-valued applications whose type has another number of arrows in
+    /// the clone than in the source (`konst v = \\x -> v` at `v : Int -> Int`): (the node's span
+    /// in the source, its arrows in this clone), moved to spans of their own and recorded in
+    /// `Arity::spans` by `materialize_specs`, so the clone's closures take as many arguments as
+    /// its callers pass
+    pub arrows: Vec<(Span, usize)>,
 }
 
 /// Entry point: infers and checks the module's types. Returns the monomorphic
@@ -801,10 +814,12 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
         inst_sites: HashMap::default(),
         clonable_array_uses: Vec::new(),
         inst_uses: Vec::new(),
+        fn_var_sites: Vec::new(),
         body_insts: Vec::new(),
         call_ret_tys: HashMap::default(),
         lam_param_tys: HashMap::default(),
         lam_params_of: HashMap::default(),
+        lams_of: HashMap::default(),
         con_spans_of: HashMap::default(),
         lambda_fns: HashSet::default(),
         lam_full_tys: HashMap::default(),
@@ -1963,14 +1978,14 @@ impl Infer<'_> {
         for (sp, ty) in &inf.lam_full_tys {
             let k = fun_arrows(&inf.apply(ty));
             if k > 0 {
-                mono.arrows.insert(*sp, k);
+                mono.arrows.spans.insert(*sp, k);
             }
         }
         for (sp, ty) in call_tys {
             let resolved = inf.apply(&ty);
             let k = fun_arrows(&resolved);
             if k > 0 {
-                mono.arrows.insert(sp, k);
+                mono.arrows.spans.insert(sp, k);
             }
             if let Some(ast) = ty_to_ast(&resolved) {
                 mono.makecon_tys.entry(sp).or_insert(ast);
@@ -2009,6 +2024,20 @@ impl Infer<'_> {
         }
         mono
     }
+}
+
+/// What native closures need to agree on how many arguments each takes (`core::eta_expand`).
+#[derive(Debug, Clone, Default)]
+pub struct Arity {
+    /// the arrows of the type at each lambda (its own span) and of the result of each
+    /// function-valued application
+    pub spans: HashMap<Span, usize>,
+    /// a function → a generic function it uses at a type putting a function where the generic
+    /// one sees only a type variable as an arrow's result (`map g xs`, `g :: Int -> Int -> Int`
+    /// a local: `map` calls `g` with one argument, a closure taking two), with that type shown.
+    /// Native code leaves such a function out (AX0916); a higher-order call the specializer
+    /// clones (`map max3 xs`) is concrete and is not one of these.
+    pub generic_fn: HashMap<String, (String, String)>,
 }
 
 /// How many arrows a (resolved) type has at its top: `Int -> Int -> Int` 2, `Int` 0.
@@ -4533,6 +4562,73 @@ impl<'a> Infer<'a> {
         );
     }
 
+    /// The functions using a generic function at a type that puts a FUNCTION where the generic
+    /// one has a type variable an arrow ends in (`map :: (a -> b) -> …` with `b = Int -> Int`):
+    /// the generic code calls the closure with fewer arguments than it takes (`Arity::generic_fn`).
+    /// The generic function's own result counts only past its clause arity (`konst v = \x -> v`
+    /// builds a lambda of one parameter; `id x = x` hands back what it was given, as it was).
+    /// A constrained function's clones fix only its class variables (never a function type), so
+    /// it is checked like any other.
+    fn functions_at_generic_arrows(&self, module: &Module) -> HashMap<String, (String, String)> {
+        let mut out: HashMap<String, (String, String)> = HashMap::default();
+        if std::env::var_os("AXION_NO_GENERIC_FN_REFUSAL").is_some() {
+            return out;
+        }
+        let arity: HashMap<&str, usize> = module
+            .funcs
+            .iter()
+            .map(|f| {
+                (
+                    f.name.as_str(),
+                    f.clauses.first().map_or(0, |c| c.pats.len()),
+                )
+            })
+            .collect();
+        for (func, name, g, map) in &self.fn_var_sites {
+            // (a generic function holding a lambda is cloned at every call's types, concrete then:
+            // its closures take the clone's arrows, `SpecPlan::arrows`)
+            if out.contains_key(func) || self.lambda_fns.contains(name) {
+                continue;
+            }
+            let Some(&k) = arity.get(name.as_str()) else {
+                continue;
+            };
+            let at = |v: u32| -> Option<Ty> {
+                let t = self.apply(&Ty::Var(*map.get(&v)?));
+                matches!(t, Ty::Fun(..)).then_some(t)
+            };
+            fn inner(t: &Ty, at: &dyn Fn(u32) -> Option<Ty>) -> Option<Ty> {
+                match t {
+                    Ty::Fun(a, b) => inner(a, at).or_else(|| match &**b {
+                        Ty::Var(v) => at(*v),
+                        _ => inner(b, at),
+                    }),
+                    Ty::Con(_, args) => args.iter().find_map(|a| inner(a, at)),
+                    Ty::Tuple(ts) => ts.iter().find_map(|a| inner(a, at)),
+                    Ty::Var(_) => None,
+                }
+            }
+            let mut cur = g;
+            let mut depth = 0;
+            let mut found = None;
+            while let Ty::Fun(a, b) = cur {
+                found = found.or_else(|| inner(a, &at));
+                cur = b;
+                depth += 1;
+            }
+            if found.is_none() {
+                found = match cur {
+                    Ty::Var(v) if depth > k => at(*v),
+                    _ => inner(cur, &at),
+                };
+            }
+            if let Some(t) = found {
+                out.insert(func.clone(), (name.clone(), show_ty(&t)));
+            }
+        }
+        out
+    }
+
     fn discharge_obligations(&mut self, module: &Module) -> Mono {
         use crate::fxhash::{HashMap as Map, HashSet as Set};
         // Note: built-in Num/Ord instances are NOT added here on purpose — they are
@@ -5421,6 +5517,7 @@ impl<'a> Infer<'a> {
                 rewrites,
                 lam_tys: Vec::new(),
                 con_tys: Vec::new(),
+                arrows: Vec::new(),
             });
         }
         // rewrites the seed call-sites whose specializations are valid.
@@ -5456,6 +5553,7 @@ impl<'a> Infer<'a> {
             }
         }
 
+        let generic_fn = self.functions_at_generic_arrows(module);
         Mono {
             resolutions,
             specs,
@@ -5468,7 +5566,10 @@ impl<'a> Infer<'a> {
             synth_shows: synth_show_funcs(&show_needs, &decls),
             where_ret_tys: HashMap::default(),
             where_param_tys: HashMap::default(),
-            arrows: HashMap::default(),
+            arrows: Arity {
+                spans: HashMap::default(),
+                generic_fn,
+            },
         }
     }
 
@@ -5850,6 +5951,7 @@ impl<'a> Infer<'a> {
                         rewrites,
                         lam_tys: Vec::new(),
                         con_tys: Vec::new(),
+                        arrows: Vec::new(),
                     });
                 }
                 match site {
@@ -6015,6 +6117,30 @@ impl<'a> Infer<'a> {
                     Some((*sp, self.subst_to_ast(&t, &ids)?))
                 })
                 .collect();
+            // …and its closures take the clone's arrows
+            let arrows = if std::env::var_os("AXION_NO_SPEC_ARROWS").is_some() {
+                Vec::new()
+            } else {
+                let lams = self
+                    .lams_of
+                    .get(f)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|sp| Some((*sp, self.lam_full_tys.get(sp)?)));
+                let apps = self
+                    .con_spans_of
+                    .get(f)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|sp| Some((*sp, self.call_ret_tys.get(sp)?)));
+                lams.chain(apps)
+                    .filter_map(|(sp, t)| {
+                        let t = self.apply(t);
+                        let k = self.subst_to_ast(&t, &ids)?.param_types().len();
+                        (k != fun_arrows(&t)).then_some((sp, k))
+                    })
+                    .collect()
+            };
             specs.push(SpecPlan {
                 src: f.clone(),
                 name: format!("{f}${m}"),
@@ -6022,6 +6148,7 @@ impl<'a> Infer<'a> {
                 rewrites,
                 lam_tys,
                 con_tys,
+                arrows,
             });
         }
         for (pi, span, f, repls) in class_seeds {
@@ -6062,7 +6189,7 @@ impl<'a> Infer<'a> {
             synth_shows: Vec::new(),
             where_ret_tys: HashMap::default(),
             where_param_tys: HashMap::default(),
-            arrows: HashMap::default(),
+            arrows: Arity::default(),
         }
     }
 
@@ -6512,6 +6639,12 @@ impl<'a> Infer<'a> {
                             if let Some(w) = self.where_poly.get(&key) {
                                 self.where_insts.push((w.clone(), map.clone()));
                             }
+                            self.fn_var_sites.push((
+                                self.cur_fn.clone(),
+                                n.clone(),
+                                s.ty.clone(),
+                                map.clone(),
+                            ));
                             self.inst_uses.push((map, *span));
                             self.inst_sites.insert(*span, (n.clone(), ty.clone()));
                         }
@@ -6935,6 +7068,10 @@ impl<'a> Infer<'a> {
                 tb
             }
             Expr::Lam(pats, body, lspan) => {
+                self.lams_of
+                    .entry(self.cur_fn.clone())
+                    .or_default()
+                    .push(*lspan);
                 let mark = env.mark();
                 let params: Vec<Ty> = pats.iter().map(|p| self.infer_pat(env, p)).collect();
                 // closure-linearity: record each param's type by its `Pat::Var` span so

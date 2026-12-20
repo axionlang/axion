@@ -1858,6 +1858,9 @@ pub enum NotNative {
     /// holds a lambda taking a heap value of a generic type (`\\z -> … z`, `z : List a`): a
     /// closure owns its arguments, and a generic one has no destructor to free them with
     GenericLambdaParam(Type),
+    /// hands a function to a generic function that calls it with fewer arguments than it takes
+    /// (`infer::Arity::generic_fn`: the generic function, the function type at its type variable)
+    FunctionAtGeneric(String, String),
     /// a `where` inside a local function's `where` that is still there after `let` lifting (it
     /// binds a value, or the local's clause has guards): the lowering compiles one level
     NestedWhere,
@@ -2616,6 +2619,17 @@ fn for_each_op(t: &Term, g: &mut dyn FnMut(&Op)) {
         }
         Term::Drop(_, _, _, _, body) => for_each_op(body, g),
         Term::Ret(r, _) => rhs(r, g),
+    }
+}
+
+/// `true` if an AST type still has a type variable in it.
+fn type_has_var(t: &Type) -> bool {
+    match t {
+        Type::Var(_) => true,
+        Type::Arrow { from, to, .. } => type_has_var(from) || type_has_var(to),
+        Type::App(f, a) => type_has_var(f) || type_has_var(a),
+        Type::Tuple(ts) => ts.iter().any(type_has_var),
+        _ => false,
     }
 }
 
@@ -4628,7 +4642,7 @@ pub const NOT_ETA: &[&str] = &[
     "foldBytes",
 ];
 
-fn eta_expand(module: &ast::Module, arrows: &HashMap<Span, usize>) -> ast::Module {
+fn eta_expand(module: &ast::Module, arrows: &crate::infer::Arity) -> ast::Module {
     // absorb point-free curried lambdas into clause params first (`add = \x -> \y -> …`
     // → `add x y = …`), so the arities below and the whole lowering see a proper
     // multi-parameter function rather than a nullary CAF over an arity-1 closure.
@@ -4677,6 +4691,7 @@ fn eta_expand(module: &ast::Module, arrows: &HashMap<Span, usize>) -> ast::Modul
         })
         .collect();
     let no_arrows = HashMap::default();
+    let arrows = &arrows.spans;
     let fix = std::env::var_os("AXION_NO_CLOSURE_ARITY").is_none();
     let mut e = Eta {
         arity,
@@ -7824,7 +7839,7 @@ pub fn lower_with(
     consume_exempt: &HashSet<String>,
     where_ret_tys: &HashMap<String, Type>,
     where_param_tys: &HashMap<String, Vec<Option<Type>>>,
-    arrows: &HashMap<Span, usize>,
+    arrows: &crate::infer::Arity,
     _fuse: bool, // kept for API compatibility, auto-fusion always runs now
 ) -> Lowered {
     // the functions whose declared result is a scalar: their result never aliases an argument
@@ -8064,6 +8079,13 @@ pub fn lower_with(
         }
         if let Some(t) = generic_heap_lambda_param(f, makecon_tys) {
             not_native.insert(f.name.clone(), NotNative::GenericLambdaParam(t));
+            continue;
+        }
+        if let Some((g, t)) = arrows.generic_fn.get(&f.name) {
+            not_native.insert(
+                f.name.clone(),
+                NotNative::FunctionAtGeneric(g.clone(), t.clone()),
+            );
             continue;
         }
         if f.clauses.iter().any(|c| {
@@ -9086,6 +9108,7 @@ pub fn lower_with(
             boxed: &boxed,
             recinfo: &recinfo,
             type_by_key: &type_by_key,
+            datas: &module.datas,
         };
         let owning = own_escaping_closures(&mut out, &cx, &mut copy_seeds, &mut mono_seeds);
         // `where`-locals have no signature: their inferred parameter types (captures first)
@@ -10953,6 +10976,8 @@ struct ClosureOwnCx<'a> {
     boxed: &'a HashSet<String>,
     recinfo: &'a RecordInfo,
     type_by_key: &'a HashMap<String, Type>,
+    /// the module's data declarations (the types of what a `case` binds)
+    datas: &'a [ast::DataDecl],
 }
 
 /// An owning closure's lambda → the destructor key of each capture (`None`: a scalar, nothing to
@@ -11004,12 +11029,28 @@ fn capture_type(
         }
         let mut tails = Vec::new();
         cond_let_tails(&f.body, v, &mut tails);
-        return tails.iter().find_map(|op| match op {
+        let found = tails.iter().find_map(|op| match op {
             Op::Atom(Atom::Var(w)) if w != v => capture_type(w, f, lets, cx),
             Op::Atom(Atom::Str(_)) => Some(Type::Con("String".into())),
             Op::Atom(_) => None,
             other => op_capture_type(other, f, lets, cx),
         });
+        if found.is_some() || std::env::var_os("AXION_NO_BINDER_CAPTURE_TYPE").is_some() {
+            return found;
+        }
+        // what a `case` on a parameter binds (`Cons y ys -> \v -> … ys …`, returned: the closure
+        // kept `ys`, a piece of the caller's list, which the caller then freed)
+        let tys = cx.fn_param_types.get(&f.name)?;
+        let off = f.params.len().saturating_sub(tys.len());
+        let mut known: HashMap<String, Type> = f
+            .params
+            .iter()
+            .skip(off)
+            .zip(tys)
+            .map(|(p, t)| (p.clone(), t.clone()))
+            .collect();
+        interior_binder_types(&f.body, cx.datas, &mut known);
+        return known.get(v).cloned();
     };
     op_capture_type(op, f, lets, cx)
 }
@@ -11232,7 +11273,7 @@ fn own_escaping_closures(
     // path (whose caller owns it, key `Closure`). A closure handed to a consuming parameter or to
     // another closure has no such owner, so it is left as is (it keeps its captures alive by
     // escaping with them: AX0911).
-    let fresh = fresh_closure_fns(out);
+    let fresh = fresh_closure_fns(out, Some(cx.fn_param_types));
     for f in out.iter_mut() {
         let cx = &ClosureOwnCx {
             by_ret: fresh.contains(&f.name),
@@ -11950,24 +11991,58 @@ fn copy_callclo_args(t: Term, kinds: &HashMap<String, CopyKind>, ctr: &mut usize
 
 /// The functions that return a FRESH closure on every path (`mk n = … \z -> …`), directly or
 /// through a call to another such function.
-fn fresh_closure_fns(out: &[CoreFn]) -> HashSet<String> {
-    fn fresh(t: &Term, lets: &HashMap<String, Op>, set: &HashSet<String>) -> bool {
+///
+/// With the parameters' types, a function-typed parameter returned whole counts as fresh too: it
+/// is returned as a copy (`copy_returned_closure_params`, later) or owned. (`mk z xs = case xs of
+/// Nil -> z; Cons y ys -> \v -> … ys …`: the lambda kept `ys` uncopied, the caller freed it.)
+fn fresh_closure_fns(
+    out: &[CoreFn],
+    param_tys: Option<&HashMap<String, Vec<Type>>>,
+) -> HashSet<String> {
+    fn fresh(
+        t: &Term,
+        lets: &HashMap<String, Op>,
+        set: &HashSet<String>,
+        fparams: &HashSet<&String>,
+    ) -> bool {
         let op_fresh = |op: &Op| match op {
             Op::MakeClosure { .. } => true,
             Op::CallDirect(g, _, _) => set.contains(g),
             _ => false,
         };
         let rhs = |r: &Rhs| match r {
-            Rhs::Op(Op::Atom(Atom::Var(v))) => lets.get(v).is_some_and(op_fresh),
+            Rhs::Op(Op::Atom(Atom::Var(v))) => {
+                lets.get(v).is_some_and(op_fresh) || fparams.contains(v)
+            }
             Rhs::Op(op) => op_fresh(op),
-            Rhs::If(_, a, b) => fresh(a, lets, set) && fresh(b, lets, set),
-            Rhs::Case(_, arms) => !arms.is_empty() && arms.iter().all(|(_, b)| fresh(b, lets, set)),
+            Rhs::If(_, a, b) => fresh(a, lets, set, fparams) && fresh(b, lets, set, fparams),
+            Rhs::Case(_, arms) => {
+                !arms.is_empty() && arms.iter().all(|(_, b)| fresh(b, lets, set, fparams))
+            }
         };
         match t {
-            Term::Let(_, _, _, body) | Term::Drop(_, _, _, _, body) => fresh(body, lets, set),
+            Term::Let(_, _, _, body) | Term::Drop(_, _, _, _, body) => {
+                fresh(body, lets, set, fparams)
+            }
             Term::Ret(r, _) => rhs(r),
         }
     }
+    let use_params =
+        param_tys.filter(|_| std::env::var_os("AXION_NO_FRESH_CLOSURE_PARAM").is_none());
+    let fparams_of: Vec<HashSet<&String>> = out
+        .iter()
+        .map(|f| match use_params.and_then(|m| m.get(&f.name)) {
+            // (as `copy_returned_closure_params` aligns them: lifted captures lead otherwise)
+            Some(tys) if tys.len() >= f.params.len() && !f.is_closure => f
+                .params
+                .iter()
+                .zip(tys)
+                .filter(|(_, t)| matches!(t, Type::Arrow { .. }))
+                .map(|(p, _)| p)
+                .collect(),
+            _ => HashSet::default(),
+        })
+        .collect();
     let lets_of: Vec<HashMap<String, Op>> = out
         .iter()
         .map(|f| {
@@ -11979,8 +12054,8 @@ fn fresh_closure_fns(out: &[CoreFn]) -> HashSet<String> {
     let mut set: HashSet<String> = HashSet::default();
     loop {
         let before = set.len();
-        for (f, lets) in out.iter().zip(&lets_of) {
-            if !f.is_closure && fresh(&f.body, lets, &set) {
+        for ((f, lets), fparams) in out.iter().zip(&lets_of).zip(&fparams_of) {
+            if !f.is_closure && fresh(&f.body, lets, &set, fparams) {
                 set.insert(f.name.clone());
             }
         }
@@ -12006,9 +12081,19 @@ fn key_closure_calls(
             Term::Let(_, rhs, sp, body) => {
                 match rhs {
                     Rhs::Op(Op::CallClosure(_, _, key @ None)) => {
+                        // (a structure of closures too, `List (Int -> Int)` from a partly
+                        // applied `map max3`: keyed `List$Closure` like a direct call's, it was
+                        // never freed; a closure itself stays unkeyed)
+                        let fun_inside = std::env::var_os("AXION_NO_CLOCALL_FUN_KEY").is_none();
                         *key = tys
                             .get(sp)
-                            .filter(|t| !type_has_var_or_fun(t))
+                            .filter(|t| {
+                                if fun_inside {
+                                    !type_has_var(t) && !matches!(t, Type::Arrow { .. })
+                                } else {
+                                    !type_has_var_or_fun(t)
+                                }
+                            })
                             .and_then(|t| ret_ty_key(t, boxed));
                     }
                     Rhs::Op(_) => {}
@@ -12039,7 +12124,7 @@ fn key_closure_calls(
 /// Gives a call to a function that returns a fresh closure on every path the result key
 /// `Closure`, so the caller owns the closure and frees it after its last call.
 fn key_fresh_closure_calls(out: &mut [CoreFn]) {
-    let set = fresh_closure_fns(out);
+    let set = fresh_closure_fns(out, None);
     if set.is_empty() {
         return;
     }

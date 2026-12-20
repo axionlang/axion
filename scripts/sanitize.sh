@@ -187,6 +187,7 @@ NATIVE=(
   axionc/tests/fixtures/branch_reads_update.axi
   axionc/tests/fixtures/update_borrowed_base.axi
   axionc/tests/fixtures/closure_arity.axi
+  axionc/tests/fixtures/closure_generic.axi
   axionc/tests/fixtures/branch_param_alias.axi
   axionc/tests/fixtures/wire_dev_fds.axi
   axionc/tests/fixtures/resource_lists.axi

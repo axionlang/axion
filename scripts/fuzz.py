@@ -4876,7 +4876,11 @@ def gen_closure_arity(rng):
             "apply2 :: (Int -> Int -> Int) -> Int\napply2 f = f 4 5",
             "useBox :: Box -> Int\nuseBox b = do\n  let g = bop b 100\n  g 3 + bop b 6 7 + strLen (bname b)",
             "pick :: Bool -> Int -> Int\npick b = if b then \\x -> x + 1 else \\x -> x * 2",
-            "adder :: Int -> (Int -> Int -> Int)\nadder k = \\a b -> a + b + k"]
+            "adder :: Int -> (Int -> Int -> Int)\nadder k = \\a b -> a + b + k",
+            # a closure returned from a case arm, keeping a piece of the (borrowed) list, or the
+            # function parameter on the other arm
+            "mkc :: (Int -> Int) -> List Int -> (Int -> Int)\nmkc z xs = case xs of\n"
+            "  Nil -> z\n  Cons y ys -> \\v -> y + length ys + z v"]
     def lam2(rng, body):
         form = rng.randrange(4)
         if form == 0:
@@ -4899,7 +4903,7 @@ def gen_closure_arity(rng):
     for _ in range(rng.randint(3, 7)):
         i = rng.randrange(n)
         k = rng.randint(1, 9)
-        use = rng.randrange(8)
+        use = rng.randrange(11)
         if use == 0:
             lines.append(f"  putStrLn (showInt (f{i} {first(i, k)} {k + 1}))")
         elif use == 1:
@@ -4920,6 +4924,19 @@ def gen_closure_arity(rng):
         elif use == 6:
             lines.append(f"  let ad = adder {k}")
             lines.append(f"  putStrLn (showInt (adder {k} 1 2 + ad 3 4 + apply1 (ad 5) 6))")
+        elif use == 8:
+            # `map` of a function whose result is a function (the specializer's clone takes
+            # nothing first: `map$$adder$a0`)
+            lines.append(f"  putStrLn (showInt (sum (map (\\h -> h 1 2) (map adder [{k}, 3]))))")
+            # …and partly applied, kept in a local: its list of closures freed
+            lines.append(f"  let ma{i}x{k} = map adder")
+            lines.append(f"  putStrLn (showInt (sum (map (\\h -> h 2 {k}) (ma{i}x{k} [1, {k}]))))")
+        elif use == 9:
+            # `foldr` building a function
+            lines.append(f"  putStrLn (showInt ((foldr (\\x acc -> \\y -> x + acc y) (\\y -> y) [1, {k}]) 10))")
+        elif use == 10:
+            lines.append(f"  let mk{i}x{k} = mkc (\\y -> y * {k}) [{k}, 2, 3]")
+            lines.append(f"  putStrLn (showInt (mk{i}x{k} 1 + mk{i}x{k} 2 + mkc (\\y -> y) [] {k}))")
         else:
             lines.append(f"  let wrap{i}x{k} = \\pre post -> pre ++ tag ++ post")
             lines.append(f"  let half{i}x{k} = wrap{i}x{k} \"[\"")

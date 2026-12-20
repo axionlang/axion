@@ -115,7 +115,7 @@ pub struct Analysis {
     /// signature). Closes the AX0911 false-negative where such a local leaked silently.
     pub where_param_tys: HashMap<String, Vec<Option<Type>>>,
     /// arrows of the type at each lambda / function-valued application (`infer::Mono::arrows`)
-    pub arrows: HashMap<Span, usize>,
+    pub arrows: crate::infer::Arity,
 }
 
 /// Runs the checks and returns the Auto-Drop `free`s and the in-place sites. `caller_view`

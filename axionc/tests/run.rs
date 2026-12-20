@@ -444,6 +444,18 @@ fn an_update_of_a_borrowed_base_leaves_its_shared_fields() {
     agree_across_backends("update_borrowed_base.axi", "131\n85\n");
 }
 
+/// Functions whose result is a function, through generic higher-order code (`closure_generic.axi`;
+/// ASan/LSan in sanitize.sh): `map max3 xs` was a type error (the specializer took `max3` as
+/// applied to one argument first), `foldr` building a function gave garbage natively, and a
+/// closure returned from a `case` arm read the caller's list after the caller freed it.
+#[test]
+fn functions_returning_functions_through_generic_code() {
+    agree_across_backends(
+        "closure_generic.axi",
+        "[5, 20]\n[13, 30, 10]\n16\n[5, 1]\n31\n",
+    );
+}
+
 /// Closures called with another number of arguments than their lambda takes, lambdas with
 /// pattern parameters, closures kept in structures (`closure_arity.axi`; ASan/LSan in
 /// sanitize.sh): natively these gave wrong values, crashed, or did not compile.
@@ -2900,7 +2912,7 @@ fn a_native_build_explains_why_main_is_not_native() {
     // AX0916: the chain from `main` to the function outside the native subset, its reason, and
     // the call in the user's code; AX0917: no `main` at all; AX0918: a construct native code
     // does not compile yet. The interpreter runs the first.
-    let cases: [(&str, &[&str]); 3] = [
+    let cases: [(&str, &[&str]); 4] = [
         (
             "native_main_explained_reject.axi",
             &[
@@ -2911,6 +2923,15 @@ fn a_native_build_explains_why_main_is_not_native() {
             ],
         ),
         ("drop_ok.axi", &["error[AX0917]", "there is no `main`"]),
+        // a function kept in a variable, handed to generic code that calls it with fewer
+        // arguments than native code built it to take
+        (
+            "function_at_generic_reject.axi",
+            &[
+                "error[AX0916]",
+                "`main` hands `map` a function of type `Int -> Int`",
+            ],
+        ),
         (
             "frac_join.axi",
             &["error[AX0918]", "fractional ownership", "frac_join.axi:"],
