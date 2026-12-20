@@ -34,14 +34,21 @@ data Glob = Glob { gname :: Int, giface :: String, gver :: Int }
 -- `hzones` the bands of the first screen the clients' panels keep clear of windows (top, bottom,
 -- left, right); `locker` the client holding the session lock (ext_session_lock: 0 none, -1 one
 -- that went away holding it — the screen stays locked, showing nothing), `lastIn` when the last
--- input came (uptimeMs: the idle notifications count from it)
+-- input came (uptimeMs: the idle notifications count from it); `htoks` the activation tokens given
+-- and not yet used (xdg_activation: the last 16), `ntok` the number of the next; the pointer's
+-- picture: `curImgs` the card's cursor images (Cursor.axi's pictures 1 …; Drm.axi), `curShape` the
+-- shape shown (wp_cursor_shape_device_v1.shape; 0 hidden), `hshapes` the host's
+-- wp_cursor_shape_device_v1 for its pointer (nested: the shape passed on; 0: none) and `penter`
+-- the serial of the host pointer's last enter (0: not in the window)
 data HostSt = HostSt { globs :: List Glob, started :: Bool, hw :: Int, hh :: Int, pw :: Int,
                        ph :: Int, hpool :: Int, hbuf :: Int, nextId :: Int, kbd :: Int, ptr :: Int,
                        seat :: Bool, dcard :: Int, seated :: Bool, houts :: List Output,
                        away :: Bool, inIds :: List (Int, Int), pads :: List Pad, hfb2 :: Int,
                        hfront :: Int, hpend :: Int, flipping :: Bool, hlast :: List Int,
                        hotFd :: Int, xkm :: Int, xst :: Int, csel :: Sel, psel :: Sel, dnd :: Dnd,
-                       hzones :: List Int, locker :: Int, lastIn :: Int }
+                       hzones :: List Int, locker :: Int, lastIn :: Int,
+                       htoks :: List String, ntok :: Int, curImgs :: List Int, curShape :: Int,
+                       hshapes :: Int, penter :: Int }
 
 -- a selection: client `so`'s source `ss`, of types `sm` (0: none); `sshown` the client it was
 -- last offered to (the one with the keyboard focus; 0: none yet)
@@ -66,7 +73,7 @@ data HOut = HOut { hst :: HostSt, reqs :: List Int, hacts :: List HAct }
 
 hostFresh :: HostSt
 hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1) False Nil False Nil Nil 0 0 0 False Nil (-1) 0 0 noSel noSel noDnd
-                   [0, 0, 0, 0] 0 0
+                   [0, 0, 0, 0] 0 0 Nil 0 Nil 1 0 0
 
 -- the first requests: wl_display.get_registry(2) and sync(3)
 hostHello :: List Int
@@ -181,8 +188,13 @@ hostEvent h m =
       let n1 = if wantK then nextId h + 1 else nextId h in
       let p = if wantP then n1 else ptr h in
       let n2 = if wantP then n1 + 1 else n1 in
-      HOut (h { kbd = k, ptr = p, nextId = n2 })
-           ((if wantK then msg 7 1 [k] else Nil) ++ (if wantP then msg 7 0 [p] else Nil)) Nil
+      -- (with the pointer, the host's cursor shapes when it has them: a manager, then the
+      -- pointer's shape device)
+      let shapesG = if wantP then globOf "wp_cursor_shape_manager_v1" (globs h) else Nothing in
+      let n3 = if isJust shapesG then n2 + 2 else n2 in
+      let shapeReq = maybe Nil (\g -> bindReq g 1 n2 ++ msg n2 1 [n2 + 1, p]) shapesG in
+      HOut (h { kbd = k, ptr = p, nextId = n3, hshapes = if isJust shapesG then n2 + 1 else hshapes h })
+           ((if wantK then msg 7 1 [k] else Nil) ++ (if wantP then msg 7 0 [p] else Nil) ++ shapeReq) Nil
     else hquiet h
   else if o == kbd h && o /= 0 then
     -- keymap(format, size; the fd beside), key(serial, time, key, state), modifiers(serial,
@@ -194,13 +206,24 @@ hostEvent h m =
   else if o == ptr h && o /= 0 then
     -- enter(serial, surface, x, y), leave, motion(time, x, y), button(serial, time, button,
     -- state), axis(time, axis, value)
-    if e == 0 then HOut h Nil [HInput (Move (pixels (argAt 2 a)) (pixels (argAt 3 a)))]
-    else if e == 1 then HOut h Nil [HInput Leave]
+    -- (an enter: the shape shown passed on again, with its serial)
+    if e == 0 then
+      let h2 = h { penter = a0 } in
+      HOut h2 (shapeReqs h2 (curShape h2)) [HInput (Move (pixels (argAt 2 a)) (pixels (argAt 3 a)))]
+    else if e == 1 then HOut (h { penter = 0 }) Nil [HInput Leave]
     else if e == 2 then HOut h Nil [HInput (Move (pixels (argAt 1 a)) (pixels (argAt 2 a)))]
     else if e == 3 then HOut h Nil [HInput (Button (argAt 2 a) (argAt 3 a))]
     else if e == 4 then HOut h Nil [HInput (Axis (argAt 1 a) (argAt 2 a))]
     else hquiet h
   else hquiet h
+
+-- the pointer's shape `s` (0: hidden) passed on to the host, when it draws named shapes and the
+-- pointer is in the window
+shapeReqs :: HostSt -> Int -> List Int
+shapeReqs h s =
+  if hshapes h == 0 || penter h == 0 then Nil
+  else if s == 0 then msg (ptr h) 0 [penter h, 0, 0, 0]
+  else msg (hshapes h) 1 [penter h, s]
 
 -- the events in order
 hostEvents :: HostSt -> List Msg -> HOut

@@ -131,4 +131,10 @@ main = do
   let on4 = onScreens ((st on3) { surfs = Nil }) Nil
   _ <- putStrLn ("on screens: " ++ showWords (events on1) ++ "; " ++ showWords (events on2) ++ "; "
                  ++ showWords (events on3) ++ "; " ++ showWords (events on4))
+  -- the second screen resized to 1280x720 (zxdg_output 11 of wl_output 9): its mode, its logical
+  -- size, done (version 3)
+  let rs = resizeOutputs [Output 0 0 0 0 1920 1080 0 0 340 190 60000 "eDP-1",
+                          Output 0 0 0 1920 1280 720 0 0 600 340 144000 "HDMI-A-1"]
+                         ((st o) { xouts = [(11, 9)] })
+  _ <- putStrLn ("resized: " ++ showWords (events rs))
   putStrLn (showInt (signed 4294967295) ++ " " ++ showInt (signed 5))

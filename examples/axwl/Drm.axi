@@ -14,6 +14,7 @@
 -- master, and `drmOpen` says so). Native only: the libdrm calls take pointers.
 import Wire
 import Output
+import Cursor
 
 foreign "libdrm.so.2" drmGetResources = "drmModeGetResources" :: I32 -> Int
 foreign "libdrm.so.2" drmFreeResources = "drmModeFreeResources" :: Int -> ()
@@ -289,14 +290,10 @@ drmRestore fd crtc conn fb = do
     let r = drmSetCrtc fd crtc fb 0 0 (bufPtrN conns 4) 1 (bufPtrN mode 68)
     if peekU32 conns 0 + peekU16 mode 4 < 0 then -1 else r
 
--- the pointer drawn by the card (its cursor plane) on `crtc`: an arrow, 64x64 ARGB; 0 when it is
-cursorRows :: List String
-cursorRows = ["X", "XX", "X.X", "X..X", "X...X", "X....X", "X.....X", "X......X", "X.......X",
-              "X........X", "X.....XXXXX", "X..X..X", "X.X X..X", "XX  X..X", "X    X..X", "     X..X",
-              "      XX"]
-
-drmCursor :: Fd -> Int -> Int
-drmCursor card crtc = do
+-- picture `rows` (Cursor.axi) in a new 64x64 ARGB buffer of the card, for its cursor plane: the
+-- buffer's handle, -1 when it could not be made
+drmCursorImage :: Fd -> List String -> Int
+drmCursorImage card rows = do
   let fd = fdNum card
   let out = newBuffer 32
   let p = bufPtrN out 32
@@ -305,7 +302,7 @@ drmCursor card crtc = do
   let size = peekU64 out 8
   let r2 = if r1 == 0 then drmMapDumb fd handle (p + 16) else r1
   let offset = peekU64 out 16
-  if r2 /= 0 then r2
+  if r2 /= 0 then -1
   else do
     let m = fdMapAt card size offset
     if mapLen m < 64 * 64 * 4 then do
@@ -313,9 +310,9 @@ drmCursor card crtc = do
       -1
     else do
       _ <- mapFill32 m 0 (64 * 64) 0
-      _ <- drawRows m cursorRows 0
+      _ <- drawRows m rows 0
       _ <- mapUnmap m
-      drmSetCursor fd crtc handle 64 64
+      handle
 
 drawRows :: Mapping -> List String -> Int -> Int
 drawRows m rows y = case rows of
@@ -342,12 +339,12 @@ nowMs = do
   let r = clockGettime 1 (bufPtrN t 16)
   if r /= 0 then 0 else (peekU64 t 0 * 1000 + peekU64 t 8 / 1000000) .&. 4294967295
 
--- the card's pointer moved to canvas point `x`, `y`: shown by the screen under it, moved off the
--- others
-drmMoveCursor :: Int -> List Output -> Int -> Int -> Int
-drmMoveCursor fd os x y =
+-- the card's pointer moved to canvas point `x`, `y` (its picture's point `hx`, `hy` there): shown
+-- by the screen under it, moved off the others
+drmMoveCursor :: Int -> List Output -> Int -> Int -> Int -> Int -> Int
+drmMoveCursor fd os x y hx hy =
   if fd < 0 then 0
-  else sum (map (\o -> if x >= ox o && x < ox o + ow o then drmMoveCursorC fd (ocrtc o) (x - ox o) y
+  else sum (map (\o -> if x >= ox o && x < ox o + ow o then drmMoveCursorC fd (ocrtc o) (x - ox o - hx) (y - hy)
                        else drmMoveCursorC fd (ocrtc o) (-64) (-64)) os)
 
 -- every screen showing framebuffer half `front` (0 top, 1 bottom) again, at its preferred mode
@@ -371,13 +368,23 @@ drmFlipAll fd os front = case os of
     case drmFlipAll fd rest front of
       Flips n e -> Flips (if r == 0 then n + 1 else n) (if r /= 0 then r else e)
 
--- the pointer drawn by every screen (its cursor plane): 0, else the first error
-drmCursors :: Fd -> List Output -> Int
-drmCursors card os = case os of
+-- the pointer's pictures made (Cursor.axi's 1 …: their handles, -1 for one not made), and the
+-- arrow shown by every screen (its cursor plane): `cerr` 0, else the first error
+data CurSet = CurSet { cerr :: Int, cimgs :: List Int }
+
+drmCursors :: Fd -> List Output -> CurSet
+drmCursors card os = do
+  let imgs = map (\c -> drmCursorImage card (cursorRows c)) (range 1 cursorClasses)
+  let arrow = fromMaybe (-1) (head imgs)
+  CurSet (if arrow < 0 then -1 else drmShowCursor (fdNum card) os arrow) imgs
+
+-- every screen showing cursor image `handle` (0: none, the pointer hidden): 0, else the first error
+drmShowCursor :: Int -> List Output -> Int -> Int
+drmShowCursor fd os handle = case os of
   Nil -> 0
   Cons o rest -> do
-    let r = drmCursor card (ocrtc o)
-    let r2 = drmCursors card rest
+    let r = drmSetCursor fd (ocrtc o) handle (if handle == 0 then 0 else 64) (if handle == 0 then 0 else 64)
+    let r2 = drmShowCursor fd rest handle
     if r /= 0 then r else r2
 
 -- what was drawn in framebuffer `fb` shown (for a driver that needs telling)

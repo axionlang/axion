@@ -93,6 +93,22 @@ ifIdleNotifier :: Int
 ifIdleNotifier = 39
 ifIdleNote :: Int
 ifIdleNote = 40
+ifActivation :: Int
+ifActivation = 41
+ifActToken :: Int
+ifActToken = 42
+ifViewporter :: Int
+ifViewporter = 43
+ifViewport :: Int
+ifViewport = 44
+ifFracManager :: Int
+ifFracManager = 45
+ifFracScale :: Int
+ifFracScale = 46
+ifCursorShapes :: Int
+ifCursorShapes = 47
+ifCursorDevice :: Int
+ifCursorDevice = 48
 
 ifaceName :: Int -> String
 ifaceName i = case i of
@@ -136,6 +152,14 @@ ifaceName i = case i of
   38 -> "ext_session_lock_surface_v1"
   39 -> "ext_idle_notifier_v1"
   40 -> "ext_idle_notification_v1"
+  41 -> "xdg_activation_v1"
+  42 -> "xdg_activation_token_v1"
+  43 -> "wp_viewporter"
+  44 -> "wp_viewport"
+  45 -> "wp_fractional_scale_manager_v1"
+  46 -> "wp_fractional_scale_v1"
+  47 -> "wp_cursor_shape_manager_v1"
+  48 -> "wp_cursor_shape_device_v1"
   _ -> "unknown"
 
 -- the interface a global is bound as
@@ -154,6 +178,10 @@ ifaceCode s = case s of
   "zxdg_output_manager_v1" -> ifXdgOutputs
   "ext_session_lock_manager_v1" -> ifLockManager
   "ext_idle_notifier_v1" -> ifIdleNotifier
+  "xdg_activation_v1" -> ifActivation
+  "wp_viewporter" -> ifViewporter
+  "wp_fractional_scale_manager_v1" -> ifFracManager
+  "wp_cursor_shape_manager_v1" -> ifCursorShapes
   _ -> ifNone
 
 -- ─── globals ─────────────────────────────────────────────────────────────────────────────────────
@@ -173,6 +201,8 @@ globalsTo csd r os =
     ++ global r 9 "zwp_primary_selection_device_manager_v1" 1
     ++ global r 10 "zwlr_layer_shell_v1" 4 ++ global r 11 "zxdg_output_manager_v1" 3
     ++ global r 12 "ext_session_lock_manager_v1" 1 ++ global r 13 "ext_idle_notifier_v1" 1
+    ++ global r 14 "xdg_activation_v1" 1 ++ global r 15 "wp_viewporter" 1
+    ++ global r 16 "wp_fractional_scale_manager_v1" 1 ++ global r 17 "wp_cursor_shape_manager_v1" 1
     ++ concatMap (\k -> global r (19 + k) "wl_output" 4) (range 1 (length os - 1))
 
 -- the screen wl_output global `name` stands for (the first when unknown)
@@ -207,6 +237,20 @@ outputEvents id v o =
     ++ (if v >= 4 then msg id 4 (strWords (oname o)) ++ msg id 5 (strWords ("axwl " ++ oname o)) else Nil)
     ++ (if v >= 2 then msg id 2 Nil else Nil)
 
+-- the screens changed size (nested: the host window resized; `os` the same screens, sized anew):
+-- each wl_output told its new mode, each zxdg_output its logical size, then done (version 2)
+resizeOutputs :: List Output -> St -> Out
+resizeOutputs os s = do
+  let s2 = s { outs = os }
+  let evs = concatMap (\p -> do
+                         let o = fst p
+                         let sc = screenOf (snd p) s2
+                         let v = fromMaybe 1 (lookup o (outVs s2))
+                         msg o 1 [3, ow sc, oh sc, ohz sc]
+                           ++ concatMap (\x -> if snd x == o then msg (fst x) 1 [ow sc, oh sc] else Nil) (xouts s2)
+                           ++ (if v >= 2 then msg o 2 Nil else Nil)) (outObjs s2)
+  Out s2 evs Nil
+
 -- ─── which screens a surface is on ──────────────────────────────────────────────────────────────
 -- the surfaces of a client with the screens each is on now (`on`: surface, screen index, every
 -- pair): wl_surface.enter(output) for each of its wl_outputs of a screen a surface is newly on,
@@ -235,7 +279,8 @@ hasPair p ps = any (\q -> fst q == fst p && snd q == snd p) ps
 -- version kept, a wl_output's screen
 boundAs :: Int -> Int -> Int -> Int -> St -> St
 boundAs code id v name s =
-  if code == ifOutput then s { outObjs = Cons (id, if name >= 20 then name - 19 else 0) (outObjs s) }
+  if code == ifOutput then s { outObjs = Cons (id, if name >= 20 then name - 19 else 0) (outObjs s),
+                               outVs = Cons (id, v) (outVs s) }
   else if code == ifSeat then s { seatV = v }
   else if code == ifDataManager then s { ddmV = v }
   else s
@@ -259,16 +304,19 @@ data Buf = Buf { bid :: Int, bpool :: Int, boff :: Int, bw :: Int, bh :: Int, bs
 -- the grab (dismissed by a click outside the client's popups). `attX`, `attY`: the offset given
 -- with the buffer attached since the last commit; `hotX`, `hotY`: those offsets added up over its
 -- commits — where its content is drawn from the point it is placed at (a drag icon's: from the
--- pointer, so a client centres its icon on it)
+-- pointer, so a client centres its icon on it). Its viewport (wp_viewport): `vSrc` the rectangle of
+-- the buffer it shows (x, y, w, h in 1/256 pixels; Nil: all of it), `vDst` the size it shows it at
+-- (w, h; Nil: the rectangle's), `pvSrc`, `pvDst` those set since the last commit
 data Surf = Surf { sid :: Int, attached :: Int, frames :: List Int, xdg :: Int, top :: Int,
                    configured :: Bool, current :: Int, pdamage :: List Int, damage :: List Int,
                    pop :: Int, sub :: Int, par :: Int, rx :: Int, ry :: Int, popW :: Int,
                    popH :: Int, geoX :: Int, geoY :: Int, grabbed :: Bool, attX :: Int,
-                   attY :: Int, hotX :: Int, hotY :: Int }
+                   attY :: Int, hotX :: Int, hotY :: Int, vSrc :: List Int, vDst :: List Int,
+                   pvSrc :: List Int, pvDst :: List Int }
 
 -- a new surface: no buffer, no role
 newSurf :: Int -> Surf
-newSurf o = Surf o (-1) Nil 0 0 False 0 Nil Nil 0 0 0 0 0 0 0 0 0 False 0 0 0 0
+newSurf o = Surf o (-1) Nil 0 0 False 0 Nil Nil 0 0 0 0 0 0 0 0 0 False 0 0 0 0 Nil Nil Nil Nil
 
 -- an xdg_positioner: the popup's size, the anchor rectangle (in the parent's window geometry), the
 -- anchor (the point of that rectangle the popup goes from) and the gravity (the way it extends from
@@ -308,7 +356,12 @@ data Lay = Lay { lid :: Int, lsf :: Int, lscr :: Int, layer :: Int, lanc :: Int,
 -- Drag and drop: `srcActs` the actions each of its sources allows (source, copy 1 | move 2 | ask
 -- 4), `ddmV` the version its wl_data_device_manager was bound at, `dndOffer` the offer of the
 -- drag over its surface (0: none) and `dndDev` the data device told of it. `lays`: its layer
--- surfaces (zwlr_layer_shell)
+-- surfaces (zwlr_layer_shell). `lks` its session locks, `idles` its idle notifications; `outVs`
+-- the version each of its wl_outputs was bound at, `xouts` its zxdg_outputs (object, wl_output);
+-- `actq` its activation requests for the server to do (`Activ`); `vps` its wp_viewports (viewport,
+-- surface); `cshape` the pointer's shape over its surfaces (wp_cursor_shape_device_v1.shape: 1 the
+-- default; 0 hidden, wl_pointer.set_cursor with no surface; a cursor surface of its own is not
+-- drawn: the default)
 data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, serial :: Int,
                keyboards :: List Int, pointers :: List Int, focus :: Int, pfocus :: Int,
                seatV :: Int, kmSize :: Int, cfgW :: Int, cfgH :: Int, poss :: List Pos,
@@ -317,7 +370,14 @@ data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, se
                srcMimes :: List (Int, String), devices :: List Int, newDevs :: List Int,
                clips :: List Clip, nextSrv :: Int, fserial :: Int, pdevices :: List Int,
                pnewDevs :: List Int, srcActs :: List (Int, Int), ddmV :: Int, dndOffer :: Int,
-               dndDev :: Int, lays :: List Lay, lks :: List (Int, Int), idles :: List Idle }
+               dndDev :: Int, lays :: List Lay, lks :: List (Int, Int), idles :: List Idle,
+               outVs :: List (Int, Int), xouts :: List (Int, Int), actq :: List Activ,
+               vps :: List (Int, Int), cshape :: Int }
+
+-- an activation request (xdg_activation_v1) for the server: a token object committed, to be given
+-- a token (`TokenAsked`), or a surface to be activated — raised, given the keyboard — with a token
+-- (`Activate` token surface)
+data Activ = TokenAsked Int | Activate String Int
 
 -- an idle notification (ext_idle_notification_v1 `iid`): told `idled` once no input came for
 -- `itmo` milliseconds, `resumed` at the next input; `iidle` whether it was told idled last
@@ -368,7 +428,7 @@ serverIds = 4278190080
 -- a new client: only wl_display (object 1) exists
 fresh :: St
 fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil headless Nil Nil
-           Nil Nil Nil Nil serverIds 0 Nil Nil Nil 0 0 0 Nil Nil Nil
+           Nil Nil Nil Nil serverIds 0 Nil Nil Nil 0 0 0 Nil Nil Nil Nil Nil Nil Nil 1
 
 -- the frame callbacks held now go with the frame going to the screen
 armFrames :: St -> St
@@ -435,6 +495,9 @@ destroyed o s = Out (s { objs = without o (objs s), bufs = filter (\b -> bid b /
                          poss = filter (\p -> posId p /= o) (poss s),
                          lays = filter (\l -> lid l /= o && lsf l /= o) (lays s),
                          idles = filter (\n -> iid n /= o) (idles s),
+                         outVs = filter (\p -> fst p /= o) (outVs s),
+                         xouts = filter (\p -> fst p /= o) (xouts s),
+                         vps = filter (\p -> fst p /= o && snd p /= o) (vps s),
                          keyboards = filter (\k -> k /= o) (keyboards s),
                          pointers = filter (\k -> k /= o) (pointers s),
                          focus = if focus s == o then 0 else focus s,
@@ -523,8 +586,10 @@ handle s m =
     else if o == 2 then quiet (added a0 ifInput s)
     else destroyed (obj m) s
   else if i == ifPointer then
-    -- set_cursor(serial, surface, x, y): the cursor is not drawn; release (1)
-    if o == 1 then destroyed (obj m) s else quiet s
+    -- set_cursor(serial, surface, x, y): no surface hides the pointer, one is not drawn (the
+    -- default shape instead); release (1)
+    if o == 0 then quiet (s { cshape = if argAt 1 a == 0 then 0 else 1 })
+    else if o == 1 then destroyed (obj m) s else quiet s
   else if i == ifKeyboard then
     -- release (0)
     if o == 0 then destroyed (obj m) s else quiet s
@@ -628,7 +693,7 @@ handle s m =
     -- and description, then done (zxdg_output_v1's, and wl_output's: version 3 ends with that)
     if o == 1 then
       let sc = screenOf (fromMaybe 0 (lookup (argAt 1 a) (outObjs s))) s in
-      Out (added a0 ifXdgOutput s)
+      Out ((added a0 ifXdgOutput s) { xouts = Cons (a0, argAt 1 a) (xouts s) })
           (msg a0 0 [ox sc, 0] ++ msg a0 1 [ow sc, oh sc] ++ msg a0 3 (strWords (oname sc))
              ++ msg a0 4 (strWords ("axwl " ++ oname sc)) ++ msg a0 2 Nil ++ msg (argAt 1 a) 2 Nil)
           Nil
@@ -662,10 +727,82 @@ handle s m =
     if o == 1 then quiet ((added a0 ifIdleNote s) { idles = idles s ++ [Idle a0 (argAt 1 a) False] })
     else destroyed (obj m) s
   else if i == ifIdleNote then destroyed (obj m) s
+  else if i == ifActivation then
+    -- destroy 0, get_activation_token(id) 1, activate(token, surface) 2
+    if o == 1 then quiet (added a0 ifActToken s)
+    else if o == 2 then
+      quiet (s { actq = actq s ++ [Activate (argString a) (argAt 0 (afterString a))] })
+    else destroyed (obj m) s
+  else if i == ifActToken then
+    -- set_serial(serial, seat) 0, set_app_id 1, set_surface 2 (what it is for: not checked), commit
+    -- 3 (a token asked for: given by `done`), destroy 4
+    if o == 3 then quiet (s { actq = actq s ++ [TokenAsked (obj m)] })
+    else if o == 4 then destroyed (obj m) s
+    else quiet s
+  else if i == ifViewporter then
+    -- destroy 0, get_viewport(id, surface) 1
+    if o == 1 then quiet ((added a0 ifViewport s) { vps = Cons (a0, argAt 1 a) (vps s) })
+    else destroyed (obj m) s
+  else if i == ifViewport then viewportRequest s m
+  else if i == ifFracManager then
+    -- destroy 0, get_fractional_scale(id, surface) 1: told the scale it is drawn at, 1 (120ths)
+    if o == 1 then Out (added a0 ifFracScale s) (msg a0 0 [120]) Nil
+    else destroyed (obj m) s
+  else if i == ifFracScale then destroyed (obj m) s
+  else if i == ifCursorShapes then
+    -- destroy 0, get_pointer(id, pointer) 1, get_tablet_tool_v2(id, tool) 2
+    if o == 1 || o == 2 then quiet (added a0 ifCursorDevice s) else destroyed (obj m) s
+  else if i == ifCursorDevice then
+    -- destroy 0, set_shape(serial, shape) 1 (shapes 1 … 34)
+    if o == 1 then quiet (if argAt 1 a >= 1 && argAt 1 a <= 34 then s { cshape = argAt 1 a } else s)
+    else destroyed (obj m) s
   else if i == ifRegion || i == ifBuffer || i == ifToplevel then
     -- destroy is request 0 of each
     if o == 0 then destroyed (obj m) s else quiet s
   else quiet s
+
+-- wp_viewport: destroy 0 (the surface shows its whole buffer again from its next commit),
+-- set_source(x, y, w, h: 1/256 pixels; all -1: unset) 1, set_destination(w, h; -1, -1: unset) 2;
+-- applied at the surface's next commit
+viewportRequest :: St -> Msg -> Out
+viewportRequest s m = do
+  let a = args m
+  let o = op m
+  let sf = fromMaybe 0 (lookup (obj m) (vps s))
+  case surfOf sf (surfs s) of
+    Nothing -> if o == 0 then destroyed (obj m) s else quiet s
+    Just x ->
+      if o == 0 then destroyed (obj m) (s { surfs = putSurf (x { pvSrc = Nil, pvDst = Nil }) (surfs s) })
+      else if o == 1 then do
+        let r = map (\k -> signed (argAt k a)) [0, 1, 2, 3]
+        let unset = all (\v -> v == 0 - 256) r
+        quiet (s { surfs = putSurf (x { pvSrc = if unset then Nil else r }) (surfs s) })
+      else if o == 2 then do
+        let w = signed (argAt 0 a)
+        let h = signed (argAt 1 a)
+        quiet (s { surfs = putSurf (x { pvDst = if w <= 0 || h <= 0 then Nil else [w, h] }) (surfs s) })
+      else quiet s
+
+-- what surface `sf` shows of buffer `f` and at what size, from its viewport: [x, y, w, h of the
+-- buffer (whole pixels, inside it), w, h shown]; Nil: the whole buffer at its own size (no
+-- viewport, or one that changes nothing)
+viewOf :: Int -> St -> Buf -> List Int
+viewOf sf t f = case surfOf sf (surfs t) of
+  Nothing -> Nil
+  Just x -> viewIn (vSrc x) (vDst x) (bw f) (bh f)
+
+viewIn :: List Int -> List Int -> Int -> Int -> List Int
+viewIn src dst w h =
+  if length src /= 4 && length dst /= 2 then Nil
+  else do
+    let sx = if length src == 4 then min (max 0 (argAt 0 src / 256)) (w - 1) else 0
+    let sy = if length src == 4 then min (max 0 (argAt 1 src / 256)) (h - 1) else 0
+    let sw = if length src == 4 then min (max 1 ((argAt 2 src + 255) / 256)) (w - sx) else w
+    let sh = if length src == 4 then min (max 1 ((argAt 3 src + 255) / 256)) (h - sy) else h
+    let dw = if length dst == 2 then argAt 0 dst else sw
+    let dh = if length dst == 2 then argAt 1 dst else sh
+    if w <= 0 || h <= 0 || (sx == 0 && sy == 0 && sw == w && sh == h && dw == w && dh == h) then Nil
+    else [sx, sy, sw, sh, dw, dh]
 
 -- wl_surface: destroy, attach(buffer, x, y: the new buffer's offset), damage(x, y, w, h) 2, frame(callback), commit,
 -- damage_buffer(x, y, w, h) 9; the rest (regions, scale, …) does not change what this server shows.
@@ -728,7 +865,8 @@ commit s x =
                current = if b > 0 then b else if b == 0 then 0 else current x,
                damage = if b > 0 then pdamage x else damage x, pdamage = Nil,
                hotX = if b >= 0 then hotX x + attX x else hotX x,
-               hotY = if b >= 0 then hotY x + attY x else hotY x, attX = 0, attY = 0 } in
+               hotY = if b >= 0 then hotY x + attY x else hotY x, attX = 0, attY = 0,
+               vSrc = pvSrc x, vDst = pvDst x } in
   let objs2 = if paced s then objs s else filter (\p -> not (elem (fst p) (frames x))) (objs s) in
   let s2 = s { objs = objs2, surfs = putSurf x2 (surfs s), serial = serial s + 1,
                held = if paced s then held s ++ frames x else held s } in

@@ -74,7 +74,7 @@ xdg_wm_base 1
 1 786433 2
 1.1[2] 1.0[3]
 left: 2 1835008 2
-objects: 2, 131 words of globals
+objects: 2, 175 words of globals
 wl_registry@2.0
 wl_shm is object 5: wl_shm; events: 5 786432 0 5 786432 1
 sync: 6 786432 1 1 786433 6; objects 3
@@ -94,9 +94,10 @@ host input: 9 786436 78; key 30 1 move 10 5 close
 pointer first: 7 786432 11 7 786433 12; next 13
 no seat: 2 2621440 1 14 1667198071 1869639023 1869900147 114 4 4 2 2097152 2 7 1935633527 28008 1 5 2 2359296 3 12 1600611448 1650421111 6648673 1 6 1 786432 7 4 786432 8 6 1048578 9 8 9 786433 10 10 1310722 5 1819768929 0 10 1310723 5 1819768929 0 8 524294; 0 acts
 no wm_base: fail: the host has no wl_compositor, wl_shm or xdg_wm_base
-screens: 139 words of globals, 2 2097152 20 10 1868524663 1970304117 116 4
+screens: 183 words of globals, 2 2097152 20 10 1868524663 1970304117 116 4
 second screen: 9 3932160 1920 0 600 340 0 5 1819768929 0 9 1229800520 825049389 0 0 9 1572865 3 2560 1440 144000 9 786435 1 9 524290
 on screens: 10 786432 9; 10 786433 9; ; 
+resized: 9 1572865 3 1280 720 144000 11 1048577 1280 720 9 524290
 -1 5'
 for b in "" "--backend cranelift" "--release"; do
   # shellcheck disable=SC2086
@@ -172,6 +173,8 @@ fi
 "$AXIONC" --release -o "$W/popupclient" "$D/PopupClient.axi" >/dev/null 2>&1 || bad "PopupClient does not build"
 "$AXIONC" --release -o "$W/layerclient" "$D/LayerClient.axi" >/dev/null 2>&1 || bad "LayerClient does not build"
 "$AXIONC" --release -o "$W/lockclient" "$D/LockClient.axi" >/dev/null 2>&1 || bad "LockClient does not build"
+"$AXIONC" --release -o "$W/actclient" "$D/ActClient.axi" >/dev/null 2>&1 || bad "ActClient does not build"
+"$AXIONC" --release -o "$W/viewclient" "$D/ViewClient.axi" >/dev/null 2>&1 || bad "ViewClient does not build"
 "$AXIONC" --release -o "$W/clipclient" "$D/ClipClient.axi" >/dev/null 2>&1 || bad "ClipClient does not build"
 "$AXIONC" --release -o "$W/dragclient" "$D/DragClient.axi" >/dev/null 2>&1 || bad "DragClient does not build"
 # libdrm (axwl's Drm.axi imports it; only AXWL_DRM calls it): on LIBRARY_PATH, else from nixpkgs.
@@ -205,6 +208,10 @@ global 10 zwlr_layer_shell_v1 v4
 global 11 zxdg_output_manager_v1 v3
 global 12 ext_session_lock_manager_v1 v1
 global 13 ext_idle_notifier_v1 v1
+global 14 xdg_activation_v1 v1
+global 15 wp_viewporter v1
+global 16 wp_fractional_scale_manager_v1 v1
+global 17 wp_cursor_shape_manager_v1 v1
 wl_shm format 0
 wl_shm format 1
 delete_id 5
@@ -245,7 +252,11 @@ interface: 'zxdg_output_manager_v1',                     version:  3, name: 11
 		logical_x: 0, logical_y: 0
 		logical_width: 1920, logical_height: 1080
 interface: 'ext_session_lock_manager_v1',                version:  1, name: 12
-interface: 'ext_idle_notifier_v1',                       version:  1, name: 13"
+interface: 'ext_idle_notifier_v1',                       version:  1, name: 13
+interface: 'xdg_activation_v1',                          version:  1, name: 14
+interface: 'wp_viewporter',                              version:  1, name: 15
+interface: 'wp_fractional_scale_manager_v1',             version:  1, name: 16
+interface: 'wp_cursor_shape_manager_v1',                 version:  1, name: 17"
 
 # serve one client ($1: what runs it) with the server started by the rest of the arguments
 serve() {
@@ -509,8 +520,9 @@ drm() {
     i=0; while [ ! -S "$sd/seatd.sock" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
     seatenv=(SEATD_SOCK="$sd/seatd.sock")
   fi
-  env "${seatenv[@]}" AXWL_DRM="$VKMS" AXWL_SHOT="$W/screen.ppm" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 \
+  env "${seatenv[@]}" AXWL_DRM="$VKMS" AXWL_SHOT="$W/screen.ppm" AXWL_ONCE=1 AXWL_IDLE=30 AXWL_DEBUG=1 ASAN_OPTIONS=detect_leaks=1 \
     AXWL_INPUT="wait 40
+move 600 400
 type echo drm ok > $W/typed
 key enter
 wait 20
@@ -518,6 +530,10 @@ type exit
 key enter" timeout 120 "$@" >"$W/srv.out" 2>"$W/srv.err" &
   local pid=$! i=0
   while [ ! -S "$W/sock" ] && [ $i -lt 100 ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+  # (the socket comes before the card: under ASan it takes a while longer to show)
+  i=0
+  while ! grep -q "showing on\|another program drives the card" "$W/srv.err" && [ $i -lt 100 ] \
+        && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
   if ! grep -q "showing on" "$W/srv.err"; then
     wait "$pid"
     if grep -q "another program drives the card" "$W/srv.err"; then
@@ -542,6 +558,9 @@ key enter" timeout 120 "$@" >"$W/srv.out" 2>"$W/srv.err" &
   grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
   [ "$(cat "$W/typed" 2>/dev/null)" = "drm ok" ] || bad "$name: the line typed into foot"
   grep -q "one framebuffer" "$W/srv.err" && bad "$name: no page flips on $VKMS"
+  # (the pointer moved over foot's terminal, which asks for the text shape: drawn by the card)
+  grep -qx "axwl: cursor 9 (text)" "$W/srv.err" || bad "$name: foot's text cursor not shown"
+  grep -q "the cursor plane refused" "$W/srv.err" && bad "$name: $(grep -m1 'the cursor plane refused' "$W/srv.err")"
   # (half size: foot's window from (16,16), two thirds of 1024x768; the background around it)
   local px
   px=$(pixels "$W/drm.snap" 150 150 123456 2 2 202020 500 370 202020 2>&1) \
@@ -798,6 +817,111 @@ bye'
     || bad "$name: the lock surface alone is not what the window shows: $px"
   px=$(pixels "$W/unlocked.snap" 50 50 ff0000 210 160 ff0000 400 300 202020 2>&1) \
     || bad "$name: the toplevel is not shown again once unlocked: $px"
+}
+
+# ActClient in the nested server (xdg_activation_v1; an 800x600 screen): red, then blue over it
+# (red keeps the keyboard); a token nobody gave changes nothing; with one the server gave blue gets
+# the keyboard, with a second red is raised over blue and gets it back; a used token does nothing
+activations() {
+  local name=$1; shift
+  rm -f "$W/outer" "$W/sock" "$W/outer.ppm" "$W/act1.snap" "$W/act2.snap" "$W/act.out"
+  AXWL_SHOT=$W/outer.ppm AXWL_ONCE=1 AXWL_IDLE=30 timeout 120 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
+  local opid=$! i=0
+  while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 timeout 110 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  # the window before the activation (blue on top) and after it (red on top)
+  ( i=0; while ! grep -q '^bogus ignored' "$W/act.out" 2>/dev/null && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 2; cp "$W/outer.ppm" "$W/act1.snap" 2>/dev/null
+    while ! grep -q '^used token ignored' "$W/act.out" 2>/dev/null && [ $i -lt 1200 ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 1; cp "$W/outer.ppm" "$W/act2.snap" 2>/dev/null ) &
+  local snapper=$!
+  timeout 100 "$W/actclient" "$W/sock" >"$W/act.out" 2>&1
+  local cst=$?
+  wait "$snapper"
+  wait "$pid"
+  local sst=$?
+  wait "$opid"
+  [ $cst -eq 0 ] || bad "$name: ActClient exit $cst"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  local want_act='keyboard enter red
+bogus ignored
+token axwl-0
+keyboard leave red
+keyboard enter blue
+blue activated
+token axwl-1
+keyboard leave blue
+keyboard enter red
+red activated
+used token ignored
+bye'
+  [ "$(cat "$W/act.out")" = "$want_act" ] || { cat "$W/act.out"; bad "$name: ActClient output"; }
+  # red (16..215, 16..165) under blue (48..247, 48..197) before, over it after
+  local px
+  px=$(pixels "$W/act1.snap" 30 30 ff0000 100 100 0000ff 230 190 0000ff 2>&1) \
+    || bad "$name: blue is not over red before the activations: $px"
+  px=$(pixels "$W/act2.snap" 30 30 ff0000 100 100 ff0000 230 190 0000ff 2>&1) \
+    || bad "$name: red is not raised over blue: $px"
+}
+
+# ViewClient in the nested server (wp_viewporter, wp_fractional_scale_v1; an 800x600 screen): told
+# scale 1 (120ths); its 100x50 buffer (left half red, right half blue) at (16, 16) shown through a
+# viewport: the blue half at 200x100, then the whole at 300x150, then (no viewport) at 100x50.
+# The pointer moved over it, it asks for the text shape, then hides the pointer (wp_cursor_shape_v1,
+# wl_pointer.set_cursor): the server passes both on to its host, the outer axwl, which shows them
+views() {
+  local name=$1; shift
+  rm -f "$W/outer" "$W/sock" "$W/outer.ppm" "$W/v1.snap" "$W/v2.snap" "$W/v3.snap" "$W/view.out"
+  AXWL_SHOT=$W/outer.ppm AXWL_ONCE=1 AXWL_IDLE=30 AXWL_DEBUG=1 AXWL_INPUT="wait 60
+move 50 50
+wait 20
+move 60 60
+wait 20" timeout 120 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
+  local opid=$! i=0
+  while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 timeout 110 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  ( i=0
+    for k in 1 2 3; do
+      case $k in 1) pat='^blue half' ;; 2) pat='^whole' ;; *) pat='^own size' ;; esac
+      while ! grep -q "$pat" "$W/view.out" 2>/dev/null && [ $i -lt 1200 ]; do sleep 0.1; i=$((i + 1)); done
+      sleep 1; cp "$W/outer.ppm" "$W/v$k.snap" 2>/dev/null
+    done ) &
+  local snapper=$!
+  timeout 100 "$W/viewclient" "$W/sock" >"$W/view.out" 2>&1
+  local cst=$?
+  wait "$snapper"
+  wait "$pid"
+  local sst=$?
+  wait "$opid"
+  [ $cst -eq 0 ] || bad "$name: ViewClient exit $cst"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  local want_view='scale 120
+blue half at 200x100
+text shape
+pointer hidden
+whole at 300x150
+own size
+bye'
+  [ "$(cat "$W/view.out")" = "$want_view" ] || { cat "$W/view.out"; bad "$name: ViewClient output"; }
+  local px
+  px=$(pixels "$W/v1.snap" 20 20 0000ff 160 20 0000ff 210 110 0000ff 220 120 202020 2>&1) \
+    || bad "$name: the blue half is not shown at 200x100: $px"
+  px=$(pixels "$W/v2.snap" 20 20 ff0000 160 20 ff0000 170 20 0000ff 310 160 0000ff 320 170 202020 2>&1) \
+    || bad "$name: the buffer is not shown at 300x150: $px"
+  px=$(pixels "$W/v3.snap" 20 20 ff0000 70 20 0000ff 120 20 202020 2>&1) \
+    || bad "$name: the buffer is not shown at its own size: $px"
+  grep -qx "axwl: cursor 9 (text)" "$W/outer.err" && grep -qx "axwl: cursor 0 (hidden)" "$W/outer.err" \
+    || { grep cursor "$W/outer.err"; bad "$name: the pointer's shape not passed on to the host"; }
 }
 
 # swaylock (a real session lock client) in the nested server over foot: the window shows its
@@ -1152,6 +1276,8 @@ for s in "${servers[@]}"; do
   layers "$s layers" "${run[@]}"
   [ -n "$SWAYBG" ] && wallpaper "$s swaybg" "${run[@]}"
   locks "$s session lock" "${run[@]}"
+  activations "$s activation" "${run[@]}"
+  views "$s viewport" "${run[@]}"
   [ -n "$SWAYLOCK" ] && [ -n "$FOOT" ] && swaylocked "$s swaylock" "${run[@]}"
   [ -n "$WLCOPY" ] && [ -n "$WLPASTE" ] && clipboard "$s clipboard" "${run[@]}"
   dnd "$s drag and drop" drop "${run[@]}"
@@ -1161,7 +1287,7 @@ done
 [ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), layer surfaces (LayerClient, swaybg), the session lock and idle notifications (LockClient, swaylock), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard and the primary selection (wl-copy, wl-paste, only with the focus), drag and drop (dropped, cancelled, nested with its icon drawn) on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), layer surfaces (LayerClient, swaybg), the session lock and idle notifications (LockClient, swaylock), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard and the primary selection (wl-copy, wl-paste, only with the focus), drag and drop (dropped, cancelled, nested with its icon drawn), activation (ActClient), viewports and fractional scale (ViewClient), the pointer's shape (passed to the host; foot's text cursor on the vkms card) on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

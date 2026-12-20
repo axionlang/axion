@@ -83,6 +83,23 @@
 -- client locks and unlocks. Idle notifications (ext_idle_notifier_v1, swayidle) are told `idled`
 -- once no input came for their time, and `resumed` at the next input (counted at each turn, so
 -- up to a second late when nothing else happens).
+--
+-- Activation (xdg_activation_v1: a launcher, or a client opening a link in another): a client
+-- asks for a token, is given one (`axwl-N`; the last 16 kept), and a surface activated with it is
+-- raised and given the keyboard, once; an unknown or used token does nothing, and nothing is
+-- activated while the session is locked. Nested, a resize of the host window tells every
+-- wl_output its new mode (and zxdg_output its logical size).
+--
+-- Viewports (wp_viewporter): a surface shows a rectangle of its buffer at a size of its own (a
+-- video scaled, foot's buffer at its logical size); the window is that size, its picture scaled
+-- (nearest pixel), a scaled one drawn again whole each frame. Fractional scale
+-- (wp_fractional_scale_v1): every surface is told 1 (120ths), the only scale axwl draws at.
+--
+-- The pointer's shape (wp_cursor_shape_v1, foot's text cursor): the client under the pointer
+-- names one, or hides the pointer (wl_pointer.set_cursor with no surface; a cursor surface of its
+-- own is not drawn, the default instead). On a card each screen's cursor plane shows it, one of a
+-- few pictures standing for the shapes (Cursor.axi); nested it is passed on to the host when the
+-- host draws named shapes.
 import Wire
 import Proto
 import Input
@@ -93,6 +110,7 @@ import Evdev
 import Hotplug
 import Xkb
 import Output
+import Cursor
 
 data Pool = Pool { poolId :: Int, mem :: Mapping }
 
@@ -444,51 +462,127 @@ takeRects m f src rs = case rs of
     takeRects m f src rest
   _ -> 0
 
+-- column x … dw - 1 of row `d` (a byte offset) of a window copy `m` taken from the buffer row at
+-- `row` (a byte offset in pool mapping `src`): pixel x from pixel sx + x * sw / dw (nearest)
+scaleRow :: Mapping -> Int -> Mapping -> Int -> Int -> Int -> Int -> Int -> Int
+scaleRow m d src row sx sw dw x =
+  if x >= dw then 0
+  else do
+    _ <- mapWriteU32 m (d + x * 4) (mapReadU32 src (row + (sx + x * sw / dw) * 4))
+    scaleRow m d src row sx sw dw (x + 1)
+
+-- rows y … of window copy `m` (dw x dh) drawn from rectangle (sx, sy, sw, sh) of client buffer `f`
+-- scaled to it (`vp`: [sx, sy, sw, sh, dw, dh]; see `viewOf`): a row whole when the width is
+-- kept, a row taken from the same buffer row as the one above copied from it; `prev` that row
+scaleRows :: Mapping -> Buf -> Mapping -> List Int -> Int -> Int -> Int
+scaleRows m f src vp y prev =
+  if y >= argAt 5 vp then 0
+  else do
+    let dw = argAt 4 vp
+    let r = argAt 1 vp + y * argAt 3 vp / argAt 5 vp
+    let d = y * dw * 4
+    _ <- if r == prev then mapCopy m d m (d - dw * 4) (dw * 4)
+         else if argAt 2 vp == dw then mapCopy m d src (boff f + r * bstride f + argAt 0 vp * 4) (dw * 4)
+         else scaleRow m d src (boff f + r * bstride f) (argAt 0 vp) (argAt 2 vp) dw 0
+    scaleRows m f src vp (y + 1) r
+
+-- window copy `m` brought up to date from client buffer `f` (pool mapping `src`): with no
+-- viewport (`vp` Nil) damage `rs` copied, else all of it drawn again scaled; the rectangles of
+-- the window that changed
+refill :: Mapping -> Buf -> Mapping -> List Int -> List Int -> List Int
+refill m f src vp rs = case vp of
+  Nil -> do
+    _ <- takeRects m f src rs
+    rs
+  _ -> do
+    _ <- if mapLen m >= argAt 4 vp * argAt 5 vp * 4 then scaleRows m f src vp 0 (0 - 1) else 0
+    [0, 0, argAt 4 vp, argAt 5 vp]
+
+-- the size a window shows buffer `f` at, through viewport `vp` (`viewOf`)
+viewW :: List Int -> Buf -> Int
+viewW vp f = if length vp == 6 then argAt 4 vp else bw f
+
+viewH :: List Int -> Buf -> Int
+viewH vp f = if length vp == 6 then argAt 5 vp else bh f
+
+-- the shape the pointer shows (wp_cursor_shape_device_v1.shape; 0 hidden): that of the client
+-- under it, the default over none
+wantedShape :: List Client -> Int
+wantedShape cs = case find (\c -> pfocus (cst c) /= 0) cs of
+  Just c -> cshape (cst c)
+  Nothing -> 1
+
+-- the pointer (at `px`, `py`) showing the shape of the client under it, when that changed: on a
+-- card its picture in every screen's cursor plane (Cursor.axi), nested passed on to the host
+cursorTurn :: Sock -> Int -> Int -> List Client -> HostSt -> HostSt
+cursorTurn host px py cs hs = do
+  let want = wantedShape cs
+  if want == curShape hs then hs
+  else do
+    let cls = shapeClass want
+    let arrow = fromMaybe 0 (head (curImgs hs))
+    let img = if cls == 0 then 0 else fromMaybe arrow (head (drop (cls - 1) (curImgs hs)))
+    let h = if img < 0 then arrow else img
+    let r = if dcard hs >= 0 then do
+              let r1 = drmShowCursor (dcard hs) (houts hs) h
+              _ <- drmMoveCursor (dcard hs) (houts hs) px py (cursorHotX cls) (cursorHotY cls)
+              r1
+            else if sockFd host >= 0 then do
+              _ <- sendWords host (shapeReqs hs want)
+              0
+            else 0
+    _ <- if r /= 0 then ePutStrLn ("axwl: the cursor plane refused the " ++ className cls ++ " picture (" ++ showInt r ++ ")")
+         else if debug 0 then ePutStrLn ("axwl: cursor " ++ showInt want ++ " (" ++ className cls ++ ")")
+         else putStr ""
+    hs { curShape = want }
+
 -- the windows after a change, the rectangles of the host window it changed, and whether a window
 -- was placed
 data Drawn = Drawn { dwins :: List Win, drs :: List Int, dnew :: Bool }
 
 -- client `i`'s surface `sf` (of toplevel `root`, at `rx`, `ry` from it) showing buffer `f` (pool
--- mapping `src`) with damage `ds`, its window brought up to date: the damage copied, or all of it at
--- a new size; its rank `rk`. A new window goes on top: a toplevel's (or a layer surface's) at `at`
--- ([x, y]), a child off screen until `relayout` places it
-frameIn :: Int -> Int -> Int -> Int -> Int -> Buf -> List Int -> Mapping -> List Int -> Int -> List Win %1
-        -> Drawn
-frameIn i sf root rx ry f ds src at rk vs = case vs of
+-- mapping `src`) through viewport `vp` (`viewOf`) with damage `ds`, its window brought up to date:
+-- the damage copied, or all of it at a new size; its rank `rk`. A new window goes on top: a
+-- toplevel's (or a layer surface's) at `at` ([x, y]), a child off screen until `relayout` places it
+frameIn :: Int -> Int -> Int -> Int -> Int -> Buf -> List Int -> List Int -> Mapping -> List Int -> Int
+        -> List Win %1 -> Drawn
+frameIn i sf root rx ry f vp ds src at rk vs = case vs of
   Nil -> do
-    let m = newCopy (bw f) (bh f)
-    _ <- takeRects m f src [0, 0, bw f, bh f]
+    let vw = viewW vp f
+    let vh = viewH vp f
+    let m = newCopy vw vh
+    _ <- refill m f src vp [0, 0, bw f, bh f]
     if sf == root then do
       let x = argAt 0 at
       let y = argAt 1 at
-      Drawn (Cons (Win i sf root 0 0 x y (bw f) (bh f) m rk) Nil) [x, y, bw f, bh f] True
-    else Drawn (Cons (Win i sf root rx ry offscreen offscreen (bw f) (bh f) m rk) Nil) Nil True
+      Drawn (Cons (Win i sf root 0 0 x y vw vh m rk) Nil) [x, y, vw, vh] True
+    else Drawn (Cons (Win i sf root rx ry offscreen offscreen vw vh m rk) Nil) Nil True
   Cons v rest ->
     if wcid v == i && wsurf v == sf then case v of
-      Win _ _ _ _ _ x y w h m _ ->
-        if w == bw f && h == bh f then do
-          let rs = clipAll w h ds
-          _ <- takeRects m f src rs
+      Win _ _ _ _ _ x y w h m _ -> do
+        let vw = viewW vp f
+        let vh = viewH vp f
+        if w == vw && h == vh then do
+          let rs = refill m f src vp (clipAll w h ds)
           Drawn (Cons (Win i sf root rx ry x y w h m rk) rest) (moved x y rs) False
         else do
           _ <- mapUnmap m
-          let m2 = newCopy (bw f) (bh f)
-          _ <- takeRects m2 f src [0, 0, bw f, bh f]
-          Drawn (Cons (Win i sf root rx ry x y (bw f) (bh f) m2 rk) rest)
-                [x, y, max w (bw f), max h (bh f)] False
-    else case frameIn i sf root rx ry f ds src at rk rest of
+          let m2 = newCopy vw vh
+          _ <- refill m2 f src vp [0, 0, bw f, bh f]
+          Drawn (Cons (Win i sf root rx ry x y vw vh m2 rk) rest) [x, y, max w vw, max h vh] False
+    else case frameIn i sf root rx ry f vp ds src at rk rest of
       Drawn ws rs n -> Drawn (Cons v ws) rs n
 
 -- the same, with `f`'s pool found in the client's pools `ps` (unknown, or `f` not inside it:
 -- nothing changes)
-frameFrom :: Int -> Int -> Int -> Int -> Int -> Buf -> List Int -> List Pool -> List Int -> Int
-          -> List Win %1 -> Drawn
-frameFrom i sf root rx ry f ds ps at rk vs = case ps of
+frameFrom :: Int -> Int -> Int -> Int -> Int -> Buf -> List Int -> List Int -> List Pool -> List Int
+          -> Int -> List Win %1 -> Drawn
+frameFrom i sf root rx ry f vp ds ps at rk vs = case ps of
   Nil -> Drawn vs Nil False
   Cons p rest ->
     if poolId p == bpool f then
-      (if inPool f (mem p) then frameIn i sf root rx ry f ds (mem p) at rk vs else Drawn vs Nil False)
-    else frameFrom i sf root rx ry f ds rest at rk vs
+      (if inPool f (mem p) then frameIn i sf root rx ry f vp ds (mem p) at rk vs else Drawn vs Nil False)
+    else frameFrom i sf root rx ry f vp ds rest at rk vs
 
 -- x and y of a child at offset `ox`, `oy` from its toplevel's window at `p` ([x, y]; Nil: none)
 childX :: List Int -> Int -> Int
@@ -704,13 +798,14 @@ present host hs i t ps b sc = case placeShowing b t of
           -- its anchors put it, among the windows by its layer
           let lay = isLayer root t
           let zs = hzones hs
-          let at = if lay then layerAt root (bw f) (bh f) t
+          let vp = viewOf sf t f
+          let at = if lay then layerAt root (viewW vp f) (viewH vp f) t
                    else [placeAt k + argAt 2 zs + gx, placeAt k + argAt 0 zs + gy]
-          case frameFrom i sf root gx gy f (damageShowing b t) ps at (layerRank root t) vs of
+          case frameFrom i sf root gx gy f vp (damageShowing b t) ps at (layerRank root t) vs of
             Drawn vs2 rs n -> do
               let vs3 = restack (if n then raiseGroup i root vs2 else vs2)
               -- (a layer surface of a new size, or anchored anew, moved to its place)
-              let want = if lay && sf == root then layerAt root (bw f) (bh f) t else Nil
+              let want = if lay && sf == root then layerAt root (viewW vp f) (viewH vp f) t else Nil
               let moved0 = case want of
                     Cons tx (Cons ty _) ->
                       if posOf i root (positions vs3) == want then Drawn vs3 Nil False
@@ -732,7 +827,7 @@ present host hs i t ps b sc = case placeShowing b t of
       Just f -> case sc of
         Scene cd m dm ins vs x y k md g ->
           if not (any (\v -> wroot v == iconRoot) vs) then Scene cd m dm ins vs x y k md g
-          else case frameFrom i sf iconRoot 0 0 f (damageShowing b t) ps Nil iconRank vs of
+          else case frameFrom i sf iconRoot 0 0 f (viewOf sf t f) (damageShowing b t) ps Nil iconRank vs of
             Drawn vs2 rs _ -> redraw host (Scene cd m dm ins vs2 x y k md g) hs rs
 
 presentAll :: Sock -> HostSt -> Int -> St -> List Pool -> List Int -> Scene %1 -> Scene
@@ -1498,6 +1593,50 @@ loop l km kms cs next idle active steps host sc hs0 hp = do
 -- notifications (ext_idle_notifier_v1, swayidle) are told `idled` once no input came for their
 -- time, and `resumed` at the next input.
 
+-- ─── activation (xdg_activation_v1) ──────────────────────────────────────────────────────────────
+-- A client asks for a token (a launcher, before it starts a program: XDG_ACTIVATION_TOKEN); a
+-- surface activated with a token the server gave and not yet used is raised and given the
+-- keyboard — the client it went to may be another. Unknown or used tokens are ignored, and so is
+-- everything while the session is locked. (Not done: a token only for the client that had the
+-- focus when it was asked for.)
+
+data Activated = Activated Scene HostSt (List Client) Int
+
+-- the clients' activation requests done: tokens given, surfaces activated; the client with the
+-- focus after them
+activations :: Sock -> HostSt -> List Client %1 -> Scene %1 -> Int -> Activated
+activations host hs cs sc active = do
+  let reqs = concatMap (\c -> map (\q -> (cid c, q)) (actq (cst c))) cs
+  if length reqs == 0 then Activated sc hs cs active
+  else do
+    let asked = concatMap (\p -> case snd p of
+                                   TokenAsked t -> [(fst p, t)]
+                                   _ -> Nil) reqs
+    let toks = map (\k -> "axwl-" ++ showInt (ntok hs + k)) (range 0 (length asked - 1))
+    let given = zip asked toks
+    let known = take 16 (reverse toks ++ htoks hs)
+    let wanted = concatMap (\p -> case snd p of
+                                    Activate tok sf -> if any (\t -> t == tok) known && locker hs == 0 then [(fst p, sf, tok)] else Nil
+                                    _ -> Nil) reqs
+    let used = map (\w -> case w of
+                            (_, _, tok) -> tok) wanted
+    let hs2 = hs { htoks = filter (\t -> not (any (\u -> u == t) used)) known, ntok = ntok hs + length asked }
+    let cs2 = map (\c -> do
+                         let mine = filter (\g -> fst (fst g) == cid c) given
+                         apply (\t -> Out (t { actq = Nil })
+                                          (concatMap (\g -> msg (snd (fst g)) 0 (strWords (snd g))) mine) Nil) c) cs
+    case last wanted of
+      Just w -> case w of
+        (i, sf, _) -> do
+          _ <- if debug 0 then ePutStrLn ("axwl: client " ++ showInt i ++ " activated") else putStr ""
+          case sc of
+            Scene cd m dm ins vs px py k md g -> do
+              let vs2 = restack (raiseGroup i sf vs)
+              let rs = groupRects i sf vs2
+              let sc2 = redraw host (Scene cd m dm ins vs2 px py k md g) hs2 rs
+              Activated sc2 hs2 (unfocusOthers i (giveFocus i sf cs2)) i
+      Nothing -> Activated sc hs2 cs2 active
+
 -- milliseconds since the machine started (/proc/uptime, in hundredths of a second; 0 when it
 -- cannot be read), for the idle notifications: read as a file, so it runs on every backend (the
 -- card's clock, `nowMs`, is a C call the interpreter cannot make)
@@ -1678,7 +1817,8 @@ inputActs host xs wd = case xs of
         -- (on screens of different heights, the pointer kept off the canvas none of them shows)
         let os = houts (whs wd)
         let py = if length os == 0 then py0 else min py0 (bottomAt px os)
-        _ <- drmMoveCursor (dcard (whs wd)) os px py
+        let cls = shapeClass (curShape (whs wd))
+        _ <- drmMoveCursor (dcard (whs wd)) os px py (cursorHotX cls) (cursorHotY cls)
         inputActs host rest (hostInput host (Move px py) wd)
       _ -> inputActs host rest (hostInput host a wd)
     Session n -> do
@@ -1814,7 +1954,7 @@ iconMade i sf cs k vs = case find (\c -> cid c == i) cs of
     Nothing -> Drawn vs Nil False
     Just x -> case bufOf (current x) (bufs (cst c)) of
       Nothing -> Drawn vs Nil False
-      Just f -> frameFrom i sf iconRoot 0 0 f wholeDamage (pools c) Nil iconRank vs
+      Just f -> frameFrom i sf iconRoot 0 0 f (viewOf sf (cst c) f) wholeDamage (pools c) Nil iconRank vs
 
 -- where client `i`'s drag icon `sf` is drawn from the pointer: the offsets its buffers were
 -- attached with, added up (GTK centres its icon on the pointer that way)
@@ -1858,7 +1998,8 @@ turn l km kms cs3 next2 idle active steps host sc0 hs0 hp ready stop = do
   let active4o = fromMaybe active3 (head top)
   let quietNow = length ready == 0
   -- (the session lock: who holds it, what is seen, who has the keyboard)
-  case lockTurn host hs cs4b sc1 active4o of
+  case activations host hs cs4b sc1 active4o of
+   Activated scA hsA cs4a active4a -> case lockTurn host hsA cs4a scA active4a of
    Locked scL hsL cs4c active4 -> do
     let cs5o = if playing && quietNow then play active4 (fromMaybe Nil (head steps)) cs4c else cs4c
     -- (input played counts as input, a wait not; the idle notifications told)
@@ -1869,7 +2010,7 @@ turn l km kms cs3 next2 idle active steps host sc0 hs0 hp ready stop = do
     -- configure, or one when it resizes, gets its new size; its layer surfaces told theirs)
     let scr = screensFor hsI
     let cs5s = map (\c -> if length (outs (cst c)) == length scr && screenKey (outs (cst c)) /= screenKey scr
-                          then apply (\t -> Out (t { outs = scr }) Nil Nil) c else c) cs5o
+                          then apply (resizeOutputs scr) c else c) cs5o
     let cs5r = map (\c -> if staleLayers (cst c) then apply relayer c else c) cs5s
     let cs5i = idleTurn now (lastIn hsI) cs5r
     -- (each surface told of the screens it is on now)
@@ -1881,7 +2022,9 @@ turn l km kms cs3 next2 idle active steps host sc0 hs0 hp ready stop = do
     let cs5b = map (\c -> offerSel hsI active4 c) cs5a
     let hsS0 = if active4 /= 0 then hsI { csel = shownTo active4 (csel hsI), psel = shownTo active4 (psel hsI) }
                else hsI
-    let hsS = hsS0 { hzones = allZones cs5b }
+    let hsS1 = hsS0 { hzones = allZones cs5b }
+    -- (the pointer showing the shape of the client under it)
+    let hsS = cursorTurn host (spx scL) (spy scL) cs5b hsS1
     -- the next frame to the screen (on a card)
     case frameOut scL hsS cs5b of
       Framed sc2 hs2 cs5 -> finish l km kms cs5 next2 idle active4 steps2 host sc2 hs2 hp quietNow stop
@@ -2011,7 +2154,8 @@ onCard l km kms host card cd0 hs0 = do
   else case d of
     DrmOut cd m w h _ os _ -> do
       let cfd = fdNum cd
-      let cur = drmCursors cd os
+      let cset = drmCursors cd os
+      let cur = cerr cset
       let first = head os
       let fb2 = maybe 0 ofb2 first
       -- (the pointer starts in the middle of the first screen)
@@ -2021,8 +2165,9 @@ onCard l km kms host card cd0 hs0 = do
                       ++ (if length os > 1 then " (" ++ describeOutputs os ++ ")" else "")
                       ++ (if fb2 > 0 then "" else " (one framebuffer: no page flips)")
                       ++ (if cur /= 0 then " (no cursor plane: " ++ showInt cur ++ ")" else ""))
-      _ <- drmMoveCursor cfd os px py
+      _ <- drmMoveCursor cfd os px py 0 0
       loop l km kms Nil 1 0 0 (script (getEnv "AXWL_INPUT")) host
            -- (the whole canvas the first frame: the background)
            (Scene cd m [0, 0, w, h] extraInputs Nil px py 0 0 NoGrab)
-           (hs0 { hw = w, hh = h, hbuf = maybe 0 ofb first, hfb2 = fb2, dcard = cfd, houts = os }) Nil
+           (hs0 { hw = w, hh = h, hbuf = maybe 0 ofb first, hfb2 = fb2, dcard = cfd, houts = os,
+                  curImgs = cimgs cset }) Nil
