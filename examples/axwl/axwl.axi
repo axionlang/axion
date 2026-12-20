@@ -61,6 +61,18 @@
 -- cancelled. The drag's icon surface is drawn on top of every window while the drag goes on, at
 -- the pointer moved by the offsets its buffers were attached with (a client centres its icon so);
 -- it takes no input. Each client's first data device is the one told.
+--
+-- Layer surfaces (zwlr_layer_shell_v1: panels, wallpapers like swaybg, launchers, overlays) are
+-- placed by the server on their screen, at the edges they are anchored to (with their margins),
+-- told the size they get (a panel anchored left and right: the screen's width); they are not
+-- windows: the background and bottom layers stay below every window, the top and overlay layers
+-- above them, they are neither moved nor resized nor raised, and a click gives them the keyboard
+-- only when they take it. One taking it exclusively takes it when it is shown, and keeps it from
+-- clicks elsewhere while it is. A panel's exclusive zone keeps new windows out of its band (the
+-- cascade starts below or beside it). Clients are told of each screen by name (wl_output 4, and
+-- zxdg_output_v1: its place and size on the canvas), as swaybg and wofi need; nested, the screen is
+-- the host window. A wl_shm_pool destroyed while its buffers
+-- live keeps its memory until the last of them goes (swaybg destroys it at once).
 import Wire
 import Proto
 import Input
@@ -107,16 +119,6 @@ unmapAll ps = case ps of
       _ <- mapUnmap m
       unmapAll rest
 
--- the pools without pool `o` (unmapped)
-dropPool :: Int -> List Pool %1 -> List Pool
-dropPool o ps = case ps of
-  Nil -> Nil
-  Cons p rest -> case p of
-    Pool i m -> if i == o then do
-                  _ <- mapUnmap m
-                  rest
-                else Cons (Pool i m) (dropPool o rest)
-
 -- pool `o` grown to `n` bytes
 resizePool :: Int -> Int -> List Pool %1 -> List Pool
 resizePool o n ps = case ps of
@@ -126,14 +128,33 @@ resizePool o n ps = case ps of
                 else Cons (Pool i m) (resizePool o n rest)
 
 -- the pools after request `m`, on object `i` of interface `iface`: wl_shm.create_pool takes the
--- fd that came with it and maps it, wl_shm_pool.destroy unmaps, wl_shm_pool.resize remaps
-poolsAfter :: Sock -> Int -> Msg -> List Pool %1 -> List Pool
-poolsAfter s iface m ps =
+-- fd that came with it and maps it, wl_shm_pool.resize remaps, wl_shm_pool.destroy keeps it under
+-- id `k` (Proto's `poolGone`: its buffers still show it; `sweepPools` unmaps it after them)
+poolsAfter :: Sock -> Int -> Msg -> Int -> List Pool %1 -> List Pool
+poolsAfter s iface m k ps =
   if iface == ifShm && op m == 0 then
     Cons (Pool (argAt 0 (args m)) (fdMap (netTakeFd s) (argAt 1 (args m)))) ps
-  else if iface == ifPool && op m == 1 then dropPool (obj m) ps
+  else if iface == ifPool && op m == 1 then renamePool (obj m) k ps
   else if iface == ifPool && op m == 2 then resizePool (obj m) (argAt 0 (args m)) ps
   else ps
+
+-- pool `o` known as `k` from now on
+renamePool :: Int -> Int -> List Pool %1 -> List Pool
+renamePool o k ps = case ps of
+  Nil -> Nil
+  Cons p rest -> case p of
+    Pool i m -> if i == o then Cons (Pool k m) rest else Cons (Pool i m) (renamePool o k rest)
+
+-- the pools without those destroyed whose buffers are all gone (unmapped)
+sweepPools :: St -> List Pool %1 -> List Pool
+sweepPools t ps = case ps of
+  Nil -> Nil
+  Cons p rest -> case p of
+    Pool i m ->
+      if i >= serverIds && not (any (\b -> bpool b == i) (bufs t)) then do
+        _ <- mapUnmap m
+        sweepPools t rest
+      else Cons (Pool i m) (sweepPools t rest)
 
 -- "pool 5: 16 bytes, first word 7" for the log (or nothing when there is no pool `o`)
 poolInfo :: Int -> List Pool -> String
@@ -254,8 +275,11 @@ closeClient c = case c of
 -- be drawn again from the copies, without the clients' buffers, which they reuse once released.
 -- A popup's or a subsurface's window has its toplevel's surface as `wroot` (a toplevel's is its
 -- own) and its offset from it, `wrx`, `wry`; it stays off screen while its toplevel has no window.
+-- `wrank`: where it goes among the others, bottom to top (Proto's `layerRank`: a background or
+-- bottom layer surface below the windows, a top or overlay one above them; the drag icon 9, on
+-- top of all), the windows kept in that order (`restack`)
 data Win = Win { wcid :: Int, wsurf :: Int, wroot :: Int, wrx :: Int, wry :: Int, wx :: Int,
-                 wy :: Int, ww :: Int, wh :: Int, back :: Mapping }
+                 wy :: Int, ww :: Int, wh :: Int, back :: Mapping, wrank :: Int }
 
 -- where a child window waits for its toplevel's
 offscreen :: Int
@@ -264,6 +288,26 @@ offscreen = -1000000
 -- the `wroot` of the drag icon's window: no toplevel's (`iconSync` places it)
 iconRoot :: Int
 iconRoot = -2
+
+-- the drag icon's `wrank`, and a window's (a toplevel's and its popups' and subsurfaces')
+iconRank :: Int
+iconRank = 9
+winRank :: Int
+winRank = 2
+
+-- the windows in the order of their ranks, bottom to top (the order within a rank kept)
+restack :: List Win %1 -> List Win
+restack vs = restackInto Nil vs
+
+restackInto :: List Win %1 -> List Win %1 -> List Win
+restackInto acc vs = case vs of
+  Nil -> acc
+  Cons v rest -> restackInto (insertWin v acc) rest
+
+insertWin :: Win %1 -> List Win %1 -> List Win
+insertWin v ws = case ws of
+  Nil -> Cons v Nil
+  Cons w rest -> if wrank w > wrank v then Cons v (Cons w rest) else Cons w (insertWin v rest)
 
 -- a window's place: its client, surface, x and y
 data WPos = WPos Int Int Int Int
@@ -322,6 +366,19 @@ background = 4280295456
 placeAt :: Int -> Int
 placeAt k = 16 + 32 * mod k 8
 
+-- the screens clients are told of: the card's; nested, one the size of the host window; else the
+-- headless one
+screensFor :: HostSt -> List Output
+screensFor hs =
+  if length (houts hs) > 0 then houts hs
+  else if hw hs > 0 then [Output 0 0 0 0 (hw hs) (hh hs) 0 0 0 0 60000 "nested"]
+  else headless
+
+-- the bands of the first screen the clients' panels keep clear of windows: [top, bottom, left,
+-- right]
+allZones :: List Client -> List Int
+allZones cs = foldl (\z c -> zipWith (\a b -> a + b) z (zonesOn 0 (cst c))) [0, 0, 0, 0] cs
+
 -- the size a new toplevel is given, from the host window's (two thirds; 0: the client chooses)
 newSize :: Int -> Int
 newSize n = n * 2 / 3
@@ -379,44 +436,45 @@ data Drawn = Drawn { dwins :: List Win, drs :: List Int, dnew :: Bool }
 
 -- client `i`'s surface `sf` (of toplevel `root`, at `rx`, `ry` from it) showing buffer `f` (pool
 -- mapping `src`) with damage `ds`, its window brought up to date: the damage copied, or all of it at
--- a new size. A new window goes on top: a toplevel the `k`th placed (its window geometry there:
--- the surface at `rx`, `ry` from that point), a child off screen until `relayout` places it
-frameIn :: Int -> Int -> Int -> Int -> Int -> Buf -> List Int -> Mapping -> Int -> List Win %1 -> Drawn
-frameIn i sf root rx ry f ds src k vs = case vs of
+-- a new size; its rank `rk`. A new window goes on top: a toplevel's (or a layer surface's) at `at`
+-- ([x, y]), a child off screen until `relayout` places it
+frameIn :: Int -> Int -> Int -> Int -> Int -> Buf -> List Int -> Mapping -> List Int -> Int -> List Win %1
+        -> Drawn
+frameIn i sf root rx ry f ds src at rk vs = case vs of
   Nil -> do
     let m = newCopy (bw f) (bh f)
     _ <- takeRects m f src [0, 0, bw f, bh f]
     if sf == root then do
-      let x = placeAt k + rx
-      let y = placeAt k + ry
-      Drawn [Win i sf root 0 0 x y (bw f) (bh f) m] [x, y, bw f, bh f] True
-    else Drawn [Win i sf root rx ry offscreen offscreen (bw f) (bh f) m] Nil True
+      let x = argAt 0 at
+      let y = argAt 1 at
+      Drawn (Cons (Win i sf root 0 0 x y (bw f) (bh f) m rk) Nil) [x, y, bw f, bh f] True
+    else Drawn (Cons (Win i sf root rx ry offscreen offscreen (bw f) (bh f) m rk) Nil) Nil True
   Cons v rest ->
     if wcid v == i && wsurf v == sf then case v of
-      Win _ _ _ _ _ x y w h m ->
+      Win _ _ _ _ _ x y w h m _ ->
         if w == bw f && h == bh f then do
           let rs = clipAll w h ds
           _ <- takeRects m f src rs
-          Drawn (Cons (Win i sf root rx ry x y w h m) rest) (moved x y rs) False
+          Drawn (Cons (Win i sf root rx ry x y w h m rk) rest) (moved x y rs) False
         else do
           _ <- mapUnmap m
           let m2 = newCopy (bw f) (bh f)
           _ <- takeRects m2 f src [0, 0, bw f, bh f]
-          Drawn (Cons (Win i sf root rx ry x y (bw f) (bh f) m2) rest) [x, y, max w (bw f), max h (bh f)]
-                False
-    else case frameIn i sf root rx ry f ds src k rest of
+          Drawn (Cons (Win i sf root rx ry x y (bw f) (bh f) m2 rk) rest)
+                [x, y, max w (bw f), max h (bh f)] False
+    else case frameIn i sf root rx ry f ds src at rk rest of
       Drawn ws rs n -> Drawn (Cons v ws) rs n
 
 -- the same, with `f`'s pool found in the client's pools `ps` (unknown, or `f` not inside it:
 -- nothing changes)
-frameFrom :: Int -> Int -> Int -> Int -> Int -> Buf -> List Int -> List Pool -> Int -> List Win %1
-          -> Drawn
-frameFrom i sf root rx ry f ds ps k vs = case ps of
+frameFrom :: Int -> Int -> Int -> Int -> Int -> Buf -> List Int -> List Pool -> List Int -> Int
+          -> List Win %1 -> Drawn
+frameFrom i sf root rx ry f ds ps at rk vs = case ps of
   Nil -> Drawn vs Nil False
   Cons p rest ->
     if poolId p == bpool f then
-      (if inPool f (mem p) then frameIn i sf root rx ry f ds (mem p) k vs else Drawn vs Nil False)
-    else frameFrom i sf root rx ry f ds rest k vs
+      (if inPool f (mem p) then frameIn i sf root rx ry f ds (mem p) at rk vs else Drawn vs Nil False)
+    else frameFrom i sf root rx ry f ds rest at rk vs
 
 -- x and y of a child at offset `ox`, `oy` from its toplevel's window at `p` ([x, y]; Nil: none)
 childX :: List Int -> Int -> Int
@@ -444,8 +502,8 @@ relayout i t ps vs = case vs of
           let ty = childY p oy
           if tx == wx v && ty == wy v && r == wroot v then Drawn (Cons v ws) rs n
           else case v of
-            Win c sf _ _ _ x y w h m ->
-              Drawn (Cons (Win c sf r ox oy tx ty w h m) ws) ([x, y, w, h, tx, ty, w, h] ++ rs) n
+            Win c sf _ _ _ x y w h m rk ->
+              Drawn (Cons (Win c sf r ox oy tx ty w h m rk) ws) ([x, y, w, h, tx, ty, w, h] ++ rs) n
         _ -> Drawn (Cons v ws) rs n
 
 -- rows y … y1 - 1, columns x … x + w - 1 of the host window filled with the background (`base`:
@@ -628,14 +686,28 @@ present host hs i t ps b sc = case placeShowing b t of
           -- (a toplevel: the offset that puts its window geometry, not its surface, at its place)
           let gx = if sf == root then 0 - argAt 0 (geoOf sf t) else ox
           let gy = if sf == root then 0 - argAt 1 (geoOf sf t) else oy
-          case frameFrom i sf root gx gy f (damageShowing b t) ps k vs of
+          -- a new toplevel the `k`th placed, clear of the panels' bands; a layer surface where
+          -- its anchors put it, among the windows by its layer
+          let lay = isLayer root t
+          let zs = hzones hs
+          let at = if lay then layerAt root (bw f) (bh f) t
+                   else [placeAt k + argAt 2 zs + gx, placeAt k + argAt 0 zs + gy]
+          case frameFrom i sf root gx gy f (damageShowing b t) ps at (layerRank root t) vs of
             Drawn vs2 rs n -> do
-              let vs3 = if n then raiseGroup i root vs2 else vs2
-              case relayout i t (positions vs3) vs3 of
+              let vs3 = restack (if n then raiseGroup i root vs2 else vs2)
+              -- (a layer surface of a new size, or anchored anew, moved to its place)
+              let want = if lay && sf == root then layerAt root (bw f) (bh f) t else Nil
+              let moved0 = case want of
+                    Cons tx (Cons ty _) ->
+                      if posOf i root (positions vs3) == want then Drawn vs3 Nil False
+                      else moveWin i root tx ty vs3
+                    _ -> Drawn vs3 Nil False
+              case moved0 of
+               Drawn vs3b rs1 _ -> case relayout i t (positions vs3b) vs3b of
                 Drawn vs4 rs2 _ -> do
                   let up = if n then groupRects i root vs4 else Nil
-                  redraw host (Scene cd m dm ins vs4 x y (if n && sf == root then k + 1 else k) md g) hs
-                         (rs ++ rs2 ++ up)
+                  redraw host (Scene cd m dm ins vs4 x y (if n && sf == root && not lay then k + 1 else k) md g) hs
+                         (rs ++ rs1 ++ rs2 ++ up)
   _ -> do
     -- the drag icon's surface: its window brought up to date (`iconSync` makes and places it)
     let d = dnd hs
@@ -646,14 +718,14 @@ present host hs i t ps b sc = case placeShowing b t of
       Just f -> case sc of
         Scene cd m dm ins vs x y k md g ->
           if not (any (\v -> wroot v == iconRoot) vs) then Scene cd m dm ins vs x y k md g
-          else case frameFrom i sf iconRoot 0 0 f (damageShowing b t) ps k vs of
+          else case frameFrom i sf iconRoot 0 0 f (damageShowing b t) ps Nil iconRank vs of
             Drawn vs2 rs _ -> redraw host (Scene cd m dm ins vs2 x y k md g) hs rs
 
 presentAll :: Sock -> HostSt -> Int -> St -> List Pool -> List Int -> Scene %1 -> Scene
 presentAll host hs i t ps bs sc = foldl (\s b -> present host hs i t ps b s) sc bs
 
--- [client, surface, x, y in it, its window's x, y, width, height, and its toplevel's surface] of
--- the topmost window at (x, y) of the host window; Nil: none there
+-- [client, surface, x, y in it, its window's x, y, width, height, its toplevel's surface, and its
+-- rank] of the topmost window at (x, y) of the host window; Nil: none there
 hit :: Int -> Int -> List Win -> List Int
 hit x y vs = case vs of
   Nil -> Nil
@@ -661,7 +733,7 @@ hit x y vs = case vs of
     let above = hit x y rest in
     if above /= Nil then above
     else if wroot v /= iconRoot && x >= wx v && x < wx v + ww v && y >= wy v && y < wy v + wh v then
-      [wcid v, wsurf v, x - wx v, y - wy v, wx v, wy v, ww v, wh v, wroot v]
+      [wcid v, wsurf v, x - wx v, y - wy v, wx v, wy v, ww v, wh v, wroot v, wrank v]
     else Nil
 
 -- the toplevel surface in a `hit` (0: none)
@@ -700,8 +772,8 @@ shiftGroup i root dx dy vs = case vs of
   Cons v rest -> case shiftGroup i root dx dy rest of
     Drawn ws rs n ->
       if wcid v == i && wroot v == root then case v of
-        Win c sf r ox oy x y w h m ->
-          Drawn (Cons (Win c sf r ox oy (x + dx) (y + dy) w h m) ws)
+        Win c sf r ox oy x y w h m rk ->
+          Drawn (Cons (Win c sf r ox oy (x + dx) (y + dy) w h m rk) ws)
                 ([x, y, w, h, x + dx, y + dy, w, h] ++ rs) n
       else Drawn (Cons v ws) rs n
 
@@ -724,7 +796,7 @@ prune cs vs = case vs of
     Drawn ws rs n ->
       if wroot v == iconRoot || alive cs (wcid v) (wsurf v) then Drawn (Cons v ws) rs n
       else case v of
-        Win _ _ _ _ _ x y w h m -> do
+        Win _ _ _ _ _ x y w h m _ -> do
           _ <- mapUnmap m
           Drawn ws ([x, y, w, h] ++ rs) n
 
@@ -732,7 +804,7 @@ dropWins :: List Win %1 -> Int
 dropWins vs = case vs of
   Nil -> 0
   Cons v rest -> case v of
-    Win _ _ _ _ _ _ _ _ _ m -> do
+    Win _ _ _ _ _ _ _ _ _ m _ -> do
       _ <- mapUnmap m
       dropWins rest
 
@@ -766,11 +838,12 @@ serveMsgs km host hs ms c sc xs = case ms of
                 else if iface == ifPrimOffer && op m == 0
                 then takeXfer (focus t /= 0) 1 (argString (args m)) (netTakeFd s) xs
                 else xs
-      let ps2 = poolsAfter s iface m ps
-      _ <- if debug 0 && iface == ifShm && op m == 0 then ePutStrLn (poolInfo (argAt 0 (args m)) ps2)
-           else if debug 0 && iface == ifPool && op m == 2 then ePutStrLn (poolInfo (obj m) ps2)
+      let ps1 = poolsAfter s iface m (nextSrv t) ps
+      _ <- if debug 0 && iface == ifShm && op m == 0 then ePutStrLn (poolInfo (argAt 0 (args m)) ps1)
+           else if debug 0 && iface == ifPool && op m == 2 then ePutStrLn (poolInfo (obj m) ps1)
            else putStr ""
       let r = handle t m
+      let ps2 = sweepPools (st r) ps1
       -- each frame shown, when headless (nothing else shows it) or with AXWL_DEBUG; nested, the
       -- window shows it
       _ <- if debug 0 || getEnv "AXWL_HOST" == ""
@@ -1195,11 +1268,18 @@ clickAt host x y wd = case wd of
   World km kms sc hs cs active stop -> case hit x y (wins sc) of
     Cons i (Cons sf _) -> case sc of
       Scene cd m dm ins vs px py k md g -> do
-        let root = hitRoot (hit x y vs)
-        let vs2 = raiseGroup i root vs
-        let rs = groupRects i root vs2
+        let h = hit x y vs
+        let root = hitRoot h
+        -- (a layer surface keeps its place among the windows; it takes the focus only when it
+        -- takes the keyboard, and nothing does while a panel or launcher holds it)
+        let win = argAt 9 h == winRank
+        let vs2 = if win then restack (raiseGroup i root vs) else vs
+        let rs = if win then groupRects i root vs2 else Nil
         let sc2 = redraw host (Scene cd m dm ins vs2 px py k md g) hs rs
-        World km kms sc2 hs (unfocusOthers i (giveFocusAt i sf root cs)) i stop
+        let takes = any (\c -> cid c == i && takesFocus root (cst c)) cs
+                    && not (any (\c -> cid c /= i && holdsKeyboard (cst c)) cs)
+        if takes then World km kms sc2 hs (unfocusOthers i (giveFocusAt i sf root cs)) i stop
+        else World km kms sc2 hs cs active stop
     _ -> World km kms sc hs cs active stop
 
 -- a press with the drag modifier held, on a window: raised and focused as by a click, and a move
@@ -1211,7 +1291,8 @@ beginDrag host b wd = case clickAt host (spx (wsc wd)) (spy (wsc wd)) wd of
       let h = hit px py vs
       let i = argAt 0 h
       let root = hitRoot h
-      case geomOf i root vs of
+      -- (a layer surface is not moved nor resized)
+      case (if argAt 9 h == winRank then geomOf i root vs else Nil) of
         Cons vx (Cons vy (Cons vw (Cons vh _))) ->
           World km kms (Scene cd m dm ins vs px py k md (Grab (if b == 272 then 1 else 2) i root px py vx vy vw vh vw vh))
                 hs cs active stop
@@ -1356,7 +1437,7 @@ loop l km kms cs next idle active steps host sc hs0 hp = do
               cs ++ [Client (netAccept l) next
                             (fresh { kmSize = kms, cfgW = newSize (hw hs0), cfgH = newSize (hh hs0),
                                      csd = getEnv "AXWL_CSD" /= "", paced = dcard hs0 >= 0,
-                                     outs = if length (houts hs0) > 0 then houts hs0 else headless })
+                                     outs = screensFor hs0 })
                             Nil Nil]
             else cs
   let next2 = next + (if elem (listenerFd l) ready then 1 else 0)
@@ -1565,8 +1646,8 @@ iconSync hs cs px py k vs = do
           Cons v Nil ->
             if wx v == ix && wy v == iy && onTop then Drawn (others ++ [v]) rs False
             else case v of
-              Win c sf r ox oy x y w h m ->
-                Drawn (others ++ [Win c sf r ox oy ix iy w h m]) (rs ++ [x, y, w, h, ix, iy, w, h])
+              Win c sf r ox oy x y w h m rk ->
+                Drawn (others ++ Cons (Win c sf r ox oy ix iy w h m rk) Nil) (rs ++ [x, y, w, h, ix, iy, w, h])
                       False
           _ -> Drawn (others ++ icon) rs False
   else case splitIcon vs of
@@ -1602,7 +1683,7 @@ iconMade i sf cs k vs = case find (\c -> cid c == i) cs of
     Nothing -> Drawn vs Nil False
     Just x -> case bufOf (current x) (bufs (cst c)) of
       Nothing -> Drawn vs Nil False
-      Just f -> frameFrom i sf iconRoot 0 0 f wholeDamage (pools c) k vs
+      Just f -> frameFrom i sf iconRoot 0 0 f wholeDamage (pools c) Nil iconRank vs
 
 -- where client `i`'s drag icon `sf` is drawn from the pointer: the offsets its buffers were
 -- attached with, added up (GTK centres its icon on the pointer that way)
@@ -1615,7 +1696,7 @@ iconHot i sf cs = case find (\c -> cid c == i) cs of
 
 -- [client, toplevel surface] of the top window (Nil: none)
 topWin :: List Win -> List Int
-topWin vs = case filter (\v -> wroot v /= iconRoot) vs of
+topWin vs = case filter (\v -> wroot v /= iconRoot && wrank v == winRank) vs of
   Nil -> Nil
   ws -> case last ws of
     Just v -> [wcid v, wroot v]
@@ -1653,8 +1734,9 @@ turn l km kms cs3 next2 idle active steps host sc0 hs0 hp ready stop = do
   let steps2 = if playing && quietNow then drop 1 steps else steps
   -- (the focused client offered the selection)
   let cs5b = map (\c -> offerSel hs active4 c) cs5a
-  let hsS = if active4 /= 0 then hs { csel = shownTo active4 (csel hs), psel = shownTo active4 (psel hs) }
-            else hs
+  let hsS0 = if active4 /= 0 then hs { csel = shownTo active4 (csel hs), psel = shownTo active4 (psel hs) }
+             else hs
+  let hsS = hsS0 { hzones = allZones cs5b }
   -- the next frame to the screen (on a card)
   case frameOut sc1 hsS cs5b of
     Framed sc2 hs2 cs5 -> finish l km kms cs5 next2 idle active4 steps2 host sc2 hs2 hp quietNow stop

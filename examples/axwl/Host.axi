@@ -30,13 +30,16 @@ data Glob = Glob { gname :: Int, giface :: String, gver :: Int }
 -- `hfront` which half of the canvas is shown (0, 1), `flipping` whether a frame is on its way to
 -- the screens and `hpend` how many of their flips (or the vertical blank) are still to come,
 -- `hlast` what changed in the last frame flipped to
--- `csel` the clipboard, `psel` the primary selection (`Sel`), `dnd` the drag going on (`Dnd`)
+-- `csel` the clipboard, `psel` the primary selection (`Sel`), `dnd` the drag going on (`Dnd`);
+-- `hzones` the bands of the first screen the clients' panels keep clear of windows (top, bottom,
+-- left, right)
 data HostSt = HostSt { globs :: List Glob, started :: Bool, hw :: Int, hh :: Int, pw :: Int,
                        ph :: Int, hpool :: Int, hbuf :: Int, nextId :: Int, kbd :: Int, ptr :: Int,
                        seat :: Bool, dcard :: Int, seated :: Bool, houts :: List Output,
                        away :: Bool, inIds :: List (Int, Int), pads :: List Pad, hfb2 :: Int,
                        hfront :: Int, hpend :: Int, flipping :: Bool, hlast :: List Int,
-                       hotFd :: Int, xkm :: Int, xst :: Int, csel :: Sel, psel :: Sel, dnd :: Dnd }
+                       hotFd :: Int, xkm :: Int, xst :: Int, csel :: Sel, psel :: Sel, dnd :: Dnd,
+                       hzones :: List Int }
 
 -- a selection: client `so`'s source `ss`, of types `sm` (0: none); `sshown` the client it was
 -- last offered to (the one with the keyboard focus; 0: none yet)
@@ -61,6 +64,7 @@ data HOut = HOut { hst :: HostSt, reqs :: List Int, hacts :: List HAct }
 
 hostFresh :: HostSt
 hostFresh = HostSt Nil False 0 0 0 0 0 0 11 0 0 False (-1) False Nil False Nil Nil 0 0 0 False Nil (-1) 0 0 noSel noSel noDnd
+                   [0, 0, 0, 0]
 
 -- the first requests: wl_display.get_registry(2) and sync(3)
 hostHello :: List Int

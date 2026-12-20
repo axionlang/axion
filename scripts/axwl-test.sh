@@ -18,7 +18,9 @@
 #   7. windows: two foots nested, focused by clicks, moved and resized with Alt+drag;
 #   8. popups and subsurfaces: PopupClient's toplevel, subsurface and grabbing popup composed in
 #      place, the pointer entering each, a click outside dismissing the popup; foot drawing its
-#      own decorations (AXWL_CSD) as subsurfaces, its title bar whole;
+#      own decorations (AXWL_CSD) as subsurfaces, its title bar whole; layer surfaces: LayerClient's
+#      background, panel (its exclusive zone keeping the window below it) and overlay placed and
+#      stacked, and swaybg (skipped when not installed) filling the screen;
 #   9. evdev: kernel input events (from a FIFO, AXWL_EVDEV) type into foot and click, a touchpad
 #      moves the pointer, taps the left and right buttons and scrolls; the seat
 #      (AXWL_SEAT, the private seatd) handed to another session with Ctrl+Alt+F2 and back;
@@ -46,6 +48,7 @@ bad() { echo "FAIL: $*"; fail=1; }
 
 WI=$(command -v wayland-info || true)
 FOOT=$(command -v foot || true)
+SWAYBG=$(command -v swaybg || true)
 
 # libxkbcommon (axwl's Xkb.axi, imported through Evdev.axi by everything that reads input: the
 # keymap and the modifiers of evdev's keys): on LIBRARY_PATH, else from nixpkgs. The --release
@@ -67,7 +70,7 @@ xdg_wm_base 1
 1 786433 2
 1.1[2] 1.0[3]
 left: 2 1835008 2
-objects: 2, 87 words of globals
+objects: 2, 108 words of globals
 wl_registry@2.0
 wl_shm is object 5: wl_shm; events: 5 786432 0 5 786432 1
 sync: 6 786432 1 1 786433 6; objects 3
@@ -87,7 +90,7 @@ host input: 9 786436 78; key 30 1 move 10 5 close
 pointer first: 7 786432 11 7 786433 12; next 13
 no seat: 2 2621440 1 14 1667198071 1869639023 1869900147 114 4 4 2 2097152 2 7 1935633527 28008 1 5 2 2359296 3 12 1600611448 1650421111 6648673 1 6 1 786432 7 4 786432 8 6 1048578 9 8 9 786433 10 10 1310722 5 1819768929 0 10 1310723 5 1819768929 0 8 524294; 0 acts
 no wm_base: fail: the host has no wl_compositor, wl_shm or xdg_wm_base
-screens: 95 words of globals, 2 2097152 20 10 1868524663 1970304117 116 3
+screens: 116 words of globals, 2 2097152 20 10 1868524663 1970304117 116 4
 second screen: 9 3932160 1920 0 600 340 0 5 1819768929 0 9 1229800520 825049389 0 0 9 1572865 3 2560 1440 144000 9 786435 1 9 524290
 on screens: 10 786432 9; 10 786433 9; ; 
 -1 5'
@@ -163,6 +166,7 @@ fi
 # ─── 2 and 3. the server ────────────────────────────────────────────────────────────────────────
 "$AXIONC" --release -o "$W/client" "$D/ShmClient.axi" >/dev/null 2>&1 || bad "ShmClient does not build"
 "$AXIONC" --release -o "$W/popupclient" "$D/PopupClient.axi" >/dev/null 2>&1 || bad "PopupClient does not build"
+"$AXIONC" --release -o "$W/layerclient" "$D/LayerClient.axi" >/dev/null 2>&1 || bad "LayerClient does not build"
 "$AXIONC" --release -o "$W/clipclient" "$D/ClipClient.axi" >/dev/null 2>&1 || bad "ClipClient does not build"
 "$AXIONC" --release -o "$W/dragclient" "$D/DragClient.axi" >/dev/null 2>&1 || bad "DragClient does not build"
 # libdrm (axwl's Drm.axi imports it; only AXWL_DRM calls it): on LIBRARY_PATH, else from nixpkgs.
@@ -189,9 +193,11 @@ global 3 xdg_wm_base v1
 global 4 wl_seat v5
 global 5 wl_subcompositor v1
 global 6 wl_data_device_manager v3
-global 7 wl_output v3
+global 7 wl_output v4
 global 8 zxdg_decoration_manager_v1 v1
 global 9 zwp_primary_selection_device_manager_v1 v1
+global 10 zwlr_layer_shell_v1 v4
+global 11 zxdg_output_manager_v1 v3
 wl_shm format 0
 wl_shm format 1
 delete_id 5
@@ -211,7 +217,9 @@ interface: 'wl_seat',                                    version:  5, name:  4
 	keyboard repeat delay: 600
 interface: 'wl_subcompositor',                           version:  1, name:  5
 interface: 'wl_data_device_manager',                     version:  3, name:  6
-interface: 'wl_output',                                  version:  3, name:  7
+interface: 'wl_output',                                  version:  4, name:  7
+	name: headless
+	description: axwl headless
 	x: 0, y: 0, scale: 1,
 	physical_width: 520 mm, physical_height: 290 mm,
 	make: 'axwl', model: 'headless',
@@ -220,7 +228,15 @@ interface: 'wl_output',                                  version:  3, name:  7
 		width: 1920 px, height: 1080 px, refresh: 60.000 Hz,
 		flags: current preferred
 interface: 'zxdg_decoration_manager_v1',                 version:  1, name:  8
-interface: 'zwp_primary_selection_device_manager_v1',    version:  1, name:  9"
+interface: 'zwp_primary_selection_device_manager_v1',    version:  1, name:  9
+interface: 'zwlr_layer_shell_v1',                        version:  4, name: 10
+interface: 'zxdg_output_manager_v1',                     version:  3, name: 11
+	xdg_output_v1
+		output: 7
+		name: 'headless'
+		description: 'axwl headless'
+		logical_x: 0, logical_y: 0
+		logical_width: 1920, logical_height: 1080"
 
 # serve one client ($1: what runs it) with the server started by the rest of the arguments
 serve() {
@@ -628,6 +644,87 @@ bye'
     || bad "$name: the window does not show the toplevel, popup and subsurface in place: $px"
 }
 
+# LayerClient in the nested server (zwlr_layer_shell_v1, an 800x600 screen): a grey background
+# layer told 800x600, a green bar in the top layer told 800x30 (anchored top, left and right, a 30
+# high exclusive zone), a blue 100x50 overlay at (100, 40), and a red toplevel placed below the
+# bar's zone, at (16, 46). A click on the toplevel raises it, and the overlay stays on top of it;
+# a click on the bar reaches it without taking the keyboard from the toplevel.
+layers() {
+  local name=$1; shift
+  rm -f "$W/outer" "$W/sock" "$W/outer.ppm" "$W/layer.snap" "$W/lay.out"
+  AXWL_SHOT=$W/outer.ppm AXWL_ONCE=1 AXWL_IDLE=30 AXWL_INPUT="wait 50
+move 50 150
+click
+wait 20
+move 400 10
+click
+wait 20" timeout 120 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
+  local opid=$! i=0
+  while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=30 ASAN_OPTIONS=detect_leaks=1 timeout 110 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  # the window as it is after the click on the toplevel
+  ( i=0; while ! grep -q '^button 272 0' "$W/lay.out" 2>/dev/null && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 1; cp "$W/outer.ppm" "$W/layer.snap" 2>/dev/null ) &
+  local snapper=$!
+  timeout 100 "$W/layerclient" "$W/sock" >"$W/lay.out" 2>&1
+  local cst=$?
+  wait "$snapper"
+  wait "$pid"
+  local sst=$?
+  wait "$opid"
+  [ $cst -eq 0 ] || bad "$name: LayerClient exit $cst"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  local want_lay='bg 800 600
+bar 800 30
+over 100 50
+keyboard enter top
+mapped
+enter top 34 104
+button 272 1
+button 272 0
+enter bar 400 10
+button 272 1
+button 272 0
+bye'
+  [ "$(cat "$W/lay.out")" = "$want_lay" ] || { cat "$W/lay.out"; bad "$name: LayerClient output"; }
+  local px
+  px=$(pixels "$W/layer.snap" 400 10 00ff00 400 29 00ff00 400 31 404040 400 400 404040 \
+         20 44 404040 20 47 ff0000 50 150 ff0000 150 60 0000ff 150 95 ff0000 210 190 ff0000 2>&1) \
+    || bad "$name: the window does not show the layers and the toplevel in place: $px"
+}
+
+# swaybg (a real layer shell client: a background layer on each wl_output, found by its name) in
+# the nested server fills the window with its colour while it runs
+wallpaper() {
+  local name=$1; shift
+  rm -f "$W/outer" "$W/sock" "$W/outer.ppm" "$W/bg.snap"
+  AXWL_SHOT=$W/outer.ppm AXWL_ONCE=1 AXWL_IDLE=20 timeout 60 "$W/axwl" "$W/outer" >"$W/outer.out" 2>"$W/outer.err" &
+  local opid=$! i=0
+  while [ ! -S "$W/outer" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  AXWL_HOST="$W/outer" AXWL_ONCE=1 AXWL_IDLE=20 ASAN_OPTIONS=detect_leaks=1 timeout 50 "$@" \
+    >"$W/srv.out" 2>"$W/srv.err" &
+  local pid=$!
+  i=0
+  while [ ! -S "$W/sock" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  ( sleep 3; cp "$W/outer.ppm" "$W/bg.snap" 2>/dev/null ) &
+  local snapper=$!
+  WAYLAND_DISPLAY="$W/sock" XDG_RUNTIME_DIR="$W" timeout 5 "$SWAYBG" -c '#ff0000' >"$W/bg.out" 2>&1
+  wait "$snapper"
+  wait "$pid"
+  local sst=$?
+  wait "$opid"
+  [ $sst -eq 0 ] || { head -20 "$W/srv.err"; bad "$name: server exit $sst"; }
+  grep -q "ERROR: \(AddressSanitizer\|LeakSanitizer\)" "$W/srv.err" && { grep -A6 ERROR "$W/srv.err" | head -12; bad "$name: sanitizer"; }
+  local px
+  px=$(pixels "$W/bg.snap" 0 0 ff0000 400 300 ff0000 799 599 ff0000 2>&1) \
+    || { tail -3 "$W/bg.out"; bad "$name: swaybg's colour does not fill the window: $px"; }
+}
+
 # foot drawing its own decorations (AXWL_CSD: no decoration manager): its title bar and borders
 # are subsurfaces of its window, which is placed by its window geometry — the title bar whole
 # inside the host window, the terminal below it; foot still gets the keys
@@ -914,6 +1011,7 @@ elif command -v clang >/dev/null 2>&1; then bad "the ASan build of axwl failed (
 else echo "(no clang: ASan run skipped)"; fi
 [ -n "$WI" ] || echo "(no wayland-info: that check is skipped)"
 [ -n "$FOOT" ] || echo "(no foot: that check is skipped)"
+[ -n "$SWAYBG" ] || echo "(no swaybg: that check is skipped)"
 [ -n "$WLCOPY" ] && [ -n "$WLPASTE" ] || echo "(no wl-copy/wl-paste: the clipboard check is skipped)"
 for s in "${servers[@]}"; do
   case $s in
@@ -939,6 +1037,8 @@ for s in "${servers[@]}"; do
   [ -x "$SEATD" ] && [ -x "$W/seattest" ] && seat_switch "$s seat switch" "${run[@]}"
   [ -x "$SEATD" ] && [ "$s" != interp ] && hotplug "$s hotplug" "${run[@]}"
   popups "$s popups" "${run[@]}"
+  layers "$s layers" "${run[@]}"
+  [ -n "$SWAYBG" ] && wallpaper "$s swaybg" "${run[@]}"
   [ -n "$WLCOPY" ] && [ -n "$WLPASTE" ] && clipboard "$s clipboard" "${run[@]}"
   dnd "$s drag and drop" drop "${run[@]}"
   dnd "$s cancelled drag" cancel "${run[@]}"
@@ -947,7 +1047,7 @@ done
 [ -n "$SEAT_SKIP" ] && echo "(seat skipped: $SEAT_SKIP)"
 [ -n "$DRM_SKIP" ] && echo "(DRM skipped: $DRM_SKIP)"
 if [ $fail -eq 0 ]; then
-  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard and the primary selection (wl-copy, wl-paste, only with the focus), drag and drop (dropped, cancelled, nested with its icon drawn) on ${#servers[@]} server builds"
+  echo "OK: axwl — wire format, the seat (seatd), shm pools, the registry, foot's window, its input, the nested window and several windows in it (moved, resized), popups and subsurfaces (PopupClient, foot's own decorations), layer surfaces (LayerClient, swaybg), evdev input (keys, mouse, touchpad, a pt keymap), devices plugged in, the seat handed over and the clipboard and the primary selection (wl-copy, wl-paste, only with the focus), drag and drop (dropped, cancelled, nested with its icon drawn) on ${#servers[@]} server builds"
 else
   echo "axwl-test FAILED"
   exit 1

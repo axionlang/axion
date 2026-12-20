@@ -75,6 +75,14 @@ ifPrimSource :: Int
 ifPrimSource = 30
 ifPrimOffer :: Int
 ifPrimOffer = 31
+ifLayerShell :: Int
+ifLayerShell = 32
+ifLayerSurface :: Int
+ifLayerSurface = 33
+ifXdgOutputs :: Int
+ifXdgOutputs = 34
+ifXdgOutput :: Int
+ifXdgOutput = 35
 
 ifaceName :: Int -> String
 ifaceName i = case i of
@@ -109,6 +117,10 @@ ifaceName i = case i of
   29 -> "zwp_primary_selection_device_v1"
   30 -> "zwp_primary_selection_source_v1"
   31 -> "zwp_primary_selection_offer_v1"
+  32 -> "zwlr_layer_shell_v1"
+  33 -> "zwlr_layer_surface_v1"
+  34 -> "zxdg_output_manager_v1"
+  35 -> "zxdg_output_v1"
   _ -> "unknown"
 
 -- the interface a global is bound as
@@ -123,6 +135,8 @@ ifaceCode s = case s of
   "wl_output" -> ifOutput
   "zxdg_decoration_manager_v1" -> ifDecoManager
   "zwp_primary_selection_device_manager_v1" -> ifPrimManager
+  "zwlr_layer_shell_v1" -> ifLayerShell
+  "zxdg_output_manager_v1" -> ifXdgOutputs
   _ -> ifNone
 
 -- ─── globals ─────────────────────────────────────────────────────────────────────────────────────
@@ -137,10 +151,11 @@ globalsTo :: Bool -> Int -> List Output -> List Int
 globalsTo csd r os =
   global r 1 "wl_compositor" 4 ++ global r 2 "wl_shm" 1 ++ global r 3 "xdg_wm_base" 1
     ++ global r 4 "wl_seat" 5 ++ global r 5 "wl_subcompositor" 1
-    ++ global r 6 "wl_data_device_manager" 3 ++ global r 7 "wl_output" 3
+    ++ global r 6 "wl_data_device_manager" 3 ++ global r 7 "wl_output" 4
     ++ (if csd then Nil else global r 8 "zxdg_decoration_manager_v1" 1)
     ++ global r 9 "zwp_primary_selection_device_manager_v1" 1
-    ++ concatMap (\k -> global r (19 + k) "wl_output" 3) (range 1 (length os - 1))
+    ++ global r 10 "zwlr_layer_shell_v1" 4 ++ global r 11 "zxdg_output_manager_v1" 3
+    ++ concatMap (\k -> global r (19 + k) "wl_output" 4) (range 1 (length os - 1))
 
 -- the screen wl_output global `name` stands for (the first when unknown)
 outputNamed :: Int -> List Output -> Output
@@ -163,14 +178,16 @@ bindEvents i id v name os =
   else Nil
 
 -- a screen as wl_output `id` tells it: geometry(x, y, mm width, mm height, subpixel, make,
--- model, transform), mode(current | preferred, width, height, mHz), then from version 2 scale(1)
--- and done. Headless: 1920x1080 at 60 Hz, 520x290 mm; on a card, each screen where it sits on the
+-- model, transform), mode(current | preferred, width, height, mHz), then from version 2 scale(1),
+-- from version 4 its name (the connector's, unique) and a description, and done. Headless: 1920x1080 at 60 Hz, 520x290 mm; on a card, each screen where it sits on the
 -- canvas, its connector's name the model
 outputEvents :: Int -> Int -> Output -> List Int
 outputEvents id v o =
   msg id 0 ([ox o, 0, omw o, omh o, 0] ++ strWords "axwl" ++ strWords (oname o) ++ [0])
     ++ msg id 1 [3, ow o, oh o, ohz o]
-    ++ (if v >= 2 then msg id 3 [1] ++ msg id 2 Nil else Nil)
+    ++ (if v >= 2 then msg id 3 [1] else Nil)
+    ++ (if v >= 4 then msg id 4 (strWords (oname o)) ++ msg id 5 (strWords ("axwl " ++ oname o)) else Nil)
+    ++ (if v >= 2 then msg id 2 Nil else Nil)
 
 -- ─── which screens a surface is on ──────────────────────────────────────────────────────────────
 -- the surfaces of a client with the screens each is on now (`on`: surface, screen index, every
@@ -242,6 +259,18 @@ newSurf o = Surf o (-1) Nil 0 0 False 0 Nil Nil 0 0 0 0 0 0 0 0 0 False 0 0 0 0
 data Pos = Pos { posId :: Int, posW :: Int, posH :: Int, arX :: Int, arY :: Int, arW :: Int,
                  arH :: Int, anchor :: Int, gravity :: Int, offX :: Int, offY :: Int }
 
+-- a layer surface (zwlr_layer_surface_v1 `lid` of wl_surface `lsf`): a panel, a wallpaper, a
+-- launcher or a lock screen, placed on screen `lscr` (an index of `outs`) by the server, not among
+-- the windows: its `layer` (background 0, bottom 1, top 2, overlay 3: below the windows or above
+-- them), the edges it is anchored to (`lanc`: top 1, bottom 2, left 4, right 8), the size it asked
+-- for (0: as wide or tall as the screen between the edges it is anchored to), the exclusive zone
+-- (the band along its edge the windows keep clear of; 0: none, -1: it ignores the others'), its
+-- margins (top, right, bottom, left), whether it takes the keyboard (none 0, exclusive 1, on
+-- demand 2), and whether it was configured, with the size it was told (`lsw`, `lsh`)
+data Lay = Lay { lid :: Int, lsf :: Int, lscr :: Int, layer :: Int, lanc :: Int, lw :: Int,
+                 lh :: Int, lexz :: Int, lmt :: Int, lmr :: Int, lmb :: Int, lml :: Int,
+                 lkbd :: Int, lcfg :: Bool, lsw :: Int, lsh :: Int }
+
 -- a client's state: its objects, buffers and surfaces, the next serial; its wl_keyboards and
 -- wl_pointers, the surface with its keyboard focus and the one under the pointer (0: none), the
 -- version its wl_seat was bound at, the size of the keymap its keyboards are sent (the fd that
@@ -260,7 +289,8 @@ data Pos = Pos { posId :: Int, posW :: Int, posH :: Int, arX :: Int, arY :: Int,
 -- `pdevices`/`pnewDevs` its primary selection devices, as `devices`/`newDevs` (zwp_primary_selection).
 -- Drag and drop: `srcActs` the actions each of its sources allows (source, copy 1 | move 2 | ask
 -- 4), `ddmV` the version its wl_data_device_manager was bound at, `dndOffer` the offer of the
--- drag over its surface (0: none) and `dndDev` the data device told of it
+-- drag over its surface (0: none) and `dndDev` the data device told of it. `lays`: its layer
+-- surfaces (zwlr_layer_shell)
 data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, serial :: Int,
                keyboards :: List Int, pointers :: List Int, focus :: Int, pfocus :: Int,
                seatV :: Int, kmSize :: Int, cfgW :: Int, cfgH :: Int, poss :: List Pos,
@@ -269,7 +299,7 @@ data St = St { objs :: List (Int, Int), bufs :: List Buf, surfs :: List Surf, se
                srcMimes :: List (Int, String), devices :: List Int, newDevs :: List Int,
                clips :: List Clip, nextSrv :: Int, fserial :: Int, pdevices :: List Int,
                pnewDevs :: List Int, srcActs :: List (Int, Int), ddmV :: Int, dndOffer :: Int,
-               dndDev :: Int }
+               dndDev :: Int, lays :: List Lay }
 
 -- a request about selection `kind` (0: the clipboard, 1: the primary selection — text selected,
 -- pasted with the middle button): a source made it (`SetSel kind src`), the client cleared it
@@ -295,7 +325,7 @@ serverIds = 4278190080
 -- a new client: only wl_display (object 1) exists
 fresh :: St
 fresh = St [(1, ifDisplay)] Nil Nil 1 Nil Nil 0 0 1 0 0 0 Nil False False Nil Nil headless Nil Nil
-           Nil Nil Nil Nil serverIds 0 Nil Nil Nil 0 0 0
+           Nil Nil Nil Nil serverIds 0 Nil Nil Nil 0 0 0 Nil
 
 -- the frame callbacks held now go with the frame going to the screen
 armFrames :: St -> St
@@ -336,6 +366,14 @@ sidOfXdg x ss = case surfOfXdg x ss of
 putSurf :: Surf -> List Surf -> List Surf
 putSurf n ss = map (\s -> if sid s == sid n then n else s) ss
 
+-- wl_shm_pool `o` destroyed: its buffers keep its memory, which the server keeps under a new id
+-- (`nextSrv`: the client may make a new object `o`) until the last of them is destroyed
+poolGone :: Int -> St -> Out
+poolGone o s = do
+  let k = nextSrv s
+  destroyed o (s { bufs = map (\b -> if bpool b == o then b { bpool = k } else b) (bufs s),
+                   nextSrv = k + 1 })
+
 -- wl_display.delete_id: the client may reuse the id
 deleted :: Int -> List Int
 deleted o = msg 1 1 [o]
@@ -352,6 +390,7 @@ destroyed :: Int -> St -> Out
 destroyed o s = Out (s { objs = without o (objs s), bufs = filter (\b -> bid b /= o) (bufs s),
                          surfs = map (unrole o) (filter (\x -> sid x /= o) (surfs s)),
                          poss = filter (\p -> posId p /= o) (poss s),
+                         lays = filter (\l -> lid l /= o && lsf l /= o) (lays s),
                          keyboards = filter (\k -> k /= o) (keyboards s),
                          pointers = filter (\k -> k /= o) (pointers s),
                          focus = if focus s == o then 0 else focus s,
@@ -403,7 +442,7 @@ handle s m =
     if o == 0 then
       Out ((added a0 ifBuffer s) { bufs = Cons (Buf a0 (obj m) (argAt 1 a) (argAt 2 a) (argAt 3 a)
                                                     (argAt 4 a)) (bufs s) }) Nil Nil
-    else if o == 1 then destroyed (obj m) s
+    else if o == 1 then poolGone (obj m) s
     else quiet s
   else if i == ifSurface then surfaceRequest s m
   else if i == ifWmBase then
@@ -532,6 +571,25 @@ handle s m =
   else if i == ifPrimOffer then
     -- receive(mime type, fd) (the fd is the server's part), destroy
     if o == 1 then destroyed (obj m) s else quiet s
+  else if i == ifLayerShell then
+    -- get_layer_surface(id, surface, output, layer, namespace), destroy (version 3)
+    if o == 0 then
+      let scr = if argAt 2 a == 0 then 0 else fromMaybe 0 (lookup (argAt 2 a) (outObjs s)) in
+      quiet ((added a0 ifLayerSurface s)
+               { lays = Cons (Lay a0 (argAt 1 a) scr (argAt 3 a) 0 0 0 0 0 0 0 0 0 False 0 0) (lays s) })
+    else destroyed (obj m) s
+  else if i == ifLayerSurface then layerRequest s m
+  else if i == ifXdgOutputs then
+    -- destroy, get_xdg_output(id, output): the screen's place and size on the canvas, its name
+    -- and description, then done (zxdg_output_v1's, and wl_output's: version 3 ends with that)
+    if o == 1 then
+      let sc = screenOf (fromMaybe 0 (lookup (argAt 1 a) (outObjs s))) s in
+      Out (added a0 ifXdgOutput s)
+          (msg a0 0 [ox sc, 0] ++ msg a0 1 [ow sc, oh sc] ++ msg a0 3 (strWords (oname sc))
+             ++ msg a0 4 (strWords ("axwl " ++ oname sc)) ++ msg a0 2 Nil ++ msg (argAt 1 a) 2 Nil)
+          Nil
+    else destroyed (obj m) s
+  else if i == ifXdgOutput then destroyed (obj m) s
   else if i == ifRegion || i == ifBuffer || i == ifToplevel then
     -- destroy is request 0 of each
     if o == 0 then destroyed (obj m) s else quiet s
@@ -554,7 +612,7 @@ surfaceRequest s m =
                                         attY = signed (argAt 2 a) }) (surfs s) })
       else if o == 3 then
         quiet ((added a0 ifCallback s) { surfs = putSurf (x { frames = frames x ++ [a0] }) (surfs s) })
-      else if o == 6 then commit s x
+      else if o == 6 then layerCommit (commit s x) x
       else if o == 2 || o == 9 then
         let a = args m in
         let r = [signed a0, signed (argAt 1 a), signed (argAt 2 a), signed (argAt 3 a)] in
@@ -673,7 +731,7 @@ placePopup p =
 newPopup :: St -> Int -> Int -> Int -> Int -> Out
 newPopup s xs pid pxs po =
   let s2 = added pid ifPopup s in
-  let parent = sidOfXdg pxs (surfs s) in
+  let parent = if pxs == 0 then 0 else sidOfXdg pxs (surfs s) in
   case surfOfXdg xs (surfs s) of
     Nothing -> quiet s2
     Just x -> case find (\p -> posId p == po) (poss s) of
@@ -723,7 +781,7 @@ placeOf s o fuel =
   else case surfOf o (surfs s) of
     Nothing -> Nil
     Just x ->
-      if top x /= 0 then [o, 0, 0]
+      if top x /= 0 || isLayer o s then [o, 0, 0]
       else if pop x == 0 && sub x == 0 then Nil
       else case surfOf (par x) (surfs s) of
         Nothing -> Nil
@@ -773,6 +831,137 @@ surfShowing :: Int -> St -> Int
 surfShowing b s = case find (\x -> current x == b) (surfs s) of
   Just x -> sid x
   Nothing -> 0
+
+-- ─── layer surfaces (zwlr_layer_shell_v1) ──────────────────────────────────────────────────────
+-- A layer surface is placed by the server on its screen, by its anchors and margins, below the
+-- windows (background, bottom) or above them (top, overlay), and moves with no window; a panel's
+-- exclusive zone keeps new windows out of its band. Its first commit (no buffer yet) is answered
+-- with configure(serial, width, height) 0; so is a commit after a change that gives it another
+-- size, or after it was unmapped (a null buffer). Popups (menus) take it as their parent through
+-- get_popup. Not done: the exclusive zones of the others moving a surface with none (a surface
+-- is placed on the whole screen), closed when its screen goes, set_exclusive_edge (version 5).
+
+-- zwlr_layer_surface_v1: set_size(w, h) 0, set_anchor 1, set_exclusive_zone 2, set_margin(top,
+-- right, bottom, left) 3, set_keyboard_interactivity 4, get_popup(popup) 5, ack_configure 6,
+-- destroy 7, set_layer 8 (version 2). The state is taken at once (not at the next commit).
+layerRequest :: St -> Msg -> Out
+layerRequest s m =
+  let o = op m in
+  let a = args m in
+  if o == 7 then destroyed (obj m) s
+  else if o == 5 then case find (\l -> lid l == obj m) (lays s) of
+    Just l -> case find (\x -> pop x == argAt 0 a) (surfs s) of
+      Just x -> quiet (s { surfs = putSurf (x { par = lsf l }) (surfs s) })
+      Nothing -> quiet s
+    Nothing -> quiet s
+  else quiet (s { lays = map (\l -> if lid l == obj m then layerSet o (map signed a) l else l) (lays s) })
+
+-- layer surface `l` after request `o` with arguments `v`
+layerSet :: Int -> List Int -> Lay -> Lay
+layerSet o v l =
+  if o == 0 then l { lw = argAt 0 v, lh = argAt 1 v }
+  else if o == 1 then l { lanc = argAt 0 v }
+  else if o == 2 then l { lexz = argAt 0 v }
+  else if o == 3 then l { lmt = argAt 0 v, lmr = argAt 1 v, lmb = argAt 2 v, lml = argAt 3 v }
+  else if o == 4 then l { lkbd = argAt 0 v }
+  else if o == 8 then l { layer = argAt 0 v }
+  else l
+
+-- the layer surface of wl_surface `o`
+layerOf :: Int -> St -> Maybe Lay
+layerOf o s = find (\l -> lsf l == o) (lays s)
+
+isLayer :: Int -> St -> Bool
+isLayer o s = any (\l -> lsf l == o) (lays s)
+
+-- screen `k` of the client's screens (the first when there is no such screen)
+screenOf :: Int -> St -> Output
+screenOf k s = outputNamed (if k == 0 then 7 else 19 + k) (outs s)
+
+-- the size a layer surface is told on screen `o`: what it asked for, or the screen's width
+-- (height) between its margins where it asked for 0 and is anchored to both sides
+layerSize :: Lay -> Output -> List Int
+layerSize l o =
+  let a = lanc l in
+  let w = if lw l == 0 && a .&. 12 == 12 then ow o - lml l - lmr l else lw l in
+  let h = if lh l == 0 && a .&. 3 == 3 then oh o - lmt l - lmb l else lh l in
+  [max 0 w, max 0 h]
+
+-- a commit of surface `x` (before it: what `commit` did, `r`): a layer surface not yet configured,
+-- unmapped by it, or whose size changed is told its size; one taking the keyboard exclusively
+-- takes the focus with its first buffer
+layerCommit :: Out -> Surf -> Out
+layerCommit r x = case r of
+  Out s ev sh -> case layerOf (sid x) s of
+    Nothing -> Out s ev sh
+    Just l -> do
+      let b = attached x
+      let sz = layerSize l (screenOf (lscr l) s)
+      let w = argAt 0 sz
+      let h = argAt 1 sz
+      let unmapped = b == 0
+      let tell = not unmapped && (not (lcfg l) || w /= lsw l || h /= lsh l)
+      let n = serial s
+      let l2 = if unmapped then l { lcfg = False } else if tell then l { lcfg = True, lsw = w, lsh = h } else l
+      let s2 = s { lays = map (\k -> if lid k == lid l then l2 else k) (lays s),
+                   serial = if tell then n + 1 else n }
+      let ev2 = ev ++ (if tell then msg (lid l) 0 [n, w, h] else Nil)
+      if b > 0 && current x == 0 && lkbd l == 1 then case focusSurface s2 (sid x) of
+        Out s3 ev3 _ -> Out s3 (ev2 ++ ev3) sh
+      else Out s2 ev2 sh
+
+-- [x, y] on the canvas of layer surface `o` showing a buffer of `w`x`h`: at the edges it is
+-- anchored to (by its margins), centred between those it is not (or both); Nil: not a layer
+-- surface
+layerAt :: Int -> Int -> Int -> St -> List Int
+layerAt o w h s = case layerOf o s of
+  Nothing -> Nil
+  Just l -> do
+    let sc = screenOf (lscr l) s
+    let a = lanc l
+    let x = if a .&. 4 /= 0 && a .&. 8 == 0 then ox sc + lml l
+            else if a .&. 8 /= 0 && a .&. 4 == 0 then ox sc + ow sc - w - lmr l
+            else ox sc + lml l + (ow sc - lml l - lmr l - w) / 2
+    let y = if a .&. 1 /= 0 && a .&. 2 == 0 then lmt l
+            else if a .&. 2 /= 0 && a .&. 1 == 0 then oh sc - h - lmb l
+            else lmt l + (oh sc - lmt l - lmb l - h) / 2
+    [x, y]
+
+-- where surface `o`'s window goes among the others, bottom to top: a background layer 0, a bottom
+-- one 1, a window (and its popups) 2, a top layer 3, an overlay 4
+layerRank :: Int -> St -> Int
+layerRank o s = case layerOf o s of
+  Just l -> if layer l <= 1 then max 0 (layer l) else min 4 (layer l + 1)
+  Nothing -> 2
+
+-- whether a click on surface `o` gives it the keyboard focus (not a layer surface that takes none)
+takesFocus :: Int -> St -> Bool
+takesFocus o s = case layerOf o s of
+  Just l -> lkbd l /= 0
+  Nothing -> True
+
+-- whether a top or overlay layer surface showing a buffer holds the keyboard (exclusive): while it
+-- does, a click gives the focus to nothing else
+holdsKeyboard :: St -> Bool
+holdsKeyboard s = any (\l -> lkbd l == 1 && layer l >= 2 && shows (lsf l) s) (lays s)
+
+shows :: Int -> St -> Bool
+shows o s = any (\x -> sid x == o && current x /= 0) (surfs s)
+
+-- the bands of screen `k` the client's panels keep for themselves: [top, bottom, left, right]
+-- (a positive exclusive zone of a surface showing a buffer, anchored to one edge or to one edge
+-- and both its sides, with its margin on that edge)
+zonesOn :: Int -> St -> List Int
+zonesOn k s =
+  foldl (\z l -> if lscr l /= k || lexz l <= 0 || not (shows (lsf l) s) then z
+                 else addZone z (lanc l) l) [0, 0, 0, 0] (lays s)
+
+addZone :: List Int -> Int -> Lay -> List Int
+addZone z a l =
+  let e = if a == 1 || a == 13 then 0 else if a == 2 || a == 14 then 1
+          else if a == 4 || a == 7 then 2 else if a == 8 || a == 11 then 3 else -1 in
+  let amt = lexz l + (if e == 0 then lmt l else if e == 1 then lmb l else if e == 2 then lml l else lmr l) in
+  map (\i -> argAt i z + (if i == e then amt else 0)) [0, 1, 2, 3]
 
 -- ─── the clipboard ──────────────────────────────────────────────────────────────────────────────
 -- The selection is one client's wl_data_source; the server keeps whose, and its mime types. Each
