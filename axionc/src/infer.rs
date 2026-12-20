@@ -1197,6 +1197,51 @@ fn setup<'a>(module: &Module, diags: &'a mut Diagnostics) -> (Infer<'a>, Env) {
                 }
             }
         }
+        // …and one generic in SEVERAL variables the rules above cover only some of (`konst :: a ->
+        // List b -> List a`, `map (\\x -> v) xs`, cloned over `a` alone): the clone left `b`
+        // generic, and a call on a `List b` in it was mangled at another type (`copy~$String`
+        // copying a `List Int`). One clone substitutes them all, over the tuple of the
+        // parameters holding them, as an owning obligation.
+        if has_lambda && user && std::env::var_os("AXION_NO_LAMBDA_ALL_VARS").is_none() {
+            let mut sig_vars: Vec<String> = Vec::new();
+            for p in &ptypes {
+                sig_vars.extend(var_paths(p).into_iter().map(|(v, _)| v));
+            }
+            sig_vars.sort();
+            sig_vars.dedup();
+            let covered: HashSet<&String> = owned
+                .iter()
+                .flat_map(|(_, vs)| vs.iter().map(|(v, _)| v))
+                .collect();
+            let any_interior = owned
+                .iter()
+                .any(|(i, _)| inf.interior_params.contains(&(f.name.clone(), *i)));
+            if sig_vars.len() > 1 && sig_vars.iter().any(|v| !covered.contains(v)) && !any_interior
+            {
+                let holders: Vec<(usize, VarPaths)> = ptypes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| (i, var_paths(p)))
+                    .filter(|(_, vs)| !vs.is_empty())
+                    .collect();
+                let mut vars: VarPaths = Vec::new();
+                for v in &sig_vars {
+                    let hit = holders.iter().enumerate().find_map(|(k, (_, vs))| {
+                        vs.iter().find(|(x, _)| x == v).map(|(_, path)| {
+                            let mut p = vec![k];
+                            p.extend(path.iter().copied());
+                            p
+                        })
+                    });
+                    if let Some(p) = hit {
+                        vars.push((v.clone(), p));
+                    }
+                }
+                inf.interior_multi
+                    .insert(f.name.clone(), holders.iter().map(|(i, _)| *i).collect());
+                owned = vec![(MULTI_INTERIOR, vars)];
+            }
+        }
         if !owned.is_empty() {
             inf.owned_meta.insert(f.name.clone(), owned);
         }

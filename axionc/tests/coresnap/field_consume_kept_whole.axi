@@ -32,12 +32,14 @@
 
 
 
+
+              drop _t29 : Inner
               drop _t38 : String
               drop p : tuple2$W$Int skip{0}
-              let _d1000000 = putStrLn _t38  ; Δ{_t38 p}
-              let _t37 = call local 3  ; Δ{p}
-              let _t38 = call show$Int _t37  ; Δ{p} · makes String
-              ret _d1000000  ; Δ{p}
+              let _d1000000 = putStrLn _t38  ; Δ{_t38 p w5}
+              let _t37 = call local 3  ; Δ{p w5}
+              let _t38 = call show$Int _t37  ; Δ{p w5} · makes String
+              ret _d1000000  ; Δ{p w5}
             _ ->
           drop _t25 : String
           drop _t28 : String
@@ -46,7 +48,7 @@
           drop _t33 : String
           drop _t34 : String
           drop _t35 : String
-          drop w5 : W
+          drop w5 : W skip{1}
           let _t24 = field cs w5  ; Δ{p w5}
           let _t25 = call names _t24  ; Δ{p w5} · makes String
           let _t26 = field inner w5  ; Δ{_t25 p w5}
@@ -54,12 +56,12 @@
           let _t28 = call names _t27  ; Δ{_t25 p w5} · makes String
           let _t29 = field inner w5  ; Δ{_t25 _t28 p w5}
           let _t30 = field tag _t29  ; Δ{_t25 _t28 p w5}
-          let _t31 = call show$Int _t30  ; Δ{_t25 _t28 p} · makes String
-          let _t32 = rtcall axion_strcat " " _t31  ; Δ{_t25 _t28 _t31 p} · makes String
-          let _t33 = rtcall axion_strcat _t28 _t32  ; Δ{_t25 _t28 _t32 p} · makes String
-          let _t34 = rtcall axion_strcat " " _t33  ; Δ{_t25 _t33 p} · makes String
-          let _t35 = rtcall axion_strcat _t25 _t34  ; Δ{_t25 _t34 p} · makes String
-          let _t36 = putStrLn _t35  ; Δ{_t35 p}
+          let _t31 = call show$Int _t30  ; Δ{_t25 _t28 p w5} · makes String
+          let _t32 = rtcall axion_strcat " " _t31  ; Δ{_t25 _t28 _t31 p w5} · makes String
+          let _t33 = rtcall axion_strcat _t28 _t32  ; Δ{_t25 _t28 _t32 p w5} · makes String
+          let _t34 = rtcall axion_strcat " " _t33  ; Δ{_t25 _t33 p w5} · makes String
+          let _t35 = rtcall axion_strcat _t25 _t34  ; Δ{_t25 _t34 p w5} · makes String
+          let _t36 = putStrLn _t35  ; Δ{_t35 p w5}
           ret case _t36 of
         _ ->
         drop c : C
@@ -202,7 +204,7 @@
   ; Δ{c rest}
   ; Δ{kept s}
   ; Δ{p w5}
-  ; Δ{p}
+  ; Δ{p w5}
   ; Δ{p}
   ; Δ{}
   ; Δ{}
@@ -267,6 +269,7 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
@@ -277,6 +280,7 @@
   let _dd2 = call axion_drop_List$C _dd0  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -352,6 +356,7 @@
   ret _d1000000  ; Δ{_d1000000} · moves{_d1000000}
   ret call axion_drop_Inner _dd1  ; Δ{}
   ret call axion_drop_List$C _dd0  ; Δ{}
+  ret call axion_drop_List$C _dd0  ; Δ{}
   ret call bumpN$own0 _t4  ; Δ{_t4} · moves{_t4} · makes W
   ret call bumpN$own0 _t4  ; Δ{_t4} · moves{_t4} · makes W
   ret call reverseOnto$C xs _t0  ; Δ{_t0} · moves{_t0} · makes List$C
@@ -392,6 +397,7 @@ axion_drop_List$Int _p  =
 axion_drop_List$String _p  =
 axion_drop_Maybe$C _p  =
 axion_drop_W _p  =
+axion_drop_W_skip_1 _p  =
 axion_drop_tuple2$W$Int _p  =
 bumpN w  =
 bumpN$own0 w  =

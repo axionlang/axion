@@ -34,7 +34,12 @@ fn verifier_reports_no_corruption_over_all_fixtures() {
     // verify clean — see `structural_borrowers_reclaim.axi`.)
     let files = common::axi_files(
         &["tests/fixtures", "../examples", "../examples/pass"],
-        &["recover_partial.axi", "user_alias_borrow.axi"],
+        &[
+            "recover_partial.axi",
+            "user_alias_borrow.axi",
+            // genuinely unsafe, refused natively: asserted below
+            "closure_lent_and_given.axi",
+        ],
     );
     // per file: (verified clean, corruption report, gate-worthy leaks)
     let results = common::par_map(&files, |path| {
@@ -393,9 +398,12 @@ fn verifier_catches_field_read_updates_without_the_copies() {
         oks.contains("no corruption"),
         "normal build must verify clean, got:\n{oks}"
     );
+    // (`main`'s record now gives its pieces away instead, read through a nested field: that
+    // rule off too, for the copies to be what stands between it and the use after free)
     let bad = axionc()
         .args(["--emit", "verify", &path])
         .env("AXION_NO_FIELD_READ_COPY", "1")
+        .env("AXION_NO_NESTED_FIELD_FRESH", "1")
         .output()
         .unwrap();
     let bads = String::from_utf8_lossy(&bad.stdout);
@@ -1577,9 +1585,11 @@ fn verifier_catches_each_field_read_branch_shape_without_its_fix() {
             "UseAfterFree: `_d1000000` in `chained`",
         ),
     ] {
+        // (`fresh` reads a field of a field: the nested-field rule keeps `s` owned there too)
         let bad = axionc()
             .args(["--emit", "verify", &path])
             .env(knob, "1")
+            .env("AXION_NO_NESTED_FIELD_FRESH", "1")
             .output()
             .unwrap();
         let bads = String::from_utf8_lossy(&bad.stdout);
@@ -1796,4 +1806,60 @@ fn verifier_catches_a_where_local_freeing_a_lambda_wrappers_argument() {
         bads.contains("UseAfterFree: `ws` in `main`"),
         "the freed list must be refused without the copy:\n{bads}"
     );
+}
+
+/// `closure_lent_and_given.axi`: a capture of a closure handed to a call that is also given to it
+/// (`foldr (\\x acc -> v) v xs`) is freed by the call while the closure still reads it. The verifier
+/// reports it; without the rule it saw nothing, and the program compiled to a use after free.
+#[test]
+fn verifier_catches_a_capture_given_to_the_call_its_closure_is_lent_to() {
+    let path = format!(
+        "{}/tests/fixtures/closure_lent_and_given.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let out = axionc().args(["--emit", "verify", &path]).output().unwrap();
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        s.contains("UseAfterFree: `v` in `keepLast$String$Int`"),
+        "{s}"
+    );
+    let off = axionc()
+        .args(["--emit", "verify", &path])
+        .env("AXION_NO_LENT_BY_CLOSURE", "1")
+        .output()
+        .unwrap();
+    let s = String::from_utf8_lossy(&off.stdout);
+    assert!(s.contains("ok: no corruption findings"), "{s}");
+}
+
+/// `nested_piece_freed.axi`: a field of a field (`acts (rio r)`) used after the record is freed at
+/// its last read, which frees `rio` too. The drop pass no longer places it so; with the placement
+/// brought back (`AXION_NO_PIECES_DEAD_CHECK=1`) the verifier refuses it, where it was blind to a
+/// piece read out of a freed field (`AXION_NO_NESTED_PROJECTION_KILL=1`): a native crash in axwl.
+#[test]
+fn verifier_catches_a_nested_piece_used_after_its_record_is_freed() {
+    let path = format!(
+        "{}/tests/fixtures/nested_piece_freed.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let run = |env: &[(&str, &str)]| {
+        let mut c = axionc();
+        c.args(["--emit", "verify", &path]);
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
+    };
+    let s = run(&[]);
+    assert!(s.contains("ok: no corruption findings"), "{s}");
+    let s = run(&[("AXION_NO_PIECES_DEAD_CHECK", "1")]);
+    assert!(
+        s.contains("UseAfterFree:") && s.contains("in `main`"),
+        "{s}"
+    );
+    let s = run(&[
+        ("AXION_NO_PIECES_DEAD_CHECK", "1"),
+        ("AXION_NO_NESTED_PROJECTION_KILL", "1"),
+    ]);
+    assert!(s.contains("ok: no corruption findings"), "{s}");
 }

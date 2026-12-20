@@ -48,10 +48,12 @@ verify_one() {
   #   · user_alias_borrow.axi   — a hand-written element-aliasing borrower; the verifier is
   #     SUPPOSED to report corruption on it (independently agreeing with AX0912's native
   #     rejection — the soundness win, not a false positive). See tests/verify.rs:48.
+  #   · closure_lent_and_given.axi — genuinely unsafe, refused natively (a capture freed by the
+  #     call its closure is lent to); asserted in tests/verify.rs.
   #   (borrowed_tuple_field_consume.axi / uncons_peel_tuple_reject.axi are gated like any other
   #   fixture now: Auto-Drop copies the borrowed field they consume.)
   case "$(basename "$f")" in
-    recover_partial.axi | user_alias_borrow.axi)
+    recover_partial.axi | user_alias_borrow.axi | closure_lent_and_given.axi)
       echo "SKIP $f"; return ;;
   esac
 

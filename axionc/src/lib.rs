@@ -626,7 +626,13 @@ pub fn run_cli() -> ExitCode {
         // discipline over the FINAL drop-inserted Core and reports any double-free /
         // use-after-free / unbalanced / leak. A soundness net under Auto-Drop.
         let lowered = lower();
-        let findings = verify::verify(&lowered);
+        let mut findings = verify::verify(&lowered);
+        // (as the native build does: a finding in code that never runs is shown, not counted)
+        let dead = never_running(&module, &lowered.fns);
+        for f in findings.iter().filter(|f| dead.contains(&f.func)) {
+            println!("never runs: {:?} `{}` in `{}`", f.cat, f.var, f.func);
+        }
+        findings.retain(|f| !dead.contains(&f.func));
         let corruption = findings.iter().filter(|f| f.cat.is_corruption()).count();
         let leaks = findings.len() - corruption;
         for f in &findings {
@@ -653,7 +659,8 @@ pub fn run_cli() -> ExitCode {
         // by rfl`, so the proven executable model verdict is machine-checked against the real
         // verifier across the whole fragment (metatheory/bridge.sh appends this to AxionMove.lean).
         let lowered = lower();
-        print!("{}", model_trace::emit_model_trace(&lowered));
+        let dead = never_running(&module, &lowered.fns);
+        print!("{}", model_trace::emit_model_trace(&lowered, &dead));
         return ExitCode::SUCCESS;
     }
 
@@ -997,7 +1004,11 @@ pub fn run_cli() -> ExitCode {
             eprint!("{}", d.render(&path, &src, &lines));
             return ExitCode::FAILURE;
         }
-        let all = verify::verify(lowered);
+        let mut all = verify::verify(lowered);
+        // (only code that can run: a generic function whose uses were all cloned is left in the
+        // program, and its lambda returning a capture it cannot copy is no bug — never called)
+        let dead = never_running(&module, &lowered.fns);
+        all.retain(|f| !dead.contains(&f.func));
         let corruption: Vec<_> = all.iter().filter(|f| f.cat.is_corruption()).collect();
         if !corruption.is_empty() {
             for f in &corruption {
@@ -1171,7 +1182,7 @@ pub fn run_cli() -> ExitCode {
             // re-checked by the model's own executable judgment (`AxionDrop.acceptsL`, proven
             // sound in Lean), not by verify.rs. A disagreement means one of the two is wrong, so
             // the build is not certified.
-            let mc = model_trace::model_check(lowered);
+            let mc = model_trace::model_check(lowered, &never_running(&module, &lowered.fns));
             if !mc.disagree.is_empty() {
                 eprintln!(
                     "axionc: NOT CERTIFIED {path} — the Lean-proven model checker disagrees with \
@@ -1967,6 +1978,55 @@ fn reaches_generic_array(module: &ast::Module, roots: &crate::fxhash::HashSet<St
         .funcs
         .iter()
         .any(|f| reach.contains(&f.name) && f.sig.as_ref().is_some_and(generic_array))
+}
+
+/// [`dead_fns`], or none under `AXION_VERIFY_UNREACHABLE` (every function verified, as before).
+fn never_running(module: &ast::Module, fns: &[core::CoreFn]) -> crate::fxhash::HashSet<String> {
+    if std::env::var_os("AXION_VERIFY_UNREACHABLE").is_some() {
+        return crate::fxhash::HashSet::default();
+    }
+    dead_fns(module, fns)
+}
+
+/// The lowered functions that never run: a function of the program that neither the lowered code
+/// (from `main` and the generated helpers) nor the program's own references from `main` reach —
+/// the generic original of a function whose every use was cloned — and a lambda made only inside
+/// such functions. Conservative: the session code generator builds workers outside the lowered
+/// code, so the program's references (which name every worker from `main`) count too, and a
+/// lambda no lowered function makes is kept.
+fn dead_fns(module: &ast::Module, fns: &[core::CoreFn]) -> crate::fxhash::HashSet<String> {
+    let runnable = core::runnable_fns(fns);
+    let roots = crate::fxhash::HashSet::from_iter(["main".to_string()]);
+    let named = reachable_funcs(module, &roots);
+    let program: crate::fxhash::HashSet<&str> =
+        module.funcs.iter().map(|f| f.name.as_str()).collect();
+    let mut dead: crate::fxhash::HashSet<String> = fns
+        .iter()
+        .map(|f| &f.name)
+        .filter(|n| !runnable.contains(*n) && program.contains(n.as_str()) && !named.contains(*n))
+        .cloned()
+        .collect();
+    // the lambdas made only by dead functions (each referenced at least once)
+    let refs = core::fn_refs(fns);
+    loop {
+        let more: Vec<String> = fns
+            .iter()
+            .map(|f| &f.name)
+            .filter(|n| !runnable.contains(*n) && !dead.contains(*n))
+            .filter(|n| {
+                let mut by = refs
+                    .iter()
+                    .filter(|(_, rs)| rs.contains(n.as_str()))
+                    .peekable();
+                by.peek().is_some() && by.all(|(g, _)| dead.contains(g))
+            })
+            .cloned()
+            .collect();
+        if more.is_empty() {
+            return dead;
+        }
+        dead.extend(more);
+    }
 }
 
 /// The functions reachable from `roots` (by name, through every body's references).

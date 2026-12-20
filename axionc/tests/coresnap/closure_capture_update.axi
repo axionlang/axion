@@ -35,23 +35,26 @@
 
 
 
+
                       drop _t1 : List$Cl
                       drop _t12 : List$Cl
                       drop _t19 : List$Cl
                       drop _t26 : List$Cl
+                      drop _t33 : St skip{0}
+                      drop _t34 : List$Cl
                       drop _t37 : String
-                      drop k : Keep
-                      let _d1000000 = putStrLn _t37  ; Δ{_t18 _t25 _t37 s2 s4}
+                      drop k : Keep skip{1}
+                      let _d1000000 = putStrLn _t37  ; Δ{_t18 _t25 _t37 k s2 s4}
                       let _t30 = call mk 4  ; Δ{_t18 _t25 s2 s4} · makes St
                       let _t31 = field kf k  ; Δ{_t18 _t25 k s2 s4}
                       let _t32 = callclo _t31 10  ; Δ{_t18 _t25 k s2 s4}
                       let _t33 = field kst k  ; Δ{_t18 _t25 k s2 s4}
                       let _t34 = field cls _t33  ; Δ{_t18 _t25 k s2 s4}
                       let _t35 = call sumCl _t34  ; Δ{_t18 _t25 k s2 s4}
-                      let _t36 = + _t32 _t35  ; Δ{_t18 _t25 s2 s4}
-                      let _t37 = showInt _t36  ; Δ{_t18 _t25 s2 s4} · makes String
+                      let _t36 = + _t32 _t35  ; Δ{_t18 _t25 k s2 s4}
+                      let _t37 = showInt _t36  ; Δ{_t18 _t25 k s2 s4} · makes String
                       let k = call keepIt _t30  ; Δ{_t18 _t25 _t30 s2 s4} · moves{_t30} · makes Keep
-                      ret _d1000000  ; Δ{_t18 _t25 s2 s4}
+                      ret _d1000000  ; Δ{_t18 _t25 k s2 s4}
                     _ ->
                   drop _t25 : St skip{0}
                   drop _t28 : String
@@ -329,18 +332,21 @@
   let _dd0 = band _p 1  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
+  let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+16  ; Δ{}
   let _dd0 = loadraw _p+16  ; Δ{}
   let _dd0 = loadraw _p+24  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = loadraw _p+24  ; Δ{}
   let _dd1 = loadraw _p+8  ; Δ{}
+  let _dd1 = rtcall axion_closure_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd1 = rtcall axion_str_drop _dd0  ; Δ{}
   let _dd2 = call axion_drop_List$Cl _dd0  ; Δ{}
   let _dd2 = rtcall axion_closure_drop _dd0  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -389,6 +395,7 @@
   ret + x _t0  ; Δ{}
   ret 0  ; Δ{}
   ret 0  ; Δ{}
+  ret 0  ; Δ{}
   ret == x y  ; Δ{}
   ret _d1000000  ; Δ{_d1000000 c} · moves{_d1000000}
   ret call axion_drop_List$String _dd0  ; Δ{}
@@ -429,6 +436,7 @@ axion_drop_Array _p  =
 axion_drop_Cl _p  =
 axion_drop_Cl_skip_0_3 _p  =
 axion_drop_Keep _p  =
+axion_drop_Keep_skip_1 _p  =
 axion_drop_List _p  =
 axion_drop_List$Cl _p  =
 axion_drop_List$String _p  =

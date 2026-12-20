@@ -190,6 +190,10 @@ NATIVE=(
   axionc/tests/fixtures/closure_generic.axi
   axionc/tests/fixtures/piece_field_reread.axi
   axionc/tests/fixtures/prelude_clone_resources.axi
+  axionc/tests/fixtures/tuple_closures.axi
+  axionc/tests/fixtures/generic_lambda_capture.axi
+  axionc/tests/fixtures/nested_field_found.axi
+  axionc/tests/fixtures/nested_piece_freed.axi
   axionc/tests/fixtures/branch_param_alias.axi
   axionc/tests/fixtures/wire_dev_fds.axi
   axionc/tests/fixtures/resource_lists.axi

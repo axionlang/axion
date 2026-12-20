@@ -475,10 +475,26 @@ impl Tr<'_> {
                     _ => None,
                 };
                 if let (Some(r), Some((_, slot))) = (owner, self.recinfo.named_field_slot(name)) {
+                    // (read before through another name for the same cell — `s1` and `_t30`
+                    // both `st b` — it is that cell)
                     let known = self
                         .children
                         .get(&r)
-                        .and_then(|k| k.iter().find(|(fi, _)| *fi == slot).map(|(_, c)| *c));
+                        .and_then(|k| k.iter().find(|(fi, _)| *fi == slot).map(|(_, c)| *c))
+                        .or_else(|| {
+                            if std::env::var_os("AXION_NO_MODEL_ALIAS_CHILDREN").is_some() {
+                                return None;
+                            }
+                            let id = *self.ids.get(&r)?;
+                            self.ids
+                                .iter()
+                                .filter(|(n, c)| **c == id && n.as_str() != r)
+                                .find_map(|(n, _)| {
+                                    self.children.get(n).and_then(|k| {
+                                        k.iter().find(|(fi, _)| *fi == slot).map(|(_, c)| *c)
+                                    })
+                                })
+                        });
                     let mut ops = vec![MOp::Use(root)];
                     let cid = match known {
                         Some(c) => c,
@@ -791,6 +807,20 @@ impl Tr<'_> {
                 let mut ops = vec![MOp::Drop(id)];
                 if key.is_some() {
                     self.drop_children(x, skip, &mut ops);
+                    // (the cells read out of this one through another name for it — `_t19 =
+                    // field xs _t18` with `_t18` and `x` both reads of `st b` — are its children
+                    // too: the deep drop frees them)
+                    if std::env::var_os("AXION_NO_MODEL_ALIAS_CHILDREN").is_none() {
+                        let others: Vec<String> = self
+                            .ids
+                            .iter()
+                            .filter(|(_, c)| **c == id)
+                            .map(|(n, _)| n.clone())
+                            .collect();
+                        for n in others {
+                            self.drop_children(&n, skip, &mut ops);
+                        }
+                    }
                 }
                 let rest = self.tr_term(k)?;
                 Ok(prepend(ops, rest))
@@ -1564,7 +1594,9 @@ pub struct ModelCheck {
 }
 
 /// Re-check every in-fragment function with the model and compare with the verifier's verdict.
-pub fn model_check(lowered: &Lowered) -> ModelCheck {
+/// (`skip`: the functions that never run — one the verifier refuses is left out, as the build
+/// does not gate it either)
+pub fn model_check(lowered: &Lowered, skip: &HashSet<String>) -> ModelCheck {
     let reject = verifier_rejects(lowered);
     let ctx = context(lowered, &reject);
     let mut mc = ModelCheck {
@@ -1573,7 +1605,7 @@ pub fn model_check(lowered: &Lowered) -> ModelCheck {
         disagree: Vec::new(),
     };
     for f in &lowered.fns {
-        if is_generated(&f.name) {
+        if is_generated(&f.name) || skip.contains(&f.name) && reject.contains(&f.name) {
             continue;
         }
         mc.total += 1;
@@ -1624,7 +1656,9 @@ fn verifier_rejects(lowered: &Lowered) -> HashSet<String> {
 /// output is appended (by `bridge.sh`) to a copy of `metatheory/AxionMove.lean` and type-checked:
 /// every `by rfl` that holds is one function on which the executable model verdict equals the real
 /// verifier's verdict.
-pub fn emit_model_trace(lowered: &Lowered) -> String {
+/// (`skip`: the functions that never run — one the verifier refuses is left out, as the build
+/// does not gate it either)
+pub fn emit_model_trace(lowered: &Lowered, skip: &HashSet<String>) -> String {
     let reject = verifier_rejects(lowered);
     let ctx = context(lowered, &reject);
 
@@ -1634,7 +1668,7 @@ pub fn emit_model_trace(lowered: &Lowered) -> String {
     let mut inmodel = 0usize;
 
     for f in &lowered.fns {
-        if is_generated(&f.name) {
+        if is_generated(&f.name) || skip.contains(&f.name) && reject.contains(&f.name) {
             continue;
         }
         total += 1;

@@ -2024,6 +2024,31 @@ impl Verifier<'_> {
                         flagged.push(v.clone());
                     }
                 }
+                // …and lent through a closure handed to the same call (`foldr (\\x acc -> v) v xs`:
+                // the closure borrows `v`, the call takes it as its accumulator — freed by the
+                // lambda as `acc` — then calls the closure again, which reads it)
+                if std::env::var_os("AXION_NO_LENT_BY_CLOSURE").is_none() {
+                    for (i, a) in args.iter().enumerate() {
+                        let Atom::Var(c) = a else { continue };
+                        let Some(cv) = st.get(c) else { continue };
+                        if cv.key.as_deref() != Some("Closure") {
+                            continue;
+                        }
+                        for (j, b) in args.iter().enumerate() {
+                            let Atom::Var(w) = b else { continue };
+                            // (given at all: the callee owns it from there, and may free it
+                            // before it calls the closure — a pass-through to the result, as
+                            // `foldr`'s accumulator is, still reaches the lambda that frees it)
+                            if j != i
+                                && cv.borrows.contains(w)
+                                && !borrowed_pos.is_some_and(|s| s.contains(&j))
+                                && !flagged.contains(w)
+                            {
+                                flagged.push(w.clone());
+                            }
+                        }
+                    }
+                }
                 for v in flagged {
                     self.finding(Cat::UseAfterFree, &v, sp);
                 }
@@ -3185,6 +3210,41 @@ impl Verifier<'_> {
                 }
             }
             None => {} // dropping an untracked value (a flat free of a non-resource) — inert
+        }
+        // a field read out of a field `x` frees (`acts (rio r)`, then `drop r : R skip{1}` freeing
+        // `rio`): the inner read points into freed memory, so a use of it after is a use after
+        // free. (The direct read of the slot is followed as before; the reads out of it, at any
+        // depth, were not tracked to `x` at all.)
+        if std::env::var_os("AXION_NO_NESTED_PROJECTION_KILL").is_none() {
+            let freed: Vec<String> = self
+                .projections
+                .iter()
+                .filter(|(_, (src, slot))| {
+                    src == x
+                        && !skip.contains(slot)
+                        && !self.moved_slots.contains(&(x.to_string(), *slot))
+                })
+                .map(|(pv, _)| pv.clone())
+                .collect();
+            let mut seen: HashSet<String> = freed.iter().cloned().collect();
+            let mut work = freed;
+            while let Some(p) = work.pop() {
+                let inner: Vec<String> = self
+                    .projections
+                    .iter()
+                    .filter(|(pv, (src, _))| src == &p && !seen.contains(pv.as_str()))
+                    .map(|(pv, _)| pv.clone())
+                    .collect();
+                for pv in inner {
+                    if let Some(mut val) = st.get_mut(&pv) {
+                        if val.dead.is_none() && !val.owned {
+                            val.dead = Some(Cat::UseAfterFree);
+                        }
+                    }
+                    seen.insert(pv.clone());
+                    work.push(pv);
+                }
+            }
         }
     }
 

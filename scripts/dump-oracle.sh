@@ -52,10 +52,10 @@ inputs() {
 # A fixture whose Core changed is only recorded if the drop-balance verifier still accepts it:
 # re-snapshotting must never bless a double free (it once did: the oracle stayed green over three
 # fixtures the verifier rejected). Same rules as verify-gate.sh: corruption, or a leak outside a
-# synthetic `*$step` worker, refuses; the two deliberate negative fixtures are exempt.
+# synthetic `*$step` worker, refuses; the deliberate negative fixtures are exempt.
 verify_refuses() {
   case "$(basename "$1")" in
-    recover_partial.axi | user_alias_borrow.axi) return 1 ;;
+    recover_partial.axi | user_alias_borrow.axi | closure_lent_and_given.axi) return 1 ;;
   esac
   local out
   out=$(./"$AXIONC" --emit verify "$1" 2>&1)

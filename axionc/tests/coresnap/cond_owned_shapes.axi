@@ -24,68 +24,71 @@
 
 
 
+
                       drop _t100 : String
                       drop _t101 : String
                       drop _t102 : String
                       drop _t103 : String
+                      drop _t41 : St
                       drop _t45 : List$tuple2$Int$Int
                       drop _t48 : St
+                      drop _t90 : St2
                       drop _t92 : String
                       drop _t95 : String
                       drop _t96 : List$B
                       drop _t98 : String
                       drop _t99 : String
-                      drop c : Out2
+                      drop c : Out2 skip{0}
                       drop k0 : St2 skip{1}
                       drop xs : List$Int
-                      let $updfield1 = field items _t90  ; Δ{c p q}
-                      let $updfield1c0 = call axion_copy_List$Int $updfield1  ; Δ{c p q} · makes List$Int
-                      let $updfield2 = field bs _t90  ; Δ{$updfield1c0 c p q}
-                      let $updfield2c1 = call axion_copy_List$B $updfield2  ; Δ{$updfield1c0 c p q} · makes List$B
-                      let $updfield3 = field ks _t90  ; Δ{$updfield1c0 $updfield2c1 c p q}
-                      let $updfield3c2 = call axion_copy_List$Int $updfield3  ; Δ{$updfield1c0 $updfield2c1 c p q} · makes List$Int
-                      let _d1000000 = putStrLn _t103  ; Δ{_t103 k0 p q}
-                      let _t100 = rtcall axion_strcat _t95 _t99  ; Δ{_t92 _t95 _t99 k0 p q} · makes String
-                      let _t101 = rtcall axion_strcat " " _t100  ; Δ{_t100 _t92 k0 p q} · makes String
-                      let _t102 = rtcall axion_strcat _t92 _t101  ; Δ{_t101 _t92 k0 p q} · makes String
-                      let _t103 = rtcall axion_strcat "k0 " _t102  ; Δ{_t102 k0 p q} · makes String
-                      let _t90 = field st2 c  ; Δ{c p q}
-                      let _t91 = field n k0  ; Δ{k0 p q}
-                      let _t92 = showInt _t91  ; Δ{k0 p q} · makes String
-                      let _t93 = field items k0  ; Δ{_t92 k0 p q}
-                      let _t94 = call length _t93  ; Δ{_t92 k0 p q}
-                      let _t95 = showInt _t94  ; Δ{_t92 k0 p q} · makes String
-                      let _t96 = field bs k0  ; Δ{_t92 _t95 k0 p q}
-                      let _t97 = call length _t96  ; Δ{_t92 _t95 k0 p q}
-                      let _t98 = showInt _t97  ; Δ{_t92 _t95 k0 p q} · makes String
-                      let _t99 = rtcall axion_strcat " " _t98  ; Δ{_t92 _t95 _t98 k0 p q} · makes String
-                      let k0 = update _t90 { n = 100 ks = $updfield3c2 bs = $updfield2c1 items = $updfield1c0}  ; Δ{$updfield1c0 $updfield2c1 $updfield3c2 c p q} · moves{$updfield1c0 $updfield2c1 $updfield3c2} · makes heap
-                      ret _d1000000  ; Δ{k0 p q}
+                      let $updfield1 = field items _t90  ; Δ{c o p q}
+                      let $updfield1c0 = call axion_copy_List$Int $updfield1  ; Δ{c o p q} · makes List$Int
+                      let $updfield2 = field bs _t90  ; Δ{$updfield1c0 c o p q}
+                      let $updfield2c1 = call axion_copy_List$B $updfield2  ; Δ{$updfield1c0 c o p q} · makes List$B
+                      let $updfield3 = field ks _t90  ; Δ{$updfield1c0 $updfield2c1 c o p q}
+                      let $updfield3c2 = call axion_copy_List$Int $updfield3  ; Δ{$updfield1c0 $updfield2c1 c o p q} · makes List$Int
+                      let _d1000000 = putStrLn _t103  ; Δ{_t103 c k0 o p q}
+                      let _t100 = rtcall axion_strcat _t95 _t99  ; Δ{_t92 _t95 _t99 c k0 o p q} · makes String
+                      let _t101 = rtcall axion_strcat " " _t100  ; Δ{_t100 _t92 c k0 o p q} · makes String
+                      let _t102 = rtcall axion_strcat _t92 _t101  ; Δ{_t101 _t92 c k0 o p q} · makes String
+                      let _t103 = rtcall axion_strcat "k0 " _t102  ; Δ{_t102 c k0 o p q} · makes String
+                      let _t90 = field st2 c  ; Δ{c o p q}
+                      let _t91 = field n k0  ; Δ{c k0 o p q}
+                      let _t92 = showInt _t91  ; Δ{c k0 o p q} · makes String
+                      let _t93 = field items k0  ; Δ{_t92 c k0 o p q}
+                      let _t94 = call length _t93  ; Δ{_t92 c k0 o p q}
+                      let _t95 = showInt _t94  ; Δ{_t92 c k0 o p q} · makes String
+                      let _t96 = field bs k0  ; Δ{_t92 _t95 c k0 o p q}
+                      let _t97 = call length _t96  ; Δ{_t92 _t95 c k0 o p q}
+                      let _t98 = showInt _t97  ; Δ{_t92 _t95 c k0 o p q} · makes String
+                      let _t99 = rtcall axion_strcat " " _t98  ; Δ{_t92 _t95 _t98 c k0 o p q} · makes String
+                      let k0 = update _t90 { n = 100 ks = $updfield3c2 bs = $updfield2c1 items = $updfield1c0}  ; Δ{$updfield1c0 $updfield2c1 $updfield3c2 c o p q} · moves{$updfield1c0 $updfield2c1 $updfield3c2} · makes heap
+                      ret _d1000000  ; Δ{c k0 o p q}
                     _ ->
                   drop _t82 : String
                   drop _t86 : String
                   drop _t87 : String
                   drop _t88 : String
-                  let _t80 = field ev2 c  ; Δ{c p q}
-                  let _t81 = call length _t80  ; Δ{c p q}
-                  let _t82 = showInt _t81  ; Δ{c p q} · makes String
-                  let _t83 = field st2 c  ; Δ{_t82 c p q}
-                  let _t84 = field items _t83  ; Δ{_t82 c p q}
-                  let _t85 = call length _t84  ; Δ{_t82 c p q}
-                  let _t86 = showInt _t85  ; Δ{_t82 c p q} · makes String
-                  let _t87 = rtcall axion_strcat " " _t86  ; Δ{_t82 _t86 c p q} · makes String
-                  let _t88 = rtcall axion_strcat _t82 _t87  ; Δ{_t82 _t87 c p q} · makes String
-                  let _t89 = putStrLn _t88  ; Δ{_t88 c p q}
-                  let c = call mk 7  ; Δ{p q} · makes Out2
+                  let _t80 = field ev2 c  ; Δ{c o p q}
+                  let _t81 = call length _t80  ; Δ{c o p q}
+                  let _t82 = showInt _t81  ; Δ{c o p q} · makes String
+                  let _t83 = field st2 c  ; Δ{_t82 c o p q}
+                  let _t84 = field items _t83  ; Δ{_t82 c o p q}
+                  let _t85 = call length _t84  ; Δ{_t82 c o p q}
+                  let _t86 = showInt _t85  ; Δ{_t82 c o p q} · makes String
+                  let _t87 = rtcall axion_strcat " " _t86  ; Δ{_t82 _t86 c o p q} · makes String
+                  let _t88 = rtcall axion_strcat _t82 _t87  ; Δ{_t82 _t87 c o p q} · makes String
+                  let _t89 = putStrLn _t88  ; Δ{_t88 c o p q}
+                  let c = call mk 7  ; Δ{o p q} · makes Out2
                   ret case _t89 of
                 _ ->
                 drop _t68 : List$Int
-                let _d1000001 = rtcall ax_net_poll _t68 0  ; Δ{_t68 p q} · makes List
-                let _t67 = con Nil  ; Δ{p q} · makes List$Int
-                let _t68 = con Cons 0 _t67  ; Δ{_t67 p q} · moves{_t67} · makes List$Int
-                let _t69 = con Nil  ; Δ{p q} · makes List$Int
-                ret _d1000001  ; Δ{_d1000001 p q} · moves{_d1000001}
-                ret con Cons 7 _t69  ; Δ{_t69 p q} · moves{_t69} · makes List$Int
+                let _d1000001 = rtcall ax_net_poll _t68 0  ; Δ{_t68 o p q} · makes List
+                let _t67 = con Nil  ; Δ{o p q} · makes List$Int
+                let _t68 = con Cons 0 _t67  ; Δ{_t67 o p q} · moves{_t67} · makes List$Int
+                let _t69 = con Nil  ; Δ{o p q} · makes List$Int
+                ret _d1000001  ; Δ{_d1000001 o p q} · moves{_d1000001}
+                ret con Cons 7 _t69  ; Δ{_t69 o p q} · moves{_t69} · makes List$Int
               drop _t64 : List$Int
               drop _t70 : String
               drop _t73 : List$Int
@@ -93,30 +96,30 @@
               drop _t77 : String
               drop _t78 : String
               else
-              let _t63 = 0  ; Δ{p q}
-              let _t64 = call ready _t63  ; Δ{p q} · makes List$Int
-              let _t65 = call length _t64  ; Δ{_t64 p q}
-              let _t66 = > _t65 9  ; Δ{p q}
-              let _t70 = showInt sizes  ; Δ{p q} · makes String
-              let _t71 = call length xs  ; Δ{_t70 p q}
-              let _t72 = 0  ; Δ{_t70 p q}
-              let _t73 = call ready _t72  ; Δ{_t70 p q} · makes List$Int
-              let _t74 = call length _t73  ; Δ{_t70 _t73 p q}
-              let _t75 = + _t71 _t74  ; Δ{_t70 p q}
-              let _t76 = showInt _t75  ; Δ{_t70 p q} · makes String
-              let _t77 = rtcall axion_strcat " " _t76  ; Δ{_t70 _t76 p q} · makes String
-              let _t78 = rtcall axion_strcat _t70 _t77  ; Δ{_t70 _t77 p q} · makes String
-              let _t79 = putStrLn _t78  ; Δ{_t78 p q}
+              let _t63 = 0  ; Δ{o p q}
+              let _t64 = call ready _t63  ; Δ{o p q} · makes List$Int
+              let _t65 = call length _t64  ; Δ{_t64 o p q}
+              let _t66 = > _t65 9  ; Δ{o p q}
+              let _t70 = showInt sizes  ; Δ{o p q} · makes String
+              let _t71 = call length xs  ; Δ{_t70 o p q}
+              let _t72 = 0  ; Δ{_t70 o p q}
+              let _t73 = call ready _t72  ; Δ{_t70 o p q} · makes List$Int
+              let _t74 = call length _t73  ; Δ{_t70 _t73 o p q}
+              let _t75 = + _t71 _t74  ; Δ{_t70 o p q}
+              let _t76 = showInt _t75  ; Δ{_t70 o p q} · makes String
+              let _t77 = rtcall axion_strcat " " _t76  ; Δ{_t70 _t76 o p q} · makes String
+              let _t78 = rtcall axion_strcat _t70 _t77  ; Δ{_t70 _t77 o p q} · makes String
+              let _t79 = putStrLn _t78  ; Δ{_t78 o p q}
               let xs = if _t66 then
               ret case _t79 of
             _ ->
-          let _t58 = 1  ; Δ{p q}
-          let _t59 = call size sk _t58  ; Δ{p q}
-          let _t60 = 0  ; Δ{p q}
-          let _t61 = call size sk _t60  ; Δ{p q}
-          let _t62 = rtcall ax_net_close sk  ; Δ{p q}
-          let sizes = + _t59 _t61  ; Δ{p q}
-          let sk = rtcall ax_unix_connect ""  ; Δ{p q}
+          let _t58 = 1  ; Δ{o p q}
+          let _t59 = call size sk _t58  ; Δ{o p q}
+          let _t60 = 0  ; Δ{o p q}
+          let _t61 = call size sk _t60  ; Δ{o p q}
+          let _t62 = rtcall ax_net_close sk  ; Δ{o p q}
+          let sizes = + _t59 _t61  ; Δ{o p q}
+          let sk = rtcall ax_unix_connect ""  ; Δ{o p q}
           ret case _t62 of
         _ ->
         drop y : List$Int
@@ -138,7 +141,7 @@
       drop _t54 : String
       drop _t55 : String
       drop _t56 : String
-      drop o : Out
+      drop o : Out skip{0}
       drop p : Out skip{0}
       drop q : Out skip{0}
       drop rest : List$tuple2$Int$Int
@@ -173,21 +176,21 @@
       let _t40 = showInt _t39  ; Δ{o p q} · makes String
       let _t41 = field st o  ; Δ{_t40 o p q}
       let _t42 = field v _t41  ; Δ{_t40 o p q}
-      let _t43 = showInt _t42  ; Δ{_t40 p q} · makes String
-      let _t44 = field st p  ; Δ{_t40 _t43 p q}
-      let _t45 = field objs _t44  ; Δ{_t40 _t43 p q}
-      let _t46 = call length _t45  ; Δ{_t40 _t43 p q}
-      let _t47 = showInt _t46  ; Δ{_t40 _t43 p q} · makes String
-      let _t48 = field st q  ; Δ{_t40 _t43 _t47 p q}
-      let _t49 = field v _t48  ; Δ{_t40 _t43 _t47 p q}
-      let _t50 = showInt _t49  ; Δ{_t40 _t43 _t47 p q} · makes String
-      let _t51 = rtcall axion_strcat " " _t50  ; Δ{_t40 _t43 _t47 _t50 p q} · makes String
-      let _t52 = rtcall axion_strcat _t47 _t51  ; Δ{_t40 _t43 _t47 _t51 p q} · makes String
-      let _t53 = rtcall axion_strcat " " _t52  ; Δ{_t40 _t43 _t52 p q} · makes String
-      let _t54 = rtcall axion_strcat _t43 _t53  ; Δ{_t40 _t43 _t53 p q} · makes String
-      let _t55 = rtcall axion_strcat " " _t54  ; Δ{_t40 _t54 p q} · makes String
-      let _t56 = rtcall axion_strcat _t40 _t55  ; Δ{_t40 _t55 p q} · makes String
-      let _t57 = putStrLn _t56  ; Δ{_t56 p q}
+      let _t43 = showInt _t42  ; Δ{_t40 o p q} · makes String
+      let _t44 = field st p  ; Δ{_t40 _t43 o p q}
+      let _t45 = field objs _t44  ; Δ{_t40 _t43 o p q}
+      let _t46 = call length _t45  ; Δ{_t40 _t43 o p q}
+      let _t47 = showInt _t46  ; Δ{_t40 _t43 o p q} · makes String
+      let _t48 = field st q  ; Δ{_t40 _t43 _t47 o p q}
+      let _t49 = field v _t48  ; Δ{_t40 _t43 _t47 o p q}
+      let _t50 = showInt _t49  ; Δ{_t40 _t43 _t47 o p q} · makes String
+      let _t51 = rtcall axion_strcat " " _t50  ; Δ{_t40 _t43 _t47 _t50 o p q} · makes String
+      let _t52 = rtcall axion_strcat _t47 _t51  ; Δ{_t40 _t43 _t47 _t51 o p q} · makes String
+      let _t53 = rtcall axion_strcat " " _t52  ; Δ{_t40 _t43 _t52 o p q} · makes String
+      let _t54 = rtcall axion_strcat _t43 _t53  ; Δ{_t40 _t43 _t53 o p q} · makes String
+      let _t55 = rtcall axion_strcat " " _t54  ; Δ{_t40 _t54 o p q} · makes String
+      let _t56 = rtcall axion_strcat _t40 _t55  ; Δ{_t40 _t55 o p q} · makes String
+      let _t57 = putStrLn _t56  ; Δ{_t56 o p q}
       let o = call h _t28 3  ; Δ{_t28} · moves{_t28} · makes Out
       let p = call h _t32 4  ; Δ{_t32 o} · moves{_t32} · makes Out
       let q = call h _t36 0  ; Δ{_t36 o p} · moves{_t36} · makes Out
@@ -273,11 +276,11 @@
     ret con Out s _t1  ; Δ{_t1} · moves{_t1} · makes Out
     ret rtcall ax_net_recv_buf s 64  ; Δ{} · makes Buffer
     ret rtcall axion_buf_new 3  ; Δ{} · makes Buffer
-  ; Δ{c p q}
-  ; Δ{p q}
-  ; Δ{p q}
-  ; Δ{p q}
-  ; Δ{p q}
+  ; Δ{c o p q}
+  ; Δ{o p q}
+  ; Δ{o p q}
+  ; Δ{o p q}
+  ; Δ{o p q}
   ; Δ{rest}
   ; Δ{y ys}
   ; Δ{y ys}
@@ -320,6 +323,7 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = loadraw _p+24  ; Δ{}
@@ -335,6 +339,7 @@
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = call axion_drop_List$B _dd1  ; Δ{}
   let _dd4 = call axion_drop_List$Int _dd0  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -393,6 +398,7 @@
   ret + _t0 1  ; Δ{}
   ret 0  ; Δ{}
   ret call axion_drop_List$Int _dd0  ; Δ{}
+  ret call axion_drop_List$Int _dd0  ; Δ{}
   ret call axion_drop_List$Int _dd1  ; Δ{}
   ret call axion_drop_List$Int _dd1  ; Δ{}
   ret call axion_drop_List$Int _dd1  ; Δ{}
@@ -423,6 +429,7 @@ axion_drop_List$List$Int _p  =
 axion_drop_List$tuple2$Int$Int _p  =
 axion_drop_Out _p  =
 axion_drop_Out2 _p  =
+axion_drop_Out2_skip_0 _p  =
 axion_drop_Out_skip_0 _p  =
 axion_drop_St _p  =
 axion_drop_St2 _p  =

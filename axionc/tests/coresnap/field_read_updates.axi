@@ -31,6 +31,8 @@
 
 
 
+
+                          drop _t42 : In
                           drop _t44 : String
                           drop _t47 : String
                           drop _t48 : List$B
@@ -39,7 +41,7 @@
                           drop _t52 : String
                           drop _t53 : String
                           drop _t54 : String
-                          drop c : Out
+                          drop c : Out skip{0}
                           drop k0 : In skip{1}
                           let $updfield1 = field items _t42  ; Δ{c}
                           let $updfield1c0 = call axion_copy_List$Int $updfield1  ; Δ{c} · makes List$Int
@@ -47,22 +49,22 @@
                           let $updfield2c1 = call axion_copy_List$B $updfield2  ; Δ{$updfield1c0 c} · makes List$B
                           let $updfield3 = field nm _t42  ; Δ{$updfield1c0 $updfield2c1 c}
                           let $updfield3c2 = rtcall axion_strcat $updfield3 ""  ; Δ{$updfield1c0 $updfield2c1 c} · makes String
-                          let _d1000000 = putStrLn _t54  ; Δ{_t54 k0}
+                          let _d1000000 = putStrLn _t54  ; Δ{_t54 c k0}
                           let _t42 = field st c  ; Δ{c}
-                          let _t43 = field n k0  ; Δ{k0}
-                          let _t44 = showInt _t43  ; Δ{k0} · makes String
-                          let _t45 = field items k0  ; Δ{_t44 k0}
-                          let _t46 = call sumL _t45  ; Δ{_t44 k0}
-                          let _t47 = showInt _t46  ; Δ{_t44 k0} · makes String
-                          let _t48 = field bs k0  ; Δ{_t44 _t47 k0}
-                          let _t49 = call length _t48  ; Δ{_t44 _t47 k0}
-                          let _t50 = showInt _t49  ; Δ{_t44 _t47 k0} · makes String
-                          let _t51 = rtcall axion_strcat " " _t50  ; Δ{_t44 _t47 _t50 k0} · makes String
-                          let _t52 = rtcall axion_strcat _t47 _t51  ; Δ{_t44 _t47 _t51 k0} · makes String
-                          let _t53 = rtcall axion_strcat " " _t52  ; Δ{_t44 _t52 k0} · makes String
-                          let _t54 = rtcall axion_strcat _t44 _t53  ; Δ{_t44 _t53 k0} · makes String
+                          let _t43 = field n k0  ; Δ{c k0}
+                          let _t44 = showInt _t43  ; Δ{c k0} · makes String
+                          let _t45 = field items k0  ; Δ{_t44 c k0}
+                          let _t46 = call sumL _t45  ; Δ{_t44 c k0}
+                          let _t47 = showInt _t46  ; Δ{_t44 c k0} · makes String
+                          let _t48 = field bs k0  ; Δ{_t44 _t47 c k0}
+                          let _t49 = call length _t48  ; Δ{_t44 _t47 c k0}
+                          let _t50 = showInt _t49  ; Δ{_t44 _t47 c k0} · makes String
+                          let _t51 = rtcall axion_strcat " " _t50  ; Δ{_t44 _t47 _t50 c k0} · makes String
+                          let _t52 = rtcall axion_strcat _t47 _t51  ; Δ{_t44 _t47 _t51 c k0} · makes String
+                          let _t53 = rtcall axion_strcat " " _t52  ; Δ{_t44 _t52 c k0} · makes String
+                          let _t54 = rtcall axion_strcat _t44 _t53  ; Δ{_t44 _t53 c k0} · makes String
                           let k0 = update _t42 { n = 100 nm = $updfield3c2 bs = $updfield2c1 items = $updfield1c0}  ; Δ{$updfield1c0 $updfield2c1 $updfield3c2 c} · moves{$updfield1c0 $updfield2c1 $updfield3c2} · makes heap
-                          ret _d1000000  ; Δ{k0}
+                          ret _d1000000  ; Δ{c k0}
                         _ ->
                       drop _t34 : String
                       drop _t38 : String
@@ -241,8 +243,10 @@
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+0  ; Δ{}
   let _dd0 = loadraw _p+8  ; Δ{}
+  let _dd0 = loadraw _p+8  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
   let _dd1 = band _p 1  ; Δ{}
+  let _dd1 = loadraw _p+16  ; Δ{}
   let _dd1 = loadraw _p+24  ; Δ{}
   let _dd1 = loadraw _p+8  ; Δ{}
   let _dd1 = loadraw _p+8  ; Δ{}
@@ -252,6 +256,7 @@
   let _dd2 = loadraw _p+24  ; Δ{}
   let _dd2 = loadraw _p+24  ; Δ{}
   let _dd2 = rtcall axion_str_drop _dd1  ; Δ{}
+  let _dd2 = rtcall axion_str_drop _dd1  ; Δ{}
   let _dd3 = band _p 1  ; Δ{}
   let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
   let _dd3 = rtcall axion_str_drop _dd2  ; Δ{}
@@ -259,6 +264,7 @@
   let _dd4 = call axion_drop_In _dd0  ; Δ{}
   let _dd4 = call axion_drop_List$Int _dd0  ; Δ{}
   let _dd4 = call axion_drop_List$Int _dd0  ; Δ{}
+  let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
   let _dfree = rtcall axion_free _p  ; Δ{}
@@ -387,6 +393,7 @@
   ret call axion_drop_List$B _dd1  ; Δ{}
   ret call axion_drop_List$B _dd1  ; Δ{}
   ret call axion_drop_List$Int _dd0  ; Δ{}
+  ret call axion_drop_List$Int _dd0  ; Δ{}
   ret call axion_drop_List$Int _dd1  ; Δ{}
   ret call foldl$$hoflam11 0 xs  ; Δ{}
   ret call foldl$$hoflam11$own1 0 xs  ; Δ{}
@@ -412,6 +419,7 @@ axion_drop_List _p  =
 axion_drop_List$B _p  =
 axion_drop_List$Int _p  =
 axion_drop_Out _p  =
+axion_drop_Out_skip_0 _p  =
 chain o  =
 chain$own0 o  =
 foldl$$hoflam11 z xs  =

@@ -802,6 +802,13 @@ fn fresh_let_producer_key(op: &Op) -> Option<String> {
         }
         // the ready fds of a poll, a fresh `List Int`
         Op::RtCall { func, .. } if func == "ax_net_poll" => Some("List$Int".into()),
+        // a copied closure cell (`fst p` on a tuple of closures)
+        Op::RtCall { func, .. }
+            if func == "axion_closure_copy"
+                && std::env::var_os("AXION_NO_TUPLE_CLOSURE_COPY").is_none() =>
+        {
+            Some("Closure".into())
+        }
         _ => None,
     }
 }
@@ -838,6 +845,10 @@ fn op_is_fresh_wrt_args(op: &Op) -> bool {
         }
         // a generated deep copier (`axion_copy_T`) reads its argument and returns a fresh copy
         Op::CallDirect(g, _, _) if g.starts_with("axion_copy_") => true,
+        // a closure call: its result is the caller's (the closure ABI: a lambda returning a
+        // capture returns a copy), never a pointer into the closure — so a closure this function
+        // owns (`fst p` copied out of a tuple) stays reclaimable after it is called
+        Op::CallClosure(..) => std::env::var_os("AXION_NO_CLOSURE_CALL_FRESH").is_none(),
         // A foreign call: C returns a scalar or an opaque handle, never a value Axión owns or a
         // pointer into one in Axión's model (an `Own` argument is a MOVE, which `rhs_moves` sees
         // first) — so a borrowed argument (`creat name 420`) stays reclaimable.
@@ -13193,6 +13204,18 @@ fn gen_tuple_skip_destructors(seeds: &[TupleSkipSeed], recinfo: &RecordInfo) -> 
                     args: arg,
                     returns: false,
                 },
+                // (as the full destructor frees them: there is no `axion_drop_Closure` function —
+                // a tuple of closures read with `snd` failed to link)
+                Some("Closure") => Op::RtCall {
+                    func: "axion_closure_drop".into(),
+                    args: arg,
+                    returns: false,
+                },
+                Some("Buffer") => Op::RtCall {
+                    func: "axion_buf_free".into(),
+                    args: arg,
+                    returns: false,
+                },
                 Some(k) => Op::CallDirect(format!("axion_drop_{k}"), arg, None),
                 None => Op::RtCall {
                     func: "axion_free".into(),
@@ -18504,7 +18527,9 @@ fn copy_mixed_cond_arms(
         && !recinfo.is_enum_type(&key)
         && !recinfo.is_mixed_type(&key);
     // (…or a tuple element's type, `copyable`, whose copier is seeded from its full type)
-    if key != "String" && key != "Integer" && !plain_data && !copyable.contains(&key) {
+    // (a closure: `fst p 10` on a tuple of closures — its cell is copied as a record field's is)
+    let closure = key == "Closure" && std::env::var_os("AXION_NO_TUPLE_CLOSURE_COPY").is_none();
+    if key != "String" && key != "Integer" && !plain_data && !copyable.contains(&key) && !closure {
         return None;
     }
     let rewrite = |a: Term, br: &HashMap<String, HashSet<usize>>| -> Option<Term> {
@@ -18842,7 +18867,13 @@ fn wrap_tail_copy(t: Term, key: &str) -> Option<Term> {
             Some(Term::Drop(v, k, sk, sp, Box::new(wrap_tail_copy(*b, key)?)))
         }
         Term::Ret(Rhs::Op(Op::Atom(a)), sp) => {
-            let op = if key != "Integer" && key != "String" {
+            let op = if key == "Closure" {
+                Op::RtCall {
+                    func: "axion_closure_copy".into(),
+                    args: vec![a],
+                    returns: true,
+                }
+            } else if key != "Integer" && key != "String" {
                 Op::CallDirect(format!("axion_copy_{key}"), vec![a], Some(key.to_string()))
             } else if key == "Integer" {
                 Op::RtCall {
@@ -19390,7 +19421,15 @@ fn reclaim_cond_escape(
                             name,
                         }) if r == v
                             && (recinfo.named_field_is_scalar(name)
-                                || alias_only_read_fresh(&x, &b, ba, br)
+                                || alias_only_read_fresh(&x, &b, ba, br, false)
+                                // (a piece of the field read in turn, `surfs (cst c)`, dead
+                                // before `v` is mentioned again: `v`'s drop, placed at a later
+                                // mention, cannot free it while in use)
+                                || (std::env::var_os("AXION_NO_NESTED_FIELD_FRESH").is_none()
+                                    && alias_only_read_fresh(&x, &b, ba, br, true)
+                                    && (pieces_dead_before(&x, v, &b)
+                                        || std::env::var_os("AXION_NO_PIECES_DEAD_CHECK")
+                                            .is_some()))
                                 || alias_only_scalar_scrutinee(&x, &b, recinfo, dty, name)
                                 || alias_only_scalar_reads(&x, v, &b, recinfo)) =>
                         {
@@ -22585,11 +22624,46 @@ fn alias_only_scalar_reads(x: &str, v: &str, t: &Term, recinfo: &RecordInfo) -> 
     walk(t, false, &xs, &vs, &use_ok)
 }
 
+/// Whether the field alias `x` of `v`, and every field read from it in turn (transitively), are
+/// no longer mentioned once `v` is mentioned again in `t` (a straight run; any mention of `v`
+/// inside a branch counts as the next one). Never mentioned again: nothing to outlive.
+fn pieces_dead_before(x: &str, v: &str, t: &Term) -> bool {
+    let vs = HashSet::from_iter([v.to_string()]);
+    let mut pieces = HashSet::from_iter([x.to_string()]);
+    let mut t = t;
+    loop {
+        match t {
+            Term::Let(y, r, _, b) => {
+                if rhs_mentions_any(r, &vs) {
+                    return !term_mentions_any(t, &pieces);
+                }
+                if let Rhs::Op(Op::Field {
+                    rec: Atom::Var(rv), ..
+                }) = r
+                {
+                    if pieces.contains(rv) {
+                        pieces.insert(y.clone());
+                    }
+                }
+                t = b;
+            }
+            Term::Drop(d, _, _, _, b) => {
+                if d == v {
+                    return !term_mentions_any(t, &pieces);
+                }
+                t = b;
+            }
+            Term::Ret(r, _) => return !rhs_mentions_any(r, &vs) || !rhs_mentions_any(r, &pieces),
+        }
+    }
+}
+
 fn alias_only_read_fresh(
     x: &str,
     t: &Term,
     ba: &BorrowArgs,
     br: &HashMap<String, HashSet<usize>>,
+    nested: bool,
 ) -> bool {
     let set = HashSet::from_iter([x.to_string()]);
     // a fresh producer, or a direct call that only BORROWS `x` (every position it is at) and
@@ -22613,19 +22687,36 @@ fn alias_only_read_fresh(
         Rhs::Op(op) => op_ok(op),
         Rhs::If(c, a, b) => {
             !matches!(c, Atom::Var(n) if n == x)
-                && alias_only_read_fresh(x, a, ba, br)
-                && alias_only_read_fresh(x, b, ba, br)
+                && alias_only_read_fresh(x, a, ba, br, nested)
+                && alias_only_read_fresh(x, b, ba, br, nested)
         }
         Rhs::Case(sc, arms) => {
             !matches!(sc, Atom::Var(n) if n == x)
                 && arms
                     .iter()
-                    .all(|(_, a)| alias_only_read_fresh(x, a, ba, br))
+                    .all(|(_, a)| alias_only_read_fresh(x, a, ba, br, nested))
         }
     };
     match t {
-        Term::Let(y, r, _, b) => rhs_ok(r) && (y == x || alias_only_read_fresh(x, b, ba, br)),
-        Term::Drop(y, _, _, _, b) => y != x && alias_only_read_fresh(x, b, ba, br),
+        // a field read from the alias (`surfs (cst c)`) is a piece of it: fine while that piece
+        // is itself only read by fresh producers
+        // (the caller checks the piece is dead before the record is mentioned again:
+        // `pieces_dead_before`)
+        Term::Let(
+            y,
+            Rhs::Op(Op::Field {
+                rec: Atom::Var(r), ..
+            }),
+            _,
+            b,
+        ) if nested && r == x && y != x => {
+            alias_only_read_fresh(y, b, ba, br, nested)
+                && alias_only_read_fresh(x, b, ba, br, nested)
+        }
+        Term::Let(y, r, _, b) => {
+            rhs_ok(r) && (y == x || alias_only_read_fresh(x, b, ba, br, nested))
+        }
+        Term::Drop(y, _, _, _, b) => y != x && alias_only_read_fresh(x, b, ba, br, nested),
         Term::Ret(r, _) => rhs_ok(r),
     }
 }
@@ -22662,6 +22753,79 @@ pub fn op_mentions_any(op: &Op, set: &HashSet<String>) -> bool {
         Op::ArrayNew { len, init, .. } => hit(len) || hit(init),
         Op::FuncAddr(_) | Op::Unsupported(_) => false,
     }
+}
+
+/// The functions of a lowered program that can run: those reachable from `main` through calls,
+/// closures made and function addresses taken, with every generated helper (`axion_*`: the
+/// destructors and copiers drops and copies call) a root too. A finding of the drop-balance
+/// verifier in any other function — a generic function whose every use was cloned, its lambda —
+/// is in code that never runs, and must not stop the build.
+pub fn runnable_fns(fns: &[CoreFn]) -> HashSet<String> {
+    let refs = fn_refs(fns);
+    let mut seen: HashSet<String> = HashSet::default();
+    let mut queue: Vec<&str> = fns
+        .iter()
+        .map(|f| f.name.as_str())
+        .filter(|n| *n == "main" || n.starts_with("axion_"))
+        .collect();
+    while let Some(n) = queue.pop() {
+        if !seen.insert(n.to_string()) {
+            continue;
+        }
+        if let Some(rs) = refs.get(n) {
+            queue.extend(rs.iter().map(String::as_str));
+        }
+    }
+    seen
+}
+
+/// Each lowered function → the functions it names (calls, closures made, addresses taken).
+pub fn fn_refs(fns: &[CoreFn]) -> HashMap<String, HashSet<String>> {
+    fn op_refs<'a>(op: &'a Op, out: &mut Vec<&'a str>) {
+        match op {
+            Op::CallDirect(g, _, _) | Op::FuncAddr(g) => out.push(g),
+            Op::MakeClosure { func, .. } => out.push(func),
+            _ => {}
+        }
+    }
+    fn term_refs<'a>(t: &'a Term, out: &mut Vec<&'a str>) {
+        let mut t = t;
+        loop {
+            let r = match t {
+                Term::Let(_, r, _, b) => {
+                    rhs_refs(r, out);
+                    t = b;
+                    continue;
+                }
+                Term::Drop(_, _, _, _, b) => {
+                    t = b;
+                    continue;
+                }
+                Term::Ret(r, _) => r,
+            };
+            return rhs_refs(r, out);
+        }
+    }
+    fn rhs_refs<'a>(r: &'a Rhs, out: &mut Vec<&'a str>) {
+        match r {
+            Rhs::Op(op) => op_refs(op, out),
+            Rhs::If(_, a, b) => {
+                term_refs(a, out);
+                term_refs(b, out);
+            }
+            Rhs::Case(_, arms) => arms.iter().for_each(|(_, a)| term_refs(a, out)),
+        }
+    }
+    fns.iter()
+        .map(|f| {
+            let mut refs = Vec::new();
+            term_refs(&f.body, &mut refs);
+            (
+                f.name.clone(),
+                refs.into_iter().map(str::to_string).collect(),
+            )
+        })
+        .collect()
 }
 
 /// `true` if any variable in `set` is referenced anywhere in `t`.

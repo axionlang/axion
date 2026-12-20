@@ -473,6 +473,45 @@ fn a_prelude_clone_over_a_list_of_resources_compiles() {
     agree_across_backends("prelude_clone_resources.axi", "[1, 2, 3, 4]\n10\nok\n");
 }
 
+/// A record found with `find` and read twice through a nested field, a linear list threaded
+/// through every arm (`nested_field_found.axi`; ASan/LSan in sanitize.sh): the record leaked
+/// (AX0911), the nested read making it look aliased; `AXION_NO_NESTED_FIELD_FRESH=1` brings it back.
+#[test]
+fn a_found_record_read_through_nested_fields_is_freed() {
+    agree_across_backends(
+        "nested_field_found.axi",
+        "[0, 1, 640, 7]\n[0]\n[0, 2, 3, 9]\nok\n",
+    );
+}
+
+/// A piece of a field still used after the record's last read (`nested_piece_freed.axi`; ASan in
+/// sanitize.sh): the record is freed after the piece, not at that read (axwl's evdevIn crashed).
+#[test]
+fn a_nested_piece_outlives_its_records_last_read() {
+    agree_across_backends("nested_piece_freed.axi", "9\n");
+}
+
+/// Closures in tuples, read with `fst`/`snd` and by pattern (`tuple_closures.axi`; ASan/LSan in
+/// sanitize.sh): natively `fst p 10` was refused (AX0910) and `snd` failed to link.
+#[test]
+fn closures_in_tuples_compile() {
+    agree_across_backends(
+        "tuple_closures.axi",
+        "13\n30\n57\nhello, ana\nrui! hello\nabc:\n13\n",
+    );
+}
+
+/// Generic functions whose lambda returns its capture (`generic_lambda_capture.axi`; ASan/LSan
+/// in sanitize.sh): refused natively for the never-called generic original, and mis-typed with
+/// two type variables.
+#[test]
+fn generic_lambdas_returning_their_captures_compile() {
+    agree_across_backends(
+        "generic_lambda_capture.axi",
+        "[\"ab\", \"ab\", \"ab\"]\n[7, 7]\n[[1, 2], [1, 2]]\n[\"z\", \"z\"]\n[(\"k\", [3]), (\"k\", [3])]\n[[\"t\"], [\"t\"]]\n",
+    );
+}
+
 /// Closures called with another number of arguments than their lambda takes, lambdas with
 /// pattern parameters, closures kept in structures (`closure_arity.axi`; ASan/LSan in
 /// sanitize.sh): natively these gave wrong values, crashed, or did not compile.
