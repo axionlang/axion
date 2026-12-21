@@ -1425,6 +1425,7 @@ fn run_fn(
         deep_freed_sharing: HashSet::default(),
         contents_freed: HashSet::default(),
         shares: HashMap::default(),
+        took_early: HashSet::default(),
         left_to: HashMap::default(),
         read_slots: HashSet::default(),
         foreign_shares: HashMap::default(),
@@ -1536,6 +1537,19 @@ impl Verifier<'_> {
         }
         false
     }
+
+    /// Does an update made from `party` (freed), or from one of those, still live, share slot
+    /// `i` with it?
+    fn share_desc_live(&self, st: &State, party: &str, i: usize, depth: usize) -> bool {
+        depth < 16
+            && self.shares.iter().any(|(r, (b, idxs))| {
+                b == party
+                    && idxs.contains(&i)
+                    && st.contains_key(r.as_str())
+                    && (st.get(r.as_str()).is_some_and(|v| v.dead.is_none())
+                        || self.share_desc_live(st, r, i, depth + 1))
+            })
+    }
 }
 
 fn freed_other(st: &State, x: &str, r: &str, b: &str) -> bool {
@@ -1567,6 +1581,8 @@ struct Verifier<'a> {
     contents_freed: HashSet<String>,
     /// by-copy update result → (its base, the field indices they share) — CHECK pass only
     shares: HashMap<String, (String, Vec<usize>)>,
+    /// reads that took their slot at the read (`early_moveout_slot`)
+    took_early: HashSet<String>,
     /// shared slots (`b#sharedI`) one side of an update freed with a skip-destructor leaving the
     /// slot to the other: the base's skip → the holders it was left to; the result's skip (the
     /// base still live) → the result. The other side skipping the slot too frees it nowhere.
@@ -1791,6 +1807,7 @@ impl Verifier<'_> {
                             if v.dead.is_none() {
                                 v.owned = true;
                                 v.borrows.remove(src.as_str());
+                                self.took_early.insert(x.clone());
                             }
                         }
                         let _ = slot;
@@ -1906,6 +1923,52 @@ impl Verifier<'_> {
         out
     }
 
+    /// Does `t` mention `src` only to read fields of it other than `slot` (no drop, no other use
+    /// of the record, in any nested branch either)?
+    fn reads_other_slots(&self, t: &Term, src: &str, slot: usize) -> bool {
+        let only = HashSet::from_iter([src.to_string()]);
+        let rhs_ok = |r: &Rhs| -> bool {
+            match r {
+                Rhs::Op(Op::Field {
+                    name,
+                    rec: Atom::Var(s2),
+                }) if s2 == src => {
+                    self.recinfo.named_field_slot(name).map(|(_, i)| i) != Some(slot)
+                }
+                Rhs::Op(op) => !crate::core::op_mentions_any(op, &only),
+                Rhs::If(c, a, b) => {
+                    !matches!(c, Atom::Var(v) if v == src)
+                        && self.reads_other_slots(a, src, slot)
+                        && self.reads_other_slots(b, src, slot)
+                }
+                Rhs::Case(sc, arms) => {
+                    !matches!(sc, Atom::Var(v) if v == src)
+                        && arms
+                            .iter()
+                            .all(|(_, a)| self.reads_other_slots(a, src, slot))
+                }
+            }
+        };
+        let mut t = t;
+        loop {
+            match t {
+                Term::Let(y, r, _, rest) => {
+                    if y == src || !rhs_ok(r) {
+                        return false;
+                    }
+                    t = rest;
+                }
+                Term::Drop(d, _, _, _, rest) => {
+                    if d == src {
+                        return false;
+                    }
+                    t = rest;
+                }
+                Term::Ret(r, _) => return rhs_ok(r),
+            }
+        }
+    }
+
     /// [`Self::early_moveout_slot`]'s walk from the read on: `Some(slot)` when every path of `t`
     /// reaches a skip-drop of `src` leaving `slot`, mentioning `src` before it only to read other
     /// fields of it, and `x` nowhere in a branch. `to_end`: reaching the end of `t` (a `ret` not
@@ -1970,6 +2033,18 @@ impl Verifier<'_> {
                                     Rhs::Case(_, arms) => arms.iter().map(|(_, a)| a).collect(),
                                     Rhs::Op(_) => Vec::new(),
                                 };
+                                // (…or one only reading other fields of `src` in its arms,
+                                // never its slot nor the record itself: the slot stays as it
+                                // was, walk on past the join — `if c then length (ml (om r))
+                                // else 0` after `eatL (od r)`; fuzz seed 20261225 i1838;
+                                // AXION_NO_MOVEOUT_ARM_READS)
+                                if std::env::var_os("AXION_NO_MOVEOUT_ARM_READS").is_none()
+                                    && !arms.is_empty()
+                                    && arms.iter().all(|a| self.reads_other_slots(a, src, slot))
+                                {
+                                    t = rest;
+                                    continue;
+                                }
                                 let all = !arms.is_empty()
                                     && std::env::var_os("AXION_NO_MOVEOUT_THROUGH_DO").is_none()
                                     && arms.iter().all(|a| {
@@ -3438,6 +3513,24 @@ impl Verifier<'_> {
                                 }
                             }
                         }
+                        // (…and the other way: a freed update of `x` whose own update, live,
+                        // still shares the slot — `u1 = r { ot }`, `u4 = u1 { ot }`, `u1` freed,
+                        // then `r`: `om` is `u4`'s; fuzz seed 20261230 i392; AXION_NO_SHARE_DESC)
+                        let freed_results: Vec<(String, Vec<usize>)> = self
+                            .shares
+                            .iter()
+                            .filter(|(r, (b, _))| b == x && freed_other(st, x, r, b))
+                            .map(|(r, (_, idxs))| (r.clone(), idxs.clone()))
+                            .collect();
+                        let desc_on = std::env::var_os("AXION_NO_SHARE_DESC").is_none();
+                        for (r, idxs) in freed_results.into_iter().filter(|_| desc_on) {
+                            for i in idxs {
+                                if !shared_slots.contains(&i) && self.share_desc_live(st, &r, i, 0)
+                                {
+                                    shared_slots.push(i);
+                                }
+                            }
+                        }
                     }
                     // (for the untaken-skip leak check: every share on this path, freed or not —
                     // a slot a freed update left to `x` may still be shared on down a chain of
@@ -3514,8 +3607,14 @@ impl Verifier<'_> {
                     let dead_heir = std::env::var_os("AXION_NO_DEAD_HEIR").is_none();
                     let mut owner: HashMap<usize, (usize, String)> = HashMap::default();
                     for pv in &promote {
+                        // (one that took the slot at its read and was freed since is no longer
+                        // marked owned: it is still the heir — fuzz seed 20261228 i2207;
+                        // AXION_NO_EARLY_HEIR)
+                        let early_heir = std::env::var_os("AXION_NO_EARLY_HEIR").is_none()
+                            && self.took_early.contains(pv.as_str());
                         let live = st.get(pv).is_some_and(|v| {
-                            v.dead.is_none() || (dead_heir && v.owned && !v.borrows.contains(x))
+                            v.dead.is_none()
+                                || (dead_heir && (v.owned || early_heir) && !v.borrows.contains(x))
                         });
                         let (Some((_, slot)), true) = (self.projections.get(pv), live) else {
                             continue;
@@ -3561,19 +3660,56 @@ impl Verifier<'_> {
             let shared_here: HashSet<usize> = self
                 .shares
                 .iter()
-                .filter(|(r, (b, _))| (r.as_str() == x || b == x) && st.contains_key(r.as_str()))
+                .filter(|(r, (b, _))| {
+                    (r.as_str() == x || b == x)
+                        && st.contains_key(r.as_str())
+                        // (a sharer already freed — its skip-drop left the slot to `x` — keeps
+                        // nothing: the read of the slot is its owner now, not dangling; fuzz seed
+                        // 20261230 i792; AXION_NO_DEAD_SHARER_KILL: it was killed)
+                        && !(std::env::var_os("AXION_NO_DEAD_SHARER_KILL").is_none()
+                            && freed_other(st, x, r, b))
+                })
                 .flat_map(|(_, (_, idxs))| idxs.iter().copied())
                 .collect();
+            // (…and of the other reads of the field `x` was read from, made borrows of `x` when
+            // it took the field: `_t1 = om r; a1 = ms _t1` then `_t8 = om r` took `om`, freed
+            // with `ms` — `a1` was read freed, unseen; fuzz seed 20261227 i1150;
+            // AXION_NO_ALIAS_HEIR_KILL)
+            let mut froms: HashSet<String> = HashSet::from_iter([x.to_string()]);
+            if std::env::var_os("AXION_NO_ALIAS_HEIR_KILL").is_none() {
+                if let Some(px) = self.projections.get(x).cloned() {
+                    for (pv, pp) in &self.projections {
+                        if *pp == px
+                            && pv != x
+                            && st
+                                .get(pv.as_str())
+                                .is_some_and(|v| !v.owned && v.borrows.contains(x))
+                        {
+                            froms.insert(pv.clone());
+                        }
+                    }
+                }
+            }
             let freed: Vec<String> = self
                 .projections
                 .iter()
                 .filter(|(_, (src, slot))| {
-                    src == x
+                    froms.contains(src.as_str())
                         && (!skip.contains(slot) || (shared_kill && shared_here.contains(slot)))
                         && !self.moved_slots.contains(&(x.to_string(), *slot))
                 })
                 .map(|(pv, _)| pv.clone())
                 .collect();
+            // (a direct read out of an alias borrows the alias, alive: it dies here too)
+            for pv in &freed {
+                if self.projections.get(pv).is_some_and(|(src, _)| src != x) {
+                    if let Some(mut val) = st.get_mut(pv) {
+                        if val.dead.is_none() && !val.owned {
+                            val.dead = Some(Cat::UseAfterFree);
+                        }
+                    }
+                }
+            }
             let mut seen: HashSet<String> = freed.iter().cloned().collect();
             let mut work = freed;
             while let Some(p) = work.pop() {

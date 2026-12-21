@@ -9650,7 +9650,7 @@ pub fn lower_with(
         // the verifier refuses the Core they correct
         if std::env::var_os("AXION_NO_UPDATE_SKIP_FIX").is_none() {
             let owned: HashSet<String> = f.owned_params.iter().cloned().collect();
-            swap_update_skip_owner(&mut f.body, &recinfo, &owned);
+            swap_update_skip_owner(&mut f.body, &recinfo, &owned, ba);
         }
         // A2: reclaim a conditionally-escaping owned heap param in a tail case/if.
         // Guard: only when the Core params line up 1:1 with the signature arrows
@@ -16643,8 +16643,34 @@ impl Kept {
                 && !set.iter().any(|f| f == name)
                 && (self.after.contains(u)
                     || self.later.contains(u)
-                    || term_mentions_any(body, &HashSet::from_iter([u.clone()])))
+                    || term_mentions_any(body, &HashSet::from_iter([u.clone()]))
+                    // (or a piece read out of it: `a2 = ml (om u1)` beside `ml (om r)` given
+                    // away; fuzz seed 20261224 i2443; AXION_NO_SHARER_PIECE_COPY)
+                    || (std::env::var_os("AXION_NO_SHARER_PIECE_COPY").is_none() && {
+                        let ps = self.pieces_of(u);
+                        !ps.is_empty()
+                            && (ps.iter().any(|p| self.later.contains(p))
+                                || term_mentions_any(body, &ps))
+                    }))
         })
+    }
+
+    /// Every read out of `v`, at any depth ([`Kept::reads`]).
+    fn pieces_of(&self, v: &str) -> HashSet<String> {
+        let mut out: HashSet<String> = HashSet::default();
+        let mut work: Vec<String> = vec![v.to_string()];
+        while let Some(p) = work.pop() {
+            for ((rec, _), zs) in self.reads.iter() {
+                if *rec == p {
+                    for z in zs {
+                        if out.insert(z.clone()) {
+                            work.push(z.clone());
+                        }
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// The same field read before under another name that is still used on this path
@@ -16655,14 +16681,52 @@ impl Kept {
         if std::env::var_os("AXION_NO_EARLIER_READ_COPY").is_some() {
             return false;
         }
-        self.reads
+        // (the reads of the same field through the bases it is shared with too: `a3 = od r`,
+        // `u4 = r { om = … }`, `go a3 (od u4)`; fuzz seed 20261227 i2163;
+        // AXION_NO_EARLIER_BASE_READ)
+        let mut ys0: Vec<String> = self
+            .reads
             .get(&(r.to_string(), name.to_string()))
-            .is_some_and(|ys| {
-                let others: HashSet<String> = ys.iter().filter(|y| *y != x).cloned().collect();
-                !others.is_empty()
-                    && (others.iter().any(|y| self.later.contains(y))
-                        || term_mentions_any(body, &others))
-            })
+            .cloned()
+            .unwrap_or_default();
+        if std::env::var_os("AXION_NO_EARLIER_BASE_READ").is_none() {
+            let mut cur = r;
+            for _ in 0..8 {
+                let Some((base, set)) = self.upd_base.get(cur) else {
+                    break;
+                };
+                if set.iter().any(|f| f == name) {
+                    break;
+                }
+                if let Some(zs) = self.reads.get(&(base.clone(), name.to_string())) {
+                    ys0.extend(zs.iter().cloned());
+                }
+                cur = base;
+            }
+        }
+        Some(&ys0).filter(|ys| !ys.is_empty()).is_some_and(|ys| {
+            let mut others: HashSet<String> = ys.iter().filter(|y| *y != x).cloned().collect();
+            // (…or a piece read out of one: `a2 = ms (om r)`, then `ml (om r)` given away —
+            // the second `om r` is the same value, freed with its `ms`; fuzz seed 20261223
+            // i552; AXION_NO_EARLIER_PIECE_COPY)
+            if std::env::var_os("AXION_NO_EARLIER_PIECE_COPY").is_none() {
+                let mut work: Vec<String> = others.iter().cloned().collect();
+                while let Some(p) = work.pop() {
+                    for ((rec, _), zs) in self.reads.iter() {
+                        if *rec == p {
+                            for z in zs {
+                                if z != x && others.insert(z.clone()) {
+                                    work.push(z.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            !others.is_empty()
+                && (others.iter().any(|y| self.later.contains(y))
+                    || term_mentions_any(body, &others))
+        })
     }
 
     /// A field `name` of an update's result `r` that the update did not set is its base's too:
@@ -16704,9 +16768,38 @@ impl Kept {
         // chain of nested `case`s copied a growing set at every level — `<-?` binds went
         // quadratic)
         let mut cand: HashSet<String> = HashSet::default();
+        // records read in the arms whose pieces (not the record) `body` uses: still alive after
+        // the join, so freed there — `a1 = od r`, an arm giving `ml (om r)` away, `sumL a1`
+        // after (fuzz seed 20261227 i710; AXION_NO_JOIN_PIECE_ROOT)
+        let mut piece_roots: Vec<String> = Vec::new();
         if std::env::var_os("AXION_NO_LIVE_ROOT_PIECE").is_none() {
             let mut recs = HashSet::default();
             rhs_field_recs(rhs, &mut recs);
+            if std::env::var_os("AXION_NO_JOIN_PIECE_ROOT").is_none() {
+                for r in &recs {
+                    if self.later.contains(r) {
+                        continue;
+                    }
+                    let mut seen: HashSet<&String> = HashSet::default();
+                    let mut work: Vec<&String> = vec![r];
+                    let mut pieces: HashSet<String> = HashSet::default();
+                    while let Some(p) = work.pop() {
+                        for ((rec, _), zs) in self.reads.iter() {
+                            if rec == p {
+                                for z in zs {
+                                    if seen.insert(z) {
+                                        work.push(z);
+                                        pieces.insert(z.clone());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !pieces.is_empty() && term_mentions_any(body, &pieces) {
+                        piece_roots.push(r.clone());
+                    }
+                }
+            }
             cand.extend(recs.into_iter().filter(|r| !self.later.contains(r)));
         }
         {
@@ -16718,12 +16811,13 @@ impl Kept {
                 }
             }
         }
-        let later = if cand.is_empty() {
+        let later = if cand.is_empty() && piece_roots.is_empty() {
             self.later.clone()
         } else {
             let hit: Vec<String> = cand
                 .into_iter()
                 .filter(|y| term_mentions_any(body, &HashSet::from_iter([y.clone()])))
+                .chain(piece_roots)
                 .collect();
             if hit.is_empty() {
                 self.later.clone()
@@ -19329,6 +19423,14 @@ fn skip_drop_moveout(
     Some((src.clone(), ty, skip, fkey))
 }
 
+/// `value.pipe_deep(f)`: `f(value)` — to extend a set built in a closure chain.
+trait PipeDeep: Sized {
+    fn pipe_deep<R>(self, f: impl FnOnce(Self) -> R) -> R {
+        f(self)
+    }
+}
+impl PipeDeep for HashSet<String> {}
+
 fn field_moveout(
     op: &Op,
     owned: &[(String, Option<String>)],
@@ -19848,6 +19950,36 @@ fn reclaim_cond_escape(
                     let mut owned = owned;
                     owned.push((x.clone(), Some(fkey)));
                     let rest = reclaim_cond_escape(rest, owned, ba, br, recinfo, dty);
+                    // (its drop waits for the pieces still read, as a single move-out's does:
+                    // `a3 = ml (om r)`, `eatS (ot r)`, then `od r` — `r` freed `om` before
+                    // `sumL a3`; fuzz seed 20261230 i465; AXION_NO_SKIP_MOVEOUT_PIECES)
+                    if std::env::var_os("AXION_NO_SKIP_MOVEOUT_PIECES").is_none() {
+                        let moved_name = match op {
+                            Op::Field { name, .. } => name.clone(),
+                            _ => String::new(),
+                        };
+                        // (reads only: the updates sharing fields with `src` are what its skip
+                        // already leaves those fields to — waiting for them reorders the holders,
+                        // `b2 = b1 { s }` freed before `b1`; fuzz `sharing` seed 20261232 i697)
+                        let updates: HashSet<String> = FIELD_PIECES.with(|p| {
+                            p.borrow()
+                                .iter()
+                                .filter(|((r, k), _)| r == &src && k.starts_with('\0'))
+                                .flat_map(|(_, ys)| ys.iter().cloned())
+                                .collect()
+                        });
+                        let pieces: HashSet<String> =
+                            moveout_pieces(&src, &x, &moved_name, recinfo)
+                                .into_iter()
+                                .filter(|p| !updates.contains(p))
+                                .collect();
+                        if !pieces.is_empty() && term_mentions_any(&rest, &pieces) {
+                            if let Some(t) = drop_after_pieces(&rest, &src, &ty, &skip, sp, pieces)
+                            {
+                                return Term::Let(x, rhs, sp, Box::new(t));
+                            }
+                        }
+                    }
                     return Term::Let(
                         x,
                         rhs,
@@ -19889,35 +20021,7 @@ fn reclaim_cond_escape(
                     Rhs::Op(Op::Field { name, .. }) => name.clone(),
                     _ => String::new(),
                 };
-                let shares_heap = |set: &str| {
-                    let names: Vec<&str> = set.split(',').collect();
-                    let heap = recinfo.record_heap_fields(names[0]);
-                    recinfo
-                        .update_shared_fields(&names)
-                        .iter()
-                        .any(|i| heap.contains(i))
-                };
-                let pieces: HashSet<String> = if std::env::var_os("AXION_NO_PIECE_LIVE_DROP")
-                    .is_none()
-                {
-                    FIELD_PIECES.with(|p| {
-                        p.borrow()
-                            .iter()
-                            .filter(|((r, name), _)| {
-                                r == &src
-                                    && match name.strip_prefix('\0') {
-                                        Some(set) => shares_heap(set),
-                                        None => {
-                                            *name != moved_name && recinfo.named_field_is_heap(name)
-                                        }
-                                    }
-                            })
-                            .flat_map(|(_, ys)| ys.iter().filter(|y| **y != x).cloned())
-                            .collect()
-                    })
-                } else {
-                    HashSet::default()
-                };
+                let pieces = moveout_pieces(&src, &x, &moved_name, recinfo);
                 let owned: Vec<_> = owned
                     .into_iter()
                     .filter(|(v, _)| v != &src && v != &x)
@@ -19925,7 +20029,7 @@ fn reclaim_cond_escape(
                     .collect();
                 let rest = reclaim_cond_escape(*b, owned, ba, br, recinfo, dty);
                 if !pieces.is_empty() && term_mentions_any(&rest, &pieces) {
-                    if let Some(t) = drop_after_pieces(&rest, &src, &ty, slot, sp, pieces) {
+                    if let Some(t) = drop_after_pieces(&rest, &src, &ty, &[slot], sp, pieces) {
                         return Term::Let(x, rhs, sp, Box::new(t));
                     }
                 }
@@ -20130,6 +20234,47 @@ fn reclaim_cond_escape(
                                     && (std::env::var_os("AXION_NO_HANDED_OVER_MOVEOUT").is_none()
                                         || !last_read_is_heap_field(&x, &b, recinfo)))
                                 .then(|| k.clone())
+                            }
+                            // (…or freed in every arm of the next conditional, not mentioning the
+                            // result, each with that skip: `u3 = r { om = … }`, then a `case`
+                            // whose arms free `r` skipping `od`/`ot` — `u3` holds them after it;
+                            // fuzz seed 20261222 i463; AXION_NO_HANDED_OVER_ARMS)
+                            Term::Let(_, r @ (Rhs::If(..) | Rhs::Case(..)), _, _)
+                                if ahead
+                                    && std::env::var_os("AXION_NO_HANDED_OVER_ARMS").is_none()
+                                    && !rhs_mentions_any(r, &only_x)
+                                    && !FIELD_PIECES.with(|fp| {
+                                        fp.borrow().iter().any(|((_, key), ys)| {
+                                            key.starts_with('\0') && ys.iter().any(|y| y == bv)
+                                        })
+                                    }) =>
+                            {
+                                let arms: Vec<&Term> = match r {
+                                    Rhs::If(_, a, e) => vec![a.as_ref(), e.as_ref()],
+                                    Rhs::Case(_, arms) => arms.iter().map(|(_, a)| a).collect(),
+                                    Rhs::Op(_) => Vec::new(),
+                                };
+                                let arm_ok = |a: &Term| -> bool {
+                                    let mut t = a;
+                                    loop {
+                                        match t {
+                                            Term::Drop(d, Some(_), skip, _, _) if d == bv => {
+                                                let mut rest_skip: Vec<usize> = skip
+                                                    .iter()
+                                                    .copied()
+                                                    .filter(|i| !set.contains(i))
+                                                    .collect();
+                                                rest_skip.sort_unstable();
+                                                return rest_skip == shared;
+                                            }
+                                            Term::Drop(_, _, _, _, rest) => t = rest,
+                                            Term::Let(_, Rhs::Op(_), _, rest) => t = rest,
+                                            _ => return false,
+                                        }
+                                    }
+                                };
+                                (!arms.is_empty() && arms.iter().all(|a| arm_ok(a)))
+                                    .then(|| k.clone())
                             }
                             _ => None,
                         }
@@ -21733,7 +21878,12 @@ fn scan_op_escapes(op: &Op, ba: &BorrowArgs, esc: &mut HashSet<String>) {
 /// holder dropped last frees it and every other holder skips it. Applied only when every holder
 /// is dropped (keyed) on this straight path and skips nothing else; otherwise the drops are left as
 /// they are (and the verifier, which models the sharing, refuses a wrong order).
-fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo, owned: &HashSet<String>) {
+fn swap_update_skip_owner(
+    t: &mut Term,
+    recinfo: &RecordInfo,
+    owned: &HashSet<String>,
+    ba: &BorrowArgs,
+) {
     // the chain's updates (result, base, shared field indices) and its drops, in order
     let mut updates: Vec<(String, String, Vec<usize>)> = Vec::new();
     let mut heap_of: HashMap<String, HashSet<usize>> = HashMap::default(); // holder → its heap fields
@@ -21799,12 +21949,30 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo, owned: &HashSet<St
         }
     };
     let arms_on = arms_on && chain_updates;
+    // (holder, slot) a field read on this path moves out (`go a3 (od u1)`): the consumer frees
+    // it, so whichever holder owns that shared slot must still skip it — `u1` dropped last owned
+    // `od` and freed it again (fuzz seed 20261228 i1895; AXION_NO_SWAP_MOVED_SHARED)
+    let mut moved_out: HashSet<(String, usize)> = HashSet::default();
+    let moved_on = chain_updates && std::env::var_os("AXION_NO_SWAP_MOVED_SHARED").is_none();
     let mut cur: &Term = t;
     loop {
         match cur {
             Term::Let(r, rhs, _, body) => {
                 if arms_on {
                     nested_drops(rhs, drops.len(), &mut arm_drops);
+                }
+                if moved_on {
+                    if let Rhs::Op(Op::Field {
+                        name,
+                        rec: Atom::Var(src),
+                    }) = rhs
+                    {
+                        if recinfo.named_field_is_heap(name) && body_moves(r, body, ba) {
+                            if let Some((_, slot)) = recinfo.named_field_slot(name) {
+                                moved_out.insert((src.clone(), slot));
+                            }
+                        }
+                    }
                 }
                 if let Rhs::Op(Op::UpdateRecord {
                     base: Atom::Var(b),
@@ -21962,6 +22130,9 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo, owned: &HashSet<St
                     .filter(|&i| {
                         let root = find(&mut parent, (x.to_string(), i));
                         owner.get(&root).is_some_and(|(_, o)| o != x)
+                            || moved_out
+                                .iter()
+                                .any(|(h, j)| *j == i && find(&mut parent, (h.clone(), i)) == root)
                     })
                     .collect();
                 if keeps_moved && !armed {
@@ -22054,12 +22225,12 @@ fn swap_update_skip_owner(t: &mut Term, recinfo: &RecordInfo, owned: &HashSet<St
     }
     let recurse = |rhs: &mut Rhs| match rhs {
         Rhs::If(_, a, b) => {
-            swap_update_skip_owner(a, recinfo, owned);
-            swap_update_skip_owner(b, recinfo, owned);
+            swap_update_skip_owner(a, recinfo, owned, ba);
+            swap_update_skip_owner(b, recinfo, owned, ba);
         }
         Rhs::Case(_, arms) => {
             for (_, a) in arms {
-                swap_update_skip_owner(a, recinfo, owned);
+                swap_update_skip_owner(a, recinfo, owned, ba);
             }
         }
         Rhs::Op(_) => {}
@@ -23392,13 +23563,128 @@ thread_local! {
         std::cell::RefCell::new(HashMap::default());
 }
 
+/// The values a move-out of field `moved_name` from `src` (read as `x`) must outlive: `src`
+/// frees them, so its drop waits for their last use ([`drop_after_pieces`]) — the other heap
+/// fields read out of it, by-copy updates sharing a heap field with it, the other reads of the
+/// field `src` was itself read from (and updates sharing that), and reads out of all of those.
+fn moveout_pieces(src: &str, x: &str, moved_name: &str, recinfo: &RecordInfo) -> HashSet<String> {
+    let shares_heap = |set: &str| {
+        let names: Vec<&str> = set.split(',').collect();
+        let heap = recinfo.record_heap_fields(names[0]);
+        recinfo
+            .update_shared_fields(&names)
+            .iter()
+            .any(|i| heap.contains(i))
+    };
+    if std::env::var_os("AXION_NO_PIECE_LIVE_DROP").is_none() {
+        FIELD_PIECES
+            .with(|p| {
+                let p = p.borrow();
+                // (`src` and the other reads of the field it was read from are one
+                // value: `_t1 = om r; a1 = ms _t1; …; _t8 = om r; ps _t8` — freeing `_t8`
+                // frees `a1`'s string; fuzz seed 20261227 i1150; AXION_NO_ALIAS_PIECES)
+                let mut srcs: HashSet<&str> = HashSet::from_iter([src]);
+                // (and an update of the root sharing that field: `u2 = r { od = … }`,
+                // `_t3 = om r` moved out and freed while `wO u2` still reads it; fuzz
+                // seed 20261230 i792; AXION_NO_ALIAS_SHARER)
+                let mut sharers: Vec<String> = Vec::new();
+                if std::env::var_os("AXION_NO_ALIAS_PIECES").is_none() {
+                    for ((root, name), ys) in p.iter() {
+                        if !name.starts_with('\0') && ys.iter().any(|y| y == src) {
+                            srcs.extend(ys.iter().map(String::as_str));
+                            if std::env::var_os("AXION_NO_ALIAS_SHARER").is_some() {
+                                continue;
+                            }
+                            let Some((_, fslot)) = recinfo.named_field_slot(name) else {
+                                continue;
+                            };
+                            for ((root2, key2), us) in p.iter() {
+                                let Some(set) = key2.strip_prefix('\0') else {
+                                    continue;
+                                };
+                                if root2 != root {
+                                    continue;
+                                }
+                                let names: Vec<&str> = set.split(',').collect();
+                                if recinfo.update_shared_fields(&names).contains(&fslot) {
+                                    sharers.extend(us.iter().filter(|u| **u != x).cloned());
+                                }
+                            }
+                        }
+                    }
+                }
+                // (the other reads themselves too: `a2 = om r; _t1 = om r` with `ml`
+                // moved out of `_t1` — `_t1`'s drop frees what `a2` reads; fuzz seed
+                // 20261224 i554; AXION_NO_ALIAS_SELF_PIECE)
+                let selves: Vec<String> = if std::env::var_os("AXION_NO_ALIAS_SELF_PIECE").is_none()
+                {
+                    srcs.iter()
+                        .filter(|y| **y != src && **y != x)
+                        .map(|y| y.to_string())
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                p.iter()
+                    .filter(|((r, name), _)| {
+                        srcs.contains(r.as_str())
+                            && match name.strip_prefix('\0') {
+                                Some(set) => shares_heap(set),
+                                None => name != moved_name && recinfo.named_field_is_heap(name),
+                            }
+                    })
+                    .flat_map(|(_, ys)| ys.iter().filter(|y| **y != x).cloned())
+                    .chain(selves)
+                    .chain(sharers)
+                    .collect::<HashSet<String>>()
+            })
+            // (and the reads out of those, at any depth: `a3 = ml (om r)` is inside
+            // `r` as `om r` is; fuzz seed 20261230 i465; AXION_NO_DEEP_PIECES)
+            .pipe_deep(|direct| {
+                if std::env::var_os("AXION_NO_DEEP_PIECES").is_some() {
+                    return direct;
+                }
+                FIELD_PIECES.with(|p| {
+                    let p = p.borrow();
+                    let mut out = direct.clone();
+                    // (not through an update's result: what it frees is its own business —
+                    // the reads out of `b2 = b1 { s }` do not hold `b1`; fuzz `sharing` seed
+                    // 20261236 i955)
+                    let updates: HashSet<&String> = p
+                        .iter()
+                        .filter(|((_, k), _)| k.starts_with('\0'))
+                        .flat_map(|(_, ys)| ys.iter())
+                        .collect();
+                    let mut work: Vec<String> = direct
+                        .into_iter()
+                        .filter(|v| !updates.contains(v))
+                        .collect();
+                    while let Some(v) = work.pop() {
+                        for ((rec, name), ys) in p.iter() {
+                            if *rec == v && !name.starts_with('\0') {
+                                for y in ys {
+                                    if *y != x && out.insert(y.clone()) {
+                                        work.push(y.clone());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    out
+                })
+            })
+    } else {
+        HashSet::default()
+    }
+}
+
 /// `t` with `drop v : key skip{slot}` placed on its straight run just after the last mention of
 /// `names` (pieces read out of `v`, and pieces read out of them): None when that is the `ret`.
 fn drop_after_pieces(
     t: &Term,
     v: &str,
     key: &str,
-    slot: usize,
+    skip: &[usize],
     sp: Span,
     mut names: HashSet<String>,
 ) -> Option<Term> {
@@ -23406,7 +23692,7 @@ fn drop_after_pieces(
         return Some(Term::Drop(
             v.to_string(),
             Some(key.to_string()),
-            vec![slot],
+            skip.to_vec(),
             sp,
             Box::new(t.clone()),
         ));
@@ -23416,11 +23702,11 @@ fn drop_after_pieces(
             if matches!(r, Rhs::Op(Op::Field { rec: Atom::Var(src), .. }) if names.contains(src)) {
                 names.insert(y.clone());
             }
-            let rest = drop_after_pieces(rest, v, key, slot, sp, names)?;
+            let rest = drop_after_pieces(rest, v, key, skip, sp, names)?;
             Some(Term::Let(y.clone(), r.clone(), *s2, Box::new(rest)))
         }
         Term::Drop(d, k, sk, s2, rest) => {
-            let rest = drop_after_pieces(rest, v, key, slot, sp, names)?;
+            let rest = drop_after_pieces(rest, v, key, skip, sp, names)?;
             Some(Term::Drop(
                 d.clone(),
                 k.clone(),

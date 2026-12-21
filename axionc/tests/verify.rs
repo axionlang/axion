@@ -1861,13 +1861,18 @@ fn verifier_catches_a_nested_piece_used_after_its_record_is_freed() {
     };
     let s = run(&[]);
     assert!(s.contains("ok: no corruption findings"), "{s}");
-    let s = run(&[("AXION_NO_PIECES_DEAD_CHECK", "1")]);
+    // (the move-out's wait for pieces at any depth places it right too: AXION_NO_DEEP_PIECES)
+    let s = run(&[
+        ("AXION_NO_PIECES_DEAD_CHECK", "1"),
+        ("AXION_NO_DEEP_PIECES", "1"),
+    ]);
     assert!(
         s.contains("UseAfterFree:") && s.contains("in `main`"),
         "{s}"
     );
     let s = run(&[
         ("AXION_NO_PIECES_DEAD_CHECK", "1"),
+        ("AXION_NO_DEEP_PIECES", "1"),
         ("AXION_NO_NESTED_PROJECTION_KILL", "1"),
     ]);
     assert!(s.contains("ok: no corruption findings"), "{s}");
@@ -2092,6 +2097,10 @@ fn verifier_refuses_update_moves_without_their_fixes() {
             c.env(k, "1");
             // (the earlier-read copy covers several of these shapes too)
             c.env("AXION_NO_EARLIER_READ_COPY", "1");
+            // (and the owner rewrite keeping a moved-out shared slot skipped, `freshUpdate`)
+            if k == "AXION_NO_FRESH_UPDATE_READ" {
+                c.env("AXION_NO_SWAP_MOVED_SHARED", "1");
+            }
         }
         String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
     };
@@ -2171,5 +2180,33 @@ fn verifier_refuses_a_field_handed_over_down_an_update_chain() {
         "{s}"
     );
     let s = run(&["AXION_NO_HANDED_OVER_CHAIN", "AXION_NO_SHARE_CHAIN"]);
+    assert!(s.contains("ok: no corruption findings"), "{s}");
+}
+
+/// `field_alias_reads.axi`: without the lowering fix the moved-out field is freed while a piece
+/// read through its other read is used, and the verifier refuses it; with the verifier's alias
+/// rule off as well it passes it (the hole: fuzz seeds 20261224 i1672, 20261227 i1150).
+#[test]
+fn verifier_refuses_a_piece_read_through_an_alias_of_a_freed_field() {
+    let path = format!(
+        "{}/tests/fixtures/field_alias_reads.axi",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let run = |knobs: &[&str]| {
+        let mut c = axionc();
+        c.args(["--emit", "verify", &path]);
+        for k in knobs {
+            c.env(k, "1");
+        }
+        String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned()
+    };
+    let s = run(&[]);
+    assert!(
+        s.contains("ok: no corruption findings (0 leak note(s))"),
+        "{s}"
+    );
+    let s = run(&["AXION_NO_ALIAS_PIECES"]);
+    assert!(s.contains("UseAfterFree: `a1` in `aliased`"), "{s}");
+    let s = run(&["AXION_NO_ALIAS_PIECES", "AXION_NO_ALIAS_HEIR_KILL"]);
     assert!(s.contains("ok: no corruption findings"), "{s}");
 }

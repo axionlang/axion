@@ -540,11 +540,19 @@ fn let_bound_pieces_are_copied_where_they_are_built_in() {
     agree_across_backends("let_bound_pieces.axi", "4\n7\n5\n9\n");
 }
 
+/// A field read twice, a piece taken through the first read and the field moved out through
+/// the second (`field_alias_reads.axi`; ASan/LSan in sanitize.sh): natively the piece was read
+/// after free (fuzz `nested_fields` seeds 20261224 i1672, 20261227 i1150).
+#[test]
+fn a_piece_read_through_another_read_of_a_moved_field_stays_alive() {
+    agree_across_backends("field_alias_reads.axi", "224\n144\n");
+}
+
 /// A chain of by-copy updates all read after (`update_share_chain.axi`; ASan/LSan in
 /// sanitize.sh): natively `xs` was freed twice (fuzz `sharing` seed 20261222).
 #[test]
 fn a_chain_of_updates_frees_each_shared_field_once() {
-    agree_across_backends("update_share_chain.axi", "31\n41\n");
+    agree_across_backends("update_share_chain.axi", "31\n41\n13\n2\n");
 }
 
 /// Fields moved out of a record while another piece of it is still used (`field_piece_moves.axi`;
@@ -570,8 +578,14 @@ fn fields_move_out_while_other_pieces_live() {
         ("AXION_NO_SHARER_COPY", "sharedPart"),
         ("AXION_NO_SHARER_COPY", "sharedField"),
     ] {
-        let out = axionc()
-            .env(knob, "1")
+        let mut c = axionc();
+        c.env(knob, "1");
+        // (an arm giving a part away while a piece of its record is used after the join is
+        // copied by the newer rule as well)
+        if fun == "inArm" {
+            c.env("AXION_NO_JOIN_PIECE_ROOT", "1");
+        }
+        let out = c
             .args(["run", "--backend", "cranelift", &fx])
             .output()
             .unwrap();
@@ -579,6 +593,45 @@ fn fields_move_out_while_other_pieces_live() {
         assert!(
             !out.status.success() && err.contains(&format!("in `{fun}`")),
             "{knob}: expected `{fun}` refused, got {err}"
+        );
+    }
+}
+
+/// The nested-field shapes the overnight fuzz found refused natively (seeds 20261222–31;
+/// `nested_field_gaps.axi`, ASan/LSan in sanitize.sh): each compiles and agrees with the
+/// interpreter, and comes back refused with its rule — in the lowering or the verifier — off.
+#[test]
+fn nested_field_gaps_compile() {
+    agree_across_backends(
+        "nested_field_gaps.axi",
+        "43\n48\n183\n222\n110\n39\n442\n262\n1279\n492\n832\n324\n290\n",
+    );
+    let fx = fixture("nested_field_gaps.axi");
+    for (knob, fun) in [
+        ("AXION_NO_EARLIER_PIECE_COPY", "earlierPiece"),
+        ("AXION_NO_ALIAS_SELF_PIECE", "selfPiece"),
+        ("AXION_NO_MOVEOUT_ARM_READS", "armReads"),
+        ("AXION_NO_ALIAS_SHARER", "aliasSharer"),
+        ("AXION_NO_DEAD_SHARER_KILL", "aliasSharer"),
+        ("AXION_NO_JOIN_PIECE_ROOT", "joinRoot"),
+        ("AXION_NO_SKIP_MOVEOUT_PIECES", "skipPieces"),
+        ("AXION_NO_DEEP_PIECES", "skipPieces"),
+        ("AXION_NO_SHARE_DESC", "shareDesc"),
+        ("AXION_NO_HANDED_OVER_ARMS", "armsHanded"),
+        ("AXION_NO_SWAP_MOVED_SHARED", "movedShared"),
+        ("AXION_NO_SHARER_PIECE_COPY", "sharerPiece"),
+        ("AXION_NO_EARLIER_BASE_READ", "baseRead"),
+        ("AXION_NO_EARLY_HEIR", "earlyHeir"),
+    ] {
+        let out = axionc()
+            .env(knob, "1")
+            .args(["--emit", "verify", &fx])
+            .output()
+            .unwrap();
+        let s = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            s.contains(&format!("in `{fun}`")),
+            "{knob}: expected a finding in `{fun}`, got {s}"
         );
     }
 }

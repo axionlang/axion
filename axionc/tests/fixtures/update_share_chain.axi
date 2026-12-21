@@ -31,7 +31,28 @@ shellFirst k =
   let b2 = b1 { n = 0, s = "x" ++ "y" } in
   m b2 + m b1 + sumL (xs b2) + m b0
 
+-- a field moved out of the middle record, the last update of the chain still used: `b1`'s
+-- skip-drop stays before `b2`'s (it waited for `b2` once, a refused leak; fuzz `sharing` seed
+-- 20261232 i697)
+readThenShare :: Int -> Int
+readThenShare k =
+  let b0 = mk k in
+  let b1 = b0 { n = 0, xs = [1, 2] } in
+  let b2 = b1 { s = showInt 0 } in
+  m b1 + strLen (s b1) + m b2
+
+-- the same with the field read out of the last update, not the middle one: `xs b2` does not hold
+-- `b1`'s drop back either (fuzz `sharing` seed 20261236 i955)
+readLast :: Int -> Int
+readLast k =
+  let b0 = mk k in
+  let b1 = b0 { xs = [] } in
+  let b2 = b1 { s = "w" } in
+  strLen (s b1) + sumL (xs b2)
+
 main :: IO ()
 main = do
   putStrLn (showInt (two 2))
   putStrLn (showInt (shellFirst 3))
+  putStrLn (showInt (readThenShare 4))
+  putStrLn (showInt (readLast 4))
